@@ -33,3 +33,27 @@ google-services.json
 
 # Android Profiling
 *.hprof
+
+# Local signing material and development tools
+*.p12
+*.pfx
+*.idsig
+*.pem
+*.key
+.env
+.env.*
+/.workbuddy/
+/.codex/
+/tmp/
+node_modules/
+__pycache__/
+
+# Rebuild the offline game from preview/build-battle.ps1
+/preview/battle.html
+/preview/*.mp4
+/output/*
+!/output/pdf/
+!/output/verification/
+/output/verification/*
+!/output/verification/0.5.*.jpg
+!/output/verification/zhulu-0.5.0.mp4

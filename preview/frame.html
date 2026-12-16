@@ -1,0 +1,120 @@
+<div id="crown-keep">
+  <section class="ck-window" aria-label="逐鹿东西方城镇三维沙盘">
+    <header>
+      <svg class="ck-west" width="34" height="40" viewBox="0 0 34 40" fill="none" aria-hidden="true">
+        <path d="M2 4L17 1 32 4V22Q31 31 17 39Q3 31 2 22Z" fill="#294886" stroke="#f2cb83" stroke-width="1.5"/>
+        <path d="M7 12L13 16 17 8 21 16 27 12 25 22H9Z M10 24H24L17 31Z" fill="#f6d58c"/>
+      </svg>
+      <svg class="ck-east" width="34" height="40" viewBox="0 0 34 40" fill="none" aria-hidden="true">
+        <path d="M17 1L33 20 17 39 1 20Z M17 5L29 20 17 35 5 20Z" stroke="#f6d58c"/>
+        <path d="M17 10L20 16 26 18 19 19 19 22 26 25 8 25 15 22 15 19 8 18 14 16Z" fill="#f6d58c"/>
+      </svg>
+      <div><h2 aria-live="polite">临川城</h2><small>逐鹿　/　王国时代</small></div>
+      <div class="ck-style" role="group" aria-label="城镇风格">
+        <button type="button" data-style="east" aria-pressed="true">东方</button>
+        <button type="button" data-style="west">西方</button>
+      </div>
+      <button type="button" class="ck-fit" aria-label="切换全屏" hidden>全屏</button>
+    </header>
+    <div class="ck-scene">
+      <canvas aria-label="河谷、城镇街市、卫队与队长的三维场景，可用下方控件缩放旋转"></canvas>
+      <div class="ck-pending">正在布置河谷与城镇…</div>
+      <div class="ck-mark"><span></span><output>街心广场</output></div>
+      <button type="button" class="ck-compass" aria-label="恢复正北方向">
+        <svg viewBox="0 0 40 40" width="38" height="38" aria-hidden="true">
+          <circle cx="20" cy="20" r="18" stroke="#dfc28e" stroke-width="1" fill="none"/>
+          <path d="M20 1V5M20 35V39M1 20H5M35 20H39" stroke="#dfc28e"/>
+          <g><path d="M20 6L26 25 20 21 14 25Z" fill="#ffe4a5"/><path d="M20 34 16 24 20 27 24 24Z" fill="#9eb3bf"/></g>
+        </svg>
+      </button>
+    </div>
+    <div class="ck-bar">
+      <div class="ck-presets" role="group" aria-label="镜头位置">
+        <button type="button" data-ck="0">河谷</button>
+        <button type="button" data-ck="1">城镇</button>
+        <button type="button" data-ck="2">城门</button>
+        <button type="button" data-ck="5">市集</button>
+        <button type="button" data-ck="3">卫队</button>
+        <button type="button" data-ck="4" aria-pressed="true">队长</button>
+      </div>
+      <div class="ck-tools">
+        <button type="button" class="ck-minus" aria-label="缩小">−</button>
+        <input type="range" min="0" max="1000" step="1" class="ck-zoom" aria-label="连续缩放">
+        <button type="button" class="ck-plus" aria-label="放大">+</button>
+        <span class="ck-value"></span>
+        <button type="button" class="ck-left" aria-label="向左旋转">↶</button>
+        <button type="button" class="ck-right" aria-label="向右旋转">↷</button>
+        <button type="button" class="ck-reset" aria-label="恢复默认镜头">复位</button>
+      </div>
+      <div class="ck-hint">拖动平移　·　双指或滚轮缩放　·　双指旋转或右键环绕</div>
+    </div>
+  </section>
+  <style>
+    #crown-keep{container-type:inline-size;color-scheme:light dark;font:14px/1.45 "Microsoft YaHei","PingFang SC",system-ui,sans-serif;--green:light-dark(#173933,#132b29);--surface:light-dark(#faf6e9,#1c2827);--line:light-dark(#d6cdb9,#465651);--fg:light-dark(#263c36,#eee3c9);--sub:light-dark(#655d50,#bdc9c1);--sel:light-dark(#234941,#ddc28c);--over:light-dark(#fff6db,#142625);--button:light-dark(#fffcf5,#273733)}
+    #crown-keep *{box-sizing:border-box}
+    #crown-keep [hidden]{display:none!important}
+    #crown-keep .ck-window{position:relative;background:var(--surface);color:var(--fg);border-radius:15px;overflow:hidden;border:1px solid var(--line)}
+    #crown-keep[data-city=east]{--green:#492821;--sel:light-dark(#753123,#ebc28c)}
+    #crown-keep[data-city=east] .ck-west,#crown-keep[data-city=west] .ck-east{display:none}
+    #crown-keep header{display:flex;align-items:center;gap:11px;padding:10px 15px;background:var(--green);color:#f6d89d;border-bottom:2px solid #b89556}
+    #crown-keep h2{margin:0;font:bold 21px/1.24 SimSun,serif;letter-spacing:3px}
+    #crown-keep small{display:block;font-size:11px;letter-spacing:.7px;color:#e3dabe}
+    #crown-keep .ck-scene{position:relative;isolation:isolate;overflow:hidden;background:#bacfc8;height:clamp(288px,58cqw,644px)}
+    #crown-keep canvas{display:block;width:100%;height:100%;touch-action:none;cursor:grab;user-select:none;-webkit-touch-callout:none}
+    #crown-keep canvas:active{cursor:grabbing}
+    #crown-keep button{font:inherit;font-size:14px;line-height:1.2;font-weight:500;min-height:37px;min-width:38px;white-space:nowrap;padding:6px 10px;border:1px solid var(--line);border-radius:7px;background:var(--button);color:var(--fg);touch-action:manipulation;cursor:pointer}
+    #crown-keep button[aria-pressed=true]{background:var(--sel);color:var(--over);border-color:var(--sel)}
+    #crown-keep button:hover{filter:brightness(.94)}
+    #crown-keep .ck-pending{display:grid;place-items:center;position:absolute;inset:0;background:#233b36;color:#f3d798;font-size:14px}
+    #crown-keep .ck-mark,#crown-keep .ck-compass{position:absolute;background:#102920d9;color:#ffe5b2;border:1px solid #fff0c35c}
+    #crown-keep .ck-mark{left:12px;bottom:12px;display:flex;align-items:center;gap:9px;pointer-events:none;padding:6px 11px;border-radius:5px;font-size:12px}
+    #crown-keep .ck-mark span{width:7px;height:7px;border:1.5px solid currentColor;transform:rotate(45deg)}
+    #crown-keep .ck-compass{position:absolute;top:11px;right:11px;display:grid;place-items:center;padding:4px;border-radius:50%;width:48px;height:48px}
+    #crown-keep .ck-compass g{transform-origin:20px 20px}
+    #crown-keep .ck-style{display:flex;margin-left:auto;gap:2px;border-radius:8px;background:#140d0a40;padding:3px}
+    #crown-keep .ck-style button{background:transparent;color:#f4dfbf;border-color:transparent;min-width:60px}
+    #crown-keep .ck-style [aria-pressed=true]{background:#e9cf97;color:#382c23}
+    #crown-keep .ck-fit{background:transparent;color:#f7dfac;border-color:#b49d6a}
+    #crown-keep .ck-bar{padding:12px 15px 9px}
+    #crown-keep .ck-presets{display:grid;grid-template-columns:repeat(6,1fr);gap:6px;margin-bottom:8px}
+    #crown-keep .ck-tools{display:flex;align-items:center;gap:7px}
+    #crown-keep .ck-zoom{flex:1 1 50px;width:100%;min-width:40px;accent-color:var(--sel);height:30px;margin:0;cursor:pointer;touch-action:none}
+    #crown-keep .ck-value{min-width:55px;font-size:13px;text-align:center;font-variant-numeric:tabular-nums}
+    #crown-keep .ck-tools button:not(.ck-reset){font-size:19px;padding:3px}
+    #crown-keep .ck-hint{color:var(--sub);font-size:12px;margin-top:8px;text-align:center}
+    @media(pointer:coarse){#crown-keep button{min-height:44px;min-width:44px}#crown-keep .ck-zoom{height:44px}}
+    @container(max-width:460px){
+      #crown-keep header{gap:6px;padding:6px 8px}
+      #crown-keep header button{padding:4px 5px;font-size:13px}
+      #crown-keep .ck-style button{min-width:44px}
+      #crown-keep header small{font-size:10px;letter-spacing:0}
+      #crown-keep h2{font-size:18px}
+      #crown-keep .ck-bar{padding:8px}
+      #crown-keep .ck-presets{gap:4px}
+      #crown-keep .ck-presets button{padding:6px 2px;font-size:13px}
+      #crown-keep .ck-tools{display:grid;grid-template-columns:44px minmax(60px,1fr) 44px 51px;gap:5px}
+      #crown-keep .ck-value{min-width:0}
+      #crown-keep .ck-tools .ck-right{grid-row:2;grid-column:3}
+      #crown-keep .ck-tools .ck-reset{grid-column:4;grid-row:2;padding:3px}
+      #crown-keep .ck-tools:after{content:'旋转视角';grid-column:2;grid-row:2;text-align:center;color:var(--sub);font-size:12px}
+      #crown-keep .ck-hint{font-size:11px;margin-top:6px}
+      #crown-keep .ck-compass{width:44px;height:44px;padding:2px}
+    }
+    @container(max-width:360px){#crown-keep header svg{display:none}}
+    #crown-keep .ck-window:fullscreen{display:flex;flex-direction:column;border-radius:0;border:0}
+    #crown-keep .ck-window:fullscreen .ck-scene{height:auto;flex:1 1 0;min-height:0}
+    @media(max-height:560px) and (orientation:landscape){
+      #crown-keep .ck-window:fullscreen header{position:absolute;top:6px;left:6px;z-index:2;border:0;border-radius:8px;padding:2px;gap:4px}
+      #crown-keep .ck-window:fullscreen header svg,#crown-keep .ck-window:fullscreen header h2,#crown-keep .ck-window:fullscreen header small,#crown-keep .ck-window:fullscreen .ck-hint{display:none}
+      #crown-keep .ck-window:fullscreen .ck-bar{display:flex;align-items:center;gap:10px;padding:5px}
+      #crown-keep .ck-window:fullscreen .ck-presets{margin:0;gap:3px}
+      #crown-keep .ck-window:fullscreen .ck-tools{flex:1;gap:3px}
+      #crown-keep .ck-window:fullscreen button{padding:4px}
+    }
+    @media(max-height:580px) and (orientation:landscape) and (max-width:660px){
+      #crown-keep .ck-window.ck-window .ck-bar{display:grid;grid-template-columns:1fr;gap:3px}
+      #crown-keep .ck-window.ck-window .ck-tools{display:flex}
+      #crown-keep .ck-window.ck-window .ck-tools:after{content:none}
+    }
+  </style>
+</div>
