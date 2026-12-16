@@ -23,7 +23,7 @@ const FordGame = (() => {
      maxLevel:3,units:[],events:[],eventId:0,groups:[[[],[],[]],[[],[],[]]],seq:[0,0],commands:[],orders:[]};
    activate(s);FordEconomy.init(s);FordRules.init(s);
    if(s.mode==='lords'){
-     FordLords.init(s,FordRules.spawn);return s;
+     FordLords.init(s,FordRules.spawn);return FordRules.reveal(s);
    }
    if(s.mode==='trade')FordTrade.init(s);
    if([6,12,36].includes(o.army)){
@@ -50,22 +50,34 @@ const FordGame = (() => {
        }
      }
    }
-   return s;
+   return FordRules.reveal(s);
  }
  function issue(s,side,c){
    if(s.result||!(side===0||side===1)||!c||typeof c.type!=='string')return '指令无效';
    const ids=c.ids;
    if(['group','move','advance','append','stop','patrol','guard','escort','return','focus','convoy','gather'].includes(c.type)){
-     if(!Array.isArray(ids)||!ids.length||ids.length>FordEconomy.limit(s)||new Set(ids).size!==ids.length)return '请先选择己方小队';
-     const team=ids.map(id=>s.units.find(u=>u.id===id&&u.hp>0&&u.side===side));
+     if(!Array.isArray(ids)||!ids.length||ids.length>s.units.length)return '请先选择己方单位';
+     const membership=new Set(ids);
+     if(membership.size!==ids.length)return '请先选择己方单位';
+     const eligible=u=>u.hp>0&&u.side===side;
+     // A single-unit AI order can stop at the first match. Large selections
+     // get one lookup table instead of repeatedly scanning the entire army.
+     let team;
+     if(ids.length===1)team=[s.units.find(u=>u.id===ids[0]&&eligible(u))];
+     else{
+       const roster=new Map(s.units.filter(eligible).map(u=>[u.id,u]));
+       team=ids.map(id=>roster.get(id));
+     }
      if(team.some(u=>!u))return '队伍已发生变化，请重新选择';
      if(c.type==='group'){
        if(![0,1,2].includes(c.slot))return '编队不存在';
-       s.groups[side]=s.groups[side].map((v,i)=>i===c.slot?[...ids]:v.filter(id=>!ids.includes(id)));
+       s.groups[side]=s.groups[side].map((v,i)=>i===c.slot?[...ids]:v.filter(id=>!membership.has(id)));
        return '';
      }
      if(c.type==='gather'){
        if(s.mode!=='lords'||typeof c.target!=='string')return '无法采集';
+       const r=s.resources.find(v=>v.id===c.target);
+       if(!r||!FordRules.explore(s,side)[FordRules.cell(r)])return '请先探索资源点';
        return FordEconomy.gather(s,side,ids,c.target);
      }
      let dest=c.points,friend,enemy;
@@ -223,9 +235,11 @@ const FordGame = (() => {
    FordMap.step(s);
    if(!s.lease)FordEconomy.step(s,FordRules.spawn,emit);
    FordRules.step(s,emit);
-   for(const side of [0,1])for(let i=0;i<3;i++){
-     const ids=s.groups[side][i];
-     if(ids.length)s.groups[side][i]=ids.filter(id=>s.units.some(u=>u.id===id&&u.hp>0));
+   for(const side of [0,1]){
+     const groups=s.groups[side];
+     if(!groups.some(g=>g.length))continue;
+     const alive=new Set(s.units.filter(u=>u.side===side&&u.hp>0).map(u=>u.id));
+     for(let i=0;i<groups.length;i++)if(groups[i].length)groups[i]=groups[i].filter(id=>alive.has(id));
    }
  }
  function restore(raw){
@@ -234,21 +248,23 @@ const FordGame = (() => {
      !Array.isArray(s.units)||!s.units.every(u=>validPoint(u)&&([0,1].includes(u.side)||s.mode==='lords'&&u.side===2)&&Number.isFinite(u.hp))||
      ![s.players,s.score,s.groups,s.seq].every(a=>Array.isArray(a)&&a.length===2)||s.points?.length!==3||
      !Array.isArray(s.buildings)||!Array.isArray(s.orders)||!Array.isArray(s.commands)||!Array.isArray(s.events))throw Error('战局存档损坏或版本不兼容');
-   if(!['points','base','trade','lords'].includes(s.mode)||(s.mode==='trade'&&!FordTrade.valid(s))||
+   if(!FordRules.validFog(s)||!['points','base','trade','lords'].includes(s.mode)||(s.mode==='trade'&&!FordTrade.valid(s))||
       (s.mode==='lords'&&!FordLords.valid(s)))throw Error('模式数据损坏');
-   activate(s);return s;
+   activate(s);return s.explored?s:FordRules.reveal(s);
  }
  // LAN clients receive a view of their side. Omit opponent economy, orders and memory.
  function view(s,side){
    activate(s);
-   const own=x=>x.side===side;
-   const units=s.units.filter(u=>own(u)||FordRules.isVisible(s,side,u)).map(u=>own(u)?u:
+   const fog=FordRules.explore(s,side),lit=v=>fog[FordRules.cell(v)]===2;
+   const own=x=>x.side===side,seen=v=>own(v)||lit(v)&&FordRules.isVisible(s,side,v);
+   const units=s.units.filter(seen).map(u=>own(u)?u:
      {id:u.id,side:u.side,name:u.name,campId:u.campId,kind:u.kind,role:u.role,base:u.base,x:u.x,y:u.y,hp:u.hp,maxHp:u.maxHp,engaged:u.engaged,lastHit:u.lastHit});
-   const buildings=s.buildings.filter(b=>own(b)||b.kind==='base'||FordRules.isVisible(s,side,b)).map(b=>own(b)?b:
+   const buildings=s.buildings.filter(seen).map(b=>own(b)?b:
     {id:b.id,side:b.side,x:b.x,y:b.y,kind:b.kind,hp:b.hp,maxHp:b.maxHp,ready:b.ready,queue:[]});
    const local=a=>a.map((x,i)=>i===side?x:null);
    return copy({version:s.version,map:s.map,seed:s.seed,era:s.era,mode:s.mode,tick:s.tick,factions:s.factions,points:s.points,
-      ...(s.mode==='lords'?{resources:s.resources,camps:s.camps.map(({lastSide,...c})=>c)}:{}),
+      fog:fog.join(''),army:s.army||2,
+      ...(s.mode==='lords'?{resources:s.resources.filter(lit),camps:s.camps.filter(lit).map(({lastSide,...c})=>c)}:{}),
       ...(s.mode==='trade'?{trade:s.trade}:{}),
       score:s.score,result:s.result,units,buildings,groups:local(s.groups),players:local(s.players),maxLevel:s.maxLevel,
       seq:local(s.seq),flagReady:s.flagReady&&local(s.flagReady),events:s.events.filter(e=>e.side===side||e.side===-1),eventId:s.eventId});

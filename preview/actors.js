@@ -54,6 +54,7 @@ function squadGL(canvas,gl){
  attribute vec3 pos,nrm,tint;
  attribute vec4 joints,weights;
  attribute vec3 texcoord;
+ attribute vec2 material;
  uniform mat4 bones[28];
  uniform vec3 eye,right,up,fwd;
  uniform vec4 lens;
@@ -61,12 +62,13 @@ function squadGL(canvas,gl){
  varying vec3 C,N,D;
  varying vec3 fabric;
  varying vec3 UV;
+ varying vec2 finish;
  void main(){
   mat4 rig=weights.x*bones[int(joints.x)]+weights.y*bones[int(joints.y)]
           +weights.z*bones[int(joints.z)]+weights.w*bones[int(joints.w)];
   vec3 p=(rig*vec4(pos,1.)).xyz;
-  fabric=vec3(pos.x+pos.z*.82,pos.y+pos.z*.31,p.y);
-  N=mat3(rig)*nrm;C=tint;UV=texcoord;
+  fabric=vec3(pos.x+pos.z*.82,pos.y+pos.z*.31,p.y-floorY);
+  N=mat3(rig)*nrm;C=tint;UV=texcoord;finish=material;
   if(ground>0.){
     p.xz+=vec2(.62,-.54)*(p.y-floorY);
     p.y=floorY+.009;
@@ -75,18 +77,38 @@ function squadGL(canvas,gl){
   float w=-dot(D,fwd);
   gl_Position=vec4(-dot(D,right)*lens.x,-dot(D,up)*lens.y,lens.z*w+lens.w,w);
  }`;
- const shades=`
+ const derivatives=!!gl.getExtension('OES_standard_derivatives');
+ const shades=(derivatives?'#extension GL_OES_standard_derivatives : enable\n#define FORD_NORMAL_MAP\n':'')+`
  precision highp float;
  varying vec3 C,N,D;
  uniform float ground,flash,opacity,focus;
  uniform sampler2D grain,albedo;
- uniform float textured;
+ uniform float textured,surface;
  varying vec3 fabric;
  varying vec3 UV;
+ varying vec2 finish;
+ #ifdef FORD_NORMAL_MAP
+ uniform sampler2D detail;
+ // Build a frame from the deformed surface and the artist's UVs. D points
+ // toward the eye, so its screen derivatives have the opposite sign to P.
+ vec3 mappedNormal(vec3 n){
+  vec3 dx=-dFdx(D),dy=-dFdy(D);
+  vec2 sx=dFdx(UV.xy),sy=dFdy(UV.xy);
+  vec3 m=texture2D(detail,UV.xy).xyz*2.-1.;
+  float hand=sign(sx.x*sy.y-sx.y*sy.x);
+  vec3 t=(dx*sy.y-dy*sx.y)*hand,b=(dy*sx.x-dx*sy.x)*hand;
+  t-=n*dot(n,t);b-=n*dot(n,b);
+  if(dot(t,t)<1.e-16||dot(b,b)<1.e-16)return n;
+  return normalize(n*max(.32,m.z)+1.35*(normalize(t)*m.x+normalize(b)*m.y));
+ }
+ #endif
  void main(){
   if(ground>0.){gl_FragColor=vec4(.082,.066,.075,.34*opacity);return;}
   vec3 v=normalize(D),n=normalize(N);
   if(dot(n,v)<0.)n=-n;
+  #ifdef FORD_NORMAL_MAP
+  if(surface>1.5)n=mappedNormal(n);
+  #endif
   vec3 light=normalize(vec3(-.62,1.,.54));
   float lum=max(dot(n,light),0.);
   float edge=pow(1.-clamp(dot(n,v),0.,1.),3.);
@@ -111,7 +133,8 @@ function squadGL(canvas,gl){
   float brass=step(.53,base.r)*step(.13,base.r-base.g)*step(.192,base.g-base.b);
   float iron=step(.22,base.r)*step(.012,base.b-base.r)*(1.-step(.054,base.b-base.r));
   float metal=max(steel,max(.72*brass,.60*iron))*(1.-step(.5,textured));
-  if(textured>1.5){
+  if(surface>.5)metal=finish.x;
+  else if(textured>1.5){
     float cool=1.-smoothstep(.038,.18,abs(base.r-base.b));
     metal=(.40+.22*cool)*smoothstep(.13,.48,max(base.r,base.b));
     if(UV.x>.5&&UV.x<.75&&UV.y<.5)metal=0.;
@@ -119,18 +142,33 @@ function squadGL(canvas,gl){
   // Bind-pose coordinates keep weathering attached to each moving surface.
   vec4 weave=texture2D(grain,fabric.xy*1.78)-.5;
   vec4 streak=texture2D(grain,fabric.xy*vec2(.56,4.2))-.5;
-  n=normalize(n+vec3(weave.r,streak.g,weave.g)*(.089+.064*metal));
+  float grainScale=surface>.5?.022:.089+.064*metal;
+  n=normalize(n+vec3(weave.r,streak.g,weave.g)*grainScale);
   vec3 diffuse=base*(mix(vec3(.32,.281,.247),vec3(.60,.664,.75),n.y*.5+.5)+vec3(.75,.64,.49)*lum+.09*edge);
   vec3 r=reflect(-v,n);
   vec3 env=mix(vec3(.42,.33,.21),vec3(.088,.08,.075),smoothstep(-.78,-.09,r.y));
   vec3 sky=mix(vec3(.95,.945,.91),vec3(.26,.44,.67),smoothstep(.15,1.,r.y));
-  env=mix(env,sky,smoothstep(.038,.282,r.y-.125*sin(6.*r.x+3.*r.z)));
-  vec3 col=mix(diffuse,base*(.24+1.10*env+.11*lum)+.092*edge,.72*metal);
+  float blur=surface>.5?finish.y:0.;
+  env=mix(env,sky,smoothstep(.038-.92*blur,.282+.92*blur,r.y-.125*sin(6.*r.x+3.*r.z)));
   float h=max(dot(n,normalize(v+light)),0.);
-  col+=vec3(.95,.84,.68)*(pow(h,68.)+.21*pow(h,16.))*(.045+.48*metal);
+  vec3 col;
+  if(surface>.5){
+   // Authored metal and roughness use the same sky/ground as the landscape.
+   // Blur the reflection on worn metal, retain a small highlight on leather.
+   float rough=clamp(finish.y,.08,1.),smoothness=1.-rough;
+   env=mix(env,vec3(.47,.49,.52),rough*.78);
+   vec3 mirror=base*(.145+1.03*env+.19*lum)+.10*edge;
+   col=mix(diffuse,mirror,metal*.87);
+   float glint=pow(h,2.+220.*smoothness*smoothness);
+   vec3 spec=mix(vec3(.22*smoothness+.01),base*.66,metal);
+   col+=vec3(1.,.94,.82)*spec*(glint+.15*pow(h,12.))*smoothness;
+  }else{
+   col=mix(diffuse,base*(.24+1.10*env+.11*lum)+.092*edge,.72*metal);
+   col+=vec3(.95,.84,.68)*(pow(h,68.)+.21*pow(h,16.))*(.045+.48*metal);
+  }
   float ao=.69+.31*smoothstep(.0,.53,fabric.z);
   col=mix(col,vec3(dot(col,vec3(.26,.62,.12))),.105);
-  col*=ao*(1.+.25*weave.b+.18*streak.b+.14*weave.a);
+  col*=ao*(1.+(surface>.5?.38:1.)*(.25*weave.b+.18*streak.b+.14*weave.a));
   col=mix(col,vec3(.34,.271,.183),(.12+.18*weave.b)*(1.-smoothstep(.0,.53,fabric.z)));
   col=col/(1.+.57*max(col-.68,vec3(0.)));
   float haze=1.-exp(-max(0.,length(D)-.89*focus)*.0054);
@@ -154,9 +192,14 @@ function squadGL(canvas,gl){
  const attrs=['pos','nrm','tint'].map(key=>gl.getAttribLocation(prog,key));
  const skinAttrs=['joints','weights'].map(key=>gl.getAttribLocation(prog,key));
  const coord=gl.getAttribLocation(prog,'texcoord');
+ const material=gl.getAttribLocation(prog,'material');
  for(const at of [...attrs,...skinAttrs])gl.enableVertexAttribArray(at);
  const loc={};
- for(const k of ['eye','right','up','fwd','lens','ground','floorY','flash','opacity','focus','textured','bones[0]'])loc[k]=gl.getUniformLocation(prog,k);
+ for(const k of ['eye','right','up','fwd','lens','ground','floorY','flash','opacity','focus','textured','surface','bones[0]'])loc[k]=gl.getUniformLocation(prog,k);
+ if(derivatives){
+   gl.activeTexture(gl.TEXTURE2);gl.bindTexture(gl.TEXTURE_2D,patina);
+   gl.uniform1i(gl.getUniformLocation(prog,'detail'),2);
+ }
  gl.activeTexture(gl.TEXTURE1);gl.bindTexture(gl.TEXTURE_2D,patina);
  gl.uniform1i(gl.getUniformLocation(prog,'albedo'),1);
  const atlases=new Map();
@@ -202,24 +245,28 @@ function squadGL(canvas,gl){
   const ranges=skinRanges(data.skin);
   gl.bindBuffer(gl.ARRAY_BUFFER,buffer);gl.bufferData(gl.ARRAY_BUFFER,data,gl.STATIC_DRAW);
   gl.bindBuffer(gl.ARRAY_BUFFER,skin);gl.bufferData(gl.ARRAY_BUFFER,data.skin,gl.STATIC_DRAW);
-  let uv=null,atlas=null;
+  let uv=null,atlas=null,normal=null;
+  const stride=data.pbr?5:3;
   if(data.uv){
-    const coords=new Float32Array(data.dye.length*3);
+    const coords=new Float32Array(data.dye.length*stride);
     for(let i=0;i<data.dye.length;i++){
-      coords[3*i]=data.uv[i*2];coords[3*i+1]=data.uv[i*2+1];coords[3*i+2]=data.dye[i];
+      const at=i*stride;
+      coords[at]=data.uv[i*2];coords[at+1]=data.uv[i*2+1];coords[at+2]=data.dye[i];
+      if(data.pbr){coords[at+3]=data.pbr[2*i];coords[at+4]=data.pbr[2*i+1]}
     }
     uv=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,uv);
     const painted=u.asset==='guard'&&typeof FordGuardAtlas!=='undefined';
     gl.bufferData(gl.ARRAY_BUFFER,coords,gl.STATIC_DRAW);
     atlas=decode(painted?FordGuardAtlas[u.eastern?'imperial':'griffin']:data.atlas);
+    if(derivatives&&data.pbr&&data.normalAtlas)normal=decode(data.normalAtlas);
   }
-  return cache[index]={buffer,skin,ranges,uv,atlas}
+  return cache[index]={buffer,skin,ranges,uv,atlas,normal,stride:stride*4}
  }
  function render(c,list,drawDepth){
   gl.viewport(0,0,canvas.width,canvas.height);
   gl.clearColor(0,0,0,0);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
   if(drawDepth){
-    for(const at of [...attrs,...skinAttrs,coord])gl.disableVertexAttribArray(at);
+    for(const at of [...attrs,...skinAttrs,coord,material])gl.disableVertexAttribArray(at);
     drawDepth();gl.useProgram(prog);
     gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,patina);
     gl.activeTexture(gl.TEXTURE1);gl.bindTexture(gl.TEXTURE_2D,patina);
@@ -241,12 +288,22 @@ function squadGL(canvas,gl){
      gl.bindBuffer(gl.ARRAY_BUFFER,m.skin);
      skinAttrs.forEach((at,i)=>gl.vertexAttribPointer(at,4,gl.FLOAT,false,32,16*i));
      const texture=!shadow&&m.atlas?.texture;
+     const pbr=texture&&m.stride===20,normal=pbr&&m.normal?.texture;
+     gl.uniform1f(loc.surface,normal?2:pbr?1:0);
+     if(normal){
+       gl.activeTexture(gl.TEXTURE2);gl.bindTexture(gl.TEXTURE_2D,normal);
+       gl.activeTexture(gl.TEXTURE1);
+     }
      gl.uniform1f(loc.textured,texture?(u.asset==='guard'?2:1):0);
      if(texture){
        gl.enableVertexAttribArray(coord);gl.bindBuffer(gl.ARRAY_BUFFER,m.uv);
-       gl.vertexAttribPointer(coord,3,gl.FLOAT,false,12,0);
+       gl.vertexAttribPointer(coord,3,gl.FLOAT,false,m.stride,0);
        gl.bindTexture(gl.TEXTURE_2D,texture);
      }else gl.disableVertexAttribArray(coord);
+     if(pbr){
+       gl.enableVertexAttribArray(material);
+       gl.vertexAttribPointer(material,2,gl.FLOAT,false,m.stride,12);
+     }else gl.disableVertexAttribArray(material);
      bound=m
     }
     gl.uniform1f(loc.floorY,u.floor||0);

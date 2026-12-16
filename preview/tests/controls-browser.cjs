@@ -52,7 +52,16 @@ const {chromium}=require('playwright'),fs=require('node:fs'),path=require('node:
    await click(...await point('building','camp'));await btn('train:guard');
    await p.waitForFunction(()=>window.inspect().orders.at(-1)?.kind==='guard');
    await exit();console.log('✓ main base / workers / research / train');
-   await mode('trade');await click(...await point('unit','guard'));
+   await mode('trade');
+   assert.ok(!(await state()).hits.some(h=>h[0]==='convoy'));
+   await click(...await point('unit','scout'));
+   // The first caravan starts in the unseen middle town. Scout it before
+   // dispatching the guard. Use the actual map input and simulation clock.
+   const mini=await p.locator('.fv-mini').boundingBox();
+   await p.mouse.click(mini.x+mini.width*.5,mini.y+mini.height*.5,{button:'right'});
+   await expectOrder('move');await btn('time');await btn('time');
+   await p.waitForFunction(()=>window.inspect().hits.some(h=>h[0]==='convoy'));
+   await click(...await point('unit','guard'));
    await target(...await point('convoy'));await expectOrder('convoy');
    await click(...await point('building','base'));await btn('charter:guild');await expectOrder('charter');
    await exit();await mode('points');
@@ -83,7 +92,7 @@ const {chromium}=require('playwright'),fs=require('node:fs'),path=require('node:
      await a('start');await wait(900);
      await p.waitForFunction(()=>document.querySelector('.atlas.relief')&&document.querySelector('.campaign-land').width>320);
      assert.equal(await p.evaluate(()=>document.querySelector('.campaign-land').getContext('webgl').getError()),0);
-     await p.screenshot({path:path.join(__dirname,'../../output/verification/0.5.0-realm.jpg'),quality:92});
+     await p.screenshot({path:path.join(__dirname,'../../output/verification/0.5.2-realm.jpg'),quality:92});
      await p.locator('[data-region="31"]').click();await a('take');
      await p.waitForFunction(()=>window.inspect().front);await btn('menu');await btn('finish:hold');
      await p.locator('[data-region="31"]').click();await a('reenter');

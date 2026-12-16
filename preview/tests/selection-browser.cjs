@@ -12,6 +12,11 @@ const driver=`
      if(frame==='wide'){focus({x:68,y:25},66,0);return lastUi}
      const close=frame==='close';
      const horse=own().find(u=>u.role==='cavalry');
+     if(frame==='portrait'){
+       focus(horse,3.55,side?-59:53);
+       cam.pitch=12;cam.y=FordMap.height(horse.x,horse.y,s.tick)+1.67;
+       return lastUi;
+     }
      focus(close?horse:{x:68.5,y:24.2},close?5.7:15,close?-46:-32);
      cam.pitch=close?18:28;cam.y+=close?1:.65;
      return lastUi;
@@ -30,7 +35,7 @@ const driver=`
        orders:commands(s.orders),commands:commands(s.commands),
        rejected:s.events.filter(e=>e.side===side&&e.code==='reject'),
        units:hits.filter(h=>h.kind==='unit'&&h.obj.side===side&&h.body)
-         .map(({obj,body,foot})=>({id:obj.id,role:obj.role,body,foot,x:obj.x,y:obj.y}))};
+         .map(({obj,body,foot})=>({id:obj.id,role:obj.role,body,foot,x:obj.x,y:obj.y,upkeep:FordEconomy.ration(s,obj)}))};
    }
  };
 `;
@@ -50,7 +55,8 @@ async function check(browser,touch){
  const snap=async name=>{
    if(touch)return;
    await nextFrame((await state()).lastUi);
-   await p.screenshot({path:path.join(out,'0.5.1-'+name+'.jpg'),quality:95});
+   await p.waitForTimeout(850);
+   await p.screenshot({path:path.join(out,'0.5.2-'+name+'.jpg'),quality:95});
  };
  const c=touch?await p.context().newCDPSession(p):null;
  const send=(type,...points)=>c.send('Input.dispatchTouchEvent',{type,touchPoints:points.map(([x,y],id)=>({x,y,id}))});
@@ -71,8 +77,9 @@ async function check(browser,touch){
    const cmd=(await state()).orders.at(-1);
    assert.equal(cmd?.type,'move');assert.deepEqual(sorted(cmd.ids),expected);
  };
- const deploy=async army=>{
+ const deploy=async (army,side='1')=>{
    await btn('settings');await p.selectOption('[name=mode]','points');
+   await p.selectOption('[name=side]',side);
    await p.selectOption('[name=army]',army);await btn('apply');
    await btn('start');await btn('pause');
    await p.waitForFunction(()=>window.selectionCheck.read().units.length>1);
@@ -83,7 +90,10 @@ async function check(browser,touch){
  const horse=near.units.find(u=>u.role==='cavalry'&&Math.abs(u.body.x-viewport.width/2)<30);
  assert.ok(horse,'no mounted character in close view');
  await tap(atBody(horse));assert.deepEqual((await state()).ids,[horse.id]);
+ assert.equal(horse.upkeep,6);
+ await p.waitForFunction(()=>document.querySelector('#ford .fv-hint').textContent.includes('军需 6/分'));
  await snap('single');
+ if(!touch){await look('portrait');await snap('lamellar')}
 
  await look('formation');
  const start=await state(),pack=start.units.filter(u=>u.x<=70&&u.y>=21&&u.y<=25);
@@ -108,6 +118,9 @@ async function check(browser,touch){
  }
  await begin(a,b);await snap('box');await release();
  assert.deepEqual(sorted((await state()).ids),group);
+ const bill=start.units.filter(u=>group.includes(u.id)).reduce((sum,u)=>sum+u.upkeep,0);
+ await p.waitForFunction(rate=>document.querySelector('#ford .fv-hint').textContent.includes('军需 '+rate+'/分'),bill);
+ await snap('group');
  await tap(atBody(pack.find(u=>u.id!==horse.id)));
  assert.equal((await state()).ids.length,1);
  await begin(b,a);await release();
@@ -136,6 +149,11 @@ async function check(browser,touch){
  assert.deepEqual(large.rejected,[]);assert.deepEqual(sorted(large.commands[0].ids),all);
  assert.deepEqual(errors,[]);
  console.log(touch?'touch':'mouse','36 selected and ordered together');
+ if(!touch){
+   await btn('menu');await btn('exit');await deploy('12','0');await look('portrait');
+   await snap('plate');
+ }
+ assert.deepEqual(errors,[]);
  await p.close();
 }
 

@@ -111,7 +111,7 @@ test('两时代实战推进到清营、科研、三级与基地胜利，存档�
     assert.equal(p.level,3);
     assert.equal(s.result?.winner,side);
     assert.equal(s.buildings.find(b=>b.side!==side&&b.kind==='base').hp,0);
-    assert.ok(Economy.pop(s,side)<=Economy.cap(s,side));
+    assert.ok(Economy.upkeep(s,side)>0&&p.food>=0&&p.metal>=0);
     assert.ok(s.ai[side].trace.length<=12);
   }
 });

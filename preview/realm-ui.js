@@ -39,6 +39,8 @@ function mountRealm(root,back,launch){
 #realm .atlas{position:relative}
 #realm .relief [data-region]>use,#realm .relief [data-region]>path,#realm .relief [data-region]>circle[r="11"]{display:none}
 #realm .relief [data-region]>rect{fill-opacity:.22}
+#realm .atlas [data-sight=unknown]>rect{fill-opacity:1}
+#realm .atlas [data-sight=memory]>.mist{fill-opacity:.57}
 #realm .relief [data-region]>g{stroke-width:4}
 #realm .atlas [data-region]{cursor:pointer}
 #realm .controls{position:absolute;bottom:8px;left:8px;display:flex;gap:5px}
@@ -112,12 +114,13 @@ function mountRealm(root,back,launch){
   const player=()=>s.factions[s.player];
   const colors=['#d7a454','#cf7764','#83bbd5','#74bb8a','#cd9bcd','#d6cfab'];
   const color=id=>id<0?'#729980':colors[id]||'hsl('+((137*id)%360)+' 41% 67%)';
-  const name=id=>s.cells[id].name;
+  const coords=id=>(Math.floor(id/s.w)+1)+' 行 '+(id%s.w+1)+' 列';
+  const name=id=>map.cells[id]?.name||coords(id);
   let store;
   try{store=window.localStorage;}catch{}
   const recent=()=>R.latest(store);
   let s=R.create(),running=false,sel=player().city,origin=-1,zoom=1,noticeTimer,wall=Date.now(),auto=wall;
-  let hours=6,partner=-1,saveWarning=false,screenOff=false;
+  let map,hours=6,partner=-1,saveWarning=false,screenOff=false;
   const callout=$('callout'),guide=$('guide');
   let takingOver=false,partySize=0,preview=null;
   const toast=text=>{clearTimeout(noticeTimer);$('toast').textContent=text;noticeTimer=setTimeout(()=>{$('toast').textContent='';},2800);};
@@ -138,10 +141,11 @@ function mountRealm(root,back,launch){
     if(now<wall){s.paused=true;toast('系统时钟变更，战局已暂停');render();return;}
     const elapsed=Math.floor((now-wall)/1000);
     if(!elapsed)return;
-    const before=s.logs[0],prior=s.jobs.length,previous=s.time;
+    const before=s.logs[0],prior=s.jobs.length,previous=s.time,revision=s.recon.revision;
     catchupStart=s.time;
     R.advance(s,elapsed,stage);wall+=elapsed*1000;
-    if(before!==s.logs[0]||s.jobs.length!==prior||Math.floor(previous/90)!==Math.floor(s.time/90)||elapsed>30)render();
+    if(revision!==s.recon.revision||before!==s.logs[0]||s.jobs.length!==prior||
+      Math.floor(previous/90)!==Math.floor(s.time/90)||Math.floor(previous/300)!==Math.floor(s.time/300)||elapsed>30)render();
     else header();
     if(now-auto>=30000){auto=now;save();}
   }
@@ -157,25 +161,39 @@ function mountRealm(root,back,launch){
     '<path d="M-55 43 Q-1 38 24 9 T57 -34 L57 43 Z" fill="#6eacba"/><path d="M9 34h15m-19 4h12m18 -28h15" stroke="#bde6df"/>'
   ];
   function draw(){
+    map=R.view(s);
     const width=s.w*X,height=s.h*Y;
     const route=origin>=0&&origin!==sel?R.road(s,s.player,origin,sel):null;
     const queue=new Set(s.jobs.filter(j=>j.a===s.player).map(j=>j.to));
-    const base=`<defs>${symbols.map((x,i)=>`<g id="rr-biome-${i}">${x}</g>`).join('')}</defs>`;
-    const roads=s.cells.map(c=>`<path d="M${cx(c.id)} ${cy(c.id)}h${c.id%s.w===s.w-1?0:X} M${cx(c.id)} ${cy(c.id)}v${c.id+s.w>=s.cells.length?0:Y}"/>`).join('');
-    const tiles=s.cells.map(c=>{
-      const i=c.id,own=c.owner===s.player,mark=own?'#ffe39a':color(c.owner),unitVisible=own||R.nearby(s,i).some(n=>s.cells[n].owner===s.player);
+    const base=`<defs>${symbols.map((x,i)=>`<g id="rr-biome-${i}">${x}</g>`).join('')}
+      <linearGradient id="rr-haze" x2=".5" y2="1"><stop stop-color="#28443e"/><stop offset="1" stop-color="#162e31"/></linearGradient>
+      <pattern id="rr-cloud" width="232" height="90" patternUnits="userSpaceOnUse">
+        <rect width="232" height="90" fill="url(#rr-haze)"/>
+        <path d="M-4 50 Q42 27 76 44 T151 45 T237 32 M-4 57 Q42 34 76 51 T151 52 T237 39 M-4 25 Q38 2 97 22 T237 16" fill="none" stroke="#8fa79c" opacity=".13"/>
+      </pattern></defs>`;
+    const roads=map.cells.filter(c=>c.sight!=='unknown').map(c=>`<path d="M${cx(c.id)} ${cy(c.id)}h${c.id%s.w===s.w-1||map.cells[c.id+1].sight==='unknown'?0:X} M${cx(c.id)} ${cy(c.id)}v${c.id+s.w>=map.cells.length||map.cells[c.id+s.w].sight==='unknown'?0:Y}"/>`).join('');
+    const tiles=map.cells.map(c=>{
+      const i=c.id,live=c.sight==='live',own=live&&c.owner===s.player,mark=own?'#ffe39a':live?color(c.owner):'#bacbc2';
       const front=s.front?.to===i;
       const border=sel===i?'#fff2ca':front?'#ef8860':i===origin?'#e88d66':i===s.topic?'#e3b764':'#acaf8799';
       const label=zoom*X>=38;
-      return `<g transform="translate(${cx(i)} ${cy(i)})" data-region="${i}">
+      if(c.sight==='unknown'){
+        const badge=i===s.topic?'议题':queue.has(i)?'在途':sel===i?'未探索':'';
+        return `<g transform="translate(${cx(i)} ${cy(i)})" data-region="${i}" data-sight="unknown">
+          <rect x="-58" y="-45" width="116" height="90" fill="url(#rr-cloud)"/>
+          <rect x="-56" y="-43" width="112" height="86" rx="7" fill="none" stroke="${badge?border:'#87afa33d'}" stroke-width="${badge?3:1}"/>
+          ${badge?`<text y="5" text-anchor="middle" font-size="15" fill="${border}">${badge}</text>`:''}</g>`;
+      }
+      return `<g transform="translate(${cx(i)} ${cy(i)})" data-region="${i}" data-sight="${c.sight}">
         <rect x="-56" y="-43" rx="8" width="112" height="86" fill="${mark}" fill-opacity="${own?.46:c.owner<0?.14:.33}" stroke="${border}" stroke-width="${i===sel?4:i===s.topic||i===origin?3:1}"/>
         <use href="#rr-biome-${c.b}" opacity=".48"/>
+        ${live?'':'<rect class="mist" x="-56" y="-43" width="112" height="86" rx="8" fill="#0e222a"/>'}
         ${label?`<circle r="11" cy="-8" fill="#112b23" stroke="${mark}" stroke-width="2"/>
         <path fill="${mark}" d="${c.cap?'M-7 -12h3v2h3v-2h3v2h3v-2h2v10h-14Z':'M-7 -8l7 -6 7 6h-2v6h-10v-6Z'}"/>
         <g text-anchor="middle" fill="#fff7dc" paint-order="stroke" stroke="#142b22" stroke-width="3" font-family="sans-serif">
          <text y="17" font-weight="bold" font-size="16">${c.name}</text>
-         <text y="35" font-size="13" fill="${mark}">${c.owner<0?'无主':s.factions[c.owner].name.slice(0,4)}${unitVisible?' · '+c.n:''}</text>
-         <text x="35" y="-19" font-size="13">${front?'前线':i===s.topic?'议题':queue.has(i)?'在途':c.road?'驿':''}</text>
+         <text y="35" font-size="13" fill="${mark}">${live?(c.ownerName.slice(0,4)||'无主')+' · '+c.n:'旧情报'}</text>
+         <text x="35" y="-19" font-size="13">${front?'前线':i===s.topic?'议题':queue.has(i)?'在途':live&&c.road?'驿':''}</text>
         </g>`:`<circle r="${c.cap?18:10}" fill="${mark}"/>`}
         ${front?'<path d="M-45 -37h24l-5 8 5 9h-24Z" fill="#e88356" stroke="#ffe3a5" stroke-width="2"/>':''}
         <rect x="-57" y="-44" width="114" height="88" fill="transparent"/>
@@ -185,7 +203,7 @@ function mountRealm(root,back,launch){
     atlas.innerHTML=`<svg xmlns="http://www.w3.org/2000/svg" width="${width*zoom}" height="${height*zoom}" viewBox="0 0 ${width} ${height}">
       ${base}<g fill="none" stroke="#ceba82" stroke-width="2" stroke-dasharray="5 4" opacity=".52">${roads}</g>
       ${tiles}<polyline pointer-events="none" points="${line}" stroke="#ffe098" stroke-width="4" stroke-dasharray="8 5" fill="none"/></svg>`;
-    land?.update(s,zoom,X,Y);
+    land?.update(map,zoom,X,Y);
   }
   function center(){
     atlas.scrollLeft=cx(sel)*zoom-atlas.clientWidth/2;
@@ -205,7 +223,7 @@ function mountRealm(root,back,launch){
     $('status').innerHTML=`<strong>${me.name} · ${s.paused?'已暂停':clock(s.time)}</strong><span>物资 ${me.grain}</span><span>金属 ${me.metal}</span><span class="hide">声望 ${me.score}</span><small class="wide">第 ${s.history.length+1} 届　${s.agenda}</small>`;
     const pending=s.pending?.length||0;
     root.querySelector('[data-a="pause"]').textContent=s.paused?'继续'+(pending?' '+pending:''):'暂停';
-    $('summary').textContent=s.logs[0]?.text||'';
+    $('summary').textContent=s.logs[0]?.text||'查看纪事';
     const suggestion=R.nearby(s,player().city).find(i=>!s.cells[i].cap&&s.cells[i].owner!==s.player);
     $('tip').textContent=origin===sel?'点目标派遣 · 长按目标接管':
       s.front?'前线 · '+name(s.front.to)+'　点旗继续':
@@ -231,13 +249,11 @@ function mountRealm(root,back,launch){
     if(!slider||!source)return;
     slider.value=partySize;
     $('available').textContent=partySize+' 队 · 留 '+(source.n-partySize);
-    const enter=callout.querySelector?.('[data-a="take"]');
-    if(enter)enter.disabled=partySize>12;
   }
   function choices(){
     callout.hidden=true;callout.innerHTML='';preview=null;
     if(typeof launch!=='function')return;
-    const target=s.cells[sel],from=s.cells[origin],f=s.front;
+    const target=map.cells[sel],from=map.cells[origin],f=s.front;
     if(origin===sel&&from?.owner===s.player&&from.n>1){
       partyCount();return;
     }else if(f?.to===sel){
@@ -248,65 +264,80 @@ function mountRealm(root,back,launch){
       if(origin===sel||!from||from.owner!==s.player||from.n<2)return;
       const plan=R.road(s,s.player,origin,sel);
       const adjacent=R.nearby(s,origin).includes(sel);
-      const hostile=target.owner!==s.player;
+      const blind=target.sight!=='live',hostile=!blind&&target.owner!==s.player;
       const blocked=hostile&&(target.cap||R.has(s,s.player,target.owner,'peace'));
       const message=hostile?R.frontError(s,origin,sel,1):'';
       const tactical=adjacent&&hostile&&!message;
       if(tactical)preview={from:origin,to:sel,owner:target.owner,defense:target.n,source:from.n};
       const max=from.n-1;
       partySize=Math.min(partySize||Math.min(5,max),max);
-      const detail=blocked?message:tactical?'守方 '+Math.min(target.n,12)+' 队 · 接管最多投入 12 队':
+      const detail=blind?'沿途探查，到达后按驻军结算。遇保护地区则返回首府。':
+        blocked?message:tactical?'守方 '+target.n+' 队 · 可投入 '+max+' 队':
         message||'增援已控制地区';
-      callout.innerHTML=`<div class="split"><b>${from.name} → ${target.name}</b>${button('cancel','取消')}</div>
+      callout.innerHTML=`<div class="split"><b>${from.name} → ${name(sel)}</b>${button('cancel','取消')}</div>
         <small>${detail}</small>
         ${blocked?'':`<div class="count">${button('minus','−','num')}<b class="available"></b>${button('plus','＋','num')}</div>
         ${max>8?`<div class="split"><input id="rr-march" aria-label="调动队数" type="range" value="${partySize}" min="1" max="${max}"></div>`:`<input id="rr-march" type="hidden" value="${partySize}">`}
-        <div class="dots">${button('go','派遣 · '+duration(plan.seconds))}${tactical?button('take','3D 接管','gold'):''}</div>`}`;
+        <div class="dots">${button('go',(blind?'探路派遣':'派遣')+' · '+(plan.estimate?'约 ':'')+duration(plan.seconds))}${tactical?button('take','3D 接管','gold'):''}</div>`}`;
       if(!blocked)partyCount();
     }
     callout.hidden=false;positionCallout();
   }
   function region(){
-    const c=s.cells[sel],me=player(),owner=s.factions[c.owner],own=c.owner===s.player;
-    const near=own||R.nearby(s,sel).some(i=>s.cells[i].owner===s.player);
-    const work=s.jobs.filter(j=>j.to===sel&&j.a===s.player);
-    let body=`<div class="split"><span class="eyebrow">${R.biomes[c.b]}</span><small>${Math.floor(sel/s.w)+1} 行　${sel%s.w+1} 列</small></div>
-      <div class="split"><h2>${c.name}</h2><span class="pill">${identity(owner)}</span></div>
-      <div>${c.cap?'首府':'地区'} · ${R.goods[c.b]} ${c.richness} 级 · ${near?c.n+' 队':'远方情报未明'}</div>
-      <small>采集 ${c.level}/2　${c.road?s.era==='industry'?'铁路':'驿道':'公共路'}　每 5 分钟生产 ${c.cap?18:2+2*c.level+c.richness} / ${c.cap?8:1+c.level+c.richness}</small>
-      ${work.map(j=>`<div class="tint">${tasks[j.type]} · ${due(j)}</div>`).join('')}`;
-    if(typeof launch==='function'){
+    const c=map.cells[sel],me=player(),live=c.sight==='live',owner=live?s.factions[c.owner]:null,own=live&&c.owner===s.player;
+    const work=s.jobs.filter(j=>j.to===sel&&j.a===s.player),supply=R.supply(s);
+    const discovered=map.cells.filter(x=>x.sight!=='unknown').length;
+    let body=`<div class="split"><span class="eyebrow">${R.biomes[c.b]||'未探索'}</span><small>${coords(sel)}</small></div>`;
+    if(c.sight==='unknown'){
+      body+=`<h2>雾中地区</h2><p>地形、归属和驻军尚未探明。派遣队伍沿途侦察，途经各区和四邻会显现。</p>`;
+    }else{
+      body+=`<div class="split"><h2>${c.name}</h2><span class="pill">${live?identity(owner):'旧情报'}</span></div>
+        ${live?'':`<div class="tint">最后侦察 ${clock(c.seenAt)} · 当时${c.ownerName?'由'+c.ownerName+'管理':'无主'}</div>`}
+        <div>${c.cap?'首府':'地区'} · ${R.goods[c.b]} ${c.richness} 级 · ${live?'':'当时 ' }${c.n} 队</div>
+        <small>采集 ${c.level}/2　${c.road?s.era==='industry'?'铁路':'驿道':'公共路'}${live?'　每 5 分钟生产 '+(c.cap?18:2+2*c.level+c.richness)+' / '+(c.cap?8:1+c.level+c.richness):'　已离开视野'}</small>`;
+    }
+    body+=work.map(j=>`<div class="tint">${j.route?.length>1?'到下一站':tasks[j.type]} · ${due(j)}</div>`).join('');
+    if(!live&&origin<0){
+      body+=`<div class="stack">${button('fromhome','从首府探路','gold',map.cells[me.city].n<=1)}</div>
+        <small>抵达后按双方队数结算。遇受保护的地区，队伍返回首府。</small>`;
+    }
+    if(typeof launch==='function'&&live){
       if(own){
         if(origin===sel&&c.n>1){
           partySize=Math.max(1,Math.min(partySize||5,c.n-1));
-          body+=`<div class="split">${button('minus','−','num')}<b class="available"></b>${button('plus','＋','num')}${button('cancel','取消')}</div><input id="rr-march" type="hidden" value="${partySize}">`;
+          body+=`<div class="split">${button('minus','−','num')}<b class="available"></b>${button('plus','＋','num')}${button('cancel','取消')}</div>
+            <input id="rr-march" aria-label="调动队数" type="${c.n>9?'range':'hidden'}" min="1" max="${c.n-1}" value="${partySize}">`;
         }
         body+=`<div class="muted">点选再点目标派遣。拖动或长按目标接管。</div>`;
       }else{
         body+=`<div class="stack">${owner?button('partner:'+owner.id,'与'+owner.name+'交涉'):''}</div>
           <small>${c.cap?'首府受旧约保护。':s.front?.to===sel?'交战区暂停生产与声望计时，其余地区照常发展。':'接管由你指挥。普通派遣按抵达时双方队数差结算。'}</small>`;
       }
-    }else if(origin>=0){
+    }else if(typeof launch!=='function'&&origin>=0){
       const plan=R.road(s,s.player,origin,sel);
       const source=s.cells[origin],max=source.n-1;
       if(plan&&source.owner===s.player&&max>0){
-        body+=`<div class="tint"><b>${source.name} → ${c.name}</b><p>经过 ${plan.route.length} 区 · 约 ${duration(plan.seconds)}</p>
-          ${label('调动队数',select('march',Array.from({length:Math.min(max,30)},(_,i)=>[i+1,(i+1)+' 队']),Math.min(5,max)))}</div>
+        body+=`<div class="tint"><b>${source.name} → ${name(sel)}</b><p>经过 ${plan.route.length} 区 · 约 ${duration(plan.seconds)}</p>
+          ${label('调动队数',`<input id="rr-march" type="number" min="1" max="${max}" value="${Math.min(5,max)}">`)}</div>
           <div class="row">${button('go','确认调动','gold')}${button('cancel','取消')}</div>`;
       }else body+=`<p>点选另一地区，查看路线和抵达时间。</p>${button('cancel','取消调动')}`;
     }
     if(own){
       if(typeof launch!=='function'&&origin<0)body+=`<div class="stack">${button('march','调动队伍','gold',c.n<=1)}</div>`;
-      body+=`<div class="row">${button('raise','征募两队<br><small>30 / 5</small>')}${button('mine','提升采集<br><small>80 / 30</small>','',c.level>=2)}
+      body+=`<div class="row">${button('raise','征募两队<br><small>30 / 5</small>','',supply.arrears>0)}${button('mine','提升采集<br><small>80 / 30</small>','',c.level>=2)}
         ${button('road',(s.era==='industry'?'铺设铁路':'修筑驿道')+'<br><small>60 / 20</small>','',!!c.road)}
         ${button('project','议会共建<br><small>60 / 15</small>','',me.project)}</div>
         <div class="stack">${button('authorize',s.delegation?'管理委托':'委托六小时')}</div>`;
-    }else if(typeof launch!=='function'&&origin<0){
+    }else if(live&&typeof launch!=='function'&&origin<0){
       body+=`<div class="stack">${button('fromhome','从首府调动','gold',c.cap)}
       ${owner?button('partner:'+owner.id,'与'+owner.name+'交涉'):''}</div>
       <small>${c.cap?'旧约保护首府，驻地不会易主。':'抵达时剩余队数较多的一方取得管理权。驻地至少留一队。'}</small>`;
     }
-    body+=`<div class="line muted">${s.era==='industry'?'工业时代':'王国时代'} · ${s.cells.length} 区 · 种子 ${s.seed}</div>`;
+    body+=`<div class="line"><div class="split"><b>下次军粮</b><span>${supply.due} 物资</span></div>
+      <small>每 5 分钟结算 · 我方驻军 ${supply.stationed}　行军 ${supply.travel}　前线 ${supply.front}</small>
+      ${supply.front?`<small>前线按兵种折算 ${supply.frontWeight} 队 · 全军合计按 ${supply.weight} 队计粮</small>`:''}
+      ${supply.arrears?`<div class="tint">含欠粮 ${supply.arrears}，结清后恢复征募</div>`:''}</div>
+      <div class="line muted">${s.era==='industry'?'工业时代':'王国时代'} · 已探索 ${discovered} / ${s.cells.length} 区 · 种子 ${s.seed}</div>`;
     if(s.paused&&s.pending?.length)body='<div class="split"><b>待执行 '+s.pending.length+' 项</b>'+button('undo','撤回末项')+'</div>'+body;
     side.innerHTML=body;
   }
@@ -341,17 +372,27 @@ function mountRealm(root,back,launch){
   }
   function help(){
     show('help','治理手册',`
+      <p><b>战争迷雾</b>　己方领区、行军队和接管前线能看见所在区及四邻。暗色为上次侦察记录，云纹为未探索。点雾中地区可从首府派队，也可从己方城镇拖过去。沿途逐站更新情报，离开视野后不再更新。雾中行程仅为估算，抵达时遇受保护地区会返回首府。</p>
       <p><b>地图</b>　拖动浏览，双指缩放，金框标记议题，本方地区为浅金色。点击首府可返回根据地。地图上空心城标为地区，城垛标出受保护的首府。</p>
       <p><b>开局</b>　点己方城镇选队，原位加减调动数量，再点目标直接派遣。留守至少一队。抵达时按队数差结算，差额归胜方，同数由守方留守一队。</p>
-      ${launch?'<p><b>接管前线</b>　从己方城镇拖到相邻地区，或选队后长按目标，可选普通派遣或 3D 接管。未选队时点邻接的非己方地区也能接管。每方最多投入 12 队，首府和停战对象受保护。回到全境时前线封存，点地图旗标继续。接管地区暂停在建任务、生产和议会管理计时，其他地区照常运行。</p>':''}
+      ${launch?'<p><b>接管前线</b>　从己方城镇拖到相邻地区，或选队后长按目标，可选普通派遣或 3D 接管。未选队时点邻接的非己方地区也能接管。出发地至少留守一队，守军全部参战。首府和停战对象受保护。回到全境时前线封存，点地图旗标继续。接管地区暂停在建任务、生产和议会管理计时，其他地区照常运行。</p>':''}
       <p><b>建设</b>　先物资、后金属。每五分钟入库。征募 45 秒、道路 60 秒、采集 90 秒、共建 120 秒。地区易主会中止原主在建工程。工业铁路比王国驿道更快。</p>
+      <p><b>军粮</b>　每五分钟结算一次，每 25 队消耗 1 物资，零头累计到下次。驻军和行军按实际队数计算。接管前线后，只按存活部队的兵种计粮，每分钟军需 4 物资折算为 1 队。前线不重复扣粮。欠粮时保留部队，暂缓征募。</p>
       <p><b>外交</b>　购买通行可走捷径，停战禁止争夺彼此地区。同时拥有两项条约即联合，期限结束自动回到公共路。贸易签约即锁定库存，交割计入完成时段。</p>
       <p><b>议会</b>　每六小时按本时段议题管理时间最长、共同工程、完成贸易各记一点。每日刷新，168 小时公布排名，声望归零，原有疆域和行动继续。</p>
       <p><b>离开</b>　切后台按现实时间继续，可能失地。实际暂停和保存退出停止计时。自动存每 30 秒轮换，主动载入手动档保持暂停。</p>
       <p><b>操作</b>　右侧地区栏可以上下滚动。菜单打开时计时继续，按顶部暂停可停表。暂停时最多排 12 项，地区栏可撤回末项。继续时按顺序检查预算，未执行的指令写入纪事。</p>`);
   }
+  // Principal signatories are public. Local guilds carry the name of their
+  // city, so listing every one would disclose unseen towns and new borders.
+  function contacts(){
+    const known=new Set(map.cells.map(c=>c.owner));
+    for(const t of s.treaties)if(t.a===s.player||t.b===s.player){known.add(t.a);known.add(t.b);}
+    return s.factions.filter(f=>f.active&&(f.id<R.homes.length||known.has(f.id)));
+  }
   function diplomacy(){
-    const others=s.factions.filter(f=>f.active&&f.id!==s.player);
+    const others=contacts().filter(f=>f.id!==s.player);
+    if(!others.length)return show('diplomacy','契约与联盟','尚无可联系的势力。');
     if(!others.some(f=>f.id===partner))partner=others[0].id;
     const p=s.player,b=partner;
     const check=t=>R.has(s,p,b,t);
@@ -384,9 +425,9 @@ function mountRealm(root,back,launch){
       <p>管理 ${name(s.topic)} 已累计 ${clock(s.held[s.player]||0)}。时段内累计管理时间最长可得一点，平手同获。共建与履约可各得一点。</p>
       <div class="split">${button('topic','定位 '+name(s.topic))}<span>共建 ${me.project?'已达成':'未完成'}　贸易 ${me.trade?'已交付':'未完成'}</span></div>
       </div>
-      <h3>本届排名</h3>
-      <div class="muted">依次比较声望、相连地区、完成的合约。仍同分可共同执政。自治机构不参与排名。</div>
-      ${R.rank(s).map((r,i)=>`<div class="line split"><span>${i+1}　${identity(s.factions[r.id])}</span><span><b>${r.score}</b> 声望　${r.connected} 区　${r.done} 约</span></div>`).join('')}
+      <h3>已知势力声望</h3>
+      <div class="muted">仅公示声望。正式结算依次比较声望、相连地区、完成的合约。仍同分可共同执政。自治机构不参与排名。</div>
+      ${contacts().filter(f=>!f.joint).sort((a,b)=>b.score-a.score||a.id-b.id).map(f=>`<div class="line split"><span>${identity(f)}</span><span><b>${f.score}</b> 声望${f===me?'　'+R.connected(s,me)+' 区　'+me.done+' 约':''}</span></div>`).join('')}
       <h3>历届记录</h3>${s.history.map(h=>`<div class="line">第 ${h.t/604800} 届　${h.names} · ${h.score} 点　我方 ${h.player} 点</div>`).join('')||'首届尚未结算'}`);
   }
   function log(){
@@ -542,7 +583,7 @@ function mountRealm(root,back,launch){
       case 'fit':magnify(Math.min(atlas.clientWidth/(s.w*X),(atlas.clientHeight-56)/(s.h*Y)));return;
       case 'city':focus(player().city);return;
       case 'topic':close();focus(s.topic);return;
-      case 'latest':if(s.logs[0].at>=0)focus(s.logs[0].at);else log();return;
+      case 'latest':if(s.logs[0]?.at>=0)focus(s.logs[0].at);else log();return;
       case 'loc':close();focus(+arg);return;
       case 'ranking':ranking();return;
       case 'log':log();return;
@@ -552,7 +593,7 @@ function mountRealm(root,back,launch){
       case 'assign':done(R.submit(s,'delegate',[sel,arg]),s.paused?'委托已排队':arg?'已设置六小时委托':'已取消委托');close();return;
       case 'pact':done(R.submit(s,'pact',[partner,arg,hours]),s.paused?'签约已排队':'双方已签约');diplomacy();return;
       case 'march':origin=sel;render();return;
-      case 'fromhome':origin=player().city;render();return;
+      case 'fromhome':origin=player().city;partySize=1;render();return;
       case 'cancel':origin=-1;partySize=0;render();return;
       case 'hideMenu':callout.hidden=true;return;
       case 'minus':case 'plus':
@@ -600,7 +641,7 @@ function mountRealm(root,back,launch){
   }
   function target(id,from,longPress){
     tick();
-    const c=s.cells[id];
+    const c=map.cells[id];
     if(!c)return;
     const armed=origin===sel&&s.cells[origin]?.owner===s.player;
     if(typeof launch!=='function'){sel=id;}
@@ -608,7 +649,7 @@ function mountRealm(root,back,launch){
     else if(from!=null&&from!==id){
       origin=from;sel=id;partySize=Math.min(5,s.cells[from].n-1);
     }else if(armed&&sel!==id){
-      if(!longPress){
+      if(!longPress&&c.sight==='live'){
         const err=R.submit(s,'march',[origin,id,partySize]);
         if(!err){origin=-1;partySize=0;sel=id;}
         done(err,s.paused?'调动已排队':'调动已发出');return;
@@ -616,7 +657,8 @@ function mountRealm(root,back,launch){
       sel=id;
     }else{
       sel=id;partySize=0;
-      if(c.owner===s.player)origin=c.n>1?id:-1;
+      if(c.sight!=='live')origin=-1;
+      else if(c.owner===s.player)origin=c.n>1?id:-1;
       else{
         const sources=R.nearby(s,id).filter(i=>s.cells[i].owner===s.player&&s.cells[i].n>1);
         origin=sources.sort((a,b)=>s.cells[b].n-s.cells[a].n)[0]??-1;
@@ -629,9 +671,9 @@ function mountRealm(root,back,launch){
     touches.set(e.pointerId,{x:e.clientX,y:e.clientY});
     atlas.setPointerCapture(e.pointerId);
     if(touches.size===1){
-      const id=e.target.closest('[data-region]')?.dataset.region,c=s.cells[id];
+      const id=e.target.closest('[data-region]')?.dataset.region,c=map.cells[id];
       drag={x:e.clientX,y:e.clientY,left:atlas.scrollLeft,top:atlas.scrollTop,id,at:Date.now(),
-        send:typeof launch==='function'&&c?.owner===s.player&&c.n>1};
+        send:typeof launch==='function'&&c?.sight==='live'&&c.owner===s.player&&c.n>1};
     }else{drag.multi=drag.used=true;drag.span=pinch();drag.zoom=zoom;guide.hidden=true;}
   });
   atlas.addEventListener('pointermove',e=>{

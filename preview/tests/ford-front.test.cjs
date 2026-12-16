@@ -33,6 +33,18 @@ function steps(run,k){
   for(let i=0;i<k;i++)Front.step(run);
 }
 
+test('全境 77 对 54 名士兵进入三维前线，每人独立出生和保存，整队接受移动命令',()=>{
+  const {run}=setup(77,54,'kingdom'),battle=run.battle;
+  assert.deepEqual(Front.remaining(battle),[77,54]);
+  assert.equal(new Set(battle.units.map(u=>u.x+','+u.y)).size,131);
+  const ids=battle.units.filter(u=>u.side===0).map(u=>u.id);
+  assert.equal(Game.issue(battle,0,{type:'move',ids,points:[{x:42,y:25}]}),'');
+  steps(run,2);
+  const restored=Game.restore(JSON.stringify(battle));
+  assert.equal(restored.units.filter(u=>u.side===0&&u.route.length).length,77);
+  assert.deepEqual(Front.remaining(restored),[77,54]);
+});
+
 test('两年代接管均严格借用真实队数，禁用基地经营、征募和被动生产',()=>{
   for(const era of ['kingdom','industry']){
     const {run,s}=setup(12,12,era),b=run.battle;

@@ -168,7 +168,7 @@ test('商会分红前存档恢复，招募、余数和事件逐步一致，主�
   assert.deepEqual(s.players[0],p);
 });
 
-test('旧据点与基地模式保持原存档字段、资源和生产速度，禁止签约',()=>{
+test('据点与基地模式按服役时长扣军需，保持原生产速度，禁止签约',()=>{
   for(const mode of ['points','base']){
     const s=setup(mode);
     s.points.forEach(point=>point.active=0);
@@ -176,7 +176,9 @@ test('旧据点与基地模式保持原存档字段、资源和生产速度，�
     assert.match(sign(s,0,'guild'),/商路/);
     train(s,site(s,0,'camp'),'guard');
     advance(s,600);
-    assert.deepEqual(funds(s.players[0]),[240,100]);
+    // 450 ticks of service at 2 per 600 ticks = 1 paid, 300 carried.
+    assert.deepEqual(funds(s.players[0]),[239,100]);
+    assert.equal(s.players[0].supplyCarry,300);
     assert.equal(s.units[0].start,150);
     assert.deepEqual(s.events.map(e=>e[2]),['trained']);
   }

@@ -60,30 +60,30 @@ const FordLordsAI=(()=>{
     const troops=army.concat(queue.filter(o=>!worker(o)));
     const hasUnit=k=>troops.some(u=>u.kind===k||u.base===k);
     const staff=workers.length+queue.filter(worker).length;
-    const used=E.pop(s,side),cap=E.cap(s,side);
     const can=c=>c&&p.food>=c.food&&p.metal>=c.metal&&p.level>=c.level;
     const build=k=>{
       if(!workers.some(u=>!u.buildSite)||!can(E.cost[k]))return false;
       const slot=E.slots(s,side,k).find(a=>!a.reason&&!a.outer);
       return slot&&send({type:'build',kind:k,slot:slot.id},'建造'+E.cost[k].name);
     };
+    const reserve=danger?()=>0:E.reserve(s,side);
     const train=k=>{
       const c=cards[k];
-      if(used>=cap||!can(c))return false;
+      if(!can(c)||(c.upkeep&&p.food<c.food+reserve(c)))return false;
       const b=ready.filter(b=>b.kind===c.building&&b.queue.length<2)
         .sort((a,b)=>a.queue.length-b.queue.length)[0];
       return b&&send({type:'train',kind:k,building:b.id},'招募'+c.name);
     };
     // If a raid wipes out all workers, reserve the base's trickle income
     // for a replacement first, even if the military could still train.
-    if(staff<2&&used<cap){train('builder');return}
+    if(staff<2){train('builder');return}
     if(!has('camp')){build('camp');return}
     if(!danger&&staff<4&&train('builder'))return;
     if(danger&&troops.length<4&&(train('guard')||train('bow')))return;
     const targetWorkers=d===0?4:p.level===1?5:6;
-    if(!danger&&staff<targetWorkers&&troops.length>=2&&used<cap-1&&train('builder'))return;
+    if(!danger&&staff<targetWorkers&&troops.length>=2&&train('builder'))return;
     const expand=p.level===1?troops.length>=3:troops.length>=6;
-    if(!p.upgrade&&p.level<(s.maxLevel||3)&&(used===cap||expand&&!danger)){
+    if(!p.upgrade&&p.level<(s.maxLevel||3)&&expand&&!danger){
       const c=E.cost[p.level===1?'upgrade':'upgrade3'];
       if(can(c)){
         if(send({type:'upgrade',branch:p.branch||(brain.style===0?'expand':'drill')},'升级基地'))return;
@@ -92,10 +92,8 @@ const FordLordsAI=(()=>{
     if(p.level>=2&&troops.length>=4&&!danger&&!has('mine')&&build('mine'))return;
     if(p.level>=2&&troops.length>=4&&!danger&&!has('workshop')&&build('workshop'))return;
     if(troops.length>=3&&(danger||p.level>=2&&d>0)&&!has('tower')&&build('tower'))return;
-    if(used>=cap){
-      if(!danger&&p.level===3&&sites.filter(b=>b.kind==='camp').length<2)build('camp');
-      return;
-    }
+    if(!danger&&p.level===3&&sites.filter(b=>b.kind==='camp').length<2&&
+       queue.length>=2&&p.food>E.upkeep(s,side)+E.cost.camp.food&&build('camp'))return;
     const wanted=[];
     if(!hasUnit('guard'))wanted.push('guard');
     if(!hasUnit('bow'))wanted.push('bow');

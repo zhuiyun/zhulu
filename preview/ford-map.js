@@ -323,7 +323,7 @@ const FordMap = (() => {
       // anchor in a deterministic order, preserving clearances on both banks.
       for(const {j,p} of vacant){
         let best=null,cost=Infinity;
-        const reach=n>16?9:6;
+        const reach=n>16?Math.min(70,Math.max(9,Math.ceil(Math.sqrt(n)*1.25))):6;
         for(let y=-reach;y<=reach;y++)for(let x=-reach;x<=reach;x++){
           const q={x:goal.x+dir*x*1.2,y:goal.y+y*1.2};
           const value=dist(q,p)+.2*dist(q,goal);

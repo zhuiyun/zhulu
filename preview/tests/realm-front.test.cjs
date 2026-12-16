@@ -21,6 +21,51 @@ function contested(){
   s.cells[to].owner=1;s.cells[to].n=15;
   return {s,from,to};
 }
+
+test('实战接管只从全境扣一次军粮，按双方存活兵种计费，四分之一队余数可存读',()=>{
+  // 首排五人是盾卫、弓手、斥候、长枪兵和骑卫。两年代共计 16 和 23 点军需。
+  for(const [era,points,cavalry] of [['kingdom',16,6],['industry',23,10]]){
+    const s=R.create({era,count:2}),db=vault();
+    s.time=299;
+    s.cells[30].n=25;Object.assign(s.cells[31],{owner:1,n:5});
+    assert.equal(R.startFront(s,30,31,5),'');
+    assert.equal(R.supply(s).weight,25);
+    const run=F.open({s,front:s.front}),battle=run.battle,weight=20+points/4;
+    assert.equal(R.supply(s).total,25);
+    assert.equal(R.supply(s).weight,weight);
+    assert.equal(R.supply(s,1).weight,8+points/4);
+    for(let i=0;i<10;i++)F.step(run);
+    assert.equal(s.time,300);
+    assert.equal(s.factions[0].grain,260+18-Math.floor(weight/25));
+    assert.equal(s.factions[0].rations,weight%25);
+    assert.equal(s.factions[1].rations,8+points/4);
+    assert.ok(battle.players.every(p=>!p.food&&!p.supplyCarry));
+    assert.ok(F.save(run,db,false,1000));
+    const back=R.latest(db).s;
+    assert.deepEqual(R.supply(back),R.supply(s));
+    const units=back.front.resume.state.units;
+    units.find(u=>u.side===0&&u.kind==='guard').hp=0;
+    units.find(u=>u.side===1&&u.kind==='cavalry').hp=0;
+    assert.equal(R.supply(back).front,4);
+    assert.equal(R.supply(back).weight,weight-2/4);
+    assert.equal(R.supply(back,1).frontWeight,(points-cavalry)/4);
+  }
+});
+
+test('全境电脑按前线兵种军需预留三轮补给，余粮充足才继续扩军',()=>{
+  for(const [era,expected] of [['kingdom',37],['industry',35]]){
+    const s=R.create({era,count:2}),ai=s.factions[1],home=s.cells[ai.city];
+    Object.assign(home,{level:2,road:1,n:35});
+    for(const id of R.nearby(s,home.id))s.cells[id].cap=true;
+    Object.assign(s.cells[31],{owner:1,n:5});
+    ai.grain=94; // 60 共建 + 30 征募，剩余 4 只够王国军需。
+    assert.equal(R.startFront(s,30,31,5),'');
+    F.open({s,front:s.front});
+    R.advance(s,135);
+    assert.equal(home.n,expected);
+  }
+});
+
 test('接管须接壤、留守、非首府、无停战。预览和无效指令不扣队数',()=>{
   const {s,from,to}=contested();
   const original=clone(s);
@@ -34,22 +79,22 @@ test('接管须接壤、留守、非首府、无停战。预览和无效指令�
   R.pause(s,true);assert.ok(R.startFront(s,from,24,1));
 });
 
-test('转交至多十二队，胜方进驻、守方预备队回首府；拒绝错误令牌、人数越界和重复结算',()=>{
+test('守军全员转交，胜方进驻、守方余队回首府；拒绝错误令牌、人数越界和重复结算',()=>{
   const {s,from,to}=contested();
   const garrison=s.cells[s.factions[1].city],old=garrison.n,n=count(s);
   assert.equal(R.startFront(s,from,to,5),'');
   const f=s.front;
-  assert.deepEqual([f.attack,f.defense,f.attacker,f.defender,f.era,f.region],[5,12,0,1,'industry','南田']);
-  assert.equal(s.cells[to].n,3);assert.equal(s.cells[from].n,3);assert.equal(count(s),n);
+  assert.deepEqual([f.attack,f.defense,f.attacker,f.defender,f.era,f.region],[5,15,0,1,'industry','南田']);
+  assert.equal(s.cells[to].n,0);assert.equal(s.cells[from].n,3);assert.equal(count(s),n);
   const before=clone(s);
   assert.ok(R.startFront(s,from,24,1));
   assert.ok(R.resolveFront(s,{...result(f),token:'old'}));
-  for(const bad of [[-1,2],[1.1,1],[6,2],[0,13],[1]])assert.ok(R.resolveFront(s,result(f,0,bad)));
+  for(const bad of [[-1,2],[1.1,1],[6,2],[0,16],[1]])assert.ok(R.resolveFront(s,result(f,0,bad)));
   assert.deepEqual(s,before);
   const report=result(f,0,[3,4]);
   assert.equal(R.resolveFront(s,report),'');
-  assert.equal(s.cells[to].owner,0);assert.equal(s.cells[to].n,3);assert.equal(garrison.n,old+7);
-  assert.equal(count(s),n-10);assert.deepEqual(s.lastFront.losses,[2,8]);
+  assert.equal(s.cells[to].owner,0);assert.equal(s.cells[to].n,3);assert.equal(garrison.n,old+4);
+  assert.equal(count(s),n-13);assert.deepEqual(s.lastFront.losses,[2,11]);
   const saved=clone(s);
   assert.ok(R.resolveFront(s,report));
   assert.deepEqual(s,saved);
@@ -75,7 +120,7 @@ test('争夺区冻结施工与管理，既有外援改返首府，撤回时按�
   assert.equal(R.split(s,to),false);assert.equal(R.merge(s,2,1),false);
   R.advance(s,72);
   assert.equal(s.held[1],12);
-  assert.equal(s.cells[to].n,3);
+  assert.equal(s.cells[to].n,0);
   assert.equal(count(s),before);
   const due=s.jobs.find(j=>j.type==='move').due;
   R.advance(s,due-s.time);
@@ -86,9 +131,9 @@ test('争夺区冻结施工与管理，既有外援改返首府，撤回时按�
   const home=s.cells[24].n;
   assert.equal(R.resolveFront(s,result(f,-1,[2,10])),'');
   assert.equal(s.cells[24].n,home+2);
-  assert.equal(s.cells[to].n,13);
-  R.advance(s,32);assert.equal(s.cells[to].n,13);
-  R.advance(s,1);assert.equal(s.cells[to].n,15);
+  assert.equal(s.cells[to].n,10);
+  R.advance(s,32);assert.equal(s.cells[to].n,10);
+  R.advance(s,1);assert.equal(s.cells[to].n,12);
 });
 
 test('接管期间长局仍结算合约、收支、议会。跨两届后只有令牌对应战局能改换归属',()=>{
@@ -101,11 +146,11 @@ test('接管期间长局仍结算合约、收支、议会。跨两届后只有�
   assert.equal(copy.factions[0].done,1);
   R.advance(copy,334*3600);
   assert.deepEqual(copy,s);
-  assert.equal(s.cells[to].owner,1);assert.equal(s.cells[to].n,3);
+  assert.equal(s.cells[to].owner,1);assert.equal(s.cells[to].n,0);
   assert.deepEqual(s.front,f);assert.equal(s.history.length,2);
   assert.ok(s.factions[0].grain>260);
   assert.equal(R.resolveFront(s,result(f,1,[1,2])),'');
-  assert.equal(s.cells[to].owner,1);assert.equal(s.cells[to].n,5);
+  assert.equal(s.cells[to].owner,1);assert.equal(s.cells[to].n,2);
 });
 
 test('中立守方与最后一处无主地区守卫单独记账，双方均无余队时不凭空增兵',()=>{

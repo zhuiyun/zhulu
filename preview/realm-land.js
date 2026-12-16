@@ -90,6 +90,9 @@ function realmLand(canvas,atlas){
    gl.viewport(0,0,W,H);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
    const draws=new Map();
    for(const c of world.cells){
+     // Never enqueue unseen assets. Memory uses the frozen survey, while
+     // the matching SVG tile dims it independently of WebGL availability.
+     if(c.sight==='unknown')continue;
      const x=box.left-vp.left+(c.id%world.w+.5)*width*scale;
      const y=box.top-vp.top+(Math.floor(c.id/world.w)+.5)*height*scale;
      if(x< -70*scale||y< -60*scale||x>vp.width+70*scale||y>vp.height+70*scale)continue;
@@ -103,7 +106,7 @@ function realmLand(canvas,atlas){
      if(scale>.42){
        queue(c.b===4?'pine':c.b===1?'hill':'rocks',32,-3);
        if(c.b===4)queue('grove',17,-17);
-       if(c.cap)queue(/^(长原|雾港|临川)/.test(world.factions[c.owner]?.name||'')?'palace':'citadel',0,-2);
+       if(c.cap)queue(/^(长原|雾港|临川)/.test(c.ownerName||'')?'palace':'citadel',0,-2);
        else queue(['cedar','rocks','rocks','cedar','grove','pine'][c.b],0,-5);
      }
    }

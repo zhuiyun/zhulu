@@ -12,8 +12,38 @@ const {actors,frame,cpu}=new Function('FordUnitAssets','softwareRenderer',
 const c={eye:[0,1,-6],right:[1,0,0],forward:[0,0,1],up:[0,1,0],span:10,aspect:2,focal:1};
 const horse={asset:'horse',role:3,x:0,z:0,yaw:0,id:21,floor:0,fall:0,east:false,hurt:0,walk:0,ready:.1};
 const raster=cpu({});
-function bounds(parts){
-  raster.render(c,parts);
+test('近景两阵营使用带原生法线的甲士，远景回到轻量资产；骑乘和步行独立蒙皮',()=>{
+  const source={...files};
+  for(const id of ['plate','lamellar'])source[id]=read('assets/recruits/'+id+'.glb').toString('base64');
+  const [models,draw,software]=new Function('FordUnitAssets','softwareRenderer',read('ford-industry.js')+'\n'+read('actors.js')+
+    '\nreturn [FordImported,actorFrame,squadCPU({})]')(source,()=>({draw(c,n,data){c.result=data.slice()}}));
+  for(const [side,asset,count] of [[0,'plate',28200],[1,'lamellar',24928]]){
+    const unit={side,base:'guard',role:'guard'},s={era:'kingdom',factions:['河冠','长原']};
+    assert.equal(models.pick(s,unit,true),asset);
+    assert.equal(models.pick(s,unit,false),'guard');
+    assert.equal(models.pick({...s,factions:['长原','河冠']},{...unit,side:1-side},true),asset);
+    const rider={...horse,era:'kingdom',east:!!side,eastern:!!side};
+    const model=models.mesh({...rider,asset},true);
+    assert.equal(model.length/27,count);assert.ok(model.normalAtlas.bytes.length>0);
+    assert.equal(model.pbr.length,model.length/9*2);
+    assert.ok(model.pbr.every(n=>Number.isFinite(n)&&n>=0&&n<=1));
+    const take=(ready,mounted)=>{
+      const u=mounted?rider:{...rider,role:0,asset};
+      const parts=draw(c,{units:[{...u,ready}]},.42,[],true);
+      const p=parts.at(-1);
+      assert.equal(p.u.asset,asset);assert.ok(p.bones.every(Number.isFinite));
+      return p;
+    };
+    const rest=take(.1,true),fight=take(1,true),foot=take(.1,false);
+    assert.notDeepEqual(rest.bones,fight.bones);assert.notDeepEqual(rest.bones,foot.bones);
+    const box=bounds([rest],software),standing=bounds([foot],software);
+    assert.ok(box.min>.68&&box.min<1.05&&box.max>2.46&&box.max<3.1,JSON.stringify(box));
+    assert.ok(standing.min<.1&&standing.max>1.7&&standing.max<2.3);
+    assert.notDeepEqual(foot.bones,take(1,false).bones);
+  }
+});
+function bounds(parts,renderer=raster){
+  renderer.render(c,parts);
   const data=c.result;
   assert.ok(data.length>0&&data.every(Number.isFinite));
   let min=Infinity,max=-Infinity;

@@ -21,13 +21,38 @@ function mountFord(){
  const worker=u=>u.base==='builder';
  let options={army:2,era:'kingdom',map:'valley',mode:'lords',seed:2718,difficulty:1,factions:['河冠','长原']};
  let s,side=1,net=null,netNote='',atHome=true,paused=true,factor=1,last=0,acc=0,since=0,saved=0;
+ let visibility=null,lastWireFog=null;
+ const inSight=p=>fordSightAt(visibility,p)===2;
+ function refreshVisibility(){
+   if(!net)visibility=FordRules.explore(s,side);
+   else if(!visibility||lastWireFog!==s.fog){
+     lastWireFog=s.fog;
+     visibility=s.fog?.length===4335?Uint8Array.from(s.fog,Number):new Uint8Array(4335);
+   }
+ }
  let ids=[],intent='',pins=[],building='',plot=null,panel='',hits=[],drag=null,preview=null;
  let front=null,soloSide=1,anchor={x:0,y:0},lastSlot=-1,lastRecall=0;
  let formation='auto';
  const formations={auto:'自动',line:'横队',column:'纵队',compact:'紧凑'};
  let cam,prior,follow=0,tip='',until=0,event=null,eventUntil=0,seen=0,resultShown=false,lobbyPainted='',lastUi=0,openSheetAt=0;
  const self=()=>s.players[side],own=()=>s.units.filter(u=>u.side===side&&u.hp>0);
- const selected=()=>own().filter(u=>ids.includes(u.id)),cost=FordEconomy.cost;
+ const cost=FordEconomy.cost;
+ function selected(){
+   if(!ids.length)return [];
+   const selectedIds=new Set(ids);
+   return own().filter(u=>selectedIds.has(u.id));
+ }
+ function teamSupply(team){
+   const bill=FordEconomy.upkeep(s,side,team);
+   return front?'军需权重 '+bill:bill?'军需 '+bill+'/分':'自给';
+ }
+ // Selection can span a simulation tick or a LAN state replacement. Validate
+ // every entry point against the live roster, preserving formation order.
+ function controllable(list){
+   if(!list.length)return [];
+   const alive=new Set(own().map(u=>u.id));
+   return [...new Set(list)].filter(id=>alive.has(id));
+ }
  const selectedBuilding=()=>s.buildings.find(b=>b.side===side&&b.hp>0&&b.id===building);
  const running=()=>!root.hidden&&!atHome&&!document.hidden&&!s.result&&(net?!netNote:!paused&&dialog.hidden);
  const setTip=(str,ms=2400)=>{tip=str;until=performance.now()+ms;text(el('hint'),str)};
@@ -93,6 +118,7 @@ function mountFord(){
  }
  function start(state,who,session=null,restorePaused=false){
    s=state;net=session;netNote='';side=who;FordGame.activate(s);closeBox();atHome=false;
+   visibility=null;lastWireFog=null;refreshVisibility();
    if(net){
      net.onUpdate((fresh,note)=>{
        if(fresh&&net===session){s=fresh;FordGame.activate(s)}
@@ -106,7 +132,7 @@ function mountFord(){
    focus({x:s.mode==='lords'?(side?69:15):(side?62:22),y:25},innerWidth/innerHeight<1?66:s.mode==='lords'?44:59);prior=null;
    const mobile=matchMedia('(pointer:coarse)').matches;
    const selectTip=mobile?'点角色单选 · 按住再拖动框选':'左键点选或拖框 · 右键下令';
-   setTip(restorePaused?'战局暂停 · 点继续开战':selectTip+(s.mode==='lords'?' · 工人已开始采集':s.trade?' · 选兵后点商队接货':''),5400);
+   setTip(restorePaused?'战局暂停 · 点继续开战':selectTip+' · 派人入雾探索',5400);
    if(!net&&!restorePaused)save('auto',true);
  }
  function showSheet(title,content){
@@ -145,7 +171,7 @@ function mountFord(){
    if(submit({...cmd,ids:ids.slice()})){clearIntent();hideSheet()}
  }
  function choose(next){
-   ids=[...new Set(next)];building='';clearIntent();hideSheet();follow=0;
+   ids=controllable(next);building='';clearIntent();hideSheet();follow=0;
    until=0;
    if(ids.length)sound.cue('select');
  }
@@ -191,13 +217,16 @@ function mountFord(){
    if(panel==='upgrade'){
      const title='主基地 · '+p.level+' 级',u=p.upgrade;
      const upgrade=u?'<p>升级中　'+Math.ceil(u.left)+' 秒</p>'+button('cancelUpgrade','取消升级','wide'):
-      p.level===3?'<p>已达最高等级，人口上限 '+FordEconomy.cap(s,side)+' 队。</p>':
+      p.level===3?'<p>已达最高等级。</p>':
       '<h3>升级主基地</h3><small>'+price(p.level===1?cost.upgrade:cost.upgrade3)+'</small>'+grid(p.level===1?
         button('level:expand','开拓','',s.mode==='lords'?'采集站交付 +25%':'采集站物资 +25%')+button('level:drill','整备','','营地用时 −15%'):
         button('level:third','升至三级','wide gold'));
-     const workers=s.mode==='lords'&&b?grid(button('train:builder','训练平民　'+b.queue.length+'/3','wide gold',price(catalog.builder))+
+     const workers=s.mode==='lords'&&b?grid(button('train:builder','训练平民　'+b.queue.length+'/3','wide gold',price(catalog.builder)+' · 自给')+
        b.queue.map((q,i)=>button('cancel:'+q.id,'取消 · '+(i?'排队中':Math.ceil(q.left)+' 秒'))).join('')):'';
-     showSheet(title,workers+upgrade+(s.trade?charterMenu(p):s.mode==='lords'?studyMenu(p):''));return;
+     const supply='<p>现役 '+own().length+' · 每分钟消耗 '+FordEconomy.upkeep(s,side)+' 物资。'+
+       (s.mode==='lords'?'平民自给。':'')+'各兵种出营后按服役时间扣除军需。'+
+       ['scout','guard','bow','pike','cavalry','breaker'].map(k=>safe(catalog[k].name)+' '+catalog[k].upkeep).join('、')+' 物资/分。</p>';
+     showSheet(title,workers+supply+upgrade+(s.trade?charterMenu(p):s.mode==='lords'?studyMenu(p):''));return;
    }
    if(panel==='orders'){
      if(!ids.length)return hideSheet();
@@ -207,11 +236,11 @@ function mountFord(){
      if(!team.length)return hideSheet();
      const groups=s.groups[side].map((a,i)=>button('slot:'+i,(i+1)+(a.length?' · '+a.length:''))).join('');
      showSheet(team.length===1?safe(team[0].name)+' · '+Math.ceil(team[0].hp)+'/'+team[0].maxHp:'已选 '+team.length+' 个单位',
-       '<div class="fv-groups">'+groups+'</div><small>点数字选队，长按保存</small>'+
+       '<div class="fv-groups">'+groups+'</div><small>'+teamSupply(team)+' · 点数字选队，长按保存</small>'+
        grid(Object.entries(opts).map(([k,v])=>button(k,v)).join('')));return;
    }
    if(panel==='flag'){
-     showSheet('立旗', '<p>二级基地、两队在场。20 秒内加快占领。</p>'+grid(s.points.map((o,i)=>button('flagAt:'+i,o.name)).join('')));return;
+     showSheet('立旗', '<p>二级基地、两个单位在场。20 秒内加快占领。</p>'+grid(s.points.map((o,i)=>inSight(o)?button('flagAt:'+i,o.name):'').join('')||'<p>先派人找到据点</p>'));return;
    }
    if(!b){hideSheet();setTip('需要已建成的营地或工坊');return}
    const name=cost[b.kind].name;
@@ -225,7 +254,7 @@ function mountFord(){
    const queue=b.queue.map((q,i)=>'<div class="fv-row fv-queue"><span>'+safe(catalog[q.kind]?.name)+'　'+(i?'排队中':Math.ceil(q.left)+' 秒')+'</span>'+
      (s.mode!=='lords'&&s.era==='industry'&&b.kind==='camp'&&p.level>1&&s.tick>=3600?(q.site!=null?'已调度':button('north:'+q.id,'北')+button('south:'+q.id,'南')):'')+button('cancel:'+q.id,'取消')+'</div>').join('');
    const cards=Object.values(catalog).filter(c=>c.building===b.kind).sort((a,b)=>a.level-b.level).map(c=>
-     button('train:'+c.kind,c.name+(c.level>p.level?' · '+c.level+' 级':''),'',price(c))).join('');
+     button('train:'+c.kind,c.name+(c.level>p.level?' · '+c.level+' 级':''),'',price(c)+' · 军需 '+FordEconomy.ration(s,c)+'/分')).join('');
    showSheet(name+' · '+b.queue.length+'/3',queue+grid(button('rally','设置集结点','wide')+cards)+(b.kind==='workshop'&&s.mode==='lords'?studyMenu(p):''));
  }
  function handle(action){
@@ -253,13 +282,15 @@ function mountFord(){
    else if(a==='idle')findIdle();
    else if(a==='help'||a==='guide')modal('战场指挥',
      '<p><b>'+modes[s.mode]+'</b>　'+descriptions[s.mode]+'</p>'+
+     '<p>军需 · 兵力没有人数上限。招募卡显示造价和每分钟消耗。选中部队查看合计开销。物资耗尽时保留现有部队，补足费用后可继续招募。全境前线按权重计入全境军粮，每 100 点每五分钟消耗 1 物资。</p>'+
+     '<p>探索 · 深色浓雾代表未知区域。选中己方角色后向雾中下达移动指令。斥候看得更远，山丘和密林能阻挡视线。部队离开后，已探地形会变暗，敌人和资源的实时状态随视野消失。移动镜头不会开雾。</p>'+
      (s.mode==='lords'?'<p>工人自动往返交付。选工人后点木材或矿石可重新分工，长按空地就地建造，也可点＋建营地，点矿位建采集站。工人到场才开工，完工自动复工。木材换物资，矿石换金属。</p><p>山寨提供资源。河心古驿、书楼各有一张图纸，旧府有两张。点主基地或工坊研究全军科技，每张图纸免一次研究费。每升一级多开放一项研究。</p>':
       s.trade?'<p>选队后点预告或商队标志可接货、抢货和跟车。独占 3 秒接手，夺取他方商队需 5 秒。双方同时在场或无人护送时停驶，120 秒未送达会撤走。6 分钟后城契价值两票。</p><p>北仓增加物资，南矿增加金属，中镇加快招募。点基地可签商会或驿站契约。</p>':'')+
      '<p>手机 · 轻点己方角色单选，双点选中屏内同兵种。按住约 0.26 秒再向任意方向拖动，绿圈预览入选角色，松手确认。点地移动，点敌交战。快速拖兵可直接下令，拖空地平移，双指缩放旋转。</p>'+
      '<p>电脑 · 左键单选或拉框，Shift 加选，右键移动、交战或护送，中键拖图，滚轮缩放。Shift + 右键追加路径，A 进攻移动，S 停止，P 巡逻，F 跟随，空格全景，Esc 取消。Ctrl + 1~3 保存编队，按数字召回。</p>'+
      '<p>按住角色不拖动，松手打开就地命令。巡逻或途经时依次点位置，再点最后一个标记确认，长按空地取消。长按小地图切换全景。</p>'+
      (front?'<p>前线与全境同步保存，撤回会结束本次接管。</p>':'<p>未选兵时点空地标记建造，点营地或工坊训练，点主基地升级。营造队靠近受损建筑会自动维修。</p>')+
-     '<h3>美术署名</h3><p style="overflow-wrap:anywhere">War Horse · vinish.dev<br>https://vinish.dev/free-3d-models/horses<br>已减面、合并贴图并适配骑乘姿态。<br>Grass / Sand / Farmland Terrain Tile · vinish.dev<br>https://vinish.dev/free-3d-models/terrain-tiles<br>已提取地表、减面并替换材质。<br>以上作品采用 CC BY 4.0 · https://creativecommons.org/licenses/by/4.0/<br>其他模型来源包括 Mint、System G6、mujtaba-io、Kenney 与 Quaternius。</p>'+button(atHome?'close':'menu','返回','wide gold'));
+     '<h3>美术署名</h3><p style="overflow-wrap:anywhere">Plate Armour Knight · vinish.dev<br>https://vinish.dev/free-3d-models/knights<br>Samurai Warrior · vinish.dev<br>https://vinish.dev/free-3d-models/samurai-and-ninja<br>保留原网格，合并贴图，适配骑姿、阵营色与动作。<br>War Horse · vinish.dev<br>https://vinish.dev/free-3d-models/horses<br>已减面、合并贴图并适配骑乘姿态。<br>Grass / Sand / Farmland Terrain Tile · vinish.dev<br>https://vinish.dev/free-3d-models/terrain-tiles<br>已提取地表、减面并替换材质。<br>以上作品采用 CC BY 4.0 · https://creativecommons.org/licenses/by/4.0/<br>其他模型来源包括 Mint、System G6、mujtaba-io、Kenney 与 Quaternius。</p>'+button(atHome?'close':'menu','返回','wide gold'));
    else if(a==='finish')leaveFront(v);
    else if(a==='withdraw')modal('撤回队伍？','<p>幸存队伍将返回全境，本次前线战斗结束。</p>'+grid(button('close','留在这里')+button('finish:withdraw','确认撤回')));
    else if(a==='voice'){sound.toggleVoice();menu()}
@@ -404,6 +435,7 @@ function mountFord(){
    if(long&&!k&&s.mode==='lords'&&selected().some(worker)){
      const site=view.pick(p.x,p.y);
      if(!site)return setTip('请在地图内选择空地');
+     if(!inSight(site))return setTip('先派人探索，保持视野后再建造');
      clearIntent();plot={free:true,x:Math.round(site.x),y:Math.round(site.y)};
      return section('build');
    }
@@ -480,8 +512,7 @@ function mountFord(){
    if(!cancel&&!gesture&&hold&&!atHome&&dialog.hidden){
      const p=pos(e);
      if(drag){
-       const alive=new Set(own().map(u=>u.id));
-       choose(fordBoxIds(hits,side,{...drag,b:p,append:e.shiftKey},ids).filter(id=>alive.has(id)));
+       choose(fordBoxIds(hits,side,{...drag,b:p,append:e.shiftKey},ids));
        if(!ids.length)setTip('框内没有己方单位',1000);
      }else if(!hold.moved)tap(p,hold,e);
      else if(hold.mode==='command'&&document.elementFromPoint(e.clientX,e.clientY)===ink)order(p,at(p),true,e.shiftKey);
@@ -537,12 +568,12 @@ function mountFord(){
  function updateHud(now){
    if(atHome)return;
    const p=self();
-   ids=ids.filter(id=>s.units.some(u=>u.id===id&&u.hp>0&&u.side===side));
+   ids=controllable(ids);
    if(!ids.length&&['advance','patrol','route','escort','guard'].includes(intent))clearIntent();
-   const score=s.points.map(q=>'<i style="background:'+(['#69b5f1','#fb795b'][q.owner]||'transparent')+'"></i>').join('');
+   const score=s.points.map(q=>'<i style="background:'+(inSight(q)&&['#69b5f1','#fb795b'][q.owner]||'transparent')+'"></i>').join('');
    const goal=s.mode==='base'?'基地决胜':s.tick<1800?'3 分钟起计分':'目标 420';
    if(front)html(el('budget'),'<span>前线 · '+own().length+' 队</span>');
-   else html(el('budget'),'<span><b>物资</b>'+Math.floor(p.food)+'</span><span><b>金属</b>'+Math.floor(p.metal)+'</span><span><b>人口</b>'+FordEconomy.pop(s,side)+'/'+FordEconomy.cap(s,side)+'</span>');
+   else html(el('budget'),'<span><b>物资</b>'+Math.floor(p.food)+'</span><span><b>金属</b>'+Math.floor(p.metal)+'</span><span><b>在场</b>'+own().length+'</span><span><b>军需</b>'+FordEconomy.upkeep(s,side)+'/分</span>');
    if(s.mode==='lords'){
      const idle=own().filter(u=>worker(u)&&!u.harvest&&!u.buildSite&&!u.route?.length).length;
      const summary=idle?'空闲 '+idle+' 人':p.study?FordLords.branches[p.study.key].name+' '+Math.ceil((p.study.until-s.tick)/10)+' 秒':
@@ -559,8 +590,9 @@ function mountFord(){
     guard:'点要驻守的位置',escort:'选择要护送的小队',rally:'点新队的集结位置'}[intent]||'';
    if(!sheet.hidden&&!sheet.matches(':active')&&now-openSheetAt>500){refreshSheet();openSheetAt=now}
    const ready=hold?.mode==='touch'&&!hold.moved&&now-hold.when>=boxDelay;
-   const unit=ids.length===1&&selected()[0];
-   const selection=unit?unit.name+' · '+Math.ceil(unit.hp)+' / '+unit.maxHp:ids.length?'已选 '+ids.length+' 个单位':'';
+   const team=selected(),unit=team.length===1&&team[0];
+   const label=unit?unit.name+' · '+Math.ceil(unit.hp)+' / '+unit.maxHp:'已选 '+team.length+' 个单位';
+   const selection=team.length?label+' · '+teamSupply(team):'';
    const status=paused?'暂停中 · '+s.orders.length+' 条待执行':follow?'跟随中 · 拖动解除':'';
    text(el('hint'),netNote||(drag?'松手确认框选':ready?'拖动框选 · 双指取消':now<until?tip:hint||[selection,status].filter(Boolean).join('　')));
    el('event').hidden=!event||eventUntil<now;
@@ -600,18 +632,17 @@ function mountFord(){
      if(s.tick-saved>=100&&!s.result)save('auto',true);
    }
    if(now-lastUi<(view.fast?30:92))return;
-   lastUi=now;notify(now);updateHud(now);sound.update(s,side,running(),cam);
+   lastUi=now;refreshVisibility();notify(now);updateHud(now);sound.update(s,side,running(),cam);
    if(follow){
      const u=s.units.find(x=>x.id===follow);
      if(u)Object.assign(cam,{x:u.x*2-84,z:u.y*2-50,y:FordMap.height(u.x,u.y,s.tick)+1.15});
      else follow=0;
    }
-   const visible=net?s:{...s,units:s.units.filter(u=>FordRules.isVisible(s,side,u)),
-     buildings:s.buildings.filter(b=>b.kind==='base'||FordRules.isVisible(s,side,b))};
+   const visible=fordSightView(s,side,visibility,!!net);
    const scene=view.draw(visible,cam,now,net?(running()?null:0):(s.result?0:acc/100),net||s);
    const plots=front||(ids.length&&!(s.mode==='lords'&&selected().some(worker)))||intent||cam.span>78?[]:FordEconomy.slots(s,side,'camp')
      .concat(FordEconomy.slots(s,side,'mine').map(v=>({...v,mine:true})));
-   if(scene)hits=overlay(scene,visible,side,cam,ids,plots,pins,drag,preview||(panel==='build'?plot:null));
+   if(scene)hits=overlay(scene,visible,side,cam,ids,plots.filter(inSight),pins,drag,preview||(panel==='build'?plot:null));
  }
  function suspend(){
    resetPointers();

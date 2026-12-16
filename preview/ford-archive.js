@@ -18,13 +18,13 @@ const FordArchive = (() => {
       &&[2,3].includes(s.maxLevel)&&uint(s.nextUnitId)&&uint(s.nextBuilding)&&uint(s.nextOrder));
     for(const key of ['players','score','groups','seq','ai','lastSeen','credit','flagReady','factions'])
       check(listOf(s[key],2));
-    const limit=FordEconomy.limit(s);
-    check(Array.isArray(s.units)&&s.units.length<=(s.mode==='lords'?40:2*limit)&&Array.isArray(s.buildings)&&s.buildings.length<=18
+    check(Array.isArray(s.units)&&s.units.length<s.nextUnitId&&Array.isArray(s.buildings)&&s.buildings.length<=18
       &&listOf(s.points,3)&&Array.isArray(s.orders)&&s.orders.length<=40
       &&Array.isArray(s.commands)&&Array.isArray(s.events)&&s.events.length<=40&&uint(s.eventId));
+    check(FordRules.validFog(s));
     if(s.mode==='trade')check(FordTrade.valid(s));
     if(s.mode==='lords')check(FordLords.valid(s));
-    const ids=new Set();
+    const ids=new Set(),sides=[new Set(),new Set()];
     for(const u of s.units){
       check(inMap(u)&&(validSide(u.side)||s.mode==='lords'&&u.side===2)&&uint(u.id)&&u.id>0&&u.id<s.nextUnitId&&!ids.has(u.id)
         &&u.hp>0&&Number.isFinite(u.hp)&&u.hp<=u.maxHp&&Number.isFinite(u.maxHp)
@@ -35,6 +35,7 @@ const FordArchive = (() => {
           &&uint(u.patrolIndex)&&u.patrolIndex<path.length);
       }
       ids.add(u.id);
+      if(validSide(u.side))sides[u.side].add(u.id);
     }
     for(const b of s.buildings){
       check(inMap(b)&&validSide(b.side)&&typeof b.id==='string'&&!ids.has(b.id)
@@ -48,13 +49,14 @@ const FordArchive = (() => {
     for(const side of [0,1]){
       const p=s.players[side],brain=s.ai[side],g=s.groups[side];
       check(p?.side===side&&uint(p.food)&&uint(p.metal)&&[1,2,3].includes(p.level)
+        &&(p.supplyCarry===undefined||uint(p.supplyCarry)&&p.supplyCarry<600)
         &&Array.isArray(p.recent)&&Array.isArray(p.wrecks)&&FordGame.factions.includes(p.faction)
         &&s.buildings.filter(b=>b.kind==='base'&&b.side===side).length===1);
       check(uint(s.seq[side])&&uint(s.score[side])&&s.score[side]<=420&&s.lastSeen[side]
         &&brain?.assignments&&Array.isArray(brain.trace)&&uint(brain.next)
         &&uint(s.flagReady[side])&&uint(s.credit[side]?.two)&&uint(s.credit[side]?.three));
-      check(listOf(g,3)&&g.every(a=>Array.isArray(a)&&a.length<=limit&&
-        a.every(id=>s.units.some(u=>u.id===id&&u.side===side))));
+      check(listOf(g,3)&&g.every(a=>Array.isArray(a)&&a.length<=sides[side].size&&
+        a.every(id=>sides[side].has(id))&&new Set(a).size===a.length));
     }
     for(const p of s.points)check(inMap(p)&&[-1,0,1].includes(p.owner)&&Number.isFinite(p.progress));
     for(const order of s.orders)check(validSide(order.side)&&uint(order.seq)&&order.tick===s.tick+1&&

@@ -9,7 +9,7 @@ test('两年代、八地图的 2/6/12 队预设都从可通行位置出发，存
    for(const side of [0,1]){
      const troops=s.units.filter(u=>u.side===side);
      assert.equal(troops.length,army);
-     assert(3+3*s.players[side].level>=army);
+     assert.equal(s.players[side].level,army===2?1:army===6?2:3);
      assert.equal(game.issue(s,side,{type:'move',ids:troops.map(u=>u.id),points:[{x:42,y:25}]}),'');
    }
    assert.equal(game.restore(JSON.stringify(s)).units.length,army*2);

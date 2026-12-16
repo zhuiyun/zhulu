@@ -32,7 +32,7 @@ function Test-ZhuluPackage([string]$Path) {
     Invoke-ZhuluTool $java ($vm + @('-jar', $signer, 'verify', '--verbose', '--print-certs', $Path))
     $metadata = Invoke-ZhuluTool $aapt @('dump', 'badging', $Path)
     if (!($metadata -match "^package: name='com\.zhuiyun\.zhulu'")) { throw 'Wrong application ID.' }
-    if (!($metadata -match "^package: .*versionCode='6'")) { throw 'Wrong APK version.' }
+    if (!($metadata -match "^package: .*versionCode='7'")) { throw 'Wrong APK version.' }
     $permissions = @($metadata -match '^uses-permission')
     if ($permissions.Count -ne 1 -or $permissions[0] -notmatch "^uses-permission: name='android\.permission\.INTERNET'") {
         throw 'LAN builds must declare only android.permission.INTERNET.'

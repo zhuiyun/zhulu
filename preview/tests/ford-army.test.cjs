@@ -11,6 +11,44 @@ const own=(s,side=0)=>s.units.filter(u=>u.side===side);
 const ids=(s,side=0)=>own(s,side).map(u=>u.id);
 const unique=positions=>new Set(positions.map(p=>p.x+','+p.y)).size;
 
+test('一级城可训练超过原限制，大会战可增员超过 36，征募只核算花费与队列',()=>{
+  for(const army of [2,36]){
+    const s=G.create({mode:'base',army}),p=s.players[0],camp=s.buildings.find(b=>!b.side&&b.kind==='camp');
+    const order={type:'train',kind:'guard',building:camp.id};
+    p.food=0;
+    assert.match(G.issue(s,0,order),/物资/);
+    p.food=5000;
+    const level=p.level;
+    for(let i=0;i<6;i++){
+      const bill=E.upkeep(s,0);
+      assert.equal(G.issue(s,0,order),'');
+      assert.equal(E.upkeep(s,0),bill);
+      for(let t=0;t<150;t++)G.step(s);
+      assert.equal(own(s).length,army+i+1);
+      assert.equal(E.upkeep(s,0),bill+2);
+      const u=own(s).at(-1);
+      assert.equal(G.issue(s,0,{type:'move',ids:[u.id],points:[{x:20,y:10+i*2}]}),'');
+    }
+    assert.equal(p.level,level);
+    assert.equal(A.save(s,0,'manual1'),'');
+    const back=A.read('manual1').state;
+    assert.equal(own(back).length,army+6);
+    assert.equal(back.players[0].supplyCarry,p.supplyCarry);
+    assert.equal(G.issue(back,0,{type:'group',ids:ids(back),slot:1}),'');
+    assert.equal(back.groups[0][1].length,army+6);
+  }
+});
+
+test('补给不足不会出现负数、裁军或停止基础收入，重新获得物资可继续招募',()=>{
+  const s=G.create({mode:'base',army:36}),p=s.players[0];
+  p.food=0;
+  for(let i=0;i<600;i++)G.step(s);
+  assert.ok(p.food>=0&&p.food<2);assert.equal(own(s).length,36);
+  const cmd={type:'train',kind:'guard',building:s.buildings.find(b=>!b.side&&b.kind==='camp').id};
+  assert.match(G.issue(s,0,cmd),/物资/);
+  p.food+=80;assert.equal(G.issue(s,0,cmd),'');
+});
+
 test('大会战两年代八地图各有 36 名独立角色，出生对称，均可整队过河',()=>{
   for(const era of Object.keys(G.eras))for(const map of Object.keys(G.maps)){
     const s=G.create({army:36,era,map,seed:33599});
@@ -18,7 +56,7 @@ test('大会战两年代八地图各有 36 名独立角色，出生对称，均�
     for(const side of [0,1]){
       const troops=own(s,side);
       assert.equal(troops.length,36);assert.equal(unique(troops),36);
-      assert.equal(E.cap(s,side),36);assert.equal(E.pop(s,side),36);
+      assert.ok(E.upkeep(s,side)>72);assert.equal(E.pop(s,side),36);
       assert(troops.every(u=>M.canWalk(u.x,u.y,u.role,s.tick)));
       assert(troops.every(u=>s.units.some(v=>v.side!==side&&v.kind===u.kind&&v.x===84-u.x&&v.y===u.y)));
       assert.equal(G.issue(s,side,{type:'move',ids:ids(s,side),points:[{x:42,y:25}]}),'');
@@ -72,9 +110,9 @@ test('商路 36 人护送可存读，原有模式和开疆立国沿用原人数'
   assert.deepEqual(A.read('manual2').state,s);
   for(const army of [2,6,12]){
     const old=G.create({army});
-    assert.equal(own(old).length,army);assert.equal(E.limit(old),12);
-    assert.equal(E.cap(old,0),3+3*old.players[0].level);
+    assert.equal(own(old).length,army);
+    assert.equal(E.pop(old,0),army);
   }
   const lords=G.create({mode:'lords',army:36});
-  assert.equal(own(lords).length,4);assert.equal(E.limit(lords),16);
+  assert.equal(own(lords).length,4);assert.equal(E.upkeep(lords,0),0);
 });

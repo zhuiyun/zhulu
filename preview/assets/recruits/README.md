@@ -9,6 +9,7 @@
 - 投石车来自 Mint 的 [Medieval Trebuchet](https://mint.gg/free-3d-models/medieval-trebuchet)，原发布页明确标注 [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/)。[原始 GLB](https://mint.gg/free-3d-models/download/medieval-trebuchet)保存在 [source/trebuchet.glb](source/trebuchet.glb)。原作只有一个刚体。导入保留顶点、面序、法线、UV 和原始 2048 × 2048 漫反射贴图，去除当前渲染路径未使用的法线与材质参数贴图。
 
 - 近景战马来自 vinish.dev 的 [War Horse](https://vinish.dev/free-3d-models/horses)，采用 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)。原作者和授权信息同时保存在 GLB 文件元数据中。可从[原下载地址](https://vinish-models.pages.dev/horses/war-horse.glb)或[源文件](source/war-horse.glb)取得原件。游戏版本经减面、权重格式转换、服色采样和贴图合并。随包分发须保留作者、来源、许可链接和改动说明。
+- [Plate Armour Knight](https://vinish.dev/free-3d-models/knights) 和 [Samurai Warrior](https://vinish.dev/free-3d-models/samurai-and-ninja) 均由 vinish.dev 发布，采用 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)。保留[板甲原件](source/plate-armour-knight.glb)与[日式札甲原件](source/samurai-warrior.glb)的网格、骨架、权重和动作。转换时合并颜色和法线贴图，重排 UV，添加兼容色。游戏调整阵营色、骑乘姿态与上肢动作。
 
 ## 内容与限制
 
@@ -20,6 +21,8 @@
 | pikeman.glb | 888 | 18 | 5 | 两个网格共享骨架，原生待命、移动和交战动作 |
 | trebuchet.glb | 19,696 | 无 | 无 | 静态机体可随单位位移和转向，原件没有独立零件动画 |
 | warhorse.glb | 30,902 | 32 | 6 | 近景战马，带鞍、马具及甲片。作者的六组动作保留，骑手由独立人形呈现 |
+| plate.glb | 28,200 | 17 | 3 | 西方板甲近景守卫与骑手 |
+| lamellar.glb | 24,928 | 17 | 3 | 东方日式札甲近景守卫与骑手 |
 
 战马原有 116,487 个三角面。保留原模型的 13 个材质分组，按原来的 UV 重复范围合并为 2048 × 2048 图集。毛发额外保留每个顶点的原始颜色和明暗。导入后对照原文件逐条比较，所有骨架节点、绑定矩阵和 184 条动画轨道保持一致。六段动作分别为 Idle、Walk、Trot、Gallop、Graze、Rear，游戏按状态选用。
 
@@ -40,10 +43,11 @@ node preview/import-recruits.cjs guard
 node preview/import-recruits.cjs
 ```
 
-若需单独重建近景战马，在能解析 `meshoptimizer` 1.0.1 和 `sharp` 0.35.5 的 Node.js 环境运行下列命令。无须 Blender。
+若需单独重建近景战马和两套甲士，在能解析 `meshoptimizer` 1.0.1 和 `sharp` 0.35.5 的 Node.js 环境运行下列命令。无须 Blender。
 
 ```powershell
 node preview/assets/recruits/source/export-warhorse.cjs
+node preview/assets/recruits/source/export-riders.cjs
 ```
 
 导入前校验的原件 SHA-256 如下。
@@ -55,4 +59,6 @@ node preview/assets/recruits/source/export-warhorse.cjs
 | medieval-soldier.zip | `706b926defd2d3165a9b30e1e8260caf84888d634848d7e4e92573ad99388c72` |
 | trebuchet.glb | `ce38fcdc8dbb685e1c2433670fc198cea87372d7322d8cbb1279c79826a081e8` |
 | war-horse.glb | `9a7081718a683712e8533c70040536f383c774ff8431de13d94dba6a7fddb732` |
+| plate-armour-knight.glb | `d16b0bcffe9eff4967425675bb9b685f18e494b7b668b3e276a32312edd34881` |
+| samurai-warrior.glb | `b930dc74dd63058d205a0d814c70170bcd2891102d16b95ae204d360f3bca319` |
 

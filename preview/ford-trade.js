@@ -137,7 +137,7 @@ const FordTrade=(()=>{
    }
    for(const p of s.players)if(p&&(![null,'guild','relay'].includes(p.charter)||!num(p.charterReady)||!num(p.guildNext)))return false;
    return done.every((n,i)=>n===s.score[i])&&s.units.every(u=>u.convoyId==null||
-     (find(s,u.convoyId)&&num(u.convoySlot)&&u.convoySlot>=0&&u.convoySlot<FordEconomy.limit(s)));
+     (find(s,u.convoyId)&&num(u.convoySlot)&&u.convoySlot>=0&&u.convoySlot<(s.nextUnitId||Number.MAX_SAFE_INTEGER)));
  }
  return {init,find,step,steer,valid,names,rewards,goal};
 })();

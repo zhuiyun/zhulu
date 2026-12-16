@@ -1,6 +1,16 @@
-# 逐鹿 0.5.0 · 三维美术实测与制作标准
+# 逐鹿 · 三维美术实测与制作标准
 
 [构建方法](../android/README.md) · [混编交战短片](../output/verification/zhulu-0.5.0.mp4) · [千川全境](../output/verification/0.5.0-realm.jpg)
+
+## 0.5.2 近景
+
+[西方板甲](../output/verification/0.5.2-plate.jpg) · [东方札甲](../output/verification/0.5.2-lamellar.jpg) · [骑手](../output/verification/0.5.2-horse.jpg) · [混编交战](../output/verification/0.5.2-contact.jpg)
+
+王国时代的近景守卫与骑手使用两套外部绑定模型。东方样件采用日式札甲。原始形体、动作和蒙皮保留，近景恢复法线和材质表现。混编图为电脑 WebGL 美术验收，脚本仅在测试副本中摆放部队和取景。正常视野见[开局](../output/verification/0.5.2-fog-start.jpg)和[探索后](../output/verification/0.5.2-fog-explored.jpg)。
+
+近景仍可能出现手臂和鞍具穿插，其他职业沿用轻量资产。进一步提高真实感需要统一各职业的身体比例、甲片厚度、服装材质，按步态和接触点校正脚底、手部和马鞍的位置，并在真实手机测试密集交战下的帧时。
+
+## 0.5.0 和 0.5.1 记录
 
 本页保留 0.5.0 机位和画面。0.5.1 已移除随镜头远近增减的装饰性跟队士兵。[新版骑兵单选](../output/verification/0.5.1-single.jpg)和[框选预览](../output/verification/0.5.1-box.jpg)均来自电脑 WebGL 交互测试。
 

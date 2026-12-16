@@ -1,4 +1,25 @@
 // Project markers, command routes and the overview from the same camera and view.
+function fordSightAt(grid,p){
+ if(!grid)return 2;
+ return p&&p.x>=0&&p.y>=0&&p.x<=84&&p.y<=50?grid[FordRules.cell(p)]:0;
+}
+// One view for the 3D scene, mini-map, labels and input. Always retain the
+// original point indices because the public timetable refers to lane numbers.
+function fordSightView(s,side,visibility,network=false){
+ const visible=p=>!p.hidden&&fordSightAt(visibility,p)===2;
+ const known=o=>o.side===side||(visible(o)&&(network||FordRules.isVisible(s,side,o)));
+ const view={...s,visibility,units:s.units.filter(known),buildings:s.buildings.filter(known),
+   points:s.points.map(p=>visible(p)?p:{hidden:true})};
+ if(s.mode==='lords'){
+   view.resources=(s.resources||[]).filter(visible);
+   view.camps=(s.camps||[]).filter(visible);
+ }
+ if(s.trade){
+   const next=s.trade.next;
+   view.trade={...s.trade,carts:s.trade.carts.filter(visible),next:next&&visible(next)?next:null};
+ }
+ return view;
+}
 // Only the body and feet count for a rectangle. A displaced nameplate is
 // still tappable, but must never pull an extra soldier into a formation.
 function fordBoxIds(hits,side,{a,b,append},ids){
@@ -41,9 +62,9 @@ function fordOverlays(mini){
    c.beginPath();c.moveTo(x-a-b,y-b+a);c.lineTo(x+a*.5,y+b*.5);c.lineTo(x-a+b,y-b-a);
    c.strokeStyle=color;c.lineWidth=2.25;c.stroke();
  }
- function tradeMini(c,trade){
+ function tradeMini(c,trade,visibility){
    c.save();
-   for(const o of trade.carts)if(o.owner>=0){
+   for(const o of trade.carts)if(o.owner>=0&&fordSightAt(visibility,destination(o))){
      const to=destination(o),color=sideColor(o.owner),x=to.x*3,y=to.y*3;
      c.beginPath();c.moveTo(o.x*3,o.y*3);c.lineTo(x,y);
      c.strokeStyle='#152a26';c.lineWidth=5;c.stroke();
@@ -78,6 +99,15 @@ function fordOverlays(mini){
    const ctx=mini.getContext('2d');
    ctx.drawImage(base,0,0);
    ctx.fillStyle='#14242149';ctx.fillRect(0,0,252,152);
+   if(s.visibility)for(let y=0;y<51;y++){
+     for(let x=0;x<85;){
+       const level=s.visibility[y*85+x],start=x++;
+       while(x<85&&s.visibility[y*85+x]===level)x++;
+       if(level===2)continue;
+       ctx.fillStyle=level?'#0d2027a1':'#122027';
+       ctx.fillRect(start*3,y*3,(x-start)*3,3);
+     }
+   }
    const lords=s.mode==='lords';
    if(lords){
      for(const o of s.camps||[])if(!o.cleared){
@@ -92,6 +122,7 @@ function fordOverlays(mini){
      }
    }
    for(const p of [...(lords?[]:s.points),...s.buildings,...s.units]){
+     if(p.hidden)continue;
      const size=p.owner!=null?11:p.queue?7:7;
      ctx.fillStyle=ids.includes(p.id)?'#fff9d1':sideColor(p.side??p.owner);ctx.strokeStyle='#132a23';ctx.lineWidth=1.4;
      ctx.fillRect(p.x*3-size/2,p.y*3-size/2,size,size);ctx.strokeRect(p.x*3-size/2,p.y*3-size/2,size,size);
@@ -99,27 +130,15 @@ function fordOverlays(mini){
    ctx.strokeStyle='#fffbed';ctx.lineWidth=2;
    const r=cam.span*.68;
    ctx.strokeRect(126+cam.x*1.5-r*1.65,75+cam.z*1.5-r,3.3*r,2*r);
-   if(s.mode==='trade'&&s.trade)tradeMini(ctx,s.trade);
+   if(s.mode==='trade'&&s.trade)tradeMini(ctx,s.trade,s.visibility);
  }
  return function drawOverlay({ctx:c,w,h,project},s,side,cam,ids,slots,pins,drag,preview){
    const hits=[],zones=[],compact=h<510,px=compact?12:14;
-   c.save();
-   // Terrain remains readable even outside the observation circles.
-   c.fillStyle='rgba(15,31,34,.16)';c.fillRect(0,0,w,h);
-   const spots=s.units.concat(s.buildings).filter(x=>x.side===side);
-   c.globalCompositeOperation='destination-out';
-   for(const spot of spots){
-     const p=project(spot);if(p.d<0)continue;
-     const r=(spot.base==='scout'?18:13)*p.k;
-     const fade=c.createRadialGradient(p.x,p.y,0,p.x,p.y,r);
-     fade.addColorStop(0,'#000');fade.addColorStop(.6,'#000');fade.addColorStop(1,'#0000');
-     c.fillStyle=fade;c.fillRect(p.x-r,p.y-r,r*2,r*2);
-   }
-   c.restore();
    function line(path,color){
      if(!path.length)return;
      c.beginPath();let done=false;
      for(const o of path){
+       if(!fordSightAt(s.visibility,o))break;
        const p=project(o,.13);if(p.d<.3)continue;
        if(done)c.lineTo(p.x,p.y);else c.moveTo(p.x,p.y);done=true;
      }
@@ -155,12 +174,13 @@ function fordOverlays(mini){
        start=false;
      }
      c.strokeStyle=color+'c4';c.lineWidth=1.7;c.stroke();
-     if(o.owner>=0){
+     if(o.owner>=0&&fordSightAt(s.visibility,destination(o))){
        const to=destination(o),dir=Math.sign(to.x-o.x),points=[o];
        for(let i=1;i<Math.abs(to.x-o.x);i++)points.push({x:o.x+i*dir,y:o.y});
        points.push(to);
        line(points,color+'cd');
        for(let i=4;i<points.length;i+=6){
+         if(!fordSightAt(s.visibility,points[i]))break;
          const p=project(points[i],.13),q=project(points[i-1],.13);
          if(p.d>.4&&q.d>.4)arrow(c,p.x,p.y,Math.atan2(p.y-q.y,p.x-q.x),color);
        }
@@ -241,7 +261,7 @@ function fordOverlays(mini){
      }
      if(trade.next){
        const stop=s.points[trade.next.lane];
-       if(stop)ring(stop,sideColor(stop.owner),4.9);
+       if(stop&&!stop.hidden)ring(stop,sideColor(stop.owner),4.9);
        markCargo(trade.next,true);
      }
    }
@@ -334,6 +354,7 @@ function fordOverlays(mini){
        tag(o,title,sideColor(2),'camp',3.4);
      }
    }else for(const q of s.points){
+     if(q.hidden)continue;
      if(marks.some(m=>!m.edge&&Math.hypot(q.x-m.obj.x,q.y-m.obj.y)<1.5))continue;
      ring(q,sideColor(q.owner),4.9);
      tag(q,(q.flag>=0?'⚑ ':'')+q.name,sideColor(q.owner),'point',2,q.progress?q.progress/100:null,false,q.contested?'争夺中':'');

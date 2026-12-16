@@ -4,22 +4,36 @@ const FordFront=(()=>{
  const roster=['guard','bow','scout','pike','cavalry','guard','bow','guide','guard','medic','pike','cavalry'];
  function init(front) {
    const battle=FordGame.create({era:front.era,seed:front.seed,map:front.map,factions:front.factions});
-   battle.units=[];battle.nextUnitId=1;
+   battle.units=[];battle.nextUnitId=1;delete battle.explored;
    battle.lease={token:front.token,region:front.region,origin:[[],[]]};
    const ranks=[0,-2,2,-4,4,-6,6,-8,8,-10,10,12];
+   // Keep the first rank stable for older campaigns. Further ranks use the
+   // dry part of the same bank. Large levies tighten spacing, never lose IDs.
+   const positions=ranks.map(dy=>[11,25+dy]);
+   const needed=Math.max(front.attack,front.defense);
+   for(const step of [2,1,.5,.25]){
+     if(positions.length>=needed)break;
+     const taken=new Set(positions.map(p=>p.join()));
+     for(let x=17;x>=1&&positions.length<needed;x-=step)for(let j=0;j<=48/step&&positions.length<needed;j++){
+       const y=25+(j%2?1:-1)*Math.ceil(j/2)*step;
+       if(taken.has([x,y].join())||battle.buildings.some(b=>b.side===0&&Math.hypot(x-b.x,y-b.y)<2.5))continue;
+       if(FordMap.canWalk(x,y,'guard',0)&&FordMap.canWalk(84-x,y,'guard',0))positions.push([x,y]);
+     }
+   }
    for(const [side,n] of [front.attack,front.defense].entries()){
      const p=battle.players[side];
      p.food=0;p.metal=0;p.level=n>9?3:2;p.faction=front.factions[side];
      battle.factions[side]=p.faction;
      for(let i=0;i<n;i++){
-       const u=FordRules.spawn(battle,side,roster[i],side?73:11,25+ranks[i]);
+       const [x,y]=positions[i%positions.length];
+       const u=FordRules.spawn(battle,side,roster[i%roster.length],side?84-x:x,y);
        battle.lease.origin[side].push(u.id);
      }
    }
    // A settlement with a single garrison still needs an attainable objective.
    battle.lease.required=Math.min(front.attack,front.defense)===1?1:2;
    if(!front.defense)battle.result={winner:0,reason:'守军已撤离',tick:0};
-   return battle;
+   return FordRules.reveal(battle);
  }
  function remaining(b){
    return b.lease.origin.map((ids,i)=>b.units.filter(u=>u.side===i&&u.hp>0&&ids.includes(u.id)).length);

@@ -56,34 +56,60 @@ const tiles=[
   [768,1024,1280,256],[768,1280,1280,768]
 ];
 const edge=2048,atlas=Buffer.alloc(edge*edge*3);
+// Same UV rectangles as the colour atlas, at half resolution. Unmapped
+// materials get a flat tangent normal, including in their mip padding.
+const normalEdge=edge/2;
+const normals=Buffer.alloc(normalEdge*normalEdge*3,Buffer.from([128,128,255]));
 const srgb=x=>x<.0031308?x*12.92:1.055*Math.pow(x,1/2.4)-.055;
 const frac=x=>x-Math.floor(x);
 const limits=[12300,3420,560,128,370,80,490,2620,250,1640,2460,1280,5250];
 const raw=id=>read(source,bin,id);
+async function pixels(ref){
+ if(!ref)return null;
+ const img=source.images[source.textures[ref.index].source];
+ const b=source.bufferViews[img.bufferView];
+ return sharp(bin.subarray(b.byteOffset,b.byteOffset+b.byteLength)).raw().toBuffer({resolveWithObject:true});
+}
+// Bilinear repeat, including samples straddling the edge of a repeated UV.
+function sample(tex,u,v,out){
+ const {data,info:{width:w,height:h,channels:c}}=tex;
+ const x=frac(u)*w-.5,y=frac(v)*h-.5,i=Math.floor(x),j=Math.floor(y);
+ const a=x-i,b=y-j,x0=(i+w)%w,x1=(i+1)%w,y0=(j+h)%h,y1=(j+1)%h;
+ for(let k=0;k<3;k++){
+   const top=(1-a)*data[(y0*w+x0)*c+k]+a*data[(y0*w+x1)*c+k];
+   const bottom=(1-a)*data[(y1*w+x0)*c+k]+a*data[(y1*w+x1)*c+k];
+   out[k]=(1-b)*top+b*bottom;
+ }
+}
 // A material's original UV range may repeat several times. Expand those
 // repeats in that tile, so the shader needs one lookup for the entire mount.
 async function tile(index,uv,verts){
  const src=source.materials[index],pbr=src.pbrMetallicRoughness;
  const base=(pbr.baseColorFactor||[1,1,1,1]).map(srgb);
- let tex;
- if(pbr.baseColorTexture){
-   const img=source.images[source.textures[pbr.baseColorTexture.index].source];
-   const b=source.bufferViews[img.bufferView];
-   tex=await sharp(bin.subarray(b.byteOffset,b.byteOffset+b.byteLength)).raw().toBuffer({resolveWithObject:true});
- }
+ const tex=await pixels(pbr.baseColorTexture),normal=await pixels(src.normalTexture);
  const [left,top,w,h]=tiles[index],pad=6;
  const min=[Infinity,Infinity],max=[-Infinity,-Infinity];
  for(let i=0;i<uv.length;i++){
    const k=i%2;min[k]=Math.min(min[k],uv[i]);max[k]=Math.max(max[k],uv[i]);
  }
  const du=(max[0]-min[0]||1)/(w-pad*2),dv=(max[1]-min[1]||1)/(h-pad*2);
+ const rgb=[255,255,255],line=normal&&new Float32Array(w/2*3);
  for(let y=0;y<h;y++){
-   const v=frac(min[1]+(y+.5-pad)*dv);
+   const v=min[1]+(y+.5-pad)*dv;
+   if(normal&&!(y%2))line.fill(0);
    for(let x=0;x<w;x++){
-     const u=frac(min[0]+(x+.5-pad)*du);
+     const u=min[0]+(x+.5-pad)*du;
      const to=3*(edge*(top+y)+left+x);
-     const from=tex?(Math.floor(v*tex.info.height)*tex.info.width+Math.floor(u*tex.info.width))*tex.info.channels:0;
-     for(let k=0;k<3;k++)atlas[to+k]=Math.round(base[k]*(tex?tex.data[from+k]:255));
+     if(tex)sample(tex,u,v,rgb);
+     for(let k=0;k<3;k++)atlas[to+k]=Math.round(base[k]*rgb[k]);
+     if(normal){
+       sample(normal,u,v,rgb);
+       for(let k=0;k<3;k++)line[(x>>1)*3+k]+=rgb[k];
+     }
+   }
+   if(normal&&y%2){
+     const start=3*(normalEdge*((top+y)>>1)+left/2);
+     for(let i=0;i<line.length;i++)normals[start+i]=Math.round(line[i]/4);
    }
  }
  for(let i=0;i<verts;i++){
@@ -133,6 +159,7 @@ async function convert(){
    p.indices=accessor(Uint16Array.from(idx,id=>map.get(id)),'SCALAR',34963);
    const {roughnessFactor,metallicFactor}=src.pbrMetallicRoughness;
    doc.materials[i]={name:src.name,doubleSided:src.doubleSided,pbrMetallicRoughness:{baseColorTexture:{index:0},metallicFactor,roughnessFactor}};
+   if(src.normalTexture)doc.materials[i].normalTexture={index:1};
  }
  // Preserve actions, skin hierarchy and inverse bind matrices exactly.
  const channels=new Map();
@@ -146,8 +173,10 @@ async function convert(){
  for(const s of doc.skins)s.inverseBindMatrices=copy(s.inverseBindMatrices);
  for(const m of doc.animations)for(const s of m.samplers){s.input=copy(s.input);s.output=copy(s.output)}
  const png=await sharp(atlas,{raw:{width:edge,height:edge,channels:3}}).png().toBuffer();
- doc.images=[{mimeType:'image/png',bufferView:add(png)}];doc.textures=[{source:0,sampler:0}];
- doc.asset.extras.modification='Reduced triangle count for mobile close-ups, merged colour atlas, converted normalized attributes and baked fallback vertex colours.';
+ const detail=await sharp(normals,{raw:{width:normalEdge,height:normalEdge,channels:3}}).png().toBuffer();
+ doc.images=[png,detail].map(bytes=>({mimeType:'image/png',bufferView:add(bytes)}));
+ doc.textures=doc.images.map((_,source)=>({source,sampler:0}));
+ doc.asset.extras.modification='Reduced triangle count for mobile close-ups, merged source colour and normal maps, converted normalized attributes and baked fallback vertex colours.';
  const file=pack();console.log(total,'triangles',file.length,'bytes',hash(file));
  fs.writeFileSync(path.join(__dirname,'..','warhorse.glb'),file);
 }

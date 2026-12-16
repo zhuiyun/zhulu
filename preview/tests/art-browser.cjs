@@ -11,7 +11,14 @@ const driver=`
  let capturing=false;
  window.artCheck={
    info:()=>({fast:view.fast,revision:view.revision,errors:[...document.querySelectorAll('.fv-land,.fv-actors')].map(el=>el.getContext('webgl')?.getError())}),
-   camera:(x,y,span,yaw,pitch,up)=>{focus({x,y},span,yaw);cam.pitch=pitch;cam.y=up},
+   // Isolate the imported scenery for art checks, irrespective of exploration.
+   camera:(x,y,span,yaw,pitch,up)=>{
+     capturing=true;
+     document.querySelector('.fv-play').style.visibility='hidden';
+     document.querySelector('.fv-ink').style.visibility='hidden';
+     focus({x,y},span,yaw);cam.pitch=pitch;cam.y=up;
+     view.draw(s,cam,performance.now(),0,s);
+   },
    // Place a small mixed formation outside the eastern home. Game simulation
    // and animations advance through the same commands and ticks as normal play.
    muster:()=>{
@@ -62,7 +69,7 @@ const driver=`
   await p.goto('file:///'+fixture.replace(/\\/g,'/'));
   const info=()=>p.evaluate(()=>window.artCheck.info());
   const wait=ms=>p.waitForTimeout(ms);
-  const snap=async name=>p.screenshot({path:path.join(out,'0.5.0-'+name+'.jpg'),quality:94});
+  const snap=async name=>p.screenshot({path:path.join(out,'0.5.2-'+name+'.jpg'),quality:94});
   const btn=id=>p.locator('[data-f="'+id+'"]:visible').first().click();
   assert.equal((await info()).fast,true,'WebGL unexpectedly fell back to software');
   await p.waitForFunction(()=>window.artCheck.info().revision>=8);

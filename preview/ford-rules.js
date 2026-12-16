@@ -83,6 +83,73 @@ const FordRules = (() => {
   function isVisible(s,side,v){
     return v.side===side || !!observer(s,side,v);
   }
+  // Current visibility is derived from observers. Only the explored bits
+  // survive a save. Keep transient sight footprints outside replay state.
+  const W=85,H=51,N=W*H,words=Math.ceil(N/32),fields=new WeakMap();
+  const cell=v=>Math.floor(v.y+.50000001)*W+(v.x<=42?Math.floor(v.x+.50000001):84-Math.floor(84-v.x+.50000001));
+  const validFog=s=>s.explored===undefined||Array.isArray(s.explored)&&s.explored.length===2&&
+    s.explored.every(a=>Array.isArray(a)&&a.length===words&&a.every(n=>Number.isInteger(n)&&n>=0&&n<=0xffffffff)&&
+      a[words-1]<2**(N%32));
+  // Quantise only the reveal mask to the same mirrored cells as FordMap.
+  // Live enemy entities still require the continuous observer ray as well.
+  const footprints=new Map();
+  let surface='';
+  function footprint(key,tick){
+    if(footprints.has(key))return footprints.get(key);
+    const i=key>>4,r=key&15,u={x:i%W,y:Math.floor(i/W)},spots=[];
+    for(let y=Math.max(0,u.y-r);y<=Math.min(H-1,u.y+r);y++){
+      const extent=Math.floor(Math.sqrt(r*r-(y-u.y)**2));
+      for(let x=Math.max(0,u.x-extent);x<=Math.min(W-1,u.x+extent);x++){
+        if(FordMap.visible(u,{x,y},tick))spots.push(y*W+x);
+      }
+    }
+    if(footprints.size>=1024)footprints.delete(footprints.keys().next().value);
+    const cells=Uint16Array.from(spots);
+    footprints.set(key,cells);
+    return cells;
+  }
+  function explore(s,side){
+    if(side!==0&&side!==1)throw Error('无效视野阵营');
+    if(typeof FordGame!=='undefined')FordGame.activate(s);
+    const terrain=[s.map,s.seed,s.era,s.era!=='industry'&&s.tick>=3600].join('/');
+    if(terrain!==surface){surface=terrain;footprints.clear()}
+    if(!s.explored)s.explored=[Array(words).fill(0),Array(words).fill(0)];
+    const memory=s.explored[side];
+    let pair=fields.get(s);
+    if(!pair)fields.set(s,pair=[]);
+    let f=pair[side];
+    if(!f||f.terrain!==terrain||f.memory!==memory){
+      const cells=new Uint8Array(N);
+      for(let i=0;i<N;i++)cells[i]=(memory[i>>5]>>>(i&31))&1;
+      f=pair[side]={terrain,memory,cells,counts:new Uint16Array(N),active:new Map(),stamp:0};
+    }
+    const stamp=++f.stamp;
+    let next=null;
+    function eye(v,r){
+      const key=cell(v)*16+r;
+      const prior=f.active.get(key);
+      if(prior){prior.stamp=stamp;return}
+      const spots=footprint(key,s.tick);
+      f.active.set(key,{stamp,spots});
+      for(const i of spots)if(!f.counts[i]++){
+        memory[i>>5]=(memory[i>>5]|(1<<(i&31)))>>>0;
+        (next??=f.cells.slice())[i]=2;
+      }
+    }
+    for(const u of s.units)if(u.side===side&&alive(u))eye(u,sight(s,u));
+    for(const b of s.buildings)if(b.side===side&&alive(b)&&b.ready)eye(b,b.kind==='tower'?10:6);
+    for(const p of s.points)if(p.owner===side)eye(p,5);
+    for(const [key,old] of f.active)if(old.stamp!==stamp){
+      f.active.delete(key);
+      for(const i of old.spots)if(!--f.counts[i])(next??=f.cells.slice())[i]=1;
+    }
+    if(next)f.cells=next;
+    return f.cells;
+  }
+  function reveal(s){
+    explore(s,0);explore(s,1);
+    return s;
+  }
   function remember(s,side){
     const mem=s.lastSeen[side];
     for(const v of s.units)if(v.side!==side&&alive(v)){
@@ -345,6 +412,7 @@ const FordRules = (() => {
     }
     verdict(s,emit);
     for(const side of [0,1])remember(s,side);
+    reveal(s);
   }
 
   // The planner sees only its own ledger, public objective state and recent
@@ -353,8 +421,9 @@ const FordRules = (() => {
     const p=s.players[side],catalog=FordEconomy.catalog(s,side);
     const own=s.buildings.filter(b=>b.side===side&&alive(b));
     const ready=own.filter(b=>b.ready);
-    const pop=FordEconomy.pop(s,side),cap=FordEconomy.cap(s,side);
-    const afford=k=>catalog[k] && p.food>=catalog[k].food && p.metal>=catalog[k].metal;
+    const pop=FordEconomy.pop(s,side);
+    const reserve=threat?()=>0:FordEconomy.reserve(s,side);
+    const afford=k=>catalog[k] && p.food>=catalog[k].food+reserve(catalog[k]) && p.metal>=catalog[k].metal;
     const build=kind=>{
       const slot=FordEconomy.slots(s,side,kind).find(a=>!a.outer&&!a.reason);
       if(slot)issue(s,side,{type:'build',kind,slot:slot.id});
@@ -362,12 +431,11 @@ const FordRules = (() => {
     if(!own.some(b=>b.kind==='camp'))return build('camp');
     if(!threat && !own.some(b=>b.kind==='mine') && (brain.style===0||pop>=4) && pop>=2 && s.tick<7200)
       return build('mine');
-    if(!threat && !p.upgrade && pop>=cap-1 && p.level<s.maxLevel){
+    if(!threat && !p.upgrade && pop>=2+3*p.level && p.level<s.maxLevel){
       const c=p.level===1?FordEconomy.cost.upgrade:FordEconomy.cost.upgrade3;
       if(p.food>=c.food&&p.metal>=c.metal)issue(s,side,{type:'upgrade',branch:brain.style?'drill':'expand'});
       return;
     }
-    if(pop>=cap)return;
     const roster=team.concat(ready.flatMap(b=>b.queue||[]));
     const count=k=>roster.filter(u=>u.kind===k).length;
     const choices=[];
@@ -386,7 +454,7 @@ const FordRules = (() => {
       const b=ready.find(b=>b.kind===(catalog[kind]?.building||'camp')&&b.queue.length<2);
       if(!b)continue;
       if(!afford(kind)){
-        if(!threat&&pop>=2&&catalog[kind]&&p.metal>=catalog[kind].metal)return;
+        if(!threat&&pop>=2&&catalog[kind]&&p.food<catalog[kind].food&&p.metal>=catalog[kind].metal)return;
         continue;
       }
       if(!issue(s,side,{type:'train',kind,building:b.id}))return;
@@ -483,5 +551,5 @@ const FordRules = (() => {
     }
   }
 
-  return {init,spawn,flag,step,isVisible,think,radius,goal,limit};
+  return {init,spawn,flag,step,isVisible,explore,reveal,validFog,cell,think,radius,goal,limit};
 })();

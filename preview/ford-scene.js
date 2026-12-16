@@ -244,7 +244,8 @@ function fordView(root){
    if(key!==modelKey){modelKey=key;frameKey='';scene.setStyle(key)}
    cam=cameraFrame(camera,ratio);
    const fk=[w,h,dpr,scene.revision||0,...Object.values(camera)].join(',');
-   const cameraMoved=frameKey!==fk;
+   const fogChanged=scene.setFog?.(s.visibility||null);
+   const cameraMoved=frameKey!==fk||fogChanged;
    if(cameraMoved){
      for(const canvas of [ink,field,actors]){
        const scale=canvas===ink?dpr:Math.min(dpr,(fast?1550:720)/w);
@@ -257,7 +258,7 @@ function fordView(root){
    if(cameraMoved||now-frameTime>(fast?30:125)){
      const units=[],clock=unitTime?unitTime(s.tick,s.result?0:fraction,now):s.tick*.1;
      for(const o of s.units){
-       const asset=typeof FordImported!=='undefined'?FordImported.pick(s,o):null;
+       const asset=typeof FordImported!=='undefined'?FordImported.pick(s,o,fast&&cam.span<25):null;
        if(!asset)continue;
        const motion=fordMarchFrame(s,o,face.get(o.id),fraction,now);
        const {yaw,walk,speed,stride}=motion;

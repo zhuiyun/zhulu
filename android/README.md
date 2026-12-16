@@ -2,7 +2,7 @@
 
 安装包位于 `android/build/zhulu-debug.apk`。应用标识为 `com.zhuiyun.zhulu`，中文桌面名为「逐鹿」，其他语言显示「Vying for supremacy」。游戏界面的语言由打包时的 `preview/battle.html` 决定。
 
-本轮调试版为 `0.5.1-debug`，版本号为 6。支持横屏左右翻转，使用系统 WebView 读取包内战场资源流。单机内容全部随包提供。联网功能由游戏内的「局域网对战」开启。[查看玩法、镜头和触控操作](../preview/README.md) · [画面与已知限制](../docs/19-art-direction.md)
+本轮调试版为 `0.5.2-debug`，版本号为 7。支持横屏左右翻转，使用系统 WebView 读取包内战场资源流。单机内容全部随包提供。联网功能由游戏内的「局域网对战」开启。[查看玩法、镜头和触控操作](../preview/README.md) · [画面与已知限制](../docs/19-art-direction.md)
 
 ## 单机游玩
 

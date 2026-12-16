@@ -8,7 +8,7 @@ const FordLan = (() => {
     v=>v.toString(16).padStart(8,'0')).join('');
   const point=p=>record(p)&&Object.keys(p).length===2&&Number.isFinite(p.x)&&Number.isFinite(p.y)
     &&p.x>=0&&p.x<=84&&p.y>=0&&p.y<=50;
-  const uid=n=>Number.isSafeInteger(n)&&n>0&&n<1000000;
+  const uid=n=>Number.isSafeInteger(n)&&n>0;
   const bid=id=>typeof id==='string'&&/^b[0-9]{1,6}$/.test(id);
   const anyId=id=>uid(id)||bid(id);
   const fields=(obj,allowed)=>Object.keys(obj).every(k=>allowed.includes(k));
@@ -21,7 +21,7 @@ const FordLan = (() => {
     const shaped=['move','advance','convoy','guard','patrol','return','escort','focus'].includes(c.type);
     if(shaped&&c.formation!==undefined&&!['auto','line','column','compact'].includes(c.formation))return false;
     const keys=(...list)=>fields(c,['type',...list,...(shaped?['formation']:[])]);
-    const squad=()=>Array.isArray(c.ids)&&c.ids.length>0&&c.ids.length<=16&&
+    const squad=()=>Array.isArray(c.ids)&&c.ids.length>0&&
       c.ids.every(uid)&&new Set(c.ids).size===c.ids.length;
     const order=()=>bid(c.building)&&typeof c.order==='string'&&/^q[0-9]{1,6}$/.test(c.order);
     const kind=()=>typeof c.kind==='string'&&/^[a-z]{1,15}$/.test(c.kind)&&c.kind!=='constructor';
@@ -128,6 +128,7 @@ const FordLan = (() => {
       if(typeof text!=='string'||text.length>max||size(text)>max)return fail();
       try{
         return JSON.parse(text,(key,v)=>{
+          if(max===replyLimit&&key==='fog'&&typeof v==='string'&&v.length===85*51&&!/[^012]/.test(v))return v;
           if(['__proto__','prototype','constructor'].includes(key)||typeof v==='number'&&!Number.isFinite(v)||
               /[<>&"']/.test(key)||typeof v==='string'&&(/[<>&"']/.test(v)||v.length>384))throw Error();
           return v;
@@ -192,6 +193,35 @@ const FordLan = (() => {
     return {open,request,close,status};
   }
 
+  // The host sends only records in current sight. Reuse the full-state
+  // validator against the fixed scenario template, then give the old UI its
+  // fixed slots with no coordinates or live information for hidden records.
+  let sites;
+  function visibleSites(s,lit){
+    if(!sites){
+      const {resources,camps}=FordGame.create({map:s.map,seed:s.seed,era:s.era,mode:'lords'});
+      sites={resources,camps};
+    }
+    const full={...s},masked={};
+    for(const key of ['resources','camps']){
+      const list=s[key],resource=key==='resources';
+      if(!Array.isArray(list)||list.length>sites[key].length)return false;
+      const known=new Map();
+      for(const v of list){
+        if(!record(v)||known.has(v.id)||!lit(v))return false;
+        const site=sites[key].find(z=>z.id===v.id);
+        if(!site||v.x!==site.x||v.y!==site.y)return false;
+        if(resource&&(v.kind!==site.kind||v.total!==site.total||v.left>v.total))return false;
+        known.set(v.id,v);
+      }
+      if(sites[key].some(v=>lit(v)!==known.has(v.id)))return false;
+      full[key]=sites[key].map(v=>known.get(v.id)||v);
+      masked[key]=sites[key].map(v=>known.get(v.id)||(resource?{hidden:true,left:0}:{hidden:true,cleared:true}));
+    }
+    if(!FordLords.valid(full))return false;
+    Object.assign(s,masked);
+    return true;
+  }
   function validReply(r,side,prev){
     const pair=(p,test)=>Array.isArray(p)&&p.length===2&&p.every(test);
     const bool=v=>typeof v==='boolean';
@@ -201,36 +231,42 @@ const FordLan = (() => {
       ||!bool(r.started)||!bool(r.paused)||!pair(r.ready,bool)||!pair(r.online,bool)
       ||prev&&(r.room!==prev.room||prev.started&&!r.started))return false;
     const settings=r.settings;
-    if(!record(settings)||![2,6,12].includes(settings.army??2)||!Object.hasOwn(FordGame.maps,settings.map)||!Object.hasOwn(FordGame.eras,settings.era)
+    if(!record(settings)||![2,6,12,36].includes(settings.army??2)||!Object.hasOwn(FordGame.maps,settings.map)||!Object.hasOwn(FordGame.eras,settings.era)
       ||!['lords','trade','points','base'].includes(settings.mode)||!uint(settings.seed)||
       !pair(settings.factions,f=>FordGame.factions.includes(f)))return false;
     if(!r.started)return !r.state;
     const s=r.state,located=o=>o&&point({x:o.x,y:o.y}),validSide=i=>i===0||i===1;
-    if(!record(s)||s.version!==1||s.map!==settings.map||s.era!==settings.era||s.mode!==settings.mode||
+    if(!record(s)||s.version!==1||s.map!==settings.map||s.era!==settings.era||s.mode!==settings.mode||s.army!==settings.army||
+      typeof s.fog!=='string'||s.fog.length!==85*51||/[^012]/.test(s.fog)||s.explored!==undefined||
       s.seed!==settings.seed||!pair(s.factions,(f,i)=>f===settings.factions[i])||
       !uint(s.tick)||s.tick>(s.mode==='lords'?18000:12000)||s.tick<(prev?.state?.tick||0)||!pair(s.score,uint)||
       !own(s.players)||!own(s.seq)||!uint(s.seq[side])||s.seq[side]<(prev?.state?.seq[side]||0)||
       !own(s.groups)||!own(s.flagReady)||!uint(s.flagReady[side])||
       !Array.isArray(s.points)||s.points.length!==3||s.points.some(p=>!located(p)||typeof p.name!=='string'||
         ![-1,0,1].includes(p.owner)||!Number.isFinite(p.progress))||
-      !Array.isArray(s.units)||s.units.length>(s.mode==='lords'?40:24)||!Array.isArray(s.buildings)||s.buildings.length>18||
+      !Array.isArray(s.units)||!Array.isArray(s.buildings)||s.buildings.length>18||
       !Array.isArray(s.events)||s.events.length>40||!uint(s.eventId))return false;
+    const lit=v=>s.fog[FordRules.cell(v)]==='2';
     const player=s.players[side],groups=s.groups[side];
     if(player?.side!==side||player.faction!==settings.factions[side]||!uint(player.food)||!uint(player.metal)||
       ![1,2,3].includes(player.level)||!Array.isArray(player.wrecks)||!Array.isArray(player.recent)||
-      !Array.isArray(groups)||groups.length!==3||!groups.every(g=>Array.isArray(g)&&g.length<=(s.mode==='lords'?16:12)&&g.every(uid)))return false;
+      !Array.isArray(groups)||groups.length!==3)return false;
     const deck=FordEconomy.catalog(s),known=k=>typeof k==='string'&&Object.hasOwn(deck,k);
     if(!player.recent.every(known)||s.result&&(![-1,0,1].includes(s.result.winner)||typeof s.result.reason!=='string'))return false;
     const entity=o=>located(o)&&validSide(o.side)&&Number.isFinite(o.hp)&&o.hp>=0&&Number.isFinite(o.maxHp)&&o.maxHp>0;
+    const roster=new Map();
     for(const u of s.units){
       const wild=s.mode==='lords'&&u?.side===2;
-      if(!entity(wild?{...u,side:0}:u)||!uid(u.id)||!known(u.kind)||u.role!==deck[u.kind].role||
+      if(!entity(wild?{...u,side:0}:u)||u.side!==side&&!lit(u)||!uid(u.id)||!known(u.kind)||u.role!==deck[u.kind].role||
         !(wild?['山寨守卫','旧府守卫'].includes(u.name):u.name===deck[u.kind].name))return false;
+      if(roster.has(u.id))return false;
+      roster.set(u.id,u.side);
       for(const a of [u.route,u.patrol,u.waypoints])if(a!=null&&(!Array.isArray(a)||a.length>5000||!a.every(located)))return false;
     }
-    for(const b of s.buildings)if(!entity(b)||!bid(b.id)||!['base','camp','mine','workshop','tower'].includes(b.kind)||
+    if(!groups.every(g=>Array.isArray(g)&&g.length<=roster.size&&g.every(id=>roster.get(id)===side)&&new Set(g).size===g.length))return false;
+    for(const b of s.buildings)if(!entity(b)||b.side!==side&&!lit(b)||!bid(b.id)||!['base','camp','mine','workshop','tower'].includes(b.kind)||
       !Array.isArray(b.queue)||b.queue.length>3||b.queue.some(q=>!q||!known(q.kind)))return false;
-    if(s.mode==='trade'&&!FordTrade.valid(s)||s.mode==='lords'&&!FordLords.valid(s))return false;
+    if(s.mode==='trade'&&!FordTrade.valid(s)||s.mode==='lords'&&!visibleSites(s,lit))return false;
     return s.events.every(e=>e&&(e.side===side||e.side===-1)&&uint(e.id)&&typeof e.code==='string'&&typeof e.text==='string');
   }
 
@@ -241,6 +277,10 @@ const FordLan = (() => {
       if(closed||!last?.started||last.state?.result)return '战局尚未开始或已结束';
       if(last.paused||disconnected)return '对手重连后才能下令';
       if(!validCommand(cmd))return '指令格式无效';
+      // Reject oversized requests before enqueueing, avoiding a permanent
+      // retry of the same untransmittable command after a reconnect.
+      if(size(JSON.stringify({v:protocol,op:'poll',token:key,room:last.room,seq:next,cmd}))>requestLimit)
+        return '该指令超过联机报文大小，请分批下令';
       if(pending.length>=16)return '请稍候，正在同步指令';
       pending.push({cmd:copy(cmd),seq:next++});
       return '';
@@ -318,7 +358,7 @@ function mountLan(root,play,back,options={}){
           <div class="zl-line"><select id="zl-map" aria-label="地图"></select><select id="zl-era" aria-label="年代"></select></div>
           <div class="zl-line">
             <select id="zl-mode" aria-label="胜负规则"><option value="lords">开疆立国</option><option value="trade">商路争夺</option><option value="points">据点争夺</option><option value="base">基地决胜</option></select>
-            <select id="zl-army" aria-label="初始兵力"><option value="2">每方 2 队</option><option value="6">每方 6 队</option><option value="12">每方 12 队</option></select>
+            <select id="zl-army" aria-label="初始兵力"><option value="2">每方 2 个单位</option><option value="6">每方 6 个单位</option><option value="12">每方 12 个单位</option><option value="36">每方 36 个单位</option></select>
           </div>
           <button id="zl-host" class="zl-go">在本机开房</button>
         </article>
@@ -349,7 +389,7 @@ function mountLan(root,play,back,options={}){
   if(['points','lords','base','trade'].includes(options.mode))get('mode').value=options.mode;
   const preset=()=>{get('army').hidden=get('mode').value==='lords'};
   get('mode').onchange=preset;preset();
-  if([6,12].includes(options.army))get('army').value=String(options.army);
+  if([6,12,36].includes(options.army))get('army').value=String(options.army);
   let native,seat,host,refresh,ticker,closed=false,entered=false,ready=false,side=0,updater,current;
   let busy=false,joining=false,nextStatus=0,networkError='';
   function leave(){
@@ -408,7 +448,7 @@ function mountLan(root,play,back,options={}){
     get('start').hidden=true;
     get('room').hidden=false;
     get('title').textContent=FordGame.maps[info.map]+'  ·  '+FordGame.eras[info.era]+'  ·  '+
-      (info.mode==='lords'?'开疆立国 · 4 名工人':(info.mode==='trade'?'商路争夺':info.mode==='base'?'基地决胜':'据点争夺')+' · 每方 '+(info.army||2)+' 队');
+      (info.mode==='lords'?'开疆立国 · 4 名工人':(info.mode==='trade'?'商路争夺':info.mode==='base'?'基地决胜':'据点争夺')+' · 每方 '+(info.army||2)+' 个单位');
     get('address').textContent=address.split(':')[0];
     get('pin').textContent=code;
     get('ready').onclick=()=>{

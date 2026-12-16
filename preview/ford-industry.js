@@ -44,16 +44,18 @@ const FordImported=(()=>{
    }
    // Prepared recruits each use one offline colour atlas. Never resolve a
    // URI from the document. An absent atlas leaves the vertex colours intact.
-   const image=doc.images?.[0],view=doc.bufferViews[image?.bufferView];
-   const start=offset+(view?.byteOffset||0);
-   const atlas=view&&['image/jpeg','image/png'].includes(image.mimeType)?
-     {mime:image.mimeType,bytes:bytes.subarray(start,start+view.byteLength)}:null;
-   return {doc,accessor,atlas};
+   function texture(index){
+     const image=doc.images?.[index],view=doc.bufferViews[image?.bufferView];
+     const start=offset+(view?.byteOffset||0);
+     return view&&['image/jpeg','image/png'].includes(image.mimeType)?
+       {mime:image.mimeType,bytes:bytes.subarray(start,start+view.byteLength)}:null;
+   }
+   return {doc,accessor,atlas:texture(0),normalAtlas:texture(1)};
  }
  // The whole hierarchy participates, including non-deforming parent bones.
  // Only joints with a positive source weight occupy a GPU uniform slot.
  function readRig(data,key){
-   const {doc,accessor,atlas}=open(data),skin=doc.skins[0],bind=accessor(skin.inverseBindMatrices);
+   const {doc,accessor,atlas,normalAtlas}=open(data),skin=doc.skins[0],bind=accessor(skin.inverseBindMatrices);
    const slots=new Map(),parts=[];
    let size=0;
    for(const node of doc.nodes){
@@ -73,7 +75,7 @@ const FordImported=(()=>{
          colors:a.COLOR_0==null?null:accessor(a.COLOR_0),
          coat:key==='warhorse'&&a.COLOR_1!=null?accessor(a.COLOR_1):null,
          uv:atlas&&a.TEXCOORD_0!=null?accessor(a.TEXCOORD_0):null,
-         material});
+         pbr:doc.materials?.[p.material]?.pbrMetallicRoughness,material});
        size+=ids.length;
      }
    }
@@ -155,7 +157,7 @@ const FordImported=(()=>{
      return [0,4,8].map(k=>-(m[k]*m[12]+m[k+1]*m[13]+m[k+2]*m[14])/
        (m[k]*m[k]+m[k+1]*m[k+1]+m[k+2]*m[k+2]));
    }
-   return {size,parts,slots,sample,head:joints.Head??-1,joints,branch,pivot,atlas};
+   return {size,parts,slots,sample,head:joints.Head??-1,joints,branch,pivot,atlas,normalAtlas};
  }
  // Reconcile split normals on the low-detail figures only. Vertices must
  // share a position, material and a narrow cone of normal directions. Do
@@ -210,7 +212,16 @@ const FordImported=(()=>{
    }
    return rigs.get(key);
  }
- function pick(s,o){
+ const armoured=key=>key==='plate'||key==='lamellar';
+ function armour(eastern){
+   const key=eastern?'lamellar':'plate';
+   return get(key)?key:null;
+ }
+ function pick(s,o,close=false){
+   if(close&&s?.era==='kingdom'&&o?.base==='guard'&&o.side!==2){
+     const key=armour(/^(长原|雾港|临川)/.test(s.factions?.[o.side]||''));
+     if(key)return key;
+   }
    if(s?.era==='kingdom'&&o?.base==='breaker'&&get('trebuchet'))return 'trebuchet';
    if(s?.era==='kingdom'&&o?.base==='pike'&&get('pikeman'))return 'pikeman';
    if(s?.era==='kingdom'&&o?.base==='bow'&&get('bowman'))return 'bowman';
@@ -234,11 +245,15 @@ const FordImported=(()=>{
    bow:{Armor:[[.15,.44,.47],[.53,.29,.38]],Boots:[.42,.27,.17]}
  };
  function mesh(u,hardware=false){
-   const {parts,size,slots,atlas}=get(u.asset),data=new Float32Array(size*9);
+   const {parts,size,slots,atlas,normalAtlas}=get(u.asset),data=new Float32Array(size*9);
    if(atlas&&parts.every(p=>p.uv)){
      data.atlas=atlas;
      data.uv=new Float32Array(size*2);
      data.dye=new Float32Array(size);
+     if(u.asset==='warhorse'||armoured(u.asset)){
+       data.normalAtlas=normalAtlas;
+       data.pbr=new Float32Array(size*2);
+     }
    }
    const visor=u.asset==='knight'&&!bare(u)&&!!get('helmet');
    data.skin=new Float32Array(size*8);
@@ -280,7 +295,12 @@ const FordImported=(()=>{
        }
        if(data.uv){
          data.uv[vertex*2]=p.uv[idx*2];data.uv[vertex*2+1]=p.uv[idx*2+1];
-         const cloth=u.asset==='warhorse'&&['Caparison','Cloth_Red'].includes(p.material);
+         if(data.pbr){
+           data.pbr[vertex*2]=p.pbr?.metallicFactor??1;
+           data.pbr[vertex*2+1]=p.pbr?.roughnessFactor??1;
+         }
+         const cloth=u.asset==='warhorse'&&['Caparison','Cloth_Red'].includes(p.material)||
+            armoured(u.asset)&&['Plume_Red','Lamellar_Red','Lacquer_Red'].includes(p.material);
          data.dye[vertex]=cloth?(u.east?5:6):coat?4:heavy&&Math.abs(dye)===1?dye*3:dye;
        }
        if(!p.joints)data.skin[vertex*8+4]=1;
@@ -303,7 +323,7 @@ const FordImported=(()=>{
    }
  }
  const point=(m,i,p)=>[0,1,2].map(j=>m[16*i+j]*p[0]+m[16*i+4+j]*p[1]+m[16*i+8+j]*p[2]+m[16*i+12+j]);
- const scales={horse:.466,warhorse:1,industrial:1,pikeman:1.55,worker:.43,bowman:.43,guard:.43,knight:1.82/5.597057};
+ const scales={horse:.466,warhorse:1,plate:1,lamellar:1,industrial:1,pikeman:1.55,worker:.43,bowman:.43,guard:.43,knight:1.82/5.597057};
  const scaleOf=key=>scales[key];
  const staticFrame=[1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1];
  // The old guard's rig has a large helmet and short legs. Adjust the joint
@@ -339,6 +359,16 @@ const FordImported=(()=>{
    if(rigid(u.asset))return place(u,bones,staticFrame,1.75,-1.75*rig.low);
    const horse=u.asset==='horse',industrial=u.asset==='industrial',pike=u.asset==='pikeman';
    const attack=u.ready>.5;
+   if(armoured(u.asset)){
+     const run=u.speed>2.9,clip=u.walk?(run?'Run':'Walk'):'Idle';
+     const phase=u.walk&&Number.isFinite(u.stride)?u.stride/(run?3.9:1.48):clock;
+     const frame=rig.sample(clip,phase+u.id*.137);
+     if(!attack)return place(u,bones,frame,1);
+     const m=rig.action??(rig.action=new Float32Array(frame.length));
+     m.set(frame);
+     transferArms(rig,m,clock+u.id*.137);
+     return place(u,bones,m,1);
+   }
    if(u.asset==='warhorse'){
      // Measured contact speeds of the original heel tracks. Trot is the
      // standard marching gait, with a slower walk in difficult terrain.
@@ -381,14 +411,8 @@ const FordImported=(()=>{
    }
    if(u.asset==='knight')fitGuard(rig,bones);
  }
- // Seat poses are prepared once, in metres, from the imported neutral frame.
- // Redirect the two links of each limb without scaling any bones. Transform
- // the original fingers and feet as part of the chain, preserving their grip.
- function seat(rig,key,saddled){
-   const pike=key==='pikeman';
-   const frame=rig.sample(pike?'Run':'Idle',0),m=new Float32Array(frame.length);
-   place({x:0,z:0,yaw:0,asset:key},m,frame,scaleOf(key));
-   if(key==='knight')fitGuard(rig,m);
+ // Retarget limb directions without scaling the bones or changing their weights.
+ function chains(rig,m){
    const anchor=name=>point(m,rig.joints[name],rig.pivot(name));
    const sub=(a,b)=>a.map((v,i)=>v-b[i]);
    const unit=v=>v.map(k=>k/Math.hypot(...v));
@@ -397,6 +421,7 @@ const FordImported=(()=>{
      const rotation=[p[1]*q[2]-p[2]*q[1],p[2]*q[0]-p[0]*q[2],p[0]*q[1]-p[1]*q[0],
        1+p[0]*q[0]+p[1]*q[1]+p[2]*q[2]];
      const r=new Float32Array(16),temp=new Float32Array(16);
+     if(rotation[3]<1e-6)rotation.splice(0,4,...(Math.abs(p[0])<.8?[0,p[2],-p[1]]:[-p[2],0,p[0]]),0);
      local(r,zero,rotation,one);
      for(let k=0;k<3;k++)r[k+12]=to[k]-r[k]*from[0]-r[k+4]*from[1]-r[k+8]*from[2];
      for(const i of indices){
@@ -417,13 +442,33 @@ const FordImported=(()=>{
        for(let j=0;j<3;j++)m[i+12+j]+=next[j]+unit(b)[j]*Math.hypot(...lower)-tip[j];
      }
    }
-   const industrial=key==='industrial',guard=key==='guard';
-   const thigh=guard?'leg_upper_':pike?'thigh.':'UpperLeg.';
+   return {anchor,sub,turn,limb};
+ }
+ // The new rigs ship with locomotion only. Reuse the existing authored
+ // upper-body clip, keeping each rig's own arm lengths and foot contacts.
+ function transferArms(rig,m,time){
+   const source=get('guard');if(!source)return;
+   const clip=source.sample('Run_swordAttack',time*.41);
+   const {anchor,sub}=chains(source,clip),{limb}=chains(rig,m);
+   for(const suffix of ['L','R']){
+     const shoulder=anchor('arm_upper_'+suffix),elbow=anchor('arm_lower_'+suffix);
+     limb('UpperArm_'+suffix,'LowerArm_'+suffix,'Hand_'+suffix,
+       sub(elbow,shoulder),sub(anchor('palm_'+suffix),elbow),false);
+   }
+ }
+ function seat(rig,key,saddled){
+   const pike=key==='pikeman';
+   const frame=rig.sample(pike?'Run':'Idle',0),m=new Float32Array(frame.length);
+   place({x:0,z:0,yaw:0,asset:key},m,frame,scaleOf(key));
+   if(key==='knight')fitGuard(rig,m);
+   const {anchor,turn,limb}=chains(rig,m);
+   const industrial=key==='industrial',guard=key==='guard',detailed=armoured(key);
+   const thigh=guard?'leg_upper_':pike?'thigh.':detailed?'UpperLeg_':'UpperLeg.';
    const left=anchor(thigh+'L'),right=anchor(thigh+'R'),seat=left.map((v,i)=>(v+right[i])*.5);
    for(const s of [-1,1]){
      const suffix=s===1?'L':'R',side='.'+suffix;
-     limb(thigh+suffix,(guard?'leg_lower_':pike?'lowerleg.':'LowerLeg.')+suffix,
-        pike?null:(guard?'foot_':'Foot.')+suffix,
+     limb(thigh+suffix,(guard?'leg_lower_':pike?'lowerleg.':detailed?'LowerLeg_':'LowerLeg.')+suffix,
+        pike?null:(guard?'foot_':detailed?'Foot_':'Foot.')+suffix,
         saddled?[s*.284,-.342,.15]:[s*.215,-.16,.216],
         saddled?[s*.021,-.439,-.14]:[s*.02,-.31,-.074],true);
      if(saddled&&guard){
@@ -432,7 +477,9 @@ const FordImported=(()=>{
        const foot='foot_'+suffix,origin=anchor(foot),angle=-s*.39;
        turn(rig.branch(foot),[0,0,1],[Math.sin(angle),0,Math.cos(angle)],origin,origin);
      }
-     if(!pike&&!guard)limb('UpperArm'+side,'LowerArm'+side,(industrial?'Wrist':'Palm')+side,
+     if(detailed)limb('UpperArm_'+suffix,'LowerArm_'+suffix,'Hand_'+suffix,
+        [s*.068,-.27,.135],[-s*.145,-.044,.23],false);
+     else if(!pike&&!guard)limb('UpperArm'+side,'LowerArm'+side,(industrial?'Wrist':'Palm')+side,
         [s*.035,-.28,industrial?.125:.055],[-s*.13,.012,.334],false);
    }
    for(let i=0;i<m.length;i+=16)for(let j=0;j<3;j++)m[i+12+j]-=seat[j];
@@ -460,7 +507,8 @@ const FordImported=(()=>{
  function mounted(u,bones,clock){
    const saddled=u.asset==='warhorse';
    if((!saddled&&u.asset!=='horse')||u.role!==3||u.convoy)return null;
-   const asset=u.era==='industry'&&get('industrial')?'industrial':get('guard')?'guard':get('pikeman')?'pikeman':'knight';
+   const detailed=saddled&&u.era==='kingdom'&&armour(u.eastern);
+   const asset=detailed||(u.era==='industry'&&get('industrial')?'industrial':get('guard')?'guard':get('pikeman')?'pikeman':'knight');
    const rig=get(asset);if(!rig)return null;
    const profile=saddled?'saddled':'seated';
    const seated=rig[profile]??(rig[profile]=seat(rig,asset,saddled));
@@ -473,7 +521,7 @@ const FordImported=(()=>{
    // In the saddle the upper body leans from the waist, leaving the feet
    // in the stirrups throughout the trot. Bareback riders use the hip pivot.
    const ca=saddled?1:Math.cos(lean),sa=saddled?0:Math.sin(lean);
-   const scale=saddled?1.075:.93/(100*scaleOf('horse'));
+   const scale=detailed?(asset==='plate'?1.01:1.04):saddled?1.075:.93/(100*scaleOf('horse'));
    const a=(saddled?j.Spine:j.Torso)*16,b=(saddled?j.Chest:j.Torso2)*16;
    for(let k=0;k<3;k++){
      let y,z;
@@ -497,7 +545,21 @@ const FordImported=(()=>{
    for(let i=0;i<rider.length;i+=16){
      multiply(tmp,spine,seated.subarray(i,i+16));rider.set(tmp,i);
    }
-   if(asset==='pikeman'||asset==='guard'){
+   if(detailed){
+     const action=rig.riding??(rig.riding=new Float32Array(rider.length));
+     action.set(seated);
+     if(u.ready>.5)transferArms(rig,action,clock+u.id*.137);
+     const pivot=point(seated,rig.joints.Spine,rig.pivot('Spine'));
+     const tilt=new Float32Array(16);
+     const pitch=lean+.014*Math.sin(clock*3+u.id);
+     local(tilt,zero,[Math.sin(pitch*.5),0,0,Math.cos(pitch*.5)],one);
+     for(let j=0;j<3;j++)tilt[12+j]=pivot[j]-tilt[j]*pivot[0]-tilt[j+4]*pivot[1]-tilt[j+8]*pivot[2];
+     const tilted=new Float32Array(16);
+     multiply(tilted,spine,tilt);
+     for(const id of rig.upper??(rig.upper=rig.branch('Spine'))){
+       multiply(tmp,tilted,action.subarray(id*16,id*16+16));rider.set(tmp,id*16);
+     }
+   }else if(asset==='pikeman'||asset==='guard'){
      const action=rig.action??(rig.action=new Float32Array(rider.length));
      const guard=asset==='guard',chest=guard?'torso':'lower_chest';
      const clip=u.ready>.5?'Run_swordAttack':guard||u.walk?'Alert':'Idle';

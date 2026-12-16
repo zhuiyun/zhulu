@@ -73,7 +73,7 @@ uniform sampler2D landscape,soilMask,facade;
 #ifdef FORD_DETAIL
 uniform sampler2D normals,properties;
 #endif
-uniform float landscapeReady;
+uniform float landscapeReady,fogEnabled;
 uniform vec3 eye;
 uniform vec4 shade;
 uniform float distanceToFocus;
@@ -93,8 +93,35 @@ vec3 fieldSample(vec2 uv,vec2 quadrant){
  vec2 tiled=1.-abs(2.*fract(uv*.5)-1.);
  return texture2D(landscape,.5*quadrant+.038+.424*tiled).rgb;
 }
+// Use a horizontal plane along the view ray for the cloud texture. Sampling
+// the hidden mesh itself would still outline a tree or a wall in the mist.
+vec3 veil(vec3 view,float edge){
+ vec2 p=eye.xz-view.xz*max(1.,eye.y)/max(.12,view.y);
+ float wide=texture2D(stoneNoise,p*.0067).b-.5;
+ float wisps=texture2D(stoneNoise,p*.022+wide*.049).b-.5;
+ float cloud=smoothstep(-.46,.52,wide+.36*wisps);
+ vec3 fog=mix(vec3(.035,.081,.111),vec3(.099,.188,.211),cloud);
+ fog+=vec3(.046,.075,.073)*edge*(.77+.45*wisps);
+ float beyond=max(abs(p.x)-85.,abs(p.y)-51.);
+ return mix(fog,vec3(.70,.787,.814),smoothstep(8.,150.,beyond));
+}
 void main(){
  vec3 view=normalize(eye-P);
+ vec2 sight=vec2(1.);
+ vec3 fog=vec3(0.);
+ if(fogEnabled>.5){
+   vec2 cell=clamp(P.xz*.5+vec2(42.,25.),vec2(0.),vec2(84.,50.));
+   vec4 state=texture2D(soilMask,(cell+vec2(.5,64.5))/128.);
+   // An entirely unseen cell can receive up to 3/4 light from its three
+   // bilinear neighbours at a corner. Feather inside the known side only.
+   sight=smoothstep(vec2(.76,.51),vec2(.995),state.rg);
+   sight*=mix(vec2(.16),vec2(1.),smoothstep(vec2(.57),vec2(.98),state.ba));
+   if(sight.r<1.)fog=veil(view,state.r);
+   if(sight.r<=0.){
+     gl_FragColor=vec4(fog+(grain(gl_FragCoord.xy)-.5)*.012,1.);
+     return;
+   }
+ }
  vec3 n=normalize(dot(view,N)<0.?-N:N);
  float mat=floor(C.r*.5+.01);
  vec3 albedo=vec3(C.r-mat*2.,C.gb);
@@ -142,14 +169,19 @@ void main(){
   vec4 wide=texture2D(stoneNoise,pos*.0162)-.5;
   vec4 local=texture2D(stoneNoise,pos*.105)-.5;
   vec2 cell=clamp(pos*.5+vec2(42.,25.)+local.rg*.31+wide.rg*.28,vec2(0.),vec2(84.,50.));
-  vec4 splat=texture2D(soilMask,(cell+.5)/vec2(128.,64.));
+  vec4 splat=texture2D(soilMask,(cell+.5)/128.);
   splat*=1.-smoothstep(0.,3.,max(abs(pos.x)-84.,abs(pos.y)-50.));
   float altitude=max(P.y,0.);
   float bank=smoothstep(.06,.46,splat.a);
   float path=smoothstep(.065,1.,splat.r+.34*local.b+.18*wide.b);
   float rock=clamp(splat.b+smoothstep(.04,.42,1.-an.y)*.91+smoothstep(6.,29.,altitude),0.,1.);
-  vec2 tile=mat2(.87,.49,-.49,.87)*pos*.155+wide.rg*.002;
-  vec3 meadow=fieldSample(tile,vec2(0.))*vec3(1.03,1.16,1.42)+vec3(.014,.039,.038);
+  vec2 tile=mat2(.87,.49,-.49,.87)*pos*.155+wide.rg*.085+local.rg*.013;
+  // Blend two world-aligned samples with independent direction and scale.
+  // The irregular patches break up the mirrored seams at inspection distance.
+  vec2 secondTile=mat2(.37,-.93,.93,.37)*tile*1.71+vec2(.25,.47);
+  float alternate=smoothstep(-.28,.28,wide.r+.8*local.g);
+  vec3 meadow=mix(fieldSample(tile,vec2(0.)),fieldSample(secondTile,vec2(0.)),alternate);
+  meadow=meadow*vec3(1.03,1.16,1.42)+vec3(.014,.039,.038);
   vec3 soil=fieldSample(tile*.71,vec2(1.,0.))*vec3(1.04,1.08,1.14);
   vec3 stone=fieldSample(uv*.093,vec2(0.,1.));
   vec3 litter=fieldSample(tile*.67,vec2(1.));
@@ -232,6 +264,11 @@ void main(){
   base=mix(base,highland,smoothstep(.0,3.,outside));
  }
  base=mix(base,vec3(.70,.787,.814),clamp(mist*.62+horizon*.53+.45*farRange,0.,.96));
+ if(sight.g<1.){
+  vec3 memory=mix(vec3(dot(base,vec3(.23,.66,.11))),base,.28);
+  memory=memory*vec3(.34,.397,.435)+vec3(.008,.025,.039);
+  base=mix(fog,mix(memory,base,sight.g),sight.r);
+ }
  base += (grain(gl_FragCoord.xy)-.5)*.017;
  gl_FragColor=vec4(base,1.);
 }`;
@@ -307,7 +344,7 @@ function hardwareRenderer(canvas,gl,build=geometry,depth=null){
  gl.clearColor(.775,.85,.88,1);
  const slots=['pos','nrm','tint'].map(k=>gl.getAttribLocation(prog,k));
  const uniforms={};
- for(const key of ['eye','right','up','fwd','camera','distanceToFocus','wideShadow','nearShadow','stoneNoise','groundAO','shade','landscape','soilMask','facade','landscapeReady'])uniforms[key]=gl.getUniformLocation(prog,key);
+ for(const key of ['eye','right','up','fwd','camera','distanceToFocus','wideShadow','nearShadow','stoneNoise','groundAO','shade','landscape','soilMask','facade','landscapeReady','fogEnabled'])uniforms[key]=gl.getUniformLocation(prog,key);
  function pattern(img,n,slot,format,name){
   gl.activeTexture(gl.TEXTURE0+slot);
   const tex=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,tex);
@@ -330,6 +367,45 @@ function hardwareRenderer(canvas,gl,build=geometry,depth=null){
  const land=pattern(new Uint8Array([128,140,76,255]),1,4,gl.RGBA,'landscape');
  gl.uniform1i(uniforms.soilMask,5);
  const field=gl.createTexture();
+ // Reserve the lower half of the same texture for vision. This works with
+ // seven samplers on WebGL 1, or nine with the existing facade normals.
+ gl.activeTexture(gl.TEXTURE0+5);gl.bindTexture(gl.TEXTURE_2D,field);
+ gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,128,128,0,gl.RGBA,gl.UNSIGNED_BYTE,null);
+ gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);
+ gl.activeTexture(gl.TEXTURE0);
+ const fogPixels=new Uint8Array(85*51*4);
+ let vision=null;
+ function setFog(fog){
+   if(fog==null){
+     if(!vision)return false;
+     vision=null;return true;
+   }
+   if(!(fog instanceof Uint8Array)||fog.length!==85*51)throw Error('视野尺寸不符');
+   // Keep an independent snapshot. The caller may update the very same
+   // Uint8Array in place on the next simulation step.
+   let first=0;
+   if(vision){
+     while(first<fog.length&&vision[first]===fog[first])first++;
+     if(first===fog.length)return false;
+   }else vision=new Uint8Array(fog.length);
+   vision.set(fog);
+   for(let i=first;i<fog.length;i++){
+     const f=fog[i],p=4*i;
+     fogPixels[p]=f>0?255:0;fogPixels[p+1]=f===2?255:0;
+   }
+   // Bake a soft boundary into the spare channels. The shader still gates
+   // unexplored cells using R, so this filter cannot expose hidden terrain.
+   for(let i=0;i<fog.length;i++){
+     const p=i*4,x=i%85;
+     const l=x?p-4:p,r=x<84?p+4:p,t=i>=85?p-340:p,b=i<4250?p+340:p;
+     for(let k=0;k<2;k++)fogPixels[p+k+2]=Math.round(.2*(
+       fogPixels[p+k]+fogPixels[l+k]+fogPixels[r+k]+fogPixels[t+k]+fogPixels[b+k]));
+   }
+   gl.activeTexture(gl.TEXTURE0+5);gl.bindTexture(gl.TEXTURE_2D,field);
+   gl.texSubImage2D(gl.TEXTURE_2D,0,0,64,85,51,gl.RGBA,gl.UNSIGNED_BYTE,fogPixels);
+   gl.activeTexture(gl.TEXTURE0);
+   return true;
+ }
  function uploadArt(src,tex,slot,isTerrain=false,limit=1024){
   const image=new Image();
   image.onload=()=>{
@@ -352,8 +428,7 @@ function hardwareRenderer(canvas,gl,build=geometry,depth=null){
  if(typeof FordSurfaceAtlas==='string')uploadArt(FordSurfaceAtlas,land,4,true);
  function prepareMaterials(data){
    gl.activeTexture(gl.TEXTURE0+5);gl.bindTexture(gl.TEXTURE_2D,field);
-   gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,128,64,0,gl.RGBA,gl.UNSIGNED_BYTE,data.surface||new Uint8Array(128*64*4));
-   gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);
+   gl.texSubImage2D(gl.TEXTURE_2D,0,0,0,128,64,gl.RGBA,gl.UNSIGNED_BYTE,data.surface||new Uint8Array(128*64*4));
    gl.activeTexture(gl.TEXTURE0);
    const ranges=[];
    for(const {key,start,end,uv} of data.uvRuns||[]){
@@ -423,6 +498,7 @@ function hardwareRenderer(canvas,gl,build=geometry,depth=null){
   const near=Math.max(.055,c.dist*.014),far=850;
   gl.uniform4f(U.camera,c.focal*2/c.aspect,c.focal*2,(far+near)/(far-near),-2*near*far/(far-near));
   gl.uniform1f(U.distanceToFocus,c.dist);
+  gl.uniform1f(U.fogEnabled,vision?1:0);
   // Split the visible intervals at texture boundaries. Never draw across a
   // hidden tree or structure even if its neighbours use the same texture.
   gl.activeTexture(gl.TEXTURE0+6);gl.bindTexture(gl.TEXTURE_2D,facadeFallback);
@@ -453,5 +529,5 @@ function hardwareRenderer(canvas,gl,build=geometry,depth=null){
   if(start<m.count)span(start,m.count);
   gl.activeTexture(gl.TEXTURE0);
  }
- return {prepare,draw,setStyle,drawDepth:depth?c=>depth.draw(c,hidden):null,get revision(){return revision}}
+ return {prepare,draw,setStyle,setFog,drawDepth:depth?c=>depth.draw(c,hidden):null,get revision(){return revision}}
 }

@@ -1,7 +1,12 @@
 // Triangle rasterizer for embedded browsers without a WebGL context.
 function softwareRenderer(canvas,build=geometry,overlay=false){
  const ctx=canvas.getContext('2d',{alpha:overlay}),cache=[];
- let east=false;
+ let east=false,visibility=null;
+ function setFog(next){
+   if(!next&&!visibility)return false;
+   if(next&&visibility&&next.every((v,i)=>v===visibility[i]))return false;
+   visibility=next?next.slice():null;return true;
+ }
  function setStyle(value){if(value!==east){cache.length=0;east=value}}
  function prepare(level){
   if(cache[level])return cache[level];
@@ -12,7 +17,7 @@ function softwareRenderer(canvas,build=geometry,overlay=false){
  function draw(frame,level,vertices){
   const {data:v,map,small,side}=vertices?{data:vertices}:prepare(level);
   const W=canvas.width,H=canvas.height,img=ctx.createImageData(W,H),out=img.data,depth=new Float32Array(W*H);
-  if(!overlay)new Uint32Array(out.buffer).fill(0xffe1dac6);
+  if(!overlay)new Uint32Array(out.buffer).fill(visibility?0xff292019:0xffe1dac6);
   const {right:r,up:u,forward:f,eye:e,dist}=frame,scale=frame.focal*H;
   const xy=new Float64Array(9);
   const hidden=overlay?[]:obstructing(v.people,frame);
@@ -52,11 +57,20 @@ function softwareRenderer(canvas,build=geometry,overlay=false){
      out[at4]=(v[k+6]%2)*t*(A+.61*light)+200*fog;
      out[at4+1]=v[k+7]*t*(A+.02+.56*light)+217*fog;
      out[at4+2]=v[k+8]*t*(A+.07+.48*light)+219*fog;
+     if(visibility){
+       const gx=Math.round(42+(sx-.62*h)*.5),gy=Math.round(25+(sz+.54*h)*.5);
+       const state=gx<0||gx>84||gy<0||gy>50?0:visibility[gy*85+gx];
+       if(state===0){out[at4]=18;out[at4+1]=31;out[at4+2]=36}
+       else if(state===1){
+         const luma=.09*out[at4]+.15*out[at4+1]+.04*out[at4+2];
+         for(let j=0;j<3;j++)out[at4+j]=luma+.15*out[at4+j]+6*j;
+       }
+     }
      if(overlay)out[at4+3]=255;
     }
    }
   }
   ctx.putImageData(img,0,0)
  }
- return {draw,prepare,setStyle}
+ return {draw,prepare,setStyle,setFog}
 }

@@ -41,7 +41,8 @@ test('采集开局、完工前一步读档、收入余数和单次交付',()=>{
   advance(s,601);
   advance(reload,601);
   assert.deepEqual(s,reload);
-  assert.deepEqual(bank(s),[120,86]);
+  // Two opening units for 800 ticks plus the new bow for 600 cost 7 supplies.
+  assert.deepEqual(bank(s),[113,86]);
   assert.equal(E.pop(s,0),3);
   assert.deepEqual(s.events.map(e=>e[2]),['built','trained']);
 });
@@ -126,7 +127,7 @@ test('二级分支、三级保留分支、工坊门槛与开拓收益',()=>{
   assert.equal(s.units.length,3);
   assert.equal(p(s).level,1);
   advance(s,1);
-  assert.equal(E.cap(s,0),9);
+  assert.equal(E.upkeep(s,0),5); // 两名盾卫各 2，轻装斥候 1
   assert.deepEqual(E.income(s,0),{food:110,metal:30});
   act(s,{type:'upgrade',branch:'drill'});
   act(s,build(s,'workshop',1));
@@ -134,12 +135,68 @@ test('二级分支、三级保留分支、工坊门槛与开拓收益',()=>{
   const workshop=s.buildings.at(-1);
   assert.ok(E.action(s,0,train(s,'cavalry',workshop)));
   advance(s,250);
-  assert.equal(E.cap(s,0),12);
+  assert.equal(E.upkeep(s,0),5);
   assert.equal(p(s).branch,'expand');
   act(s,train(s,'cavalry',workshop));
   assert.ok(E.action(s,0,train(s,'cavalry')));
   advance(s,350);
   assert.equal(s.units.at(-1).kind,'cavalry');
+});
+
+test('两时代 48 个招募项逐一核算实扣，特色兵独立计价，平民自给',()=>{
+  for(const era of ['kingdom','industry']){
+    const s=setup({era});
+    const cards=Object.values(E.catalog(s));
+    assert.equal(cards.length,24);
+    for(const card of cards){
+      const battle=setup({era});
+      battle.units=[];
+      const u=spawn(battle,0,card.kind,9,25);
+      assert.ok(Number.isInteger(card.upkeep)&&card.upkeep>0);
+      assert.equal(E.ration(battle,u),card.upkeep);
+      const start=p(battle).food;
+      advance(battle,600);
+      assert.equal(p(battle).food,start+60-card.upkeep,card.name);
+      assert.equal(p(battle).supplyCarry,0);
+    }
+    const lords=setup({mode:'lords',era});
+    assert.equal(E.ration(lords,{kind:'builder'}),0);
+    assert.ok(E.ration(lords,{kind:'mason',base:'builder'})>0);
+  }
+});
+
+test('电脑对混编预留半分钟净支出，排队单位只进入预算，不提前收费',()=>{
+  const s=setup({era:'industry'}),cards=E.catalog(s);
+  assert.equal(E.reserve(s,0)(cards.cavalry),0);
+  for(let i=0;i<6;i++)spawn(s,0,'cavalry',9+i,25);
+  assert.equal(E.upkeep(s,0),64);
+  act(s,train(s,'bow'));
+  const reserve=E.reserve(s,0);
+  assert.equal(reserve(cards.guard),5);
+  assert.equal(reserve(cards.cavalry),9);
+  assert.equal(E.upkeep(s,0),64);
+});
+
+test('混编军需只计算己方在场部队，伤亡和读档保留之前的零头',()=>{
+  for(const era of ['kingdom','industry']){
+    const s=setup({era});s.units=[];
+    const team=['guard','bow','pike','cavalry','breaker'].map(k=>spawn(s,0,k,9,25));
+    const prices=era==='kingdom'?[2,3,4,6,8]:[2,4,5,10,9];
+    assert.deepEqual(team.map(u=>E.ration(s,u)),prices);
+    const full=prices.reduce((a,b)=>a+b);
+    spawn(s,1,'cavalry',75,25);
+    assert.equal(E.upkeep(s,0),full);
+    assert.equal(E.upkeep(s,0,team.slice(0,2)),prices[0]+prices[1]);
+    const start=p(s).food;
+    advance(s,253);
+    team[4].hp=0;
+    assert.equal(E.upkeep(s,0),full-prices[4]);
+    const back=copy(s);
+    advance(back,347);
+    const due=full*253+(full-prices[4])*347;
+    assert.equal(p(back).food,start+60-Math.floor(due/600));
+    assert.equal(p(back).supplyCarry,due%600);
+  }
 });
 
 test('协助不叠加，调离按剩余工作继续，修理耗物资且战时停止',()=>{

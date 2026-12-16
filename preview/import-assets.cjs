@@ -58,7 +58,7 @@ const assets={FordUnitAssets:glbs('units','recruits'),FordPropAssets:glbs('natur
  FordGuardAtlas:Object.fromEntries(['imperial','griffin'].map(k=>[k,'data:image/png;base64,'+fs.readFileSync(path.join(root,'surfaces',k+'.png')).toString('base64')])),
  FordSurfaceAtlas:'data:image/png;base64,'+fs.readFileSync(path.join(root,'surfaces','riverlands.png')).toString('base64'),
  FordVillage:Object.fromEntries(buildings.map(name=>[name,obj(name)]))};
-for(const key of ['knight','helmet','industrial','horse','warhorse','trebuchet','pikeman','worker','bowman','guard'])
+for(const key of ['knight','helmet','industrial','horse','warhorse','trebuchet','pikeman','worker','bowman','guard','plate','lamellar'])
  if(!assets.FordUnitAssets[key])throw Error('Missing unit '+key);
 for(const key of ['snowy-mountain-peak','granite-cliff-rock','basalt-column-rock',
                    'fir-tree','cypress-tree','japanese-black-pine-tree','mossy-boulder','stone-arch-bridge',

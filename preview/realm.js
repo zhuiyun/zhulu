@@ -24,13 +24,61 @@ const Realm=(()=>{
     if(i+w<s.cells.length)list.push(i+w);
     return list;
   }
+  // Local knowledge is distinct from the authoritative simulation. Record
+  // loss of sight at the simulation event, never at a render or wall clock.
+  function observe(s){
+    const n=s.cells.length;
+    if(s.recon?.player!==s.player||!Array.isArray(s.recon.cells)||s.recon.cells.length!==n){
+      s.recon={player:s.player,cells:Array(n).fill(null),revision:0};
+    }
+    const memory=s.recon.cells,lit=new Uint8Array(n);
+    function reveal(id){
+      lit[id]=1;
+      for(const i of nearby(s,id))lit[i]=1;
+    }
+    for(const c of s.cells)if(c.owner===s.player)reveal(c.id);
+    for(const j of s.jobs)if(j.a===s.player&&j.type==='move')reveal(j.from);
+    if(s.front?.attacker===s.player)reveal(s.front.to);
+    let changed=false;
+    for(let i=0;i<n;i++){
+      const old=memory[i];
+      if(!lit[i]){
+        if(old?.sight==='live'){
+          // A defeated garrison reports the loss, even when no neighbour
+          // remains to provide a continuous view of the captured district.
+          if(old.owner===s.player){
+            old.owner=s.cells[i].owner;old.ownerName=s.factions[old.owner]?.name||'';
+            old.n=s.cells[i].n;
+          }
+          old.sight='memory';old.seenAt=s.time;changed=true;
+        }
+        continue;
+      }
+      const c=s.cells[i],ownerName=s.factions[c.owner]?.name||'';
+      if(old?.sight==='live'&&old.owner===c.owner&&old.n===c.n&&old.cap===c.cap&&
+        old.road===c.road&&old.level===c.level&&old.b===c.b&&old.richness===c.richness&&
+        old.name===c.name&&old.ownerName===ownerName)continue;
+      memory[i]={id:i,sight:'live',name:c.name,b:c.b,richness:c.richness,owner:c.owner,
+        ownerName,n:c.n,cap:c.cap,road:c.road,level:c.level};
+      changed=true;
+    }
+    if(changed)s.recon.revision++;
+    return memory;
+  }
+  // Both map renderers get this projection. No live world references, jobs,
+  // diplomacy, dynamic labels or names on unexplored tiles.
+  function view(s){
+    const cells=observe(s).map((c,id)=>c?{...c}:{id,sight:'unknown'});
+    return {w:s.w,h:s.h,cells};
+  }
   function note(s,text,at=-1){
+    if(at>=0&&s.recon?.cells[at]?.sight!=='live')return;
     s.logs.unshift({t:s.time,text,at});
     if(s.logs.length>36)s.logs.pop();
   }
   function add(s,p,name,city,joint=false){
     const id=s.factions.length,r=s.cells[city];
-    const f={id,name,city,joint,grain:260,metal:110,score:0,done:0,project:false,trade:false,
+    const f={id,name,city,joint,grain:260,metal:110,rations:0,score:0,done:0,project:false,trade:false,
       active:true,policy:hash(s.alignment,id)%3,history:0};
     s.factions.push(f);
     r.owner=id;r.cap=true;r.n=p;
@@ -80,7 +128,8 @@ const Realm=(()=>{
       add(s,j<4?8:5,homes[j]||s.cells[site].name+'社',site,j===4||j===5);
     }
     issue(s);
-    note(s,'旧约重启，'+s.cells[s.topic].name+' 成为本时段议题',s.topic);
+    observe(s);
+    note(s,'旧约重启，议会已标出本时段目标');
     return s;
   }
   const has=(s,a,b,type)=>s.treaties.some(t=>t.type===type&&t.until>s.time&&
@@ -98,7 +147,7 @@ const Realm=(()=>{
     if(b.cap)return '首府受旧约保护';
     if(has(s,s.player,b.owner,'peace'))return '停战生效中，暂不可接管';
     if(!b.n)return '此地暂无驻军，可直接调动队伍';
-    if(!Number.isInteger(n)||n<1||n>12||n>=a.n)return '每次投入 1 至 12 队，出发地须留守一队';
+    if(!Number.isSafeInteger(n)||n<1||n>=a.n)return '至少投入一队，出发地须留守一队';
     return '';
   }
   // A front owns its participating squads until its token settles. The map
@@ -107,7 +156,7 @@ const Realm=(()=>{
     const err=frontError(s,from,to,n);
     if(err)return err;
     const a=s.cells[from],r=s.cells[to],attacker=s.player,defender=r.owner;
-    const defense=Math.min(12,r.n),revision=++s.serial;
+    const defense=r.n,revision=++s.serial;
     const token=['front',s.seed,s.alignment,s.w,s.era,s.time,revision,attacker,defender,from,to].join('.');
     const works=s.jobs.filter(j=>j.to===to&&j.type!=='move');
     s.jobs=s.jobs.filter(j=>j.to!==to||j.type==='move');
@@ -115,6 +164,7 @@ const Realm=(()=>{
       attacker,defender,attack:n,defense,era:s.era,seed:hash(s.seed,to,revision)||1,
       factions:[s.factions[attacker].name,s.factions[defender]?.name||'地方守备'],works,resume:null};
     a.n-=n;r.n-=defense;
+    observe(s);
     note(s,r.name+'接管 · '+n+' 队从'+a.name+'出发',to);
     return '';
   }
@@ -157,6 +207,7 @@ const Realm=(()=>{
       losses:[f.attack-attack,f.defense-defense],retreat:claim?null:retreat.id,time:s.time};
     s.front=null;
     note(s,r.name+' · '+summary+'，我方余 '+attack+' 队，守方余 '+defense+' 队',f.to);
+    observe(s);
     return '';
   }
   function pact(s,a,b,type,hours){
@@ -189,6 +240,7 @@ const Realm=(()=>{
   }
   // 每区都有公共路。沿已建工程和签约伙伴的领地可走捷径，钟楼旧路对所有人开放。
   function leg(s,a,r){
+    if(r.sight==='unknown')return 150;
     let seconds=[128,164,115,174,152,142][r.b];
     if(r.road)seconds*=s.era==='industry'?.45:.68;
     if(r.owner>=0&&has(s,a,r.owner,'pass'))seconds*=.7;
@@ -196,6 +248,9 @@ const Realm=(()=>{
   }
   function road(s,a,from,to){
     if(!s.cells[from]||!s.cells[to]||from===to)return null;
+    // Path and ETA must not become an oracle for roads, borders or terrain.
+    // Travel costs are settled one leg at a time, in sight of the column.
+    const terrain=a===s.player?view(s).cells:s.cells;
     const n=s.cells.length,dist=new Float64Array(n).fill(Infinity),prev=new Int16Array(n);
     const seen=new Uint8Array(n),open=[from];
     function offer(i,cost,parent){
@@ -210,11 +265,11 @@ const Realm=(()=>{
       const i=open.splice(n,1)[0];
       if(i===to)break;
       seen[i]=1;
-      for(const k of nearby(s,i))if(!seen[k])offer(k,dist[i]+leg(s,a,s.cells[k]),i);
+      for(const k of nearby(s,i))if(!seen[k])offer(k,dist[i]+leg(s,a,terrain[k]),i);
     }
     const route=[];
     for(let k=to;k!==from;k=prev[k])route.push(k);
-    return {route:route.reverse(),seconds:dist[to]};
+    return {route:route.reverse(),seconds:dist[to],estimate:a===s.player&&route.some(i=>terrain[i].sight!=='live')};
   }
   function enqueue(s,job){
     job.id=++s.serial;
@@ -222,20 +277,57 @@ const Realm=(()=>{
     while(p&&s.jobs[p-1].due>job.due)p--;
     s.jobs.splice(p,0,job);
   }
-  function march(s,a,from,to,n){
+  function march(s,a,from,to,n,explore=false){
     const origin=s.cells[from],target=s.cells[to];
     if(!origin||origin.owner!==a||!target||to===from)return '请选择己方出发地与另一目的地';
     if(locked(s,from)||locked(s,to))return '前线接管中，暂不可调动此地驻军';
-    if(!Number.isInteger(n)||n<=0||n>=origin.n)return '出发地至少留守一队';
-    if(target.owner!==a&&target.cap)return '首府受旧约保护';
-    if(target.owner!==a&&has(s,a,target.owner,'peace'))return '双方仍处于停战期';
+    if(!Number.isSafeInteger(n)||n<=0||n>=origin.n)return '出发地至少留守一队';
+    // User input cannot use hidden capitals / treaties as a free probe.
+    // The direct simulation order retains its normal destination checks.
+    const blind=explore&&a===s.player&&observe(s)[to]?.sight!=='live';
+    if(!blind&&target.owner!==a&&target.cap)return '首府受旧约保护';
+    if(!blind&&target.owner!==a&&has(s,a,target.owner,'peace'))return '双方仍处于停战期';
     const plan=road(s,a,from,to);
     if(!plan)return '公共路不通';
     origin.n-=n;
     enqueue(s,{type:'move',a,from,to,n,route:plan.route,due:s.time+leg(s,a,s.cells[plan.route[0]])});
+    if(a===s.player)observe(s);
     return '';
   }
   const costs={road:[60,20,60],mine:[80,30,90],raise:[30,5,45],project:[60,15,120]};
+  // Keep the save unit unchanged: 25 standard squads consume one supply
+  // every five minutes. A live front can accrue exact quarter-squad shares.
+  const serving=25,standardRation=4,reinforcements=2;
+  function strength(s){
+    const totals=s.factions.map(()=>({stationed:0,travel:0,front:0,frontWeight:0}));
+    for(const r of s.cells)if(r.owner>=0)totals[r.owner].stationed+=r.n;
+    for(const j of s.jobs)if(j.type==='move')totals[j.a].travel+=j.n;
+    const f=s.front;
+    if(f){
+      const battle=f.resume?.state,sides=[totals[f.attacker],totals[f.defender]];
+      if(f.token&&battle?.lease?.token===f.token&&Array.isArray(battle.units)){
+        // A leased battle skips local upkeep. Charge its survivors here once.
+        const ration=typeof FordEconomy!=='undefined'&&FordEconomy.ration;
+        for(const u of battle.units){
+          if(!(u.hp>0)||(u.side!==0&&u.side!==1))continue;
+          const c=sides[u.side]; // Neutral guards have no faction ledger.
+          if(!c)continue;
+          c.front++;
+          c.frontWeight+=ration&&u.kind?ration(battle,u)/standardRation:1;
+        }
+      }else{
+        sides[0].front=sides[0].frontWeight=f.attack;
+        if(sides[1])sides[1].front=sides[1].frontWeight=f.defense;
+      }
+    }
+    return totals;
+  }
+  function supply(s,a=s.player,counts=strength(s)){
+    const c=counts[a],total=c.stationed+c.travel+c.front;
+    const weight=c.stationed+c.travel+c.frontWeight;
+    const prior=s.factions[a].rations||0,accrued=prior+weight;
+    return {...c,total,weight,accrued,arrears:Math.floor(prior/serving),due:Math.floor(accrued/serving)};
+  }
   function build(s,a,to,type){
     const r=s.cells[to],f=s.factions[a],price=costs[type];
     if(!f?.active||r?.owner!==a||!Array.isArray(price))return '请选本方地区';
@@ -243,6 +335,7 @@ const Realm=(()=>{
     if(s.jobs.some(j=>j.to===to&&j.type!=='move'))return '此地已有工程或征募项目';
     if(type==='road'&&r.road||type==='mine'&&r.level>=2)return '已升至最高级';
     if(type==='project'&&f.project)return '本时段已出资共建';
+    if(type==='raise'&&(f.rations||0)>=serving)return '军粮未结清，暂缓征募';
     if(f.grain<price[0]||f.metal<price[1])return '库存不足，稍后再试';
     f.grain-=price[0];f.metal-=price[1];
     enqueue(s,{type,a,to,due:s.time+price[2]});
@@ -257,7 +350,7 @@ const Realm=(()=>{
       }
       if(j.type==='road')r.road=1;
       if(j.type==='mine')r.level++;
-      if(j.type==='raise')r.n+=2;
+      if(j.type==='raise')r.n+=reinforcements;
       if(j.type==='project')f.project=true;
       if(j.a===player)note(s,r.name+({mine:'采集升级',road:'新路通行',raise:'两队报到',project:'完成共建'})[j.type],r.id);
       return;
@@ -306,6 +399,7 @@ const Realm=(()=>{
     for(const k of ['grain','metal']){f[k]=Math.floor(old[k]/4);old[k]-=f[k];}
     for(const j of s.jobs)if(j.to===id&&j.type!=='move'&&j.a===old.id)j.a=f.id;
     note(s,f.name+'与'+old.name+'分治',id);
+    observe(s);
     return true;
   }
   function merge(s,a,b){
@@ -316,8 +410,10 @@ const Realm=(()=>{
     for(const j of s.jobs)if(j.a===b)j.a=a;
     for(const t of s.treaties){if(t.a===b)t.a=a;if(t.b===b)t.b=a;}
     for(const k of ['grain','metal']){f[k]+=g[k];g[k]=0;}
+    f.rations=(f.rations||0)+(g.rations||0);g.rations=0;
     g.active=false;
     note(s,g.name+'并入'+f.name,g.city);
+    observe(s);
     return true;
   }
   function politics(s){
@@ -346,7 +442,7 @@ const Realm=(()=>{
       f.project=false;f.trade=false;
     }
     s.round++;
-    note(s,'时段 '+s.round+' · 声望 +'+earned,s.topic);
+    note(s,'时段 '+s.round+' · 声望 +'+earned);
     if(s.time%week===0){
       const results=rank(s),first=results[0];
       const winners=results.filter(f=>f.score===first.score&&f.connected===first.connected&&f.done===first.done);
@@ -370,9 +466,18 @@ const Realm=(()=>{
       f.grain+=r.cap?18:2+r.level*2+r.richness;
       f.metal+=r.cap?8:1+r.level+r.richness;
     }
+    const counts=strength(s);
+    for(const f of s.factions)if(f.active){
+      const cost=supply(s,f.id,counts),paid=Math.min(f.grain,cost.due);
+      f.grain-=paid;
+      f.rations=cost.accrued-paid*serving;
+      if(f.id===s.player&&(cost.arrears>0)!==(f.rations>=serving)){
+        note(s,cost.arrears?'军粮已结清，恢复征募':'物资不足，现有队伍保留，暂停新征募');
+      }
+    }
   }
   function strategy(s){
-    const land=owned(s),turn=Math.floor(s.time/900);
+    const land=owned(s),counts=strength(s),turn=Math.floor(s.time/900);
     if(s.delegation&&s.delegation.until<=s.time){
       s.delegation=null;note(s,'委托期满，对外行动已停止');
     }
@@ -411,13 +516,24 @@ const Realm=(()=>{
       }
       if(best){
         const [origin,target]=best;
-        march(s,a,origin.id,target.id,Math.min(8,origin.n-1));
+        // Scale the reserve with the garrison instead of capping expeditions.
+        march(s,a,origin.id,target.id,origin.n-Math.max(1,Math.floor(origin.n/4)));
       }
       const weak=towns[roll%towns.length];
       if(home.n<5)build(s,a,home.id,'raise');
       else if(weak.n<7)build(s,a,weak.id,'raise');
       else if(weak.level<2)build(s,a,weak.id,'mine');
       else if(!weak.road)build(s,a,weak.id,'road');
+      else {
+        // After development, keep a project and three supply payments in
+        // reserve until the next decision. Surplus can always fund recruits.
+        const troops=supply(s,a,counts);
+        const supplyUntilNextTurn=(f.rations||0)+3*(troops.weight+reinforcements);
+        const reserve=costs.project[0]+Math.floor(supplyUntilNextTurn/serving);
+        if(f.grain>=reserve+costs.raise[0]&&f.metal>=costs.project[1]+costs.raise[1]){
+          build(s,a,weak.id,'raise');
+        }
+      }
     }
   }
   // 每次只跳到最近的确定事件。先交付再结算，刚好到期的贸易计入结束的时段。
@@ -433,10 +549,16 @@ const Realm=(()=>{
       if(manager>=0&&!s.factions[manager].joint&&!locked(s,s.topic))s.held[manager]=(s.held[manager]||0)+next-s.time;
       s.time=next;
       expire(s);
-      while(s.jobs.length&&s.jobs[0].due<=next)finish(s,s.jobs.shift());
+      while(s.jobs.length&&s.jobs[0].due<=next){
+        const job=s.jobs.shift();
+        finish(s,job);
+        // Advancing several days in one call must still survey each stop,
+        // including the last report before a unit exits a district.
+        if(job.a===s.player||s.recon?.cells[job.to]?.sight==='live')observe(s);
+      }
       if(!(next%300))economy(s);
       if(!(next%slot))settle(s);
-      if(next===90||!(next%900))strategy(s);
+      if(next===90||!(next%900)){strategy(s);observe(s);}
       if(!(next%day)&&boundary)boundary(s);
     }
   }
@@ -455,7 +577,8 @@ const Realm=(()=>{
       s.pending.push({kind,args:copy(args)});
       return '';
     }
-    return kind==='delegate'?delegate(s,...args):({build,march,pact})[kind](s,s.player,...args);
+    if(kind==='march')return march(s,s.player,args[0],args[1],args[2],true);
+    return kind==='delegate'?delegate(s,...args):({build,pact})[kind](s,s.player,...args);
   }
   function pause(s,on){
     s.paused=!!on;
@@ -484,6 +607,11 @@ const Realm=(()=>{
       if(String(checksum(data))!==raw.slice(0,i))return null;
       const frame=JSON.parse(data);
       if(frame.s.version!==1||!sizes.includes(frame.s.cells.length)||!Number.isFinite(frame.wall))return null;
+      // Version 1 saves predate exploration. Never infer the whole map or
+      // expose their remote political logs when restoring local knowledge.
+      const prior=frame.s.recon?.player===frame.s.player&&frame.s.recon?.cells?.length===frame.s.cells.length;
+      const known=observe(frame.s);
+      if(!prior)frame.s.logs=frame.s.logs.filter(l=>l.at<0||known[l.at]?.sight==='live');
       return frame;
     }catch{return null;}
   }
@@ -491,6 +619,7 @@ const Realm=(()=>{
     const temp=key+'incoming';
     try{
       const auto=id==='auto';
+      observe(s);
       const no=auto?(Number(storage.getItem(key+'seq'))||0)+1:0;
       const data=JSON.stringify({wall:now,no,s}),raw=checksum(data)+'|'+data;
       storage.setItem(temp,raw);
@@ -509,10 +638,11 @@ const Realm=(()=>{
   }
   function resume(frame,now,manual=false,boundary){
     const s=copy(frame.s),elapsed=Math.floor((now-frame.wall)/1000);
+    observe(s);
     if(manual||elapsed<0)s.paused=true;
     else if(!s.paused)advance(s,elapsed,boundary);
     return s;
   }
-  return {sizes,homes,biomes,goods,costs,create,nearby,advance,has,pact,march,build,road,
+  return {sizes,homes,biomes,goods,costs,create,nearby,view,supply,advance,has,pact,march,build,road,
     connected,rank,delegate,split,merge,load,save,latest,resume,submit,pause,frontMap,frontError,startFront,resolveFront};
 })();

@@ -55,8 +55,8 @@ test('领主模式两岸镜像，八图两时代均可抵达资源，空基地�
   assert.equal(E.pop(s,0),1);
   advance(s,99);assert.equal(s.units.length,0);
   advance(s,1);assert.equal(s.units[0].kind,'builder');
-  for(const [level,cap] of [[1,10],[2,13],[3,16]]){
-    s.players[0].level=level;assert.equal(E.cap(s,0),cap);
+  for(const level of [1,2,3]){
+    s.players[0].level=level;assert.equal(E.upkeep(s,0),0);
   }
 });
 
@@ -238,7 +238,7 @@ test('旧经济无资源或工人限制，旧营地保留原营造队',()=>{
   for(const mode of ['base','points','trade']){
     const s=E.init({mode,tick:0,units:[],events:[]});
     assert.equal(s.resources,undefined);
-    assert.equal(E.cap(s,0),6);
+    assert.equal(E.upkeep(s,0),0);
     assert.equal(E.catalog(s,0).builder.building,'camp');
     assert.ok(E.gather(s,0,[1],'r1'));
     act(s,mine);advance(s,200);

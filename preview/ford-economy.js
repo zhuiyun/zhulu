@@ -41,12 +41,23 @@ const FordEconomy = (() => {
     ['wind',     '逐风骑卫',   '驿路勘测队',  'cavalry', 'scout'],
     ['relay',    '换乘驿骑',   '巡回接驳队',  'courier']
   ];
+  // Per active minute, in supplies, indexed by era (kingdom, industry).
+  // A specialty's appearance or inherited behaviour does not set its price.
+  const provisions = {
+    guard:[2,2], bow:[3,4], pike:[4,5], breaker:[8,9],
+    scout:[1,2], guide:[2,3], courier:[4,5], cavalry:[6,10],
+    medic:[3,4], drum:[2,3], banner:[3,4], porter:[3,5],
+    builder:[2,3], road:[3,5], watch:[4,6], wagon:[5,7],
+    palace:[4,5], music:[3,4], mason:[3,4], ranger:[3,4],
+    tide:[4,5], merchant:[4,6], wind:[7,3], relay:[5,6]
+  };
   function makeCatalog(industrial,lords=false) {
     const cards = Object.create(null);
     common.forEach(([kind, a, b, food, metal, seconds, level, role, other, workshop], i) => {
       cards[kind] = Object.freeze({
         ...spec(industrial ? b : a, food, metal, seconds, level),
         kind, role: industrial && other || role, base: kind, faction: null,
+        upkeep: provisions[kind][industrial ? 1 : 0],
         group: groups[i >> 2], building: workshop ? 'workshop' : 'camp'
       });
     });
@@ -54,11 +65,12 @@ const FordEconomy = (() => {
       const base = industrial && other || normal, c = cards[base];
       cards[kind] = Object.freeze({
         ...c, kind, base, faction: factions[i >> 1], name: industrial ? b : a,
+        upkeep: provisions[kind][industrial ? 1 : 0],
         food: c.food + 20, seconds: c.seconds + 5, level: Math.max(2, c.level)
       });
     });
     if (lords) cards.builder = Object.freeze({
-      ...cards.builder, ...spec('平民',50,0,10), building:'base'
+      ...cards.builder, ...spec('平民',50,0,10), building:'base', upkeep:0
     });
     // 每帧可查询，避免在手机渲染循环里反复筛表。
     const local = Object.create(null);
@@ -102,9 +114,26 @@ const FordEconomy = (() => {
   const near = (a, b, radius) => (a.x-b.x)**2 + (a.y-b.y)**2 <= radius*radius;
   const own = (b, side) => b.side === side && b.hp > 0;
   const aliveBase = (s, side) => s.buildings.find(b => b.kind === 'base' && own(b,side));
-  // The full roster also bounds a selection and a saved control group.
-  const limit = s => s.mode === 'lords' ? 16 : s.army === 36 ? 36 : 12;
-  const cap = (s, side) => limit(s) - 3 * (3 - s.players[side].level);
+  // Training is paid up front. Only deployed units consume supplies.
+  // Civilians in the gathering economy provide their own subsistence.
+  function ration(s,u) {
+    const cards=catalog(s);
+    return (cards[u.kind]||cards[u.base]||cards.guard).upkeep;
+  }
+  function upkeep(s,side,units=s.units) {
+    let food=0;
+    for(const u of units)if(own(u,side))food+=ration(s,u);
+    return food;
+  }
+  // Planning only. Existing queues are paid, but they will consume supplies
+  // once deployed. Ignore speculative deliveries when budgeting 30 seconds.
+  function reserve(s,side) {
+    let demand=upkeep(s,side);
+    for(const b of s.buildings)if(own(b,side))
+      for(const order of b.queue)demand+=ration(s,order);
+    const balance=demand-income(s,side).food;
+    return card=>Math.max(0,Math.ceil((balance+card.upkeep)/2));
+  }
   function pop(s, side) {
     let used = 0;
     for (const u of s.units) if (own(u,side)) used++;
@@ -243,7 +272,7 @@ const FordEconomy = (() => {
     const id = typeof target === 'string' ? target : target?.id;
     const node = s.resources.find(r=>r.id === id);
     if (!node || node.left <= 0) return '资源点不存在或已耗尽';
-    if (!Array.isArray(ids) || !ids.length || ids.length > 16 || new Set(ids).size !== ids.length)
+    if (!Array.isArray(ids) || !ids.length || ids.length > s.units.length || new Set(ids).size !== ids.length)
       return '请选择己方平民';
     const team = ids.map(id=>s.units.find(u=>u.id === id && own(u,side)));
     if (team.some(u=>!u)) return '只能指挥己方在场队伍';
@@ -435,7 +464,6 @@ const FordEconomy = (() => {
     if (!c) return '本势力无法招募此队';
     if (b.kind !== c.building) return '请在' + cost[c.building].name + '招募';
     if (b.queue.length >= MAX_QUEUE) return '此处已有三队排队';
-    if (pop(s,p.side) >= cap(s,p.side)) return '人口已满，请升级基地或取消订单';
     const error = budget(p,c);
     if (error) return error;
     // 订单按入队时的分支锁定，保存精确到百分之一秒的工时，完成落到下一个模拟步。
@@ -576,6 +604,16 @@ const FordEconomy = (() => {
     p.metal += Math.floor(p.metalCarry / MINUTE);
     p.foodCarry %= MINUTE;
     p.metalCarry %= MINUTE;
+    // Keep fractional rations across saves and army changes, using the same
+    // fixed clock as income. Shortages never create debt or delete units.
+    const due=(p.supplyCarry||0)+upkeep(s,p.side);
+    p.supplyCarry=due%MINUTE;
+    if(due>=MINUTE){
+      // Reserve enough for a recovery worker if the entire work force was lost.
+      const reserve=s.mode==='lords'&&!s.units.some(u=>own(u,p.side)&&laborer(u))?
+        catalog(s,p.side).builder.food:0;
+      p.food-=Math.min(Math.max(0,p.food-reserve),Math.floor(due/MINUTE));
+    }
     if (s.mode === 'trade' && (p.guildPending || guildDue(s,p))) {
       p.food += trade.guildFood;
       p.metal += trade.guildMetal;
@@ -697,13 +735,21 @@ const FordEconomy = (() => {
       emit(s,p.side,'cargo',merchant ? '下次重建'+cost[w.kind].name+'可抵'+metal+'金属' : '回收金属 +'+metal,u.x,u.y);
       return;
     }
+    const atHome = near(home,u,3);
+    const atPoint = merchant && s.points?.some(pt => pt.active === p.side && near(u,pt,3));
     if (!u.cargo) {
-      if (s.buildings.some(b => own(b,p.side) && b.ready && b.kind === 'mine' && near(u,b,2.5))) u.cargo = 20;
+      // 卸货区优先，避免近城采集站让原地不动的车队反复装卸。
+      if (atHome || atPoint) return;
+      const mine = s.buildings.find(b => own(b,p.side) && b.ready && b.kind === 'mine' &&
+        near(u,b,2.5) && (b.cargoReady ?? 0) <= s.tick);
+      if (mine) {
+        // 每站每 15 秒供应一份，所有车队共用。旧存档的站点可立即取货。
+        mine.cargoReady = s.tick + 15 * TICKS;
+        u.cargo = 20;
+      }
       return;
     }
-    let amount = 0;
-    if (near(home,u,3)) amount = u.cargo;
-    else if (merchant && s.points?.some(pt => pt.active === p.side && near(u,pt,3))) amount = Math.floor(u.cargo*0.7);
+    const amount = atHome ? u.cargo : atPoint ? Math.floor(u.cargo*0.7) : 0;
     if (amount) {
       p.food += amount;
       u.cargo = 0;
@@ -783,5 +829,5 @@ const FordEconomy = (() => {
         deliver(s,u,p,home,emit);
     }
   }
-  return {init,action,step,slots,site,pop,limit,cap,cost,catalog,income,quote,trade,gather,release};
+  return {init,action,step,slots,site,pop,upkeep,ration,reserve,cost,catalog,income,quote,trade,gather,release};
 })();
