@@ -4,6 +4,16 @@ $dir = Join-Path $PSScriptRoot '../Assets/Scripts'
 $builder = Get-Content -LiteralPath (Join-Path $dir 'Editor/MobileLandscapeBuild.cs') -Raw
 $entry = Get-Content -LiteralPath (Join-Path $dir 'Editor/ZhuluArtSetupMenu.cs') -Raw
 $startup = Get-Content -LiteralPath (Join-Path $dir 'Presentation/Bootstrap/MobileLandscape.cs') -Raw
+$legacy = Join-Path $PSScriptRoot '../../android/AndroidManifest.xml'
+$previousVersion = 7
+if (Test-Path -LiteralPath $legacy) {
+    [xml]$manifest = Get-Content -LiteralPath $legacy -Raw
+    $previousVersion = [int]$manifest.manifest.GetAttribute('versionCode','http://schemas.android.com/apk/res/android')
+}
+if ($entry -notmatch 'PlayerSettings\.Android\.bundleVersionCode\s*=\s*(\d+)\s*;' -or
+    [int]$Matches[1] -le $previousVersion) {
+    throw "Unity versionCode must be greater than the previous Android build ($previousVersion)"
+}
 if ($entry -notmatch 'void BuildAndroidCI\(\)\s*\{\s*CreateBattlefieldScene\(\)' -or
     $entry -notmatch 'void CreateBattlefieldScene\(\)\s*\{\s*MobileLandscapeBuild.Apply\(\)') {
     throw 'Scene or CI build no longer uses the landscape policy'

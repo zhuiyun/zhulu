@@ -163,6 +163,10 @@ namespace Zhulu.Editor
             PlayerSettings.companyName = "zhuiyun";
             PlayerSettings.productName = "逐鹿";
             PlayerSettings.SetApplicationIdentifier(UnityEditor.Build.NamedBuildTarget.Android, "com.zhuiyun.zhulu");
+            // The previous Android client shipped 0.5.2 with versionCode 7.
+            PlayerSettings.bundleVersion = "0.6.0";
+            PlayerSettings.Android.bundleVersionCode = 8;
+            PlayerSettings.Android.minSdkVersion = AndroidSdkVersions.AndroidApiLevel24;
             ArtCatalog catalog = BuildArtCatalog();
             EnsureFolder("Assets/Scenes");
 
@@ -198,12 +202,6 @@ namespace Zhulu.Editor
         {
             CreateBattlefieldScene();
             SaveRoundTrip.Check();
-
-            PlayerSettings.bundleVersion = "0.6.0";
-            PlayerSettings.Android.bundleVersionCode = 6;
-            PlayerSettings.Android.minSdkVersion = AndroidSdkVersions.AndroidApiLevel24;
-
-            EditorBuildSettings.scenes = new[] { new EditorBuildSettingsScene(ScenePath, true) };
 
             string outputPath = GetArg("-customBuildPath") ?? "build/Android/zhulu-unity.apk";
             string dir = Path.GetDirectoryName(outputPath);
