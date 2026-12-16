@@ -37,17 +37,17 @@
 
 用 Blender / AI 3D 精雕好新的唐宋札甲、中世纪板甲、工业步兵/装甲车或攻城器械 `.glb` 后，直接放入 `Assets/Art/Imported/` 并在 Inspector 中打开 `Assets/Art/ArtCatalog.asset` 拖入对应槽位即可生效，无需修改任何 C# 代码。
 
-## 5. 免本地安装：GitHub Actions 云端自动编译 Android APK
+## 5. 免本地安装编辑器：GitHub Actions 云端自动编译 Android APK
 
-仓库已内置两份 GitHub Actions 工作流（使用 `game-ci` 官方镜像，本机无需安装 Unity）：
+仓库已内置 [unity-android.yml](../.github/workflows/unity-android.yml) 工作流（使用 `game-ci/unity-builder@v4` 官方镜像，本机**无需下载 Unity 编辑器与 Android SDK**）：
 
-1. **获取免费的 Unity 个人版许可证（只需做一次）**：
-   - 将代码推送到 GitHub 后，进入仓库 **Actions → `Unity - Acquire Activation File (.alf)` → Run workflow**；
-   - 运行完成后下载 Artifact 中的 `.alf` 文件；
-   - 打开 Unity 官方免费手动激活页 [license.unity3d.com/manual](https://license.unity3d.com/manual)，登录后上传 `.alf`（选 Unity Personal 免费版），下载生成的 `.ulf` 文件。
+1. **获取免费的 Unity 个人版许可证 `.ulf`（官方最新流程，只需做一次）**：
+   - 在本机安装轻量的 **Unity Hub**（仅约 150 MB，**不需要在 Hub 里下载 Unity 编辑器**），登录你的 Unity 账号；
+   - 打开 Unity Hub → **Preferences（偏好设置） → Licenses（许可证） → Add → Get a free personal license**；
+   - 用记事本打开自动生成的许可证文件：`C:\ProgramData\Unity\Unity_lic.ulf`，全选复制内容。
 2. **配置仓库 Secrets**：
    - 进入 GitHub 仓库 **Settings → Secrets and variables → Actions → New repository secret**：
-     - `UNITY_LICENSE`：粘贴 `.ulf` 文件的完整文本内容；
+     - `UNITY_LICENSE`：粘贴 `Unity_lic.ulf` 的完整文本内容；
      - `UNITY_EMAIL`：你的 Unity 账号邮箱；
      - `UNITY_PASSWORD`：你的 Unity 账号密码。
 3. **云端编译并下载 APK**：
