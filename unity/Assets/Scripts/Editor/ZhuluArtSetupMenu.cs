@@ -108,7 +108,7 @@ namespace Zhulu.Editor
 
             var hostGo = new GameObject("GameHost");
             var rig = hostGo.AddComponent<ZhuluAtmosphereRig>();
-            rig.SunLight = Object.FindFirstObjectByType<Light>();
+            rig.SunLight = UnityEngine.Object.FindFirstObjectByType<Light>();
 
             var bootstrap = hostGo.AddComponent<BattleBootstrap>();
             bootstrap.Catalog = catalog;
