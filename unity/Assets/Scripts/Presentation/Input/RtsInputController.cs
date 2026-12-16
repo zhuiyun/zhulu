@@ -1,119 +1,419 @@
+using System;
 using System.Collections.Generic;
 using UnityEngine;
 using Zhulu.Simulation;
 
 namespace Zhulu.Presentation
 {
-    /// <summary>
-    /// Handles unit selection and drawn-line formation deployment on the 3D terrain.
-    /// Hold Right Mouse Button (or toggle Lineup mode with L) and drag to draw a battle line.
-    /// </summary>
-    public sealed class RtsInputController : MonoBehaviour
+    /// <summary>Local selection and intent layer. Only the host may change the battle.</summary>
+    public sealed partial class RtsInputController : MonoBehaviour
     {
         public BattleBootstrap Bootstrap;
         public Camera MainCamera;
-        public int PlayerSide = 0;
+        public int PlayerSide;
+        public IReadOnlyList<int> SelectedIds => _selected;
+        private FordGameHost Host => Bootstrap.Host;
+        private SimState State => Host.State;
+        private PlayerState Local => State.Players[PlayerSide];
+        private RtsCameraController Rig => Bootstrap.CameraController;
+        private bool Active => Bootstrap != null && Bootstrap.IsPlaying && Bootstrap.Host?.State != null
+            && MainCamera != null && Rig != null && State.Winner == -2;
 
-        private readonly List<int> _selectedIds = new List<int>();
-        private bool _drawingLine;
-        private Vector3 _lineStartWorld;
-        private Vector3 _lineEndWorld;
-        private LineRenderer _previewLine;
+        private enum Plan { Direct, Advance, Line, Path, Patrol, Escort, Station, Face, Focus, Build, Rally }
+        private enum Panel { None, Orders, Site, Facility, Science, Queue }
+        private Plan _plan;
+        private Panel _panel;
+        private SimBuilding _building;
+        private string _blueprint;
+        private readonly List<int> _selected = new List<int>();
+        private readonly HashSet<int> _living = new HashSet<int>();
+        private readonly List<int>[] _groups = { new List<int>(), new List<int>(), new List<int>() };
+        private readonly List<Vec2> _pins = new List<Vec2>();
+        private FormationKind _formation;
+        private int _lastUnit = -1, _lastGroup = -1, _follow = -1;
+        private float _tapTime, _recallTime, _noticeUntil;
+        private long _undoThrough = -1;
+        private Vec2? _siteHint;
+        private string _notice;
+        private int _page;
+        private bool _hasPlot;
+        private Vec2 _plot;
+        private FordGameHost _oldHost;
+        private readonly RaycastHit[] _rayHits = new RaycastHit[32];
 
-        public IReadOnlyList<int> SelectedIds => _selectedIds;
+        private void Awake() { if (MainCamera == null) MainCamera = Camera.main; }
 
-        private void Awake()
+        public void ResetBattle()
         {
-            if (MainCamera == null) MainCamera = Camera.main;
-            var go = new GameObject("FormationLinePreview");
-            go.transform.SetParent(transform, false);
-            _previewLine = go.AddComponent<LineRenderer>();
-            _previewLine.positionCount = 2;
-            _previewLine.startWidth = 0.45f;
-            _previewLine.endWidth = 0.45f;
-            _previewLine.useWorldSpace = true;
-            _previewLine.enabled = false;
+            CancelPointer();
+            EndPlan();
+            _selected.Clear();
+            foreach (var group in _groups) group.Clear();
+            if (Bootstrap?.Host?.State?.Groups != null)
+                foreach (var group in State.Groups)
+                    if (group.Side == PlayerSide && group.Slot >= 0 && group.Slot < _groups.Length && group.Ids != null)
+                        _groups[group.Slot].AddRange(group.Ids);
+            _follow = _lastGroup = _lastUnit = -1;
+            _building = null;
+            _formation = FormationKind.Auto;
+            _noticeUntil = 0;
+            _undoThrough = -1;
+            _buttons.Clear();
+            _mapTick = -1;
+        }
+
+        private void Notice(string message)
+        {
+            _notice = message;
+            _noticeUntil = Time.unscaledTime + 2.1f;
+        }
+
+        private bool Friendly(SimUnit unit) => unit != null && unit.Side == PlayerSide && unit.Hp > 0;
+        private bool Visible(Vec2 pos) => Host.IsVisible(PlayerSide, pos);
+        private Vector3 World(Vec2 position) => TerrainMeshBuilder.SimToWorld(Host.Map, position, State.Tick);
+        private bool Project(Vec2 position, out Vector2 point, float height = 0f)
+        {
+            Vector3 pixel = MainCamera.WorldToScreenPoint(World(position) + Vector3.up * height);
+            point = Ui(pixel);
+            return pixel.z > 0 && point.x >= 0 && point.x < _width && point.y >= 0 && point.y < _height;
+        }
+
+        private bool Ground(Vector2 p, out Vec2 pos)
+        {
+            pos = default;
+            var ray = MainCamera.ScreenPointToRay(ScreenPoint(p));
+            int count = Physics.RaycastNonAlloc(ray, _rayHits, MainCamera.farClipPlane);
+            for (int i = 0; i < count; i++)
+            {
+                if (_rayHits[i].collider.name != "BattlefieldTerrain") continue;
+                pos = TerrainMeshBuilder.WorldToSim(_rayHits[i].point);
+                return true;
+            }
+            return false;
+        }
+
+        private SimUnit Find(int id)
+        {
+            foreach (var u in State.Units) if (id == u.Id && Friendly(u)) return u;
+            return null;
+        }
+
+        private void RefreshSelection()
+        {
+            _living.Clear();
+            foreach (var u in State.Units) if (Friendly(u)) _living.Add(u.Id);
+            for (int i = _selected.Count - 1; i >= 0; i--)
+                if (!_living.Contains(_selected[i])) _selected.RemoveAt(i);
+            if (!Bootstrap.IsNetworked)
+            {
+                // A paused save can include group changes still waiting for the next tick.
+                foreach (var group in _groups) group.Clear();
+                foreach (var saved in State.Groups)
+                    if (saved.Side == PlayerSide && saved.Slot >= 0 && saved.Slot < _groups.Length && saved.Ids != null)
+                        foreach (int id in saved.Ids) if (_living.Contains(id)) _groups[saved.Slot].Add(id);
+                foreach (var pending in State.PendingOrders)
+                {
+                    var cmd = pending.Command;
+                    if (pending.Side != PlayerSide || cmd.Type != CommandType.Group || cmd.Slot < 0 || cmd.Slot >= _groups.Length) continue;
+                    _groups[cmd.Slot].Clear();
+                    _groups[cmd.Slot].AddRange(cmd.UnitIds);
+                }
+            }
+            if (_building != null)
+                _building = State.Buildings.Find(b => b.Id == _building.Id && b.Side == PlayerSide && b.Hp > 0);
+            if (_building == null && (_panel == Panel.Facility || _panel == Panel.Queue || _panel == Panel.Science || _plan == Plan.Rally))
+                EndPlan();
+            if (_selected.Count == 0 && (_panel == Panel.Orders ||
+                (_plan != Plan.Direct && _plan != Plan.Build && _plan != Plan.Rally))) EndPlan();
+            if (_follow >= 0)
+            {
+                var watched = Find(_follow);
+                if (watched == null) _follow = -1;
+                else Rig.Focus(World(watched.Pos));
+            }
+        }
+
+        private bool HasWorker()
+        {
+            foreach (var u in State.Units)
+                if (Friendly(u) && Worker(u) && _selected.Contains(u.Id)) return true;
+            return false;
         }
 
         public void SelectAllArmy()
         {
-            _selectedIds.Clear();
+            EndPlan();
+            _selected.Clear();
             if (Bootstrap?.Host?.State == null) return;
-            foreach (SimUnit u in Bootstrap.Host.State.Units)
-            {
-                if (u.Side == PlayerSide && u.Hp > 0 && u.Role != UnitRole.Builder)
-                    _selectedIds.Add(u.Id);
-            }
+            foreach (var unit in State.Units)
+                if (Friendly(unit) && !Worker(unit)) _selected.Add(unit.Id);
+            if (_selected.Count == 0)
+                foreach (var unit in State.Units) if (Friendly(unit)) _selected.Add(unit.Id);
+            if (_selected.Count != 0) Bootstrap.SelectCue();
         }
 
-        private void Update()
+        private void Choose(SimUnit u, bool additive, bool tap)
         {
-            if (Bootstrap?.Host?.State == null || MainCamera == null) return;
-
-            if (Input.GetKeyDown(KeyCode.F1) || Input.GetKeyDown(KeyCode.L))
-                SelectAllArmy();
-
-            if (Input.GetMouseButtonDown(1) && _selectedIds.Count > 0)
+            if (!Friendly(u)) return;
+            EndPlan();
+            bool twice = tap && _lastUnit == u.Id && Time.unscaledTime - _tapTime < 0.32f;
+            _tapTime = Time.unscaledTime;
+            _lastUnit = tap && !twice ? u.Id : -1;
+            if (!additive) _selected.Clear();
+            if (twice)
             {
-                if (TryPickTerrain(Input.mousePosition, out Vector3 hit))
+                foreach (var v in State.Units)
+                    if (Friendly(v) && u.Kind == v.Kind && Project(v.Pos, out _) && !_selected.Contains(v.Id)) _selected.Add(v.Id);
+            }
+            else if (!_selected.Contains(u.Id)) _selected.Add(u.Id);
+            else if (additive) _selected.Remove(u.Id);
+            if (_selected.Count != 0) Bootstrap.SelectCue();
+            _noticeUntil = 0f;
+        }
+
+        private void UseGroup(int index, bool save)
+        {
+            var group = _groups[index];
+            EndPlan();
+            if (save)
+            {
+                if (_selected.Count == 0) { Notice("先选择要编入的部队"); return; }
+                if (!Send(new SimCommand { Type = CommandType.Group, Slot = index, UnitIds = _selected.ToArray() }, "已保存编队")) return;
+                group.Clear();
+                group.AddRange(_selected);
+                Notice("编队 " + (index + 1) + " 已保存 · " + group.Count + " 人");
+                return;
+            }
+            group.RemoveAll(id => !_living.Contains(id));
+            if (group.Count == 0) { Notice("先选人，再长按数字保存编队"); return; }
+            _selected.Clear();
+            _selected.AddRange(group);
+            Bootstrap.SelectCue();
+            _noticeUntil = 0f;
+            if (_lastGroup == index && Time.unscaledTime - _recallTime < .35f) Rig.Focus(World(Find(group[0]).Pos));
+            _lastGroup = index;
+            _recallTime = Time.unscaledTime;
+        }
+
+        private struct Pick
+        {
+            public SimUnit Unit;
+            public SimBuilding Building;
+            public SimResource Resource;
+            public SimPoint Point;
+            public SimCart Cart;
+            public bool Empty => Unit == null && Building == null && Resource == null && Point == null && Cart == null;
+            public Vec2 Position => Unit?.Pos ?? Building?.Pos ?? Resource?.Pos ?? Point?.Pos ?? Cart?.Pos ?? default;
+        }
+
+        // Minimize screen distance across categories, including the drawn label.
+        // An explicit station/focus order always overrides ambiguous hits.
+        private Pick Nearest(Vector2 pointer, bool issuing)
+        {
+            Pick pick = default;
+            float best = 22f;
+            bool Better(Vec2 pos, float height, float labelY = 0)
+            {
+                if (!Project(pos, out var at)) return false;
+                float distance = Vector2.Distance(pointer, at);
+                if (height > 0 && Project(pos, out var upper, height))
                 {
-                    _drawingLine = true;
-                    _lineStartWorld = hit;
-                    _lineEndWorld = hit;
-                    UpdatePreviewLine(true);
+                    var delta = upper - at;
+                    float t = Mathf.Clamp01(Vector2.Dot(pointer - at, delta) / Mathf.Max(.001f, delta.sqrMagnitude));
+                    distance = Vector2.Distance(pointer, at + delta * t);
                 }
-            }
-            else if (_drawingLine && Input.GetMouseButton(1))
-            {
-                if (TryPickTerrain(Input.mousePosition, out Vector3 hit))
-                {
-                    _lineEndWorld = hit;
-                    UpdatePreviewLine(true);
-                }
-            }
-            else if (_drawingLine && Input.GetMouseButtonUp(1))
-            {
-                _drawingLine = false;
-                UpdatePreviewLine(false);
-                IssueFormationMove(_lineStartWorld, _lineEndWorld);
-            }
-        }
-
-        private void IssueFormationMove(Vector3 startWorld, Vector3 endWorld)
-        {
-            Vec2 a = TerrainMeshBuilder.WorldToSim(startWorld);
-            Vec2 b = TerrainMeshBuilder.WorldToSim(endWorld);
-            bool isLine = Vec2.Distance(a, b) >= 1.2;
-            Vec2 goal = isLine ? new Vec2((a.X + b.X) * 0.5, (a.Y + b.Y) * 0.5) : b;
-
-            Bootstrap.Host.Submit(PlayerSide, new SimCommand
-            {
-                Type = CommandType.Move,
-                UnitIds = _selectedIds.ToArray(),
-                Points = new[] { goal },
-                Formation = isLine ? FormationKind.Line : FormationKind.Compact,
-                FormationLine = isLine ? new[] { a, b } : null
-            });
-        }
-
-        private void UpdatePreviewLine(bool visible)
-        {
-            _previewLine.enabled = visible;
-            if (!visible) return;
-            _previewLine.SetPosition(0, _lineStartWorld + Vector3.up * 0.35f);
-            _previewLine.SetPosition(1, _lineEndWorld + Vector3.up * 0.35f);
-        }
-
-        private bool TryPickTerrain(Vector3 screenPos, out Vector3 hitPoint)
-        {
-            Ray ray = MainCamera.ScreenPointToRay(screenPos);
-            if (Physics.Raycast(ray, out RaycastHit hit, 500f))
-            {
-                hitPoint = hit.point;
+                if (labelY != 0) distance = Mathf.Min(distance, Vector2.Distance(pointer, at + new Vector2(0, labelY)));
+                if (distance >= best) return false;
+                best = distance;
                 return true;
             }
-            hitPoint = Vector3.zero;
-            return false;
+
+            if (_plan == Plan.Direct || _plan == Plan.Station)
+            {
+                foreach (var q in State.Points)
+                    if (Visible(q.Pos) && Better(q.Pos, 0, -20)) pick = new Pick { Point = q };
+            }
+            if (_plan == Plan.Station) return pick;
+            if (_plan == Plan.Direct)
+            {
+                foreach (var c in State.Carts)
+                    if (Visible(c.Pos) && Better(c.Pos, 0, -20)) pick = new Pick { Cart = c };
+                if (Lords && HasWorker())
+                    foreach (var r in State.Resources)
+                        if (r.Left > 0 && Visible(r.Pos) && Better(r.Pos, 0, -12)) pick = new Pick { Resource = r };
+            }
+            if (_plan != Plan.Escort && !State.Config.Front)
+                foreach (var b in State.Buildings)
+                    if (b.Hp > 0 && (b.Side == PlayerSide ? _plan != Plan.Focus : Visible(b.Pos)) && Better(b.Pos, 3.5f, -21))
+                        pick = new Pick { Building = b };
+            foreach (var u in State.Units)
+            {
+                if (u.Hp <= 0 || (issuing && _selected.Contains(u.Id))) continue;
+                if (Friendly(u) ? _plan == Plan.Focus : _plan == Plan.Escort || !Visible(u.Pos)) continue;
+                if (Better(u.Pos, Rig.IsStrategicZoom ? 2.8f : 1.65f)) pick = new Pick { Unit = u };
+            }
+            return pick;
+        }
+
+        private void EndPlan()
+        {
+            _panel = Panel.None;
+            _plan = Plan.Direct;
+            _page = 0;
+            _pins.Clear();
+            _hasPlot = false;
+            _siteHint = null;
+            _follow = -1;
+        }
+
+        private void SetPlan(Plan plan)
+        {
+            EndPlan();
+            _plan = plan;
+            _noticeUntil = 0;
+        }
+
+        private bool Send(SimCommand cmd, string label, bool motion = false)
+        {
+            if (motion)
+            {
+                if (_selected.Count == 0) { Notice("先选择己方部队"); return false; }
+                cmd.UnitIds = _selected.ToArray();
+                cmd.Formation = _formation;
+            }
+            string error = Bootstrap.Issue(cmd);
+            if (!string.IsNullOrEmpty(error)) { Notice(error); return false; }
+            if (motion)
+            {
+                EndPlan();
+                _undoThrough = State.Tick + 30;
+            }
+            else if (cmd.Type == CommandType.Undo) _undoThrough = -1;
+            Notice(Bootstrap.Paused && cmd.Type != CommandType.Undo ? "已排入命令 · 继续后执行" : label);
+            return true;
+        }
+
+        private void Line(Vector2 a, Vector2 b)
+        {
+            if (!Ground(a, out Vec2 from) || !Ground(b, out Vec2 to)) { Notice("在地形上拖出阵线"); return; }
+            if (Vec2.Distance(from, to) < 1.2) { Notice("阵线太短，拖远一些"); return; }
+            Vec2 mid = new Vec2((from.X + to.X) / 2, (from.Y + to.Y) / 2);
+            Send(new SimCommand { Type = CommandType.Move, FormationLine = new[] { from, to }, Points = new[] { mid } }, "画线列阵", true);
+        }
+
+        private void Pin(Vec2 point)
+        {
+            if (_pins.Count > 0 && Vec2.Distance(point, _pins[_pins.Count - 1]) < 1.25) { FinishPins(); return; }
+            _pins.Add(point);
+            if (_pins.Count >= 6) FinishPins();
+        }
+
+        private void FinishPins()
+        {
+            if (_pins.Count == 0) { Notice("先指定一个地点"); return; }
+            bool patrol = _plan == Plan.Patrol;
+            Send(new SimCommand { Type = patrol ? CommandType.Patrol : CommandType.Move, Points = _pins.ToArray() },
+                patrol ? "开始巡逻" : "按路线行军", true);
+        }
+
+        private void Direct(Vector2 pointer, Pick hit, bool order, bool drag, bool additive)
+        {
+            if (_plan == Plan.Direct && !order)
+            {
+                if (Friendly(hit.Unit)) { Choose(hit.Unit, additive, true); return; }
+                if (hit.Building?.Side == PlayerSide && !State.Config.Front)
+                {
+                    EndPlan();
+                    _building = hit.Building;
+                    _panel = Panel.Facility;
+                    Bootstrap.SelectCue();
+                    return;
+                }
+                if (_selected.Count == 0) return;
+            }
+            if (!Ground(pointer, out Vec2 point))
+            {
+                if (hit.Empty || _plan == Plan.Build || _plan == Plan.Rally) { Notice("请在地图内下令"); return; }
+                point = hit.Position;
+            }
+            if (_plan == Plan.Build) { Build(_blueprint, point); return; }
+            if (_plan == Plan.Rally && _building != null)
+            {
+                if (Send(new SimCommand { Type = CommandType.Rally, BuildingId = _building.Id, Points = new[] { point } }, "已设集结点")) EndPlan();
+                return;
+            }
+            if (_selected.Count == 0) return;
+            if (_plan == Plan.Patrol || _plan == Plan.Path) { Pin(point); return; }
+            if (_plan == Plan.Line) { Notice("按住地面拖出一条阵线"); return; }
+            if (_plan == Plan.Face)
+            {
+                var u = Find(_selected[0]);
+                if (u != null) Send(new SimCommand { Type = CommandType.Face, HasFacing = true,
+                    Facing = Math.Atan2(point.Y - u.Pos.Y, point.X - u.Pos.X) }, "调整朝向", true);
+                return;
+            }
+            if (_plan == Plan.Escort && !Friendly(hit.Unit)) { Notice("点选其他友军"); return; }
+            if (_plan == Plan.Focus && hit.Unit == null && hit.Building == null) { Notice("请选择视野内的敌方目标"); return; }
+            if (_plan == Plan.Station && hit.Point == null) { Notice("请选择可见据点"); return; }
+            var cmd = new SimCommand { Append = additive };
+            var points = drag ? new List<Vec2>(_trace) : new List<Vec2>();
+            if (points.Count > 0 && Vec2.Distance(points[points.Count - 1], point) < 1.6) points.RemoveAt(points.Count - 1);
+            string label;
+            if (_plan == Plan.Advance)
+            {
+                cmd.Type = CommandType.Advance;
+                points.Add(point);
+                label = "进攻移动";
+            }
+            else if (hit.Point != null)
+            {
+                cmd.Type = CommandType.Station;
+                cmd.Slot = State.Points.IndexOf(hit.Point);
+                points.Add(hit.Point.Pos);
+                label = "驻防 " + hit.Point.Name;
+            }
+            else if (hit.Cart != null)
+            {
+                cmd.Type = CommandType.Convoy;
+                cmd.TargetId = hit.Cart.Id;
+                label = "护送 " + hit.Cart.Name;
+            }
+            else if (hit.Resource != null)
+            {
+                if (!HasWorker()) { Notice("请先选择平民"); return; }
+                var workers = new List<int>();
+                foreach (var u in State.Units)
+                    if (Friendly(u) && Worker(u) && _selected.Contains(u.Id)) workers.Add(u.Id);
+                Send(new SimCommand { Type = CommandType.Gather, TargetId = hit.Resource.Id, UnitIds = workers.ToArray() }, "开始采集");
+                EndPlan();
+                return;
+            }
+            else if (Friendly(hit.Unit))
+            {
+                cmd.Type = CommandType.Escort;
+                cmd.TargetId = hit.Unit.Id;
+                label = "护卫 " + hit.Unit.Name;
+            }
+            else if (hit.Building?.Side == PlayerSide)
+            {
+                cmd.Type = CommandType.Return;
+                label = "回营";
+            }
+            else if (hit.Unit != null || hit.Building != null)
+            {
+                cmd.Type = CommandType.Focus;
+                cmd.TargetId = hit.Unit?.Id ?? -1;
+                cmd.BuildingId = hit.Building?.Id;
+                label = "集中攻击";
+            }
+            else
+            {
+                cmd.Type = CommandType.Move;
+                points.Add(point);
+                label = "移动";
+            }
+            cmd.Points = points.ToArray();
+            Send(cmd, label, true);
         }
     }
 }

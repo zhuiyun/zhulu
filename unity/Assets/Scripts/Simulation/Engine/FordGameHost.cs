@@ -3,103 +3,122 @@ using System.Collections.Generic;
 
 namespace Zhulu.Simulation
 {
-    /// <summary>
-    /// 10 Hz deterministic match host. All player input, AI decisions and future
-    /// LAN orders pass through Submit() so simulation stays decoupled from rendering.
-    /// </summary>
-    public sealed class FordGameHost
+    // The host owns the authoritative tick. No Unity time, input or random source
+    // is consulted here; every mutable gameplay field lives in SimState.
+    public sealed partial class FordGameHost
     {
-        public const double StepSeconds = 0.1; // 10 Hz fixed simulation tick
-
+        public const double StepSeconds = 0.1;
         public SimState State { get; private set; }
         public FordMapSim Map { get; } = new FordMapSim();
 
         public void CreateMatch(MatchConfig config)
         {
-            State = new SimState { Config = config ?? new MatchConfig() };
-            Map.Configure(State.Config.Map, State.Config.Seed, State.Config.Era);
+            config ??= new MatchConfig();
+            State = new SimState { Config = config };
+            Map.Configure(config.Map, config.Seed, config.Era);
+            _views.Clear();
+            string[] names = { "北渡", "中枢", "南渡" };
+            for (int i = 0; i < 3; i++)
+                State.Points.Add(new SimPoint { Name = names[i], Pos = new Vec2(42, 7 + 18 * i) });
 
+            bool lords = !config.Front && config.Mode == MatchMode.Lords;
             for (int side = 0; side < 2; side++)
             {
-                State.Players[side] = new PlayerState
-                {
+                State.Players[side] = new PlayerState {
                     Side = side,
-                    Faction = State.Config.Factions[side],
-                    Food = State.Config.Mode == MatchMode.Lords ? 330 : 260,
-                    Metal = State.Config.Mode == MatchMode.Lords ? 100 : 80,
-                    Level = State.Config.InitialArmy >= 12 ? 3 : State.Config.InitialArmy >= 6 ? 2 : 1
+                    Faction = config.Factions != null && config.Factions.Length > side ? config.Factions[side] : (side == 0 ? "河冠" : "长原"),
+                    Food = lords ? 330 : 260, Metal = lords ? 100 : 80,
+                    Level = lords ? 1 : config.InitialArmy >= 12 ? 3 : config.InitialArmy >= 6 ? 2 : 1
                 };
 
-                AddBuilding(side, "base", new Vec2(side == 0 ? 6 : 78, 25), 1800, true);
-                AddBuilding(side, "camp", new Vec2(side == 0 ? 11 : 73, 20), 500, true);
-
-                SpawnInitialArmy(side, State.Config.InitialArmy);
+                CreateStronghold(side, "base", Home(side), 1800);
+                if (!lords && !config.Front) CreateStronghold(side, "camp", new Vec2(side == 0 ? 11 : 73, 20), 500);
+                int count = config.Front ? (side == 0 ? config.FrontAttack : config.FrontDefense) : lords ? 4 : config.InitialArmy;
+                SpawnArmy(side, count, lords);
             }
+            if (!config.Front) InitEconomy();
+            RefreshVision();
         }
 
-        private void SpawnInitialArmy(int side, int count)
+        public void Restore(SimState state)
         {
-            string[] roster = { "guard", "guard", "pike", "pike", "bow", "bow", "cavalry", "cavalry", "scout", "builder", "guard", "bow" };
-            int total = Math.Max(2, Math.Min(count, 36));
-            for (int i = 0; i < total; i++)
+            if (state?.Config == null || state.Players == null || state.Players.Length != 2)
+                throw new ArgumentException("无效战局");
+            MatchConfig previous = State?.Config;
+            State = state;
+            if (previous == null || previous.Seed != state.Config.Seed || previous.Map != state.Config.Map || previous.Era != state.Config.Era)
             {
-                string kind = roster[i % roster.Length];
-                double x = (side == 0 ? 14 : 70) + (side == 0 ? 1 : -1) * ((i / 6) * 2.2);
-                double y = 17 + (i % 6) * 3.0;
-                SpawnUnit(side, kind, new Vec2(x, y));
+                Map.Configure(state.Config.Map, state.Config.Seed, state.Config.Era);
+                _views.Clear();
+            }
+            RefreshVision();
+        }
+
+        private static Vec2 Home(int side) => new Vec2(side == 0 ? 6 : 78, 25);
+
+        private void SpawnArmy(int side, int count, bool lords)
+        {
+            string[] roster = { "guard", "bow", "pike", "cavalry", "guard", "scout", "bow", "pike", "cavalry", "builder", "guard", "breaker" };
+            var occupied = new HashSet<int>();
+            int width = lords ? 4 : Math.Min(29, Math.Max(4, (int)Math.Ceiling(Math.Sqrt(2.0 * count))));
+            for (int i = 0; i < count; i++)
+            {
+                int row = i / width;
+                int n = Math.Min(count - row * width, width);
+                double x = lords ? 9 : 15 - (row % 10) * 1.42;
+                double y = 25 + ((i % width) - (n - 1) * 0.5) * 1.5;
+                string kind = lords ? "builder" : roster[i % roster.Length];
+                if (State.Config.Front && kind == "builder") kind = "guard";
+                Vec2 pos = new Vec2(side == 0 ? x : 84 - x, y);
+                var unit = SpawnUnit(side, kind, pos);
+                unit.Pos = Map.SnapToLand(pos, unit.Role, State.Tick, occupied);
+                occupied.Add(FordMapSim.Index(unit.Pos));
             }
         }
 
         public SimUnit SpawnUnit(int side, string kind, Vec2 pos)
         {
-            UnitCard card = FordEconomySim.Catalog.TryGetValue(kind, out var c) ? c : FordEconomySim.Catalog["guard"];
+            UnitCard card = FordEconomySim.GetCard(State, kind) ?? FordEconomySim.Catalog["guard"];
             UnitRole role = card.Role(State.Config.Era);
-            var unit = new SimUnit
-            {
-                Id = State.NextUnitId++,
-                Side = side,
-                Kind = card.Kind,
-                Name = card.Name(State.Config.Era),
-                Role = role,
-                MarchRole = role,
-                Pos = pos,
-                Hp = card.MaxHp,
-                MaxHp = card.MaxHp,
-                Reach = role == UnitRole.Bow ? 7.0 : role == UnitRole.Cart ? 9.0 : 1.6
+            var unit = new SimUnit {
+                Id = State.NextUnitId++, Side = side, Kind = card.Kind, Name = card.Name(State.Config.Era),
+                Role = role, MarchRole = role, Pos = Map.SnapToLand(pos, role, State.Tick), Post = pos,
+                Facing = side == 1 ? Math.PI : 0, Hp = card.MaxHp, MaxHp = card.MaxHp,
+                Reach = role == UnitRole.Bow ? 7 : card.BaseKind == "breaker" ? 9 : card.BaseKind == "pike" ? 2.1 : 1.6
             };
             State.Units.Add(unit);
             return unit;
         }
 
-        private void AddBuilding(int side, string kind, Vec2 pos, double hp, bool ready)
+        private void CreateStronghold(int side, string kind, Vec2 pos, double hp)
         {
-            State.Buildings.Add(new SimBuilding
-            {
-                Id = "b" + State.NextBuildingId++,
-                Side = side,
-                Kind = kind,
-                Pos = pos,
-                Hp = hp,
-                MaxHp = hp,
-                Ready = ready,
-                Progress = ready ? 1.0 : 0.0
+            State.Buildings.Add(new SimBuilding {
+                Id = "b" + State.NextBuildingId++, Side = side, Kind = kind,
+                Pos = pos, Hp = hp, MaxHp = hp, Ready = true, Progress = 1
+            });
+        }
+
+        public void Emit(int side, string code, string text, Vec2 pos)
+        {
+            if (State.Events.Count >= 100) State.Events.RemoveAt(0);
+            State.Events.Add(new SimEvent {
+                Id = ++State.EventId, Side = side, Tick = State.Tick, Code = code, Text = text, Pos = pos
             });
         }
 
         public string Submit(int side, SimCommand command)
         {
-            if (State == null || State.Winner != -2 || (side != 0 && side != 1) || command == null)
+            if (State == null || State.Winner != -2 || side < 0 || side > 1 || command == null)
                 return "指令无效";
-            if (State.PendingOrders.Count >= 40)
-                return "命令队列已满";
-
-            int seq = ++State.Seq[side];
-            State.PendingOrders.Add(new OrderedCommand
-            {
-                Side = side,
-                Seq = seq,
-                Tick = State.Tick + 1,
-                Command = command
+            if (command.Type == CommandType.Undo) return UndoOrder(side);
+            if (State.PendingOrders.Count >= 40) return "命令队列已满";
+            if (!ValidInput(command)) return "指令内容无效";
+            bool economy = FordEconomySim.IsEconomy(command.Type);
+            if (economy && State.Config.Front) return "接管战场不能生产建造";
+            string error = economy ? CheckEconomy(side, command) : CheckOrder(side, command);
+            if (!string.IsNullOrEmpty(error)) return error;
+            State.PendingOrders.Add(new OrderedCommand {
+                Side = side, Seq = ++State.Seq[side], Tick = State.Tick + 1, Command = command.Copy()
             });
             return string.Empty;
         }
@@ -108,89 +127,30 @@ namespace Zhulu.Simulation
         {
             if (State == null || State.Winner != -2) return;
             State.Tick++;
-
-            for (int i = 0; i < State.PendingOrders.Count; i++)
+            for (int i = 0; i < State.PendingOrders.Count;)
             {
                 OrderedCommand entry = State.PendingOrders[i];
-                Execute(entry.Side, entry.Command);
+                if (entry.Tick > State.Tick) { i++; continue; }
+                State.PendingOrders.RemoveAt(i);
+                var cmd = entry.Command;
+                string error = FordEconomySim.IsEconomy(cmd.Type) ? ExecuteEconomy(entry.Side, cmd) : ExecuteOrder(entry.Side, cmd, true);
+                if (!string.IsNullOrEmpty(error)) Emit(entry.Side, "rejected", error, Home(entry.Side));
+                if (State.CommandLog.Count >= 256) State.CommandLog.RemoveAt(0);
                 State.CommandLog.Add(entry);
             }
-            State.PendingOrders.Clear();
-
-            StepMovement();
-        }
-
-        private void Execute(int side, SimCommand cmd)
-        {
-            if (cmd.Type == CommandType.Move || cmd.Type == CommandType.Advance)
+            StepBattle();
+            StepObjectives();
+            if (!State.Config.Front) StepEconomy();
+            State.Units.RemoveAll(u => u.Hp <= 0);
+            State.Buildings.RemoveAll(b => b.Hp <= 0);
+            RefreshVision();
+            ResolveWinner();
+            if (State.Winner != -2 || State.Tick % 10 != 0) return;
+            for (int side = 0; side < 2; side++)
             {
-                if (cmd.UnitIds == null || cmd.UnitIds.Length == 0 || cmd.Points == null || cmd.Points.Length == 0)
-                    return;
-
-                var members = new List<SimUnit>();
-                for (int i = 0; i < State.Units.Count; i++)
-                {
-                    SimUnit u = State.Units[i];
-                    if (u.Side == side && u.Hp > 0 && Array.IndexOf(cmd.UnitIds, u.Id) >= 0)
-                        members.Add(u);
-                }
-                if (members.Count == 0) return;
-
-                UnitRole slowRole = members[0].Role;
-                double minSpeed = FordMapSim.Speed(slowRole, TerrainType.Plain);
-                for (int i = 1; i < members.Count; i++)
-                {
-                    double sp = FordMapSim.Speed(members[i].Role, TerrainType.Plain);
-                    if (sp < minSpeed) { minSpeed = sp; slowRole = members[i].Role; }
-                }
-
-                Vec2 goal = cmd.Points[0];
-                Vec2[] slots = Map.ComputeDeployment(members, goal, slowRole, State.Tick, cmd.Formation, cmd.FormationLine);
-                for (int i = 0; i < members.Count; i++)
-                {
-                    members[i].MarchRole = slowRole;
-                    members[i].Advance = cmd.Type == CommandType.Advance;
-                    members[i].Route.Clear();
-                    members[i].Route.Add(slots[i]);
-                }
-            }
-            else if (cmd.Type == CommandType.Stop && cmd.UnitIds != null)
-            {
-                for (int i = 0; i < State.Units.Count; i++)
-                {
-                    SimUnit u = State.Units[i];
-                    if (u.Side == side && Array.IndexOf(cmd.UnitIds, u.Id) >= 0)
-                    {
-                        u.Route.Clear();
-                        u.Advance = false;
-                    }
-                }
-            }
-        }
-
-        private void StepMovement()
-        {
-            for (int i = 0; i < State.Units.Count; i++)
-            {
-                SimUnit u = State.Units[i];
-                if (u.Hp <= 0 || u.Route.Count == 0) continue;
-
-                Vec2 target = u.Route[0];
-                double dist = Vec2.Distance(u.Pos, target);
-                double speed = FordMapSim.Speed(u.MarchRole, Map.TerrainAt(u.Pos.X, u.Pos.Y, State.Tick));
-                double stepDist = speed * StepSeconds * 1.4;
-
-                if (dist <= stepDist)
-                {
-                    u.Pos = target;
-                    u.Route.RemoveAt(0);
-                }
-                else
-                {
-                    u.Pos = new Vec2(
-                        u.Pos.X + (target.X - u.Pos.X) / dist * stepDist,
-                        u.Pos.Y + (target.Y - u.Pos.Y) / dist * stepDist);
-                }
+                if ((State.Config.AiMask & (1 << side)) == 0) continue;
+                if (!State.Config.Front) ThinkEconomy(side);
+                ThinkBattle(side);
             }
         }
     }

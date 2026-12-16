@@ -87,6 +87,8 @@ Shader "Zhulu/URP/TerrainPBR"
                 return OUT;
             }
 
+            TEXTURE2D(_ZhuluVision);
+            SAMPLER(sampler_ZhuluVision);
             half4 frag(Varyings IN) : SV_Target
             {
                 float3 N = normalize(IN.normalWS);
@@ -124,7 +126,9 @@ Shader "Zhulu/URP/TerrainPBR"
                 float fogFactor = saturate((camDist - _FogStart) / max(1.0, _FogEnd - _FogStart));
                 lit = lerp(lit, _FogColor.rgb, fogFactor * 0.55);
 
-                return half4(lit, 1.0);
+                float2 gridUV = (IN.positionWS.xz * 0.5 + 0.5) / float2(85, 51);
+                half vision = SAMPLE_TEXTURE2D(_ZhuluVision, sampler_ZhuluVision, gridUV).r;
+                return half4(lerp(half3(.006, .012, .018), lit, vision), 1.0);
             }
             ENDHLSL
         }

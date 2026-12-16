@@ -8,7 +8,11 @@ namespace Zhulu.Simulation
     public enum TerrainType { Plain, Road, Bridge, Slope, Forest, Mud, Ford, Water, Cliff }
     public enum UnitRole { Guard, Bow, Scout, Builder, Cavalry, Cart }
     public enum FormationKind { Auto, Line, Column, Compact }
-    public enum CommandType { Move, Advance, Stop, Patrol, Guard, Escort, Focus, Return, Build, Train, Upgrade, Research, Group }
+    public enum CommandType
+    {
+        Move, Advance, Stop, Patrol, Guard, Escort, Focus, Return, Build, Train, Upgrade, Research, Group,
+        Gather, Rally, Cancel, Charter, Station, Face, Undo, Convoy, Dispatch
+    }
 
     [Serializable]
     public struct Vec2 : IEquatable<Vec2>
@@ -36,7 +40,7 @@ namespace Zhulu.Simulation
     }
 
     [Serializable]
-    public sealed class MatchConfig
+    public sealed partial class MatchConfig
     {
         public MapKind Map = MapKind.Valley;
         public Era Era = Era.Kingdom;
@@ -44,6 +48,10 @@ namespace Zhulu.Simulation
         public uint Seed = 2718;
         public int InitialArmy = 12;
         public int Difficulty = 1;
+        public int AiMask = 2;
+        public bool Front;
+        public int FrontAttack;
+        public int FrontDefense;
         public string[] Factions = { "河冠", "长原" };
     }
 }

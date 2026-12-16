@@ -1,0 +1,210 @@
+using System;
+using System.Collections.Generic;
+
+namespace Zhulu.Simulation
+{
+    [Serializable]
+    public sealed class Province
+    {
+        public int Id, Owner = -1, Garrison, Level = 1, Good;
+        public bool Road, Capital, Known, Visible;
+        public int LastOwner = -1, LastGarrison, LastLevel;
+        public bool LastRoad;
+        public long Seen;
+        public string Name;
+        public MapKind Terrain;
+    }
+
+    [Serializable]
+    public sealed class RealmPower
+    {
+        public string Name;
+        public bool Minor, Project, Active = true;
+        public int Capital, Metal = 110, Food = 260, Score, Held, RationCarry;
+        public int Policy, Budget;
+        public long DelegateUntil;
+    }
+
+    [Serializable]
+    public sealed class RealmJob
+    {
+        public int Side, From, To, Number, At, Next, Legs;
+        public long Due;
+        public string Kind;
+    }
+
+    [Serializable]
+    public sealed class Treaty
+    {
+        public int A, B;
+        public long Trade, Peace, Transit;
+        public bool Between(int a, int b) => (A == a && B == b) || (A == b && B == a);
+    }
+
+    [Serializable]
+    public sealed partial class RealmState
+    {
+        public const int Session = 21600, Week = 604800;
+        public static readonly int[] Sizes = {6, 36, 144, 324, 576};
+        public static readonly string[] Nations = {"河冠", "赤岩", "雾港", "长原", "千桥会", "白塔院"};
+        public static readonly string[] Goods = {"粮邑", "铜矿", "集市", "港埠", "林场", "海关"};
+        public static readonly string[] Topics = {"旧桥开闸","矿城修路","白塔公证","粮市换约","外港复航","履约公示","千川议席"};
+        public uint Seed;
+        public long Time;
+        public int Width, Player, Topic, Difficulty;
+        public Era Era;
+        public List<Province> Cells = new List<Province>();
+        public List<RealmPower> Powers = new List<RealmPower>();
+        public List<RealmJob> Jobs = new List<RealmJob>();
+        public List<Treaty> Pacts = new List<Treaty>();
+        public List<string> News = new List<string>();
+        public List<string> History = new List<string>();
+        public int FrontFrom = -1, FrontTo = -1, Defender = -1;
+        public int Attackers, Defenders, AttackWeight, DefenseWeight;
+        public bool InBattle => FrontTo >= 0;
+        public RealmPower Local => Powers[Player];
+        public string Agenda => Topics[(int)(Time / 86400 % 7)];
+
+        private int Roll(int i, int k, int n)
+        {
+            unchecked
+            {
+                uint value = Seed ^ ((uint)(i + 1) * 0x9e3779b1u) ^ ((uint)(k + 5) * 0x846ca68bu);
+                value = (value ^ (value >> 16)) * 0x7feb352du;
+                value = (value ^ (value >> 15)) * 0x846ca68bu;
+                return (int)((value ^ (value >> 16)) % (uint)n);
+            }
+        }
+
+        public static RealmState Create(uint seed, int size, int player, Era era, int count, int difficulty = 1)
+        {
+            if (Array.IndexOf(Sizes, size) < 0 || player < 0 || player > 3) throw new ArgumentException("无效全境设定");
+            var realm = new RealmState {Seed = seed, Width = size == 6 ? 3 : (int)Math.Sqrt(size),
+                Player = player, Era = era, Difficulty = difficulty};
+            const string first = "云风岚沙霜雪金银赤青玉雁虎狼龙虎秋星松雨青盐铁江";
+            const string last = "泽田岗岭山谷洲城港原川浦桥湾关滩坡泉渡崖海台湖河";
+            for (int i = 0; i < size; i++)
+            {
+                int band = i % realm.Width / 3 + i / realm.Width / 3 * 10;
+                realm.Cells.Add(new Province {Id=i, Garrison=2+realm.Roll(i,3,6), Good=realm.Roll(i,2,6),
+                    Terrain=(MapKind)realm.Roll(realm.Roll(i,9,4)==0 ? i : band,1,8),
+                    Name=$"{first[realm.Roll(i,6,first.Length)]}{last[realm.Roll(i,7,last.Length)]}·{i+1}"});
+            }
+            count = Math.Max(4, Math.Min(size - 1, count));
+            // Reserve an adjacent free province, even on a six-region map
+            // with five protected capitals. Other seats use a seeded shuffle.
+            int start = realm.Roll(0,77,size);
+            int near = start%realm.Width==realm.Width-1 ? start-1 : start+1;
+            var seats = new List<int>();
+            for (int i=0; i<size; i++) if(i!=start && i!=near) seats.Add(i);
+            for (int i=seats.Count-1; i>0; i--)
+            {
+                int k=realm.Roll(i,48,i+1);
+                int at=seats[i]; seats[i]=seats[k]; seats[k]=at;
+            }
+            seats.Insert(player,start);
+            realm.Cells[near].Name="南田";
+            for (int i=0; i<count; i++)
+            {
+                int at = seats[i];
+                string name = i < Nations.Length ? Nations[i] : realm.Cells[at].Name + (i % 3 == 0 ? "国" : "盟");
+                realm.AddPower(at, name, i >= 4 && i % 3 != 0);
+            }
+            realm.Topic = realm.Roll(0,50,size);
+            realm.Observe();
+            realm.Note("议会开幕，守住议题地区并参与建设。");
+            return realm;
+        }
+
+        private void AddPower(int at, string name, bool minor)
+        {
+            var cell = Cells[at];
+            cell.Owner = Powers.Count;
+            cell.Capital = true;
+            cell.Garrison = minor ? 10 : 24;
+            cell.Name = name + "城";
+            Powers.Add(new RealmPower {Name=name, Minor=minor, Capital=at});
+        }
+
+        public void Note(string message)
+        {
+            if (News.Count >= 50) News.RemoveAt(0);
+            News.Add($"{Time / 3600}时{Time / 60 % 60:00}分  {message}");
+        }
+
+        public IEnumerable<int> Neighbors(int i)
+        {
+            if (i % Width > 0) yield return i-1;
+            if (i % Width < Width-1) yield return i+1;
+            if (i >= Width) yield return i-Width;
+            if (i+Width < Cells.Count) yield return i+Width;
+        }
+
+        public bool Adjacent(int a,int b) => Math.Abs(a%Width - b%Width) + Math.Abs(a/Width - b/Width) == 1;
+
+        public void Observe()
+        {
+            foreach (var c in Cells) c.Visible = false;
+            foreach (var job in Jobs)
+                if (job.Side == Player && job.Kind == "move")
+                {
+                    Cells[job.At].Visible = true;
+                    foreach (int i in Neighbors(job.At)) Cells[i].Visible = true;
+                }
+            foreach (var c in Cells)
+            {
+                if (c.Owner != Player && c.Id != FrontTo) continue;
+                c.Visible = true;
+                foreach (int i in Neighbors(c.Id)) Cells[i].Visible = true;
+            }
+            foreach (var c in Cells)
+            {
+                if (!c.Visible && c.LastOwner != Player) continue;
+                c.Known = true;
+                c.LastOwner = c.Owner;
+                c.LastGarrison = c.Garrison;
+                c.LastLevel = c.Level;
+                c.LastRoad = c.Road;
+                c.Seen = Time;
+            }
+        }
+
+        public Treaty Relation(int a,int b) => Pacts.Find(p=>p.Between(a,b));
+        public bool Allied(int a,int b)
+        {
+            var p=Relation(a,b);
+            return p!=null && p.Peace>Time && p.Transit>Time;
+        }
+
+        public string Sign(int other,string kind)
+        {
+            if(Paused) return Queue("pact",kind,other);
+            if (other<0 || other>=Powers.Count || other==Player || !Powers[other].Active || other==Defender)
+                return "当前不能与该势力签约";
+            if (Local.Metal < 10) return "签约需要 10 金属";
+            var p=Relation(Player,other) ?? new Treaty{A=Player,B=other};
+            long until=Time+Session;
+            switch(kind)
+            {
+                case "trade": p.Trade=until; break;
+                case "peace": p.Peace=until; break;
+                case "transit": p.Transit=until; break;
+                default: return "未知协定";
+            }
+            Local.Metal-=10;
+            if(!Pacts.Contains(p)) Pacts.Add(p);
+            Note($"与{Powers[other].Name}签约六小时" + (Allied(Player,other) ? "，双方已联合" : ""));
+            return "";
+        }
+
+        public string Delegate(int policy)
+        {
+            if(Paused) return Queue("delegate","",policy);
+            Local.Policy=policy;
+            Local.Budget=policy==0 ? 0 : 180;
+            Local.DelegateUntil=policy==0 ? 0 : Time+Session;
+            Note(policy==0 ? "收回委托" : "已委托六小时");
+            return "";
+        }
+    }
+}

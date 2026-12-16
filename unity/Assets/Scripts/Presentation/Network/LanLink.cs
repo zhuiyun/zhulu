@@ -1,0 +1,201 @@
+using System;
+using System.Collections.Concurrent;
+using System.IO;
+using System.Net;
+using System.Net.NetworkInformation;
+using System.Net.Sockets;
+using System.Text;
+using System.Threading;
+
+namespace Zhulu.Presentation
+{
+    // Private Wi-Fi only. All socket I/O stays off the Unity thread. The host
+    // accepts bounded input messages. A slow guest only receives the newest frame.
+    public sealed class LanLink : IDisposable
+    {
+        public const int Port = 39268;
+        private readonly ConcurrentQueue<string> _outgoing = new ConcurrentQueue<string>();
+        private readonly ConcurrentQueue<string> _incoming = new ConcurrentQueue<string>();
+        private readonly string _code;
+        private readonly IPAddress _address;
+        private volatile bool _quit;
+        private volatile bool _suspended;
+        public void Suspend(bool suspended)
+        {
+            _suspended=suspended;
+            if(suspended) { Online=false; _socket?.Close(); }
+        }
+        private volatile TcpClient _socket;
+        private volatile TcpListener _listener;
+        private string _snapshot, _received;
+        private string _ticket;
+        public readonly bool Server;
+        public volatile bool Online;
+        public volatile string Status = "正在连接";
+        public volatile int Epoch;
+
+        public static bool Local(IPAddress address)
+        {
+            if (address == null || address.AddressFamily != AddressFamily.InterNetwork) return false;
+            var b=address.GetAddressBytes();
+            return b[0]==10 || b[0]==127 || (b[0]==192 && b[1]==168) ||
+                (b[0]==172 && b[1]>=16 && b[1]<=31) || (b[0]==169 && b[1]==254);
+        }
+
+        public static string Addresses()
+        {
+            var addresses=new System.Collections.Generic.List<string>();
+            try
+            {
+                foreach (var network in NetworkInterface.GetAllNetworkInterfaces())
+                foreach (var item in network.GetIPProperties().UnicastAddresses)
+                    if(Local(item.Address) && !IPAddress.IsLoopback(item.Address)) addresses.Add(item.Address.ToString());
+            }
+            catch (Exception) { }
+            return addresses.Count>0 ? string.Join("   ",addresses) : "请在 Wi-Fi 设置中查看本机 IPv4";
+        }
+
+        public LanLink(bool server,string ip,string code)
+        {
+            if (code==null || code.Length!=6 || !int.TryParse(code,out int pin) || pin.ToString("D6")!=code)
+                throw new ArgumentException("请输入六位房间码");
+            Server=server;
+            if(server && ip=="127.0.0.1") _address=IPAddress.Loopback;
+            _code=code;
+            if (!server && (!IPAddress.TryParse(ip,out _address) || !Local(_address)))
+                throw new ArgumentException("请填写局域网 IPv4 地址");
+            _ticket=server ? "" : Guid.NewGuid().ToString("N");
+            new Thread(Loop){IsBackground=true,Name="Zhulu WiFi"}.Start();
+        }
+
+        public bool Send(string message)
+        {
+            if (!Online || string.IsNullOrEmpty(message) || _outgoing.Count>=32) return false;
+            _outgoing.Enqueue(message);
+            return true;
+        }
+
+        public bool Read(out string message) => _incoming.TryDequeue(out message);
+        public void Publish(string json) => Interlocked.Exchange(ref _snapshot,json);
+        public string Latest() => Interlocked.Exchange(ref _received,null);
+
+        private static void Write(NetworkStream stream,string msg)
+        {
+            byte[] bytes=Encoding.UTF8.GetBytes(msg);
+            byte[] size=BitConverter.GetBytes(IPAddress.HostToNetworkOrder(bytes.Length));
+            stream.Write(size,0,size.Length);
+            stream.Write(bytes,0,bytes.Length);
+        }
+
+        private static byte[] Bytes(NetworkStream stream,int n)
+        {
+            var bytes=new byte[n];
+            for(int at=0;at<n;)
+            {
+                int got=stream.Read(bytes,at,n-at);
+                if(got==0) throw new EndOfStreamException();
+                at+=got;
+            }
+            return bytes;
+        }
+
+        private static string ReadFrame(NetworkStream stream,int limit)
+        {
+            int size=IPAddress.NetworkToHostOrder(BitConverter.ToInt32(Bytes(stream,4),0));
+            if(size<=0 || size>limit) throw new InvalidDataException();
+            return Encoding.UTF8.GetString(Bytes(stream,size));
+        }
+
+        private void Exchange(TcpClient socket)
+        {
+            socket.NoDelay=true;
+            socket.ReceiveTimeout=4000;
+            socket.SendTimeout=4000;
+            var stream=socket.GetStream();
+            string header="ZL06 "+_code+" ";
+            if(Server)
+            {
+                if (!Local(((IPEndPoint)socket.Client.RemoteEndPoint).Address)) return;
+                string hello=ReadFrame(stream,64);
+                if(!hello.StartsWith(header,StringComparison.Ordinal) || hello.Length!=header.Length+32 ||
+                    (_ticket!="" && hello!=header+_ticket)) { Write(stream,"拒绝"); return; }
+                _ticket=hello.Substring(header.Length);
+                Write(stream,"ZL06 OK");
+            }
+            else
+            {
+                Write(stream,header+_ticket);
+                if(ReadFrame(stream,64)!="ZL06 OK") { Status="房间码错误或房间已满"; _quit=true; return; }
+            }
+            while(_outgoing.TryDequeue(out _)) {}
+            while(_incoming.TryDequeue(out _)) {}
+            Latest();
+            Epoch++;
+            Online=true;
+            Status="已连接";
+            var clock=System.Diagnostics.Stopwatch.StartNew();
+            long last=0, ping=0;
+            while(!_quit)
+            {
+                if (_outgoing.TryDequeue(out string msg)) Write(stream,msg);
+                string state=Interlocked.Exchange(ref _snapshot,null);
+                if(Server && state!=null) Write(stream,"S"+state);
+                if(clock.ElapsedMilliseconds-ping>=1000) { Write(stream,"."); ping=clock.ElapsedMilliseconds; }
+                if(socket.Client.Poll(10000,SelectMode.SelectRead))
+                {
+                    string data=ReadFrame(stream,Server ? 65536 : 16777216);
+                    last=clock.ElapsedMilliseconds;
+                    if(data==".") continue;
+                    if(!Server && data[0]=='S') Interlocked.Exchange(ref _received,data.Substring(1));
+                    else if(_incoming.Count<48) _incoming.Enqueue(data);
+                    else throw new InvalidDataException();
+                }
+                if(clock.ElapsedMilliseconds-last>7000) break;
+            }
+        }
+
+        private void Loop()
+        {
+            try
+            {
+                if(Server)
+                {
+                    _listener=new TcpListener(_address ?? IPAddress.Any,Port);
+                    _listener.Start(1);
+                    Status="等待另一台设备加入";
+                }
+                while(!_quit)
+                {
+                    try
+                    {
+                        if(_suspended) { Thread.Sleep(250); continue; }
+                        _socket=Server ? _listener.AcceptTcpClient() : new TcpClient();
+                        if(_suspended) continue;
+                        if(_quit) break;
+                        if(!Server) _socket.Connect(_address,Port);
+                        Exchange(_socket);
+                    }
+                    catch(Exception ex) when(ex is SocketException || ex is IOException ||
+                        ex is ObjectDisposedException || ex is InvalidOperationException) {}
+                    finally
+                    {
+                        Online=false;
+                        _socket?.Close();
+                        if(!_quit) Status=Server ? "等待对方连接" : "未连接，正在重试";
+                    }
+                    if(!_quit) Thread.Sleep(750);
+                }
+            }
+            catch(Exception ex) { Status="网络不可用 · "+ex.Message; }
+            finally { _listener?.Stop(); Online=false; }
+        }
+
+        public void Dispose()
+        {
+            _quit=true;
+            Online=false;
+            _socket?.Close();
+            _listener?.Stop();
+        }
+    }
+}

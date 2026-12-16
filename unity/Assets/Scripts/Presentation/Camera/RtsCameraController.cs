@@ -2,25 +2,38 @@ using UnityEngine;
 
 namespace Zhulu.Presentation
 {
-    /// <summary>
-    /// Smooth RTS camera supporting micro close-up, tactical command distance,
-    /// and high-altitude strategic overview with clamped map bounds.
-    /// </summary>
+    // All pointer and keyboard ownership lives in RtsInputController so a
+    // blocked menu, cancelled gesture or two-finger pinch never sends an order.
     public sealed class RtsCameraController : MonoBehaviour
     {
         public Vector3 Pivot = new Vector3(40f, 0f, 50f);
         public float Distance = 48f;
         public float MinDistance = 10f;
         public float MaxDistance = 155f;
-        public float Yaw = 0f;
+        public float Yaw;
         public float PanSpeed = 0.9f;
         public float ZoomSpeed = 14f;
 
         private bool _overview;
         private Vector3 _priorPivot;
         private float _priorDistance;
+        private float _priorYaw;
 
         public bool IsStrategicZoom => Distance >= 95f;
+
+        public void ResetView(int side)
+        {
+            Yaw = side == 1 ? 180f : 0f;
+            Focus(new Vector3(side == 1 ? 138f : 30f, 0f, 50f), 48f);
+        }
+
+        public void Focus(Vector3 target, float distance = -1f)
+        {
+            _overview = false;
+            Pivot = new Vector3(target.x, 0, target.z);
+            if (distance > 0f) Distance = distance;
+            Apply();
+        }
 
         public void ToggleOverview()
         {
@@ -28,50 +41,63 @@ namespace Zhulu.Presentation
             {
                 _priorPivot = Pivot;
                 _priorDistance = Distance;
+                _priorYaw = Yaw;
                 Pivot = new Vector3(84f, 0f, 50f);
                 Distance = 138f;
-                _overview = true;
+                Yaw = Mathf.Cos(Yaw * Mathf.Deg2Rad) >= 0 ? 0f : 180f;
             }
             else
             {
                 Pivot = _priorPivot;
                 Distance = _priorDistance;
-                _overview = false;
+                Yaw = _priorYaw;
+            }
+            _overview = !_overview;
+            Apply();
+        }
+
+        public void Pan(float right, float forward)
+        {
+            _overview = false;
+            Pivot += Quaternion.Euler(0f, Yaw, 0f) * new Vector3(right, 0f, forward)
+                * (Distance * PanSpeed * Time.unscaledDeltaTime);
+            Apply();
+        }
+
+        private static bool Ground(Camera camera, Vector2 pointer, out Vector3 point)
+        {
+            Ray ray = camera.ScreenPointToRay(pointer);
+            bool hit = new Plane(Vector3.up, Vector3.zero).Raycast(ray, out float distance);
+            point = hit ? ray.GetPoint(distance) : Vector3.zero;
+            return hit && distance < camera.farClipPlane;
+        }
+
+        // Keep the point below the gesture fixed, even while rotating and zooming.
+        public void TransformView(Camera camera, Vector2 from, Vector2 to, float scale, float degrees)
+        {
+            bool hadAnchor = Ground(camera, from, out Vector3 anchor);
+            _overview = false;
+            Distance *= scale;
+            Yaw = Mathf.Repeat(Yaw + degrees, 360f);
+            Apply();
+            if (hadAnchor && Ground(camera, to, out Vector3 now))
+            {
+                Pivot += anchor - now;
+                Apply();
             }
         }
 
-        private void LateUpdate()
+        private void LateUpdate() => Apply();
+
+        private void Apply()
         {
-            float moveX = 0f, moveZ = 0f;
-            if (Input.GetKey(KeyCode.W)) moveZ += 1f;
-            if (Input.GetKey(KeyCode.S)) moveZ -= 1f;
-            if (Input.GetKey(KeyCode.D)) moveX += 1f;
-            if (Input.GetKey(KeyCode.A)) moveX -= 1f;
-
-            if (Mathf.Abs(moveX) > 0.01f || Mathf.Abs(moveZ) > 0.01f)
-            {
-                Quaternion rot = Quaternion.Euler(0f, Yaw, 0f);
-                Vector3 delta = rot * new Vector3(moveX, 0f, moveZ) * (Distance * PanSpeed * Time.unscaledDeltaTime);
-                Pivot += delta;
-                _overview = false;
-            }
-
-            float scroll = Input.mouseScrollDelta.y;
-            if (Mathf.Abs(scroll) > 0.01f)
-            {
-                Distance = Mathf.Clamp(Distance - scroll * ZoomSpeed, MinDistance, MaxDistance);
-                _overview = false;
-            }
-
-            if (Input.GetKeyDown(KeyCode.Space)) ToggleOverview();
-
             Pivot.x = Mathf.Clamp(Pivot.x, 0f, 168f);
+            Pivot.y = 0f;
             Pivot.z = Mathf.Clamp(Pivot.z, 0f, 100f);
-
+            Distance = Mathf.Clamp(Distance, MinDistance, MaxDistance);
             float pitch = Mathf.Lerp(22f, 68f, Mathf.InverseLerp(MinDistance, MaxDistance, Distance));
-            Quaternion camRot = Quaternion.Euler(pitch, Yaw, 0f);
-            transform.position = Pivot - camRot * Vector3.forward * Distance;
-            transform.rotation = camRot;
+            Quaternion rotation = Quaternion.Euler(pitch, Yaw, 0f);
+            transform.SetPositionAndRotation(Pivot - rotation * Vector3.forward * Distance, rotation);
         }
     }
 }

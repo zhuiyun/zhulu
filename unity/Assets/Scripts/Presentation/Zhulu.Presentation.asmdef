@@ -2,7 +2,8 @@
   "name": "Zhulu.Presentation",
   "rootNamespace": "Zhulu.Presentation",
   "references": [
-    "Zhulu.Simulation"
+    "Zhulu.Simulation",
+    "Unity.InputSystem"
   ],
   "includePlatforms": [],
   "excludePlatforms": [],

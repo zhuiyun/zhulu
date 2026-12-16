@@ -7,7 +7,7 @@ namespace Zhulu.Simulation
     /// Authoritative 85x51 battlefield grid shared by terrain rendering, picking,
     /// A* pathfinding, fog-of-war occlusion and drawn-line tactical formations.
     /// </summary>
-    public sealed class FordMapSim
+    public sealed partial class FordMapSim
     {
         public const int Width = 85;
         public const int Height = 51;
@@ -90,7 +90,11 @@ namespace Zhulu.Simulation
                 {
                     type = TerrainType.Bridge;
                     _bridgeId[i] = (byte)(1 + cross + (x > 42 ? 3 : 0));
-                    _elev[i] = Math.Abs(u - 27) == 4 ? 0.19f : 0.38f;
+                    // Half-scale centreline samples of the authored stone arch.
+                    _elev[i] = Math.Abs(u - 27) switch
+                    {
+                        0 => 0.40f, 1 => 0.38f, 2 => 0.27f, 3 => 0.15f, _ => 0.05f
+                    };
                 }
                 else if (channel)
                 {
@@ -248,7 +252,7 @@ namespace Zhulu.Simulation
                 return cmp != 0 ? cmp : members[a].Id.CompareTo(members[b].Id);
             });
 
-            bool drawn = line != null && line.Length == 2 && Vec2.Distance(line[0], line[1]) >= 1.2;
+            bool drawn = n > 1 && line != null && line.Length == 2 && Vec2.Distance(line[0], line[1]) >= 1.2;
             double lineLen = drawn ? Vec2.Distance(line[0], line[1]) : 0.0;
             int widthLimit = n > 16 ? 12 : n;
             double space = drawn
@@ -281,6 +285,7 @@ namespace Zhulu.Simulation
             for (int j = 0; j < n; j++) centerRow += (j / across) / (double)n;
 
             var result = new Vec2[n];
+            var taken = new HashSet<int>();
             for (int slot = 0; slot < n; slot++)
             {
                 int idx = orderIdx[slot];
@@ -291,7 +296,8 @@ namespace Zhulu.Simulation
                 Vec2 candidate = new Vec2(
                     Math.Clamp(goal.X + dir * (forward * fx - lateral * fy), 0.5, Width - 1.5),
                     Math.Clamp(goal.Y + forward * fy + lateral * fx, 0.5, Height - 1.5));
-                result[idx] = CanWalk(candidate.X, candidate.Y, slowRole, tick) ? candidate : goal;
+                result[idx] = SnapToLand(candidate, slowRole, tick, taken);
+                taken.Add(Index(result[idx]));
             }
 
             return result;

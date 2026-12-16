@@ -1,71 +1,68 @@
-# 《逐鹿》Unity (URP 3D) 客户端工程
+# 逐鹿 / Vying for supremacy · Unity 客户端
 
-本目录为《逐鹿 / Vying for supremacy》面向 **Android / iOS 高精度仿真 3D** 的 Unity 正式客户端工程骨架。原有的 [preview/](../preview/) 与 [android/](../android/) 保留作为**可运行规则参考与自动化对照基准**。
+Unity 6 工程使用 C# 和 URP，Android 包名为 `com.zhuiyun.zhulu`。生成战场、打包和移动端启动时仅允许左右横屏。迁移基准是仓库的 [0.5.2 可玩版](../preview/README.md)，原网页和 Android 工程均保留。两版独立存档，局域网请使用同版本 Unity 客户端。
 
-## 1. 环境准备（本机当前尚未检测到 Unity）
+## 打开工程
 
-1. 安装 **Unity Hub**（[unity.com/download](https://unity.com/download)）。
-2. 在 Unity Hub 中安装 **Unity 6 LTS（`6000.0.32f1` 或最新 `6000.0.x`）**，勾选以下模块：
-   - **Android Build Support**（含 OpenJDK、Android SDK & NDK Tools）
-   - 如后续发 iOS，另选 **iOS Build Support**
-   - 代码编辑器：Visual Studio 2022（勾选 Unity 游戏开发工作负载）或 JetBrains Rider
-3. 在 Unity Hub 中点击 **Add → Add project from disk**，选择本目录 `d:\sourceCode\war\unity`。
-4. 首次打开后，Unity 会依据 [Packages/manifest.json](Packages/manifest.json) 自动安装 **URP**、`Input System`、`TextMeshPro` 与 **`glTFast`**（用于直接导入现有 `.glb` 模型）。
+1. 从仓库根目录运行 `pwsh -NoProfile -File unity/sync-assets.ps1`。Linux 可运行 `bash unity/sync-assets.sh`，需要 PowerShell 7 提取语音。已包含 `Assets/Art/Imported` 的源码包可跳过同步。
+2. 用 Unity Hub 添加 `unity` 目录，使用项目指定版本 `6000.0.32f1`。首次导入需获取 [manifest.json](Packages/manifest.json) 中的 URP、glTFast、Input System 等依赖。安卓构建需要 Android Build Support、SDK、NDK 和 OpenJDK。
+3. 在编辑器选择「逐鹿 (Zhulu) → 2. 一键生成仿真 3D 战场场景」。此步骤创建渲染管线、绑定模型/动画、保存 `Assets/Scenes/Battlefield.unity` 并加入构建列表。执行前先保存其他场景。点击 Play 进入首页。
+4. 「逐鹿 (Zhulu) → 3. 检查战局存档与访客快照」使用编辑器的 JsonUtility 检查恢复、待执行命令、前线兵力回写与客机可见性。
 
-## 2. 同步仓库现有 3D 模型与贴图
+## 一局如何开始
 
-在仓库根目录或 `unity/` 目录运行 PowerShell：
+首页选择「单机遭遇战」后，点选时代、玩法、地图、电脑难度。点两岸名称可更换势力，交换出生岸可以从另一侧指挥。双方锁定同一时代。河冠与赤岩使用西方建筑风格，雾港与长原使用东方建筑风格。无英雄招募和人口上限。物资、金属、生产时间和分兵种军需决定可维持的军队。
+
+| 玩法 | 开局和结算 |
+| --- | --- |
+| 开疆立国 | 双方各四名工人。采集、建造、训练、研究，摧毁对方主基地或在 30 分钟时结算 |
+| 商路争夺 | 护送商队交付 8 张商票。也可摧毁对方主基地，20 分钟结算 |
+| 据点争夺 | 三分钟后开始计分，控制至少两点，先到 420 分获胜。20 分钟结算 |
+| 基地决胜 | 主基地失守即败，20 分钟按耐久和据点判定 |
+| 千川全境 | 6、36、144、324 或 576 个地区，开局可调整势力数。每 6 小时结算声望，每天换议题，168 小时换届后继续游戏 |
+
+后三种遭遇规则可选择每方 2、6、12、36 人开局。地图包含谷地、山口、河网、高原、绿洲、群岛、林地、海湾。前两种保留固定地形，其他地形随种子改变。单位和建筑提供视野，失去视野后保留探索过的地形。河道、桥梁、退潮、森林与高差参与寻路或视野判定。
+
+## 横屏操作
+
+| 目的 | 触屏 | 鼠标或键盘 |
+| --- | --- | --- |
+| 选兵 | 点己方单选，双点选同类，按住约 0.28 秒再拖框 | 左键选择或框选，Shift 加减选 |
+| 下令 | 点地移动，点敌交战，从队伍拖向目标 | 右键下令。选兵后 A 进攻移动，S 停止，P 巡逻，F 跟随 |
+| 镜头 | 空地拖动，双指缩放旋转，点小地图跳转 | 方向键平移，滚轮缩放，空格全景 |
+| 队列和编队 | 长按选中部队进入就地命令，长按数字保存，轻点召回 | Ctrl 加 1 至 3 保存，数字召回 |
+| 生产 | 工人点资源采集，按住平地选址，点建筑管理训练、集结点和研究 | 左键选工人或建筑，使用上下文操作 |
+| 时间 | 单机遭遇可暂停或切换 1、2、4 倍。暂停时可排入或撤回命令 | 全境可切 1、5、30、120 倍。前线接管固定 1 倍 |
+
+## 全境、存档与联机
+
+- 全境选己方地区建设、征募、共建或调动。邻区「南田」提供首次出征目标。停战与通行同时生效即可联合，贸易增加双方收入。委托有效六小时，自动投入最多 180 物资，保留 80 物资。
+- 对可见的相邻地区选择「亲自指挥」进入 3D 前线。从原驻军抽调兵力，战斗期间关闭当地生产，军粮由全境结算。可暂时回到地图，或确认撤军带回幸存者。
+- 遭遇战有 3 个手动档和 3 个轮转自动档。全境有 5 个手动档、3 个自动档、7 个每日阶段档。存档在 `Application.persistentDataPath/zhulu`，使用 SHA-256 校验并保留上次备份。
+- 活动中的单机对局切后台时记下时间，回到前台按 1 倍速补算。进程被回收时从「继续上次战局」恢复后台自动档。主动暂停、保存退出和手动读取历史存档均不追加离开期间的时间。应用在后台不依赖常驻服务。
+- 联机限同一可信局域网双人遭遇。房主选地图并开房，客机填写房主 IPv4 和六位码，双方点击准备。使用 TCP 39268，消息未加密。房主处理指令和判定，只推送访客可见的单位、建筑和资源。断线等待原会话重连。退出房间或结束进程后无法接续旧会话。联机关闭单机倍速和本地存读。
+
+## 代码与验证
+
+| 范围 | 入口 |
+| --- | --- |
+| 10 Hz 模拟、指令、地形与战斗 | [FordGameHost](Assets/Scripts/Simulation/Engine/FordGameHost.cs) · [地图](Assets/Scripts/Simulation/Map) · [AI](Assets/Scripts/Simulation/Engine/FordBattleAI.cs) |
+| 两时代各 24 张兵种卡、派系、军需与生产 | [经济](Assets/Scripts/Simulation/Economy) |
+| 世界生成、议会、外交、接管与撤回 | [全境](Assets/Scripts/Simulation/Realm) |
+| 触控、镜头、界面和音频 | [输入](Assets/Scripts/Presentation/Input) · [战场界面](Assets/Scripts/Presentation/UI) · [首页与战局](Assets/Scripts/Presentation/Bootstrap) · [音频](Assets/Scripts/Presentation/Audio) |
+| 模型与渲染 | [美术绑定](Assets/Scripts/Editor/ZhuluArtSetupMenu.cs) · [模型与动作](Assets/Scripts/Presentation/Visuals) · [着色器](Assets/Shaders) |
+| 存档、网络 | [存档](Assets/Scripts/Presentation/Storage/SlotStore.cs) · [网络](Assets/Scripts/Presentation/Network/LanLink.cs) · [访客视角](Assets/Scripts/Simulation/Core/GuestView.cs) |
+
+仓库根目录执行以下命令，测试使用 PowerShell 7。第一组检查横屏设置、模型引用、音频、经济、战斗、全境和本机 TCP 回环。第二组额外运行两个时代、八张地图、每张四个种子的 64 场据点战。
 
 ```powershell
-.\unity\sync-assets.ps1
+pwsh -NoProfile -File unity/Tests/run.ps1
+pwsh -NoProfile -File unity/Tests/match.ps1 -Balance
 ```
 
-脚本会将 `preview/assets/` 下的写实板甲、战马、中式/西式建筑、树木、石拱桥及地表贴图同步至 `unity/Assets/Art/Imported/`（该目录已加入 `.gitignore`，不重复入库）。
+[Android 构建流程](../.github/workflows/unity-android.yml) 先同步素材和运行上述常规测试，再由 `Zhulu.Editor.ZhuluArtSetupMenu.BuildAndroidCI` 生成场景、执行 Unity 存读检查和构建。需要配置仓库已有工作流使用的 `UNITY_LICENSE`、`UNITY_EMAIL`、`UNITY_PASSWORD`。构建产物名为 `zhulu-unity-android-apk`。
 
-## 3. 一键生成仿真 3D 战场场景（零手动连线）
+## 已知边界
 
-1. 打开 Unity 后，点击顶部菜单栏 **`逐鹿 (Zhulu) → 2. 一键生成仿真 3D 战场场景 (Battlefield)`**。
-   - 自动创建并绑定 `ZhuluTerrainPBR`（带软阴影、坡度露岩、水岸湿润与大气雾）和 `ZhuluRiverWater`（双层波纹、菲涅尔反射与太阳高光）URP 材质；
-   - 自动将 `Assets/Art/Imported/` 下的 63 个 GLB 仿真模型绑定到 `Assets/Art/ArtCatalog.asset`；
-   - 自动保存并打开 `Assets/Scenes/Battlefield.unity`。
-2. 点击 **Play**：
-   - 自动生成 85×51 连续 3D 双河谷地形、动态河水、石拱桥、森林、远景雪峰、东西方主城（随等级自动长出周边民居）及 12v12 写实部队；
-   - **WASD** 平移、**滚轮** 无级缩放、**空格** 一键全景切换（高空自动切换为 2D 战略兵牌）；
-   - **按住鼠标右键拖动**即可在 3D 地面实时划出战线，松手后大军按**盾前弓后**自动排阵并扬尘行军。
-
-## 4. 后续高精度模型替换（零代码）
-
-用 Blender / AI 3D 精雕好新的唐宋札甲、中世纪板甲、工业步兵/装甲车或攻城器械 `.glb` 后，直接放入 `Assets/Art/Imported/` 并在 Inspector 中打开 `Assets/Art/ArtCatalog.asset` 拖入对应槽位即可生效，无需修改任何 C# 代码。
-
-## 5. 免本地安装编辑器：GitHub Actions 云端自动编译 Android APK
-
-仓库已内置 [unity-android.yml](../.github/workflows/unity-android.yml) 工作流（使用 `game-ci/unity-builder@v4` 官方镜像，本机**无需下载 Unity 编辑器与 Android SDK**）：
-
-1. **获取免费的 Unity 个人版许可证 `.ulf`（官方最新流程，只需做一次）**：
-   - 在本机安装轻量的 **Unity Hub**（仅约 150 MB，**不需要在 Hub 里下载 Unity 编辑器**），登录你的 Unity 账号；
-   - 打开 Unity Hub → **Preferences（偏好设置） → Licenses（许可证） → Add → Get a free personal license**；
-   - 用记事本打开自动生成的许可证文件：`C:\ProgramData\Unity\Unity_lic.ulf`，全选复制内容。
-2. **配置仓库 Secrets**：
-   - 进入 GitHub 仓库 **Settings → Secrets and variables → Actions → New repository secret**：
-     - `UNITY_LICENSE`：粘贴 `Unity_lic.ulf` 的完整文本内容；
-     - `UNITY_EMAIL`：你的 Unity 账号邮箱；
-     - `UNITY_PASSWORD`：你的 Unity 账号密码。
-3. **云端编译并下载 APK**：
-   - 进入 **Actions → `Unity - Build Android APK` → Run workflow**（后续修改 `unity/` 并推送也会自动触发）；
-   - 构建完成后，在当次运行的 **Artifacts** 中下载 `zhulu-unity-android-apk`，解压安装即可在安卓真机试玩。
-
-## 4. 架构原则与 JS → C# 迁移对照表
-
-核心坚持 **模拟与表现严格解耦**（[03-engineering.md](../docs/03-engineering.md)）：
-- **`Zhulu.Simulation`（纯 C#，`noEngineReferences: true`）**：不依赖 `UnityEngine`，可在无画面下高速运行 NUnit / Unity Test Framework 回归与跨周补算。
-- **`Zhulu.Presentation`（Unity URP）**：只读 `FordGameHost.State`，负责渲染插值、仿真 3D 模型/骨骼动画、URP 阴影水体、粒子特效与触控输入。
-
-| 原 JS 参考模块 | Unity C# 目标模块 | 当前状态 |
-| :--- | :--- | :--- |
-| `preview/ford-map.js` | `Simulation/Map/FordMapSim.cs` | 已迁移地形/高度/退水/智能混编分层与画线排阵；待补全完整 A* 与窄桥排队 |
-| `preview/ford-economy.js` | `Simulation/Economy/FordEconomySim.cs` | 已迁移核心兵种与军需目录；待补全建造队列、采矿与 48 兵种全表 |
-| `preview/ford-game.js` | `Simulation/Engine/FordGameHost.cs` | 已搭建 10 Hz 固定步长与指令提交骨架；待补全交战/占点/迷雾过滤 |
-| `preview/ford-rules.js` & `ford-lords-ai.js` | `Simulation/Rules/` & `Simulation/AI/` | 待迁移（战斗结算、三态迷雾、3 档难度 AI） |
-| `preview/realm.js` & `ford-front.js` | `Simulation/Realm/` | 待迁移（千川全境多区战略、168h 议会与前线接管） |
-| `preview/ford-scene.js` & `renderer.js` | `Presentation/Visuals/` | 已搭建连续地形网格与插值骨架；下一步接入 URP 水体/阴影与仿真 GLB 预制体 |
-| `preview/ford-ui.js` & `ford-overlay.js` | `Presentation/Input/` & `Presentation/UI/` | 已搭建相机与画线排阵输入；下一步接 UGUI 横屏触控 HUD 与高空 2D 兵牌 |
+- 同步内容涉及 40 个 GLB，目录绑定和候选引用合计 31 个。士兵和建筑使用现有美术模型，战地地表随地形数据生成网格。部分兵种共用模型，尤其工业时代共用现有工业步兵外观。具体来源和改动见[兵种美术](../preview/assets/recruits/README.md)、[单位授权](../preview/assets/units/LICENSE.md)及[建筑说明](../preview/assets/east/README.md)。语音取自现有离线语音库，发行前仍需核实授权。
+- C# 模拟、资源检查、输入分支编译和本机回环可在无 Unity 环境下验证。实际导入、材质、动作、中文字体、触控手感、安卓打包、系统后台回收和两台设备网络行为仍需用 Unity 6 与目标设备验收。

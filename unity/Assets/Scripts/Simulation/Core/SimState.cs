@@ -4,7 +4,7 @@ using System.Collections.Generic;
 namespace Zhulu.Simulation
 {
     [Serializable]
-    public sealed class SimCommand
+    public sealed partial class SimCommand
     {
         public CommandType Type;
         public int[] UnitIds;
@@ -15,6 +15,9 @@ namespace Zhulu.Simulation
         public string BuildingId;
         public string Kind;
         public int Slot;
+        public bool Append;
+        public bool HasFacing;
+        public double Facing;
     }
 
     [Serializable]
@@ -27,7 +30,7 @@ namespace Zhulu.Simulation
     }
 
     [Serializable]
-    public sealed class SimUnit
+    public sealed partial class SimUnit
     {
         public int Id;
         public int Side; // 0 = West, 1 = East, 2 = Neutral
@@ -40,6 +43,9 @@ namespace Zhulu.Simulation
         public double MaxHp;
         public double Reach = 1.6;
         public bool Engaged;
+        public double Facing;
+        public int TargetId = -1;
+        public string TargetBuildingId;
         public bool Advance;
         public List<Vec2> Route = new List<Vec2>();
         public List<Vec2> Waypoints = new List<Vec2>();
@@ -47,7 +53,7 @@ namespace Zhulu.Simulation
     }
 
     [Serializable]
-    public sealed class SimBuilding
+    public sealed partial class SimBuilding
     {
         public string Id;
         public int Side;
@@ -58,11 +64,13 @@ namespace Zhulu.Simulation
         public bool Ready;
         public double Progress;
         public double LeftSeconds;
-        public Vec2? Rally;
+        public Vec2 Rally;
+        public bool HasRally;
+        public List<SimProduction> Queue = new List<SimProduction>();
     }
 
     [Serializable]
-    public sealed class PlayerState
+    public sealed partial class PlayerState
     {
         public int Side;
         public string Faction;
@@ -85,7 +93,7 @@ namespace Zhulu.Simulation
     }
 
     [Serializable]
-    public sealed class SimState
+    public sealed partial class SimState
     {
         public int Version = 1;
         public long Tick;
@@ -102,5 +110,46 @@ namespace Zhulu.Simulation
         public int EventId;
         public int Winner = -2; // -2 = ongoing, -1 = draw, 0/1 = side
         public string ResultReason;
+        public List<SimPoint> Points = new List<SimPoint>();
+        public int[] Score = new int[2];
+        public List<SimCart> Carts = new List<SimCart>();
+        public List<SimResource> Resources = new List<SimResource>();
+    }
+
+    [Serializable]
+    public sealed partial class SimProduction
+    {
+        public string Kind;
+        public double LeftSeconds;
+        public double TotalSeconds;
+    }
+
+    [Serializable]
+    public sealed partial class SimPoint
+    {
+        public string Name;
+        public Vec2 Pos;
+        public int Owner = -1;
+        public double Progress;
+        public bool Contested;
+    }
+
+    [Serializable]
+    public sealed partial class SimCart
+    {
+        public int Id;
+        public string Name;
+        public Vec2 Pos;
+        public int Owner = -1;
+        public int Value;
+    }
+
+    [Serializable]
+    public sealed partial class SimResource
+    {
+        public int Id;
+        public string Kind;
+        public Vec2 Pos;
+        public int Left;
     }
 }

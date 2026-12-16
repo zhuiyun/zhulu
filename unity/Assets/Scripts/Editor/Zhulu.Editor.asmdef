@@ -3,7 +3,9 @@
   "rootNamespace": "Zhulu.Editor",
   "references": [
     "Zhulu.Simulation",
-    "Zhulu.Presentation"
+    "Zhulu.Presentation",
+    "Unity.RenderPipelines.Core.Runtime",
+    "Unity.RenderPipelines.Universal.Runtime"
   ],
   "includePlatforms": [
     "Editor"

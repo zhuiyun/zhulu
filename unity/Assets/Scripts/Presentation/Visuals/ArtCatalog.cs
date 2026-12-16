@@ -13,6 +13,8 @@ namespace Zhulu.Presentation
         [Header("URP Materials")]
         public Material TerrainMaterial;
         public Material WaterMaterial;
+        public Material Markers;
+        public Material Dust;
 
         [Header("Kingdom · Eastern Architecture (Tang/Song)")]
         public GameObject EastBase;
@@ -45,6 +47,23 @@ namespace Zhulu.Presentation
         public GameObject Warhorse;
         public GameObject Trebuchet;
         public GameObject IndustrialSoldier;
+        public GameObject MeleeReference;
+
+        [System.Serializable]
+        public sealed class MotionSet
+        {
+            public GameObject Model;
+            public AnimationClip[] Clips;
+        }
+        public MotionSet[] Motions;
+
+        public AnimationClip[] ClipsFor(GameObject model)
+        {
+            if (Motions != null)
+                foreach (var set in Motions)
+                    if (set.Model == model && set.Clips != null) return set.Clips;
+            return System.Array.Empty<AnimationClip>();
+        }
 
         [Header("Nature & Landmarks")]
         public GameObject StoneArchBridge;
@@ -53,7 +72,10 @@ namespace Zhulu.Presentation
         public GameObject[] Boulders;
         public GameObject MountainPeak;
 
-        public GameObject GetBuildingPrefab(Era era, int side, string kind)
+        public static bool IsEastern(int side, string faction) => string.IsNullOrEmpty(faction)
+            ? side == 1 : faction == "长原" || faction == "雾港" || faction == "临川";
+
+        public GameObject GetBuildingPrefab(Era era, int side, string kind, string faction = null)
         {
             if (era == Era.Industry)
             {
@@ -66,7 +88,7 @@ namespace Zhulu.Presentation
                 };
             }
 
-            bool east = side == 1;
+            bool east = IsEastern(side, faction);
             return kind switch
             {
                 "base" => east ? EastBase : WestBase,
@@ -78,14 +100,15 @@ namespace Zhulu.Presentation
             };
         }
 
-        public GameObject GetUnitPrefab(Era era, int side, SimUnit unit)
+        public GameObject GetUnitPrefab(Era era, int side, SimUnit unit, string faction = null)
         {
-            if (era == Era.Industry && unit.Role != UnitRole.Cart)
-                return IndustrialSoldier != null ? IndustrialSoldier : (side == 1 ? EastGuard : WestGuard);
+            bool east = IsEastern(side, faction);
+            if (era == Era.Industry)
+                return IndustrialSoldier != null ? IndustrialSoldier : (east ? EastGuard : WestGuard);
 
-            if (unit.Kind == "breaker" || unit.Role == UnitRole.Cart)
+            if (unit.Kind == "breaker")
                 return Trebuchet;
-            if (unit.Role == UnitRole.Cavalry)
+            if (unit.Role == UnitRole.Cavalry || unit.Role == UnitRole.Cart)
                 return Warhorse;
             if (unit.Role == UnitRole.Bow)
                 return Bowman;
@@ -94,7 +117,7 @@ namespace Zhulu.Presentation
             if (unit.Role == UnitRole.Builder)
                 return Worker;
 
-            return side == 1 ? EastGuard : WestGuard;
+            return east ? EastGuard : WestGuard;
         }
     }
 }

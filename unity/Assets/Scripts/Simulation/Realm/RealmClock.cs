@@ -1,0 +1,194 @@
+using System;
+
+namespace Zhulu.Simulation
+{
+    public sealed partial class RealmState
+    {
+        // Jump between arrivals and economic boundaries. Chunk size never changes outcomes.
+        public void Advance(long seconds, Action<RealmState> saveday=null)
+        {
+            if(Paused || seconds<=0) return;
+            long end=Time+seconds;
+            while (Time<end)
+            {
+                long next=Math.Min(end,Time-Time%300+300);
+                foreach(var job in Jobs) next=Math.Min(next,job.Due);
+                if(next<Time) throw new InvalidOperationException("任务时间损坏");
+                int manager=Cells[Topic].Owner;
+                if(manager>=0 && Topic!=FrontTo) Powers[manager].Held+=(int)(next-Time);
+                Time=next;
+                bool changed=false;
+                for(int i=0;i<Jobs.Count;)
+                {
+                    var job=Jobs[i];
+                    if(job.Due>Time) { i++; continue; }
+                    Jobs.RemoveAt(i);
+                    Finish(job);
+                    changed=true;
+                }
+                if(Time%300==0)
+                {
+                    Economy();
+                    if(Time%Session==0) Council();
+                    Pacts.RemoveAll(p=>p.Peace<=Time && p.Transit<=Time && p.Trade<=Time);
+                    if(Time%900==0) Strategy();
+                    changed=true;
+                }
+                if(changed) Observe();
+                if(Time%86400==0) saveday?.Invoke(this);
+            }
+        }
+
+        public int Weight(int side)
+        {
+            int weight=0;
+            foreach(var c in Cells) if(c.Owner==side) weight+=4*c.Garrison;
+            foreach(var j in Jobs) if(j.Side==side && j.Kind=="move") weight+=4*j.Number;
+            if(InBattle && side==Player) weight+=AttackWeight;
+            if(InBattle && side==Defender) weight+=DefenseWeight;
+            return weight;
+        }
+
+        private void Economy()
+        {
+            foreach(var c in Cells)
+            {
+                if(c.Owner<0 || c.Id==FrontTo) continue;
+                var f=Powers[c.Owner];
+                f.Food+=c.Capital ? 18 : 2+c.Level*2+(c.Good==0 ? 2 : 0);
+                f.Metal+=c.Capital ? 8 : 1+c.Level+(c.Good==1 ? 2 : 0);
+                f.RationCarry+=4*c.Garrison;
+            }
+            foreach(var job in Jobs) if(job.Kind=="move") Powers[job.Side].RationCarry+=job.Number*4;
+            if(InBattle)
+            {
+                Local.RationCarry+=AttackWeight;
+                if(Defender>=0) Powers[Defender].RationCarry+=DefenseWeight;
+            }
+            foreach(var p in Pacts) if(p.Trade>=Time)
+            {
+                Powers[p.A].Food+=3;
+                Powers[p.B].Food+=3;
+                Powers[p.A].Metal+=2;
+                Powers[p.B].Metal+=2;
+            }
+            foreach(var f in Powers)
+            {
+                int pay=Math.Min(f.Food,f.RationCarry/100);
+                f.Food-=pay;
+                f.RationCarry-=pay*100;
+            }
+        }
+
+        private void Strategy()
+        {
+            for(int a=0; a<Powers.Count; a++)
+            {
+                var f=Powers[a];
+                if(!f.Active) continue;
+                if(a==Player)
+                {
+                    if(f.DelegateUntil<=Time) { f.Policy=0; continue; }
+                    string kind=f.Policy==1 ? (Cells[f.Capital].Level<2 ? "mine":"road") : f.Policy==2 ? "project" : "raise";
+                    int cost=kind=="mine" ? 80 : kind=="raise" ? 30 : 60;
+                    if(f.Budget>=cost && f.Food>=cost+80 && BuildFor(a,f.Capital,kind)=="") f.Budget-=cost;
+                    continue;
+                }
+                int source=f.Capital, target=-1, best=int.MinValue;
+                foreach(var c in Cells)
+                {
+                    if(c.Owner!=a || c.Id==FrontTo || c.Garrison<4) continue;
+                    foreach(int id in Neighbors(c.Id))
+                    {
+                        var dest=Cells[id];
+                        if(dest.Owner==a || Protected(a,dest) || dest.Garrison+1>=c.Garrison) continue;
+                        int score=c.Garrison-dest.Garrison+Roll(id,(int)(Time/900)+a,6)
+                            +(id==Topic ? 25 : 0)+(dest.Owner<0 ? 4 : 0);
+                        if(score>best) { best=score; source=c.Id; target=id; }
+                    }
+                }
+                if(target>=0 && Roll(a,(int)(Time/900),4)<=Difficulty+1)
+                    Dispatch(a,source,target,Cells[source].Garrison-1,false);
+                if(f.Minor && Time%3600!=0) continue;
+                if(!f.Project && Time%Session>=10800 && f.Food>100) BuildFor(a,source,"project");
+                else if(Cells[source].Level<2 && f.Food>100) BuildFor(a,source,"mine");
+                else if(!Cells[source].Road && f.Food>140) BuildFor(a,source,"road");
+                else
+                {
+                    var weak=Cells[source];
+                    foreach(var c in Cells) if(c.Owner==a && c.Garrison<weak.Garrison && c.Id!=FrontTo) weak=c;
+                    BuildFor(a,weak.Id,"raise");
+                }
+            }
+        }
+
+        private void Council()
+        {
+            int most=0, leader=Player;
+            foreach(var f in Powers) if(!f.Minor) most=Math.Max(most,f.Held);
+            int before=Local.Score;
+            for(int i=0;i<Powers.Count;i++)
+            {
+                var f=Powers[i];
+                if(!f.Minor && f.Active)
+                {
+                    if(most>0 && f.Held==most) f.Score++;
+                    if(f.Project) f.Score++;
+                    if(Pacts.Exists(p=>(p.A==i || p.B==i) && p.Trade>=Time)) f.Score++;
+                    if(f.Score>Powers[leader].Score) leader=i;
+                }
+                f.Held=0;
+                f.Project=false;
+            }
+            Note($"议会第 {Time/Session} 期 · 声望 +{Local.Score-before}");
+            if(Time%Week==0)
+            {
+                string verdict=$"第 {Time/Week} 届议会 · {Powers[leader].Name} 领衔，己方声望 {Local.Score}";
+                History.Add(verdict);
+                Note(verdict);
+                foreach(var f in Powers) f.Score=0;
+            }
+            if(Time%86400!=0) return;
+            Topic=Roll((int)(Time/86400),50,Cells.Count);
+            // Border settlements can break away. Minor powers may rejoin a neighbouring state.
+            int start=Roll((int)(Time/86400),90,Cells.Count);
+            for(int j=0;j<Cells.Count;j++)
+            {
+                var c=Cells[(j+start)%Cells.Count];
+                if(c.Owner<0 || c.Owner==Player || c.Id==FrontTo || c.Owner==Defender || Jobs.Exists(x=>x.To==c.Id)) continue;
+                var owner=Powers[c.Owner];
+                if(!c.Capital && !owner.Minor && c.Garrison<6 && Time/86400%2==1)
+                {
+                    int soldiers=c.Garrison;
+                    AddPower(c.Id,"新"+c.Name,true);
+                    c.Garrison=soldiers;
+                    var free=Powers[c.Owner];
+                    free.Food=owner.Food/4;
+                    free.Metal=owner.Metal/4;
+                    owner.Food-=free.Food;
+                    owner.Metal-=free.Metal;
+                    Note("边地成立新自治领");
+                    break;
+                }
+                if(!owner.Minor || !c.Capital || Time/86400%2!=0 || Jobs.Exists(x=>x.Side==c.Owner)) continue;
+                int next=-1;
+                foreach(int id in Neighbors(c.Id))
+                {
+                    int b=Cells[id].Owner;
+                    if(b>=0 && b!=Player && !Powers[b].Minor) next=b;
+                }
+                if(next<0 || Relation(c.Owner,Player)!=null) continue;
+                int old=c.Owner;
+                foreach(var district in Cells) if(district.Owner==old) district.Owner=next;
+                Powers[next].Food+=owner.Food;
+                Powers[next].Metal+=owner.Metal;
+                Powers[next].RationCarry+=owner.RationCarry;
+                owner.Food=owner.Metal=owner.RationCarry=0;
+                owner.Active=false;
+                c.Capital=false;
+                Note(owner.Name+" 加入"+Powers[next].Name);
+                break;
+            }
+        }
+    }
+}

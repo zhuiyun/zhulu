@@ -8,7 +8,7 @@ DST_ROOT="$SCRIPT_DIR/Assets/Art/Imported"
 mkdir -p "$DST_ROOT"
 COPIED=0
 
-for folder in east recruits units buildings nature surfaces; do
+for folder in east recruits units buildings buildings/Textures nature surfaces; do
   if [ -d "$SRC_ROOT/$folder" ]; then
     mkdir -p "$DST_ROOT/$folder"
     for f in "$SRC_ROOT/$folder"/*; do
@@ -24,3 +24,4 @@ for folder in east recruits units buildings nature surfaces; do
 done
 
 echo "Synced $COPIED art files to $DST_ROOT"
+pwsh -NoProfile -File "$SCRIPT_DIR/sync-voice.ps1"

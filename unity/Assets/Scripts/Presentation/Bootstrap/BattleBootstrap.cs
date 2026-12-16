@@ -1,135 +1,242 @@
-using System.Collections.Generic;
+using System;
+using System.IO;
 using UnityEngine;
 using Zhulu.Simulation;
 
 namespace Zhulu.Presentation
 {
-    /// <summary>
-    /// Entry point for the Unity URP 3D battlefield scene. Drives the 10 Hz deterministic
-    /// FordGameHost, configures biome lighting/shaders, places realistic 3D props/cities,
-    /// and updates UnitVisualActors with distance-based LOD and strategic zoom counters.
-    /// </summary>
-    public sealed class BattleBootstrap : MonoBehaviour
+    public sealed partial class BattleBootstrap : MonoBehaviour
     {
-        [Header("Match Setup")]
         public MapKind Map = MapKind.Valley;
         public Era Era = Era.Kingdom;
-        public MatchMode Mode = MatchMode.Points;
+        public MatchMode Mode = MatchMode.Lords;
         public uint Seed = 2718;
         public int InitialArmy = 12;
         public float TimeScale = 1f;
-        public bool Paused;
-
-        [Header("Art & Camera References")]
+        private bool _paused;
+        public bool Paused
+        {
+            get => _paused;
+            set
+            {
+                _paused=value;
+                _realm?.Pause(value);
+            }
+        }
         public ArtCatalog Catalog;
         public RtsCameraController CameraController;
         public ZhuluAtmosphereRig AtmosphereRig;
-
         public FordGameHost Host { get; private set; }
+        public int PlayerSide { get; private set; }
+        public bool IsNetworked => _link!=null;
+        public bool IsPlaying => _page==Page.Battle && Host!=null && !_background && _debt<1 && (!IsNetworked || _link.Online);
+        public bool InRealm => _realm!=null;
 
-        private readonly Dictionary<int, UnitVisualActor> _unitActors = new Dictionary<int, UnitVisualActor>();
-        private readonly Dictionary<string, CityGrowthVisuals> _buildingVisuals = new Dictionary<string, CityGrowthVisuals>();
+        private enum Page { Home, Setup, WorldSetup, Battle, World, Pause, Slots, Help, Sound, Network, Lobby, Result }
+        private Page _page, _previous, _resume;
+        private RealmState _realm;
         private RtsInputController _input;
-        private double _accumulator;
+        private BattleAudio _sound;
+        private SlotStore _store;
+        private string _notice="";
+        private double _accumulator, _debt;
+        private bool _background;
+        private long _sleepStart;
+        private float _autoAt;
 
         private void Start()
         {
-            if (CameraController == null) CameraController = FindFirstObjectByType<RtsCameraController>();
-            if (AtmosphereRig == null) AtmosphereRig = GetComponent<ZhuluAtmosphereRig>() ?? gameObject.AddComponent<ZhuluAtmosphereRig>();
-
-            Host = new FordGameHost();
-            Host.CreateMatch(new MatchConfig
-            {
-                Map = Map,
-                Era = Era,
-                Mode = Mode,
-                Seed = Seed,
-                InitialArmy = InitialArmy
-            });
-
-            AtmosphereRig.ApplyBiome(Map, Era);
-
-            Material terrainMat = Catalog != null ? Catalog.TerrainMaterial : null;
-            Material waterMat = Catalog != null ? Catalog.WaterMaterial : null;
-            TerrainMeshBuilder.CreateTerrainObject(Host.Map, Host.State.Tick, terrainMat, waterMat);
-            EnvironmentPropPlacer.Populate(Host.Map, Catalog, Seed, Host.State.Tick);
-
-            SpawnBuildings();
-            SyncUnits(1f);
-
-            _input = GetComponent<RtsInputController>() ?? gameObject.AddComponent<RtsInputController>();
-            _input.Bootstrap = this;
-            _input.SelectAllArmy();
+            if(CameraController==null && Camera.main!=null)
+                CameraController=Camera.main.GetComponent<RtsCameraController>() ?? Camera.main.gameObject.AddComponent<RtsCameraController>();
+            if(AtmosphereRig==null) AtmosphereRig=GetComponent<ZhuluAtmosphereRig>() ?? gameObject.AddComponent<ZhuluAtmosphereRig>();
+            _input=GetComponent<RtsInputController>() ?? gameObject.AddComponent<RtsInputController>();
+            _input.Bootstrap=this;
+            _sound=gameObject.AddComponent<BattleAudio>();
+            _store=new SlotStore(Path.Combine(Application.persistentDataPath,"zhulu"));
+            _seedField=Seed.ToString();
+            _armyIndex=Math.Max(0,Array.IndexOf(Army,InitialArmy));
+            _page=Page.Home;
         }
+
+        public string Issue(SimCommand cmd)
+        {
+            if(!IsPlaying || Host.State.Winner!=-2) return "对局未开始";
+            string error;
+            if(IsNetworked && !_link.Online) error="正在重连";
+            else if(IsNetworked && !_link.Server)
+                error=_link.Send("C"+JsonUtility.ToJson(cmd)) ? "" : "网络繁忙";
+            else error=Host.Submit(PlayerSide,cmd);
+            _sound.Cue(!string.IsNullOrEmpty(error) ? "reject" : cmd.Type==CommandType.Dispatch ? "dispatch"
+                : cmd.Type==CommandType.Group ? "group" : "order");
+            return error;
+        }
+
+        public void ShowMenu()
+        {
+            if(_page!=Page.Battle && _page!=Page.World) return;
+            _resume=_page;
+            _page=Page.Pause;
+            _notice="";
+        }
+
+        private void OpenBattle(FordGameHost host,int side)
+        {
+            ClearScene();
+            Host=host;
+            PlayerSide=side;
+            _input.PlayerSide=side;
+            _input.ResetBattle();
+            _sound.ResetMatch();
+            CameraController.ResetView(side);
+            TimeScale=1;
+            _page=Page.Battle;
+            _notice="";
+            _autoAt=Time.realtimeSinceStartup+90;
+            CreateScene();
+        }
+
+        private void StartMatch(MatchConfig config,int side)
+        {
+            var host=new FordGameHost();
+            host.CreateMatch(config);
+            Paused=false;
+            _accumulator=_debt=0;
+            OpenBattle(host,side);
+            if(InRealm) _realm.UpdateFront(host.State);
+            if(!IsNetworked) AutoSave();
+        }
+
+        private void EnterFront(int from,int to,int count)
+        {
+            _notice=_realm.TakeOver(from,to,count,out var config);
+            if(_notice=="") StartMatch(config,0);
+        }
+
+        public void ReturnToRealm()
+        {
+            if(InRealm) { _page=Page.World; _notice=""; }
+        }
+
+        private void ViewFront()
+        {
+            if(_realm?.InBattle==true && Host!=null) _page=Page.Battle;
+        }
+
+        private void WithdrawFront() => FinishFront(true);
+
+        private void FinishFront(bool withdraw)
+        {
+            if(Host==null || _realm?.InBattle!=true) return;
+            _realm.ResolveFront(Host.State,withdraw);
+            _notice=_realm.News[_realm.News.Count-1];
+            ClearScene();
+            Host=null;
+            if(_page==Page.Battle) _page=Page.World;
+            else _resume=Page.World;
+            AutoSave();
+        }
+
+        private void Leave()
+        {
+            CloseNetwork();
+            ClearScene();
+            _realm=null;
+            Host=null;
+            Paused=false;
+            TimeScale=1;
+            _accumulator=_debt=0;
+            _notice="";
+            _page=Page.Home;
+        }
+
+        private bool Active => _page==Page.Battle || _page==Page.World;
+        private bool Running => IsNetworked
+            ? _link.Server && _link.Online && _started && Host!=null && Host.State.Winner==-2
+            : Active && !Paused;
 
         private void Update()
         {
-            if (Host == null || Paused) return;
-
-            _accumulator += Time.deltaTime * TimeScale;
-            while (_accumulator >= FordGameHost.StepSeconds)
+            if(_background) return;
+            if(IsNetworked) PumpNetwork();
+            if(Running)
             {
-                Host.Step();
-                _accumulator -= FordGameHost.StepSeconds;
-            }
-
-            SyncBuildings();
-            SyncUnits(Mathf.Clamp01(Time.deltaTime * 12f));
-        }
-
-        private void SpawnBuildings()
-        {
-            var root = new GameObject("Buildings");
-            foreach (SimBuilding b in Host.State.Buildings)
-            {
-                var go = new GameObject($"{b.Kind}_{b.Id}");
-                go.transform.SetParent(root.transform, false);
-                go.transform.position = TerrainMeshBuilder.SimToWorld(Host.Map, b.Pos, Host.State.Tick);
-                var visuals = go.AddComponent<CityGrowthVisuals>();
-                visuals.Initialize(b, Era, Catalog, Host.State.Players[b.Side].Level);
-                _buildingVisuals[b.Id] = visuals;
-            }
-        }
-
-        private void SyncBuildings()
-        {
-            foreach (SimBuilding b in Host.State.Buildings)
-            {
-                if (_buildingVisuals.TryGetValue(b.Id, out CityGrowthVisuals visuals))
+                float rate=IsNetworked || _realm?.InBattle==true ? 1 : TimeScale;
+                if(_debt<=0) _accumulator+=Time.unscaledDeltaTime*rate;
+                else
                 {
-                    visuals.SyncState(b, Host.State.Players[b.Side].Level);
+                    double slice=Math.Min(_debt,Host!=null ? 2 : 21600);
+                    _debt-=slice;
+                    _accumulator+=slice;
                 }
-            }
-        }
-
-        private void SyncUnits(float lerpFactor)
-        {
-            bool strategic = CameraController != null && CameraController.IsStrategicZoom;
-            var selected = _input != null ? _input.SelectedIds : null;
-
-            foreach (SimUnit u in Host.State.Units)
-            {
-                if (!_unitActors.TryGetValue(u.Id, out UnitVisualActor actor))
+                if(Host!=null)
                 {
-                    var go = new GameObject($"Unit_{u.Id}_{u.Kind}");
-                    go.transform.position = TerrainMeshBuilder.SimToWorld(Host.Map, u.Pos, Host.State.Tick);
-                    actor = go.AddComponent<UnitVisualActor>();
-                    actor.Initialize(u, Era, Catalog);
-                    _unitActors[u.Id] = actor;
-                }
-
-                bool isSelected = false;
-                if (selected != null)
-                {
-                    for (int i = 0; i < selected.Count; i++)
+                    while(_accumulator+1e-9>=FordGameHost.StepSeconds && Host!=null)
                     {
-                        if (selected[i] == u.Id) { isSelected = true; break; }
+                        Host.Step();
+                        _accumulator-=FordGameHost.StepSeconds;
+                        if(InRealm && Host.State.Tick%10==0)
+                        {
+                            _realm.UpdateFront(Host.State);
+                            _realm.Advance(1,StageSave);
+                        }
+                        if(Host.State.Winner==-2) continue;
+                        if(InRealm) FinishFront(false);
+                        else
+                        {
+                            _page=Page.Result;
+                            _debt=_accumulator=0;
+                            if(IsNetworked) SendSnapshot();
+                        }
+                        break;
                     }
                 }
-
-                Vector3 targetPos = TerrainMeshBuilder.SimToWorld(Host.Map, u.Pos, Host.State.Tick);
-                actor.UpdateVisual(targetPos, u.Route.Count > 0, isSelected, strategic, lerpFactor);
+                if(InRealm && Host==null && _accumulator>=1)
+                {
+                    long seconds=(long)_accumulator;
+                    _accumulator-=seconds;
+                    _realm.Advance(seconds,StageSave);
+                }
+                if(!IsNetworked && Active && Time.realtimeSinceStartup>=_autoAt) AutoSave();
             }
+            if(_scene!=null)
+            {
+                bool show=_page!=Page.World && _page!=Page.Home && _debt<1;
+                if(_scene.activeSelf!=show) _scene.SetActive(show);
+                if(show) SyncScene();
+            }
+            var center=CameraController==null ? new Vec2(42,25) : TerrainMeshBuilder.WorldToSim(CameraController.Pivot);
+            _sound.Sync(Host,PlayerSide,IsPlaying && !Paused,center);
+        }
+
+        private void OnApplicationPause(bool background)
+        {
+            if(_background==background || _store==null) return;
+            _background=background;
+            if(IsNetworked) { _link.Suspend(background); return; }
+            if(background)
+            {
+                _sleepStart=Running ? DateTime.UtcNow.Ticks : 0;
+                if(Active || Host!=null || InRealm) AutoSave();
+            }
+            else if(_sleepStart>0)
+            {
+                _debt+=Math.Max(0,(DateTime.UtcNow.Ticks-_sleepStart)/(double)TimeSpan.TicksPerSecond);
+                _sleepStart=0;
+                AutoSave();
+            }
+        }
+
+        private void OnApplicationQuit()
+        {
+            _sleepStart=0;
+            if(!IsNetworked && _store!=null && (InRealm || Host?.State.Winner==-2)) AutoSave();
+            CloseNetwork();
+        }
+
+        private void OnDestroy()
+        {
+            CloseNetwork();
+            ClearScene();
         }
     }
 }

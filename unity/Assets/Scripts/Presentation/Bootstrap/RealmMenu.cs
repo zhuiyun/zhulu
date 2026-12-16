@@ -1,0 +1,497 @@
+using System;
+using UnityEngine;
+using Zhulu.Simulation;
+#if ENABLE_INPUT_SYSTEM
+using WorldTouch = UnityEngine.InputSystem.EnhancedTouch.Touch;
+using WorldPhase = UnityEngine.InputSystem.TouchPhase;
+#else
+using WorldPhase = UnityEngine.TouchPhase;
+#endif
+
+namespace Zhulu.Presentation
+{
+    public sealed partial class BattleBootstrap
+    {
+        private enum RealmTab { Land, Relations, Council, News }
+        private RealmTab _tab;
+        private RealmState _viewingRealm;
+        private int _land, _originLand, _troopCount, _otherSide, _newsPage;
+        private bool _choosingTarget, _historyTab, _confirmRetreat;
+        private Vector2 _atlasCenter, _pointerStart, _initialCenter;
+        private bool _grabbed, _moving;
+        private float _cellSize = 85f;
+        private static readonly Color MapInk = new Color32(12, 27, 31, 252);
+        private static readonly Color MapEdge = new Color32(219, 185, 118, 255);
+        private static readonly Color Unknown = new Color32(24, 42, 48, 255);
+        private static readonly string[] Landforms = { "河谷", "山脊", "河网", "高原", "绿洲", "群岛", "林地", "海湾" };
+        private static readonly Color[] RegionPalette =
+        {
+            new Color32(105, 75, 68, 255), new Color32(58, 84, 118, 255), new Color32(92, 81, 109, 255),
+            new Color32(121, 99, 60, 255), new Color32(100, 70, 86, 255), new Color32(71, 92, 108, 255)
+        };
+
+        private Vector2 AtlasPos(int at) => new Vector2(at % _realm.Width + .5f, at / _realm.Width + .5f);
+
+        private void InspectLand(int at)
+        {
+            _land = at;
+            _tab = RealmTab.Land;
+            var cell = _realm.Cells[at];
+            if (!_choosingTarget && cell.Visible && cell.Owner == _realm.Player)
+            {
+                _originLand = at;
+                _troopCount = Math.Max(1, cell.Garrison / 2);
+            }
+            else if (cell.Known && cell.LastOwner >= 0 && cell.LastOwner != _realm.Player)
+                _otherSide = cell.LastOwner;
+            _choosingTarget = false;
+        }
+
+        private void ZoomAtlas(float factor, Vector2 offset)
+        {
+            float next = Mathf.Clamp(_cellSize * factor, 24, 160);
+            _atlasCenter += offset * (1f / _cellSize - 1f / next);
+            _cellSize = next;
+        }
+
+        private bool _atlasPinch;
+        private int _atlasFinger = -1;
+        private float _atlasDistance;
+        private Vector2 _atlasMid;
+
+        private void SelectAtlasPosition(Rect viewport, Vector2 p)
+        {
+            Vector2 cell = _atlasCenter + (p - viewport.center) / _cellSize;
+            int x = Mathf.FloorToInt(cell.x), y = Mathf.FloorToInt(cell.y);
+            int at = y * _realm.Width + x;
+            if (x >= 0 && x < _realm.Width && y >= 0 && at < _realm.Cells.Count) InspectLand(at);
+        }
+
+        private void ClampAtlas()
+        {
+            _atlasCenter.x = Mathf.Clamp(_atlasCenter.x, .5f, _realm.Width - .5f);
+            _atlasCenter.y = Mathf.Clamp(_atlasCenter.y, .5f, _realm.Cells.Count / _realm.Width - .5f);
+        }
+
+        private static Vector2 AtlasPointer(Vector2 screen)
+        {
+            return GUI.matrix.inverse.MultiplyPoint3x4(new Vector3(screen.x, Screen.height - screen.y, 0));
+        }
+
+        // Read real contacts once on repaint. Ignore the synthetic mouse events
+        // during a pinch so the last finger cannot issue a district selection.
+        private bool AtlasTouch(Rect viewport)
+        {
+#if ENABLE_INPUT_SYSTEM
+            var touches = WorldTouch.activeTouches;
+            int count = touches.Count;
+            Vector2 At(int i) => AtlasPointer(touches[i].screenPosition);
+            int id = count > 0 ? touches[0].touchId : -1;
+            WorldPhase phase = count > 0 ? touches[0].phase : WorldPhase.Canceled;
+#elif ENABLE_LEGACY_INPUT_MANAGER
+            int count = Input.touchCount;
+            Vector2 At(int i) => AtlasPointer(Input.GetTouch(i).position);
+            int id = count > 0 ? Input.GetTouch(0).fingerId : -1;
+            WorldPhase phase = count > 0 ? Input.GetTouch(0).phase : WorldPhase.Canceled;
+#else
+            int count = 0, id = -1;
+            Vector2 At(int i) => default;
+            WorldPhase phase = WorldPhase.Canceled;
+#endif
+            if (count == 0)
+            {
+                _atlasFinger = -1;
+                _atlasPinch = false;
+                _atlasDistance = 0;
+                return false;
+            }
+            if (Event.current.type != EventType.Repaint) return true;
+            _grabbed = false;
+            Vector2 p = At(0);
+            if (count >= 2 || _atlasPinch)
+            {
+                _atlasPinch = true;
+                if (count != 2) { _atlasDistance = 0; return true; }
+                Vector2 b = At(1);
+                float distance = Vector2.Distance(p, b);
+                var mid = (p + b) * .5f;
+                if (!viewport.Contains(mid) || distance < 14) { _atlasDistance = 0; return true; }
+                if (_atlasDistance > 0)
+                {
+                    ZoomAtlas(distance / _atlasDistance, _atlasMid - viewport.center);
+                    _atlasCenter -= (mid - _atlasMid) / _cellSize;
+                }
+                _atlasMid = mid;
+                _atlasDistance = distance;
+            }
+            else if (phase == WorldPhase.Began && viewport.Contains(p))
+            {
+                _pointerStart = p;
+                _initialCenter = _atlasCenter;
+                _atlasFinger = id;
+                _moving = false;
+            }
+            else if (id == _atlasFinger && phase != WorldPhase.Canceled)
+            {
+                if (Vector2.Distance(_pointerStart, p) > 7) _moving = true;
+                if (_moving) _atlasCenter = _initialCenter - (p - _pointerStart) / _cellSize;
+                else if (phase == WorldPhase.Ended && viewport.Contains(p)) SelectAtlasPosition(viewport, p);
+            }
+            ClampAtlas();
+            return true;
+        }
+
+        private void AtlasInput(Rect viewport)
+        {
+            var ev = Event.current;
+            if (AtlasTouch(viewport))
+            {
+                if (ev.isMouse && viewport.Contains(ev.mousePosition)) ev.Use();
+                return;
+            }
+            Vector2 p = ev.mousePosition;
+            if (ev.type == EventType.ScrollWheel && viewport.Contains(p))
+            {
+                ZoomAtlas(ev.delta.y > 0 ? .8f : 1.25f, p - viewport.center);
+                ev.Use();
+            }
+            if (ev.type == EventType.MouseDown && ev.button == 0 && viewport.Contains(p))
+            {
+                _pointerStart = p;
+                _initialCenter = _atlasCenter;
+                _grabbed = true;
+                _moving = false;
+                ev.Use();
+            }
+            else if (ev.type == EventType.MouseDrag && _grabbed)
+            {
+                if (Vector2.Distance(p, _pointerStart) > 6) _moving = true;
+                if (_moving) _atlasCenter = _initialCenter - (p - _pointerStart) / _cellSize;
+                ev.Use();
+            }
+            else if (ev.type == EventType.MouseUp && _grabbed)
+            {
+                _grabbed = false;
+                if (!_moving && viewport.Contains(p))
+                {
+                    SelectAtlasPosition(viewport, p);
+                }
+                ev.Use();
+            }
+            ClampAtlas();
+        }
+
+        private void MapFrame(Rect r, Color color, float size)
+        {
+            Box(r.x, r.y, r.width, size, color);
+            Box(r.x, r.yMax - size, r.width, size, color);
+            Box(r.x, r.y, size, r.height, color);
+            Box(r.xMax - size, r.y, size, r.height, color);
+        }
+
+        private void DrawAtlas(Rect viewport)
+        {
+            AtlasInput(viewport);
+            if (Event.current.type != EventType.Repaint) return;
+            Box(viewport.x, viewport.y, viewport.width, viewport.height, MapInk);
+            GUI.BeginGroup(viewport);
+            try
+            {
+                Vector2 middle = viewport.size * .5f;
+                foreach (var c in _realm.Cells)
+                {
+                    var at = middle + (AtlasPos(c.Id) - _atlasCenter) * _cellSize;
+                    float s = _cellSize - 2;
+                    var r = new Rect(at.x - s / 2, at.y - s / 2, s, s);
+                    if (r.x > viewport.width || r.y > viewport.height || r.xMax < 0 || r.yMax < 0) continue;
+                    int owner = c.Known ? c.LastOwner : -1;
+                    Color tint = owner < 0 ? new Color32(62, 78, 76, 255) :
+                        owner == _realm.Player ? new Color32(30, 102, 92, 255) : RegionPalette[owner % RegionPalette.Length];
+                    if (!c.Visible) tint = c.Known ? Color.Lerp(tint, Unknown, .56f) : Unknown;
+                    Box(r.x, r.y, r.width, r.height, tint);
+                    if (c.Id == _land) MapFrame(r, MapEdge, 2);
+                    else if (c.Id == _originLand) MapFrame(r, new Color32(101, 222, 179, 255), 1);
+                    if (c.Id == _realm.Topic) Box(r.x + 3, r.y + 3, s - 6, 3, MapEdge);
+                    if (c.Id == _realm.FrontTo) MapFrame(r, new Color32(246, 123, 101, 255), 3);
+                    if (!c.Known)
+                    {
+                        if (s > 54) Txt(r.x, at.y - 12, s, 24, c.Id == _realm.Topic ? "议题" : "雾", 13);
+                        continue;
+                    }
+                    if (s >= 64)
+                    {
+                        string name = c.Name.Length * 12 > s - 4 ? c.Name.Substring(0, 3) : c.Name;
+                        Txt(r.x + 2, at.y - 24, s - 4, 24, name, 13);
+                        Txt(r.x + 2, at.y - 2, s - 4, 24, (c.Visible ? "" : "旧 ") + c.LastGarrison + " 队", 13);
+                        if (s >= 91) Txt(r.x, at.y + 19, s, 22, RealmState.Goods[c.Good] + (c.LastRoad ? " · 路" : ""), 12);
+                    }
+                    else Txt(r.x, at.y - 10, s, 20, c.LastGarrison.ToString(), 12);
+                }
+                foreach (var job in _realm.Jobs)
+                {
+                    if (job.Side != _realm.Player || job.Kind != "move") continue;
+                    var pos = middle + (AtlasPos(job.At) - _atlasCenter) * _cellSize;
+                    var next = AtlasPos(job.Next) - AtlasPos(job.At);
+                    pos += next * (_cellSize * .36f);
+                    Box(pos.x - 4, pos.y - 4, 8, 8, Color.white);
+                }
+            }
+            finally { GUI.EndGroup(); }
+        }
+
+        private static string Remaining(long seconds)
+        {
+            if (seconds <= 0) return "未签";
+            if (seconds < 60) return seconds + "秒";
+            return seconds < 3600 ? (seconds + 59) / 60 + "分" : $"{seconds / 3600}时{seconds / 60 % 60}分";
+        }
+
+        private void Result(string error, string success)
+        {
+            _notice = string.IsNullOrEmpty(error) ? (Paused ? "已排队，继续时按顺序执行" : success) : error;
+        }
+
+        private void DrawDistrict(float x, float y, float width)
+        {
+            var c = _realm.Cells[_land];
+            var origin = _realm.Cells[_originLand];
+            long now = _realm.Time;
+            int ruler = c.Known ? c.LastOwner : -1;
+            bool own = c.Visible && ruler == _realm.Player;
+            string owner = ruler < 0 ? "中立" : _realm.Powers[ruler].Name;
+            string title = c.Known ? $"{c.Name}   ·   {owner}   ·   驻军 {c.LastGarrison}" : $"第 {c.Id + 1} 区   ·   尚未探索";
+            Txt(x, y, width, 28, title, 17);
+            string info = c.Known ? $"{Landforms[(int)c.Terrain]}   {RealmState.Goods[c.Good]} {c.LastLevel}级" +
+                (c.LastRoad ? "   道路" : "") + (!c.Visible ? "   旧报 " + Remaining(Math.Max(1, now - c.Seen)) + "前" : "")
+                : "派遣部队探索，抵达前可能遇阻";
+            Txt(x, y + 29, width, 26, info, 14);
+            if (_land == _realm.FrontTo)
+            {
+                Txt(x, y + 82, width, 32, $"前线  ·  己方 {_realm.Attackers}   守军 {_realm.Defenders}", 16);
+                if (Btn(x, y + 131, width, 48, "返回前线", true)) ViewFront();
+                return;
+            }
+            float col = (width - 6) / 2;
+            if (own && _land == _originLand)
+            {
+                var job = _realm.Jobs.Find(j => j.Side == _realm.Player && j.To == _land && j.Kind != "move");
+                Txt(x, y + 56, width, 27, job == null ? "工程费用  ·  物资 / 金属" :
+                    JobLabel(job.Kind) + "  ·  剩余 " + Remaining(job.Due - now), 14);
+                if (Btn(x, y + 87, col, 43, "征募 +2  ·  30 / 5")) Result(_realm.Build(_land, "raise"), "征募已排期");
+                if (Btn(x + col + 6, y + 87, col, 43, "修路  ·  60 / 20")) Result(_realm.Build(_land, "road"), "开始修路");
+                if (Btn(x, y + 135, col, 43, "矿场  ·  80 / 30")) Result(_realm.Build(_land, "mine"), "矿场升级中");
+                if (Btn(x + col + 6, y + 135, col, 43, "共建  ·  60 / 15")) Result(_realm.Build(_land, "project"), "参加本期共建");
+                if (Btn(x, y + 186, width, 46, _choosingTarget ? "请点地图选择目的地 · 取消" : "调动驻军", true))
+                    _choosingTarget = !_choosingTarget;
+                Txt(x, y + 237, width, 24, "相邻可见地区可接管为即时战场", 13);
+                return;
+            }
+            int max = Math.Max(0, origin.Garrison - 1);
+            _troopCount = Mathf.Clamp(_troopCount, max > 0 ? 1 : 0, max);
+            Txt(x, y + 58, width, 27, $"出发  {origin.Name}   ·   可调 {max} 队", 15);
+            float part = (width - 12) / 4;
+            if (Btn(x, y + 88, part, 43, "−")) _troopCount = Math.Max(1, _troopCount - 1);
+            if (Btn(x + part + 4, y + 88, part, 43, "半数")) _troopCount = Math.Max(1, max / 2);
+            if (Btn(x + 2 * part + 8, y + 88, part, 43, "全部")) _troopCount = max;
+            if (Btn(x + 3 * part + 12, y + 88, part, 43, "＋")) _troopCount = Math.Min(max, _troopCount + 1);
+            if (Btn(x, y + 139, col, 46, $"调动 {_troopCount} 队", true))
+            {
+                string result = _realm.March(_originLand, _land, _troopCount);
+                if (result == "") _realm.Observe();
+                Result(result, "已出发 · 在战报查看进度");
+            }
+            if (Btn(x + col + 6, y + 139, col, 46, "亲自指挥")) EnterFront(_originLand, _land, _troopCount);
+            if (Btn(x, y + 192, col, 43, own ? "改为出发地" : "返回出发地"))
+            {
+                InspectLand(own ? _land : _originLand);
+                _atlasCenter = AtlasPos(_land);
+            }
+            if (ruler >= 0 && !own && Btn(x + col + 6, y + 192, col, 43, "与其外交"))
+            {
+                _otherSide = ruler;
+                _tab = RealmTab.Relations;
+            }
+            Txt(x, y + 239, width, 24, "至少留守一队 · 亲自指挥需相邻且可见", 13);
+        }
+
+        private void CyclePower(int step)
+        {
+            int count = _realm.Powers.Count;
+            for (int i = 0; i < count; i++)
+            {
+                _otherSide = (_otherSide + step + count) % count;
+                if (_otherSide != _realm.Player && _realm.Powers[_otherSide].Active) return;
+            }
+        }
+
+        private void DrawRelations(float x, float y, float width)
+        {
+            if (_otherSide == _realm.Player || !_realm.Powers[_otherSide].Active) CyclePower(1);
+            var power = _realm.Powers[_otherSide];
+            Txt(x + 56, y, width - 112, 43, power.Name + (power.Minor ? " · 自治领" : " · 大国"), 16);
+            if (Btn(x, y, 54, 43, "上家")) CyclePower(-1);
+            if (Btn(x + width - 54, y, 54, 43, "下家")) CyclePower(1);
+            var pact = _realm.Relation(_realm.Player, _otherSide);
+            Txt(x, y + 49, width, 27, $"声望 {power.Score}  ·  签约需 10 金属，持续 6 小时", 14);
+            void TreatyRow(int index, string key, string title, long until)
+            {
+                float top = y + 81 + index * 49;
+                if (Btn(x, top, width, 44, title + "   ·   " + Remaining(until - _realm.Time), until > _realm.Time))
+                    Result(_realm.Sign(_otherSide, key), "协定生效");
+            }
+            TreatyRow(0, "trade", "贸易", pact?.Trade ?? 0);
+            TreatyRow(1, "peace", "停战", pact?.Peace ?? 0);
+            TreatyRow(2, "transit", "通行", pact?.Transit ?? 0);
+            Txt(x, y + 230, width, 29, _realm.Allied(_realm.Player, _otherSide) ? "已联合" : "同时签订停战与通行协定即可联合", 14);
+        }
+
+        private void DrawCouncil(float x, float y, float width)
+        {
+            var f = _realm.Local;
+            long now = _realm.Time;
+            Txt(x, y, width, 30, _realm.Agenda + "   ·   本期声望 " + f.Score, 17);
+            Txt(x, y + 30, width, 25, "占领议题区最久、共建或贸易各获一点", 14);
+            Txt(x, y + 56, width, 26, "本期剩余 " + Remaining(RealmState.Session - now % RealmState.Session) +
+                (f.Project ? "   ·   已共建" : "   ·   未共建"), 14);
+            Txt(x, y + 87, width, 26, "每七日评议 · 此后继续推演", 14);
+            Txt(x, y + 117, width, 26, f.DelegateUntil > now ? "委托剩余 " + Remaining(f.DelegateUntil - now) : "首府自动管理  ·  委托六小时", 15);
+            for (int i = 0; i < 4; i++)
+            {
+                float col = (width - 5) / 2;
+                string title = i == 0 ? "收回委托" : i == 1 ? "优先建设" : i == 2 ? "议会共建" : "优先征募";
+                if (Btn(x + i % 2 * (col + 5), y + 151 + i / 2 * 49, col, 44, title, f.Policy == i))
+                    Result(_realm.Delegate(i), i == 0 ? "已收回委托" : "已委托六小时，最多投入 180 物资，保留 80 物资");
+            }
+        }
+
+        private static string JobLabel(string key) => key switch
+        {
+            "mine" => "矿场", "raise" => "征募", "road" => "修路", "project" => "共建", _ => "行军"
+        };
+
+        private void DrawReports(float x, float y, float width)
+        {
+            if (Btn(x, y, width, 42, _historyTab ? "历届议会 · 切至近期战报" : "近期战报 · 切至历届议会"))
+            {
+                _historyTab = !_historyTab;
+                _newsPage = 0;
+            }
+            var newest = _historyTab ? _realm.History : _realm.News;
+            int jobs = _historyTab ? 0 : _realm.Jobs.FindAll(j => j.Side == _realm.Player).Count;
+            int count = newest.Count + jobs;
+            int pages = Math.Max(1, (count + 4) / 5);
+            _newsPage = Math.Min(pages - 1, _newsPage);
+            if (count == 0) Txt(x, y + 80, width, 32, "暂无记录");
+            int row = 0;
+            if (!_historyTab)
+            {
+                foreach (var j in _realm.Jobs)
+                {
+                    if (j.Side != _realm.Player) continue;
+                    int i = row++ - _newsPage * 5;
+                    if (i < 0 || i >= 5) continue;
+                    string label = JobLabel(j.Kind) + "  " + _realm.Cells[j.To].Name + "  ·  " + Remaining(j.Due - _realm.Time);
+                    Txt(x, y + 47 + i * 31, width, 29, label, 14);
+                }
+            }
+            for (int i = 0; i < 5; i++)
+            {
+                int index = newest.Count - 1 - (_newsPage * 5 + i - jobs);
+                if (index >= 0 && index < newest.Count) Txt(x, y + 47 + i * 31, width, 29, newest[index], 13);
+            }
+            if (_newsPage > 0 && Btn(x, y + 209, 86, 44, "较新")) _newsPage--;
+            if (_newsPage + 1 < pages && Btn(x + width - 86, y + 209, 86, 44, "较早")) _newsPage++;
+            Txt(x + 86, y + 209, width - 172, 44, $"{_newsPage + 1} / {pages}");
+        }
+
+        private void DrawRealm()
+        {
+            if (_realm == null) return;
+            if (_viewingRealm != _realm)
+            {
+                _viewingRealm = _realm;
+                _grabbed = _confirmRetreat = _historyTab = _choosingTarget = false;
+                _newsPage = _otherSide = 0;
+                _cellSize = _realm.Cells.Count == 6 ? 135 : 85;
+                InspectLand(_realm.Local.Capital);
+                _atlasCenter = AtlasPos(_land);
+            }
+            if (_realm.Cells[_originLand].Owner != _realm.Player) _originLand = _realm.Local.Capital;
+            if (!_realm.InBattle) _confirmRetreat = false;
+            if (Btn(9, 8, 69, 45, "菜单")) { ShowMenu(); return; }
+            long time = _realm.Time;
+            var local = _realm.Local;
+            Txt(84, 8, W - 421, 45, $"{local.Name}    第 {time / 86400 + 1} 日  {time / 3600 % 24:00}:{time / 60 % 60:00}" +
+                $"    物资 {local.Food}    金属 {local.Metal}    军需 {_realm.Weight(_realm.Player)}", 16);
+            if (Btn(W - 84, 8, 75, 45, Paused ? "继续" : "暂停", Paused))
+            {
+                Paused = !Paused;
+                _notice = "";
+            }
+            if (_realm.InBattle)
+            {
+                TimeScale = 1;
+                if (Btn(W - 206, 8, 116, 45, "前线  ·  1×", true)) { ViewFront(); return; }
+                if (Btn(W - 327, 8, 115, 45, _confirmRetreat ? "确认撤军" : "撤军"))
+                {
+                    if (_confirmRetreat) { _confirmRetreat = false; WithdrawFront(); return; }
+                    _confirmRetreat = true;
+                }
+            }
+            else
+            {
+                if (Btn(W - 206, 8, 116, 45, $"速度  {TimeScale:0.#}×"))
+                    TimeScale = TimeScale < 2 ? 5 : TimeScale < 10 ? 30 : TimeScale < 60 ? 120 : 1;
+                if (Btn(W - 327, 8, 115, 45, "议题区"))
+                {
+                    _atlasCenter = AtlasPos(_realm.Topic);
+                    InspectLand(_realm.Topic);
+                }
+            }
+            float width = Mathf.Clamp(W * .38f, 348, 454);
+            float x = W - width - 14;
+            var view = new Rect(10, 61, x - 27, H - 154);
+            DrawAtlas(view);
+            float y = view.yMax + 5;
+            if (Btn(10, y, 54, 44, "−")) ZoomAtlas(.8f, Vector2.zero);
+            if (Btn(69, y, 54, 44, "＋")) ZoomAtlas(1.25f, Vector2.zero);
+            if (Btn(128, y, 72, 44, "首府"))
+            {
+                _choosingTarget = false;
+                InspectLand(local.Capital);
+                _atlasCenter = AtlasPos(_land);
+            }
+            if (_confirmRetreat)
+            {
+                if (Btn(205, y, 118, 44, "取消撤军", true)) _confirmRetreat = false;
+            }
+            else if (Paused && _realm.Pending.Count>0)
+            {
+                if(Btn(207,y,210,44,"撤回末条    ·    待执行 "+_realm.Pending.Count))
+                {
+                    _realm.Pending.RemoveAt(_realm.Pending.Count-1);
+                    _notice="已撤回";
+                }
+            }
+            else Txt(207, y, view.width - 203, 44, "拖动地图 · 点选地区 · 金线标记议题区", 13);
+            Box(x - 6, 61, width + 12, H - 105, MapInk);
+            float step = (width + 4) / 4;
+            for (int i = 0; i < 4; i++)
+            {
+                string title = i == 0 ? "地区" : i == 1 ? "外交" : i == 2 ? "议会" : "战报";
+                if (Btn(x + i * step, 66, step - 4, 45, title, (int)_tab == i))
+                {
+                    _tab = (RealmTab)i;
+                    _choosingTarget = false;
+                }
+            }
+            switch (_tab)
+            {
+                case RealmTab.Land: DrawDistrict(x, 120, width); break;
+                case RealmTab.Relations: DrawRelations(x, 120, width); break;
+                case RealmTab.Council: DrawCouncil(x, 120, width); break;
+                case RealmTab.News: DrawReports(x, 120, width); break;
+            }
+        }
+    }
+}

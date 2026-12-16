@@ -1,0 +1,353 @@
+using System.Collections.Generic;
+using UnityEngine;
+using Zhulu.Simulation;
+#if ENABLE_INPUT_SYSTEM
+using UnityEngine.InputSystem;
+using UnityEngine.InputSystem.EnhancedTouch;
+using FingerTouch = UnityEngine.InputSystem.EnhancedTouch.Touch;
+using Phase = UnityEngine.InputSystem.TouchPhase;
+#else
+using Phase = UnityEngine.TouchPhase;
+#endif
+
+namespace Zhulu.Presentation
+{
+    public sealed partial class RtsInputController
+    {
+        private enum Motion { Idle, Pending, Pan, Move, Box, Line, Hud, Mini }
+        private Motion _motion;
+        private Vector2 _start, _at, _sample;
+        private float _pressedAt;
+        private bool _touch, _right, _add;
+        private int _origin = -1;
+        private string _pressed;
+        private int _finger = -1;
+        private bool _multi, _pinching;
+        private Vector2 _center, _span;
+        private readonly List<Vec2> _trace = new List<Vec2>(5);
+        private Rect _safe;
+        private float _scale, _width, _height;
+        private Vector2 Ui(Vector2 p) => new Vector2(p.x - _safe.xMin, _safe.yMax - p.y) / _scale;
+        private Vector2 ScreenPoint(Vector2 p) => new Vector2(_safe.xMin + p.x * _scale, _safe.yMax - p.y * _scale);
+        private float Held => Time.unscaledTime - _pressedAt;
+        private bool BoxArmed => _touch && Held >= .28f && _plan == Plan.Direct;
+        private Rect Box => Rect.MinMaxRect(Mathf.Min(_start.x, _at.x), Mathf.Min(_start.y, _at.y),
+            Mathf.Max(_start.x, _at.x), Mathf.Max(_start.y, _at.y));
+
+        private void OnEnable()
+        {
+#if ENABLE_INPUT_SYSTEM
+            EnhancedTouchSupport.Enable();
+#endif
+        }
+
+        private void OnDisable()
+        {
+            CancelPointer();
+#if ENABLE_INPUT_SYSTEM
+            EnhancedTouchSupport.Disable();
+#endif
+        }
+
+        private void OnDestroy()
+        {
+            if (_mapTexture != null) Destroy(_mapTexture);
+        }
+
+        private void OnApplicationFocus(bool focused) { if (!focused) CancelPointer(); }
+        private void OnApplicationPause(bool paused) { if (paused) CancelPointer(); }
+
+        private void CancelPointer()
+        {
+            _motion = Motion.Idle;
+            _finger = _origin = -1;
+            _pressed = null;
+            _trace.Clear();
+            _multi = _pinching = false;
+        }
+
+        private void Back()
+        {
+            if (_motion != Motion.Idle || _multi) { CancelPointer(); return; }
+            if (_hasPlot || _pins.Count > 0) { RemovePin(); return; }
+            if (_plan != Plan.Direct || _panel != Panel.None) { EndPlan(); return; }
+            Bootstrap.ShowMenu();
+        }
+
+        private void Begin(Vector2 screen, bool touch, bool right = false, bool middle = false, bool additive = false)
+        {
+            if (!_safe.Contains(screen)) return;
+            _start = _at = _sample = Ui(screen);
+            _touch = touch;
+            _right = right;
+            _add = additive;
+            _pressedAt = Time.unscaledTime;
+            _pressed = HudHit(_start);
+            _origin = -1;
+            _trace.Clear();
+            if (_pressed != null)
+            {
+                _motion = _pressed == "mini" ? Motion.Mini : Motion.Hud;
+                return;
+            }
+            if (_panel != Panel.None)
+            {
+                EndPlan();
+                return;
+            }
+            _motion = middle ? Motion.Pan : Motion.Pending;
+            if (!right && !middle && _plan == Plan.Direct)
+            {
+                var unit = Nearest(_start, false).Unit;
+                if (Friendly(unit)) _origin = unit.Id;
+            }
+        }
+
+        private void Drag(Vector2 screen)
+        {
+            Vector2 prior = _at;
+            _at = Ui(screen);
+            float delta = Vector2.Distance(_at, _start);
+            if (_motion == Motion.Pending && delta > (_touch ? 9f : 5f))
+            {
+                if (_plan == Plan.Line || (_right && _plan == Plan.Direct && _selected.Count != 0)) _motion = Motion.Line;
+                else if (_plan == Plan.Direct && !_right && (!_touch || BoxArmed)) _motion = Motion.Box;
+                else if (_origin >= 0 && Find(_origin) is SimUnit source)
+                {
+                    if (!_selected.Contains(_origin)) Choose(source, false, false);
+                    _motion = Motion.Move;
+                }
+                else _motion = Motion.Pan;
+                prior = _start;
+            }
+            if (_motion == Motion.Mini && delta > 5f) FocusMini(_at);
+            if (_motion == Motion.Pan && prior != _at)
+            {
+                _follow = -1;
+                Rig.TransformView(MainCamera, ScreenPoint(prior), screen, 1f, 0f);
+            }
+            if (_motion == Motion.Move && _trace.Count < 5 && Vector2.Distance(_sample, _at) >= 48f &&
+                HudHit(_at) == null && Ground(_at, out var p))
+            {
+                _trace.Add(p);
+                _sample = _at;
+            }
+        }
+
+        private bool InBox(SimUnit u)
+        {
+            return Friendly(u) && ((Project(u.Pos, out var p) && Box.Contains(p)) ||
+                (Project(u.Pos, out var upper, 1.2f) && Box.Contains(upper)));
+        }
+
+        private void Release(Vector2 screen)
+        {
+            if (_motion == Motion.Idle) return;
+            Drag(screen);
+            string hit = HudHit(_at);
+            bool held = Held >= .42f || (_motion == Motion.Pending && BoxArmed);
+            if (_motion == Motion.Mini)
+            {
+                if (held && Vector2.Distance(_at, _start) < 6f) { _follow = -1; Rig.ToggleOverview(); }
+                else FocusMini(_at);
+            }
+            else if (_motion == Motion.Hud)
+            {
+                if (hit == _pressed && !_right) OnButton(hit, held);
+            }
+            else if (_motion == Motion.Box)
+            {
+                if (!_add) _selected.Clear();
+                foreach (var u in State.Units) if (InBox(u) && !_selected.Contains(u.Id)) _selected.Add(u.Id);
+                if (_selected.Count != 0) Bootstrap.SelectCue();
+                EndPlan();
+                _noticeUntil = 0;
+            }
+            else if (_motion != Motion.Pan && hit == null && _safe.Contains(screen))
+            {
+                if (_motion == Motion.Line) Line(_start, _at);
+                else if (_motion == Motion.Move && Vector2.Distance(_start, _at) < 12f)
+                    Notice("已取消拖动");
+                else if (held && _motion == Motion.Pending && !_right && _plan != Plan.Direct)
+                {
+                    EndPlan();
+                    Notice("已取消操作");
+                }
+                else if (held && _motion == Motion.Pending && !_right && Lords && _origin < 0 &&
+                    (HasWorker() || _selected.Count == 0) && Nearest(_at, false).Empty && Ground(_at, out var ground))
+                {
+                    Open(Panel.Site);
+                    _siteHint = ground;
+                }
+                else if (held && _motion == Motion.Pending && !_right && _plan == Plan.Direct &&
+                    (_origin >= 0 || _selected.Count != 0))
+                {
+                    if (_origin >= 0 && !_selected.Contains(_origin)) Choose(Find(_origin), false, false);
+                    if (_selected.Count != 0) Open(Panel.Orders);
+                }
+                else
+                {
+                    bool issuing = _right || _motion == Motion.Move || _plan == Plan.Escort;
+                    var pick = Nearest(_at, issuing);
+                    // Resolve the originally touched friendly even if it moved under the pointer.
+                    if (!issuing && _origin >= 0) pick = new Pick { Unit = Find(_origin) };
+                    if (_origin < 0 || issuing || pick.Unit != null)
+                        Direct(_at, pick, issuing, _motion == Motion.Move, _add);
+                }
+            }
+            CancelPointer();
+        }
+
+        // Keep both contacts in one gesture until *all* fingers have lifted.
+        // A cancelled contact and the trailing finger can never issue a tap.
+        private struct Contact
+        {
+            public int Id;
+            public Phase State;
+            public Vector2 Pos;
+            public bool Up => State == Phase.Ended || State == Phase.Canceled;
+        }
+
+        private bool TouchFrame(int count, Contact a, Contact b)
+        {
+            if (count == 0)
+            {
+                if (_finger >= 0 || _multi) CancelPointer();
+                return false;
+            }
+            if (count >= 2 || _multi)
+            {
+                if (!_multi) { CancelPointer(); _multi = true; }
+                if (count != 2 || a.Up || b.Up) { _pinching = false; return true; }
+                if (a.Id > b.Id) (a, b) = (b, a);
+                var span = b.Pos - a.Pos;
+                var center = (a.Pos + b.Pos) * .5f;
+                bool valid = span.magnitude > 16f * _scale;
+                if (_pinching && valid && a.State != Phase.Began && b.State != Phase.Began)
+                {
+                    _follow = -1;
+                    Rig.TransformView(MainCamera, _center, center, _span.magnitude / span.magnitude, Vector2.SignedAngle(_span, span));
+                }
+                _pinching = valid;
+                _center = center;
+                _span = span;
+                return true;
+            }
+            if (a.State == Phase.Began)
+            {
+                CancelPointer();
+                _finger = a.Id;
+                Begin(a.Pos, true);
+            }
+            else if (a.Id == _finger)
+            {
+                if (a.State == Phase.Canceled) CancelPointer();
+                else if (a.State == Phase.Ended) Release(a.Pos);
+                else if (_motion != Motion.Idle) Drag(a.Pos);
+            }
+            return true;
+        }
+
+        private void Update()
+        {
+            if (MainCamera == null) MainCamera = Camera.main;
+            if (!Active) { CancelPointer(); return; }
+            if (Host != _oldHost)
+            {
+                ResetBattle();
+                _oldHost = Host;
+            }
+            if (_safe != Screen.safeArea)
+            {
+                CancelPointer();
+                _buttons.Clear();
+                _safe = Screen.safeArea;
+                _scale = Mathf.Min(_safe.width / 690f, _safe.height / 390f);
+                if (_scale <= 0) return;
+                _width = _safe.width / _scale;
+                _height = _safe.height / _scale;
+            }
+            if (_scale <= 0) return;
+            RefreshSelection();
+#if ENABLE_INPUT_SYSTEM
+            var keyboard = Keyboard.current;
+            if (keyboard != null && keyboard.escapeKey.wasPressedThisFrame) { Back(); return; }
+            var touches = FingerTouch.activeTouches;
+            Contact Get(int i) => i >= touches.Count ? default :
+                new Contact { Pos = touches[i].screenPosition, State = touches[i].phase, Id = touches[i].touchId };
+            if (TouchFrame(touches.Count, Get(0), Get(1))) return;
+            if (keyboard != null)
+            {
+                bool free = !OrderKeys(keyboard.aKey.wasPressedThisFrame, keyboard.sKey.wasPressedThisFrame,
+                    keyboard.pKey.wasPressedThisFrame, keyboard.fKey.wasPressedThisFrame);
+                Shortcuts(keyboard.rightArrowKey.isPressed || free && keyboard.dKey.isPressed,
+                    keyboard.leftArrowKey.isPressed || free && keyboard.aKey.isPressed,
+                    keyboard.upArrowKey.isPressed || free && keyboard.wKey.isPressed,
+                    keyboard.downArrowKey.isPressed || free && keyboard.sKey.isPressed,
+                    keyboard.spaceKey.wasPressedThisFrame, keyboard.ctrlKey.isPressed, keyboard.digit1Key.wasPressedThisFrame,
+                    keyboard.digit2Key.wasPressedThisFrame, keyboard.digit3Key.wasPressedThisFrame);
+            }
+            var mouse = Mouse.current;
+            if (mouse == null) return;
+            MouseFrame(mouse.position.ReadValue(), mouse.scroll.ReadValue().y,
+                mouse.leftButton.wasPressedThisFrame, mouse.rightButton.wasPressedThisFrame, mouse.middleButton.wasPressedThisFrame,
+                mouse.leftButton.wasReleasedThisFrame || mouse.rightButton.wasReleasedThisFrame || mouse.middleButton.wasReleasedThisFrame,
+                keyboard != null && keyboard.shiftKey.isPressed);
+#elif ENABLE_LEGACY_INPUT_MANAGER
+            if (Input.GetKeyDown(KeyCode.Escape)) { Back(); return; }
+            Contact Get(int i)
+            {
+                if (i >= Input.touchCount) return default;
+                var t = Input.GetTouch(i);
+                return new Contact { Pos = t.position, State = t.phase, Id = t.fingerId };
+            }
+            if (TouchFrame(Input.touchCount, Get(0), Get(1))) return;
+            bool free = !OrderKeys(Input.GetKeyDown(KeyCode.A), Input.GetKeyDown(KeyCode.S), Input.GetKeyDown(KeyCode.P), Input.GetKeyDown(KeyCode.F));
+            Shortcuts(Input.GetKey(KeyCode.RightArrow) || free && Input.GetKey(KeyCode.D),
+                Input.GetKey(KeyCode.LeftArrow) || free && Input.GetKey(KeyCode.A),
+                Input.GetKey(KeyCode.UpArrow) || free && Input.GetKey(KeyCode.W),
+                Input.GetKey(KeyCode.DownArrow) || free && Input.GetKey(KeyCode.S),
+                Input.GetKeyDown(KeyCode.Space), Input.GetKey(KeyCode.LeftControl) || Input.GetKey(KeyCode.RightControl),
+                Input.GetKeyDown(KeyCode.Alpha1), Input.GetKeyDown(KeyCode.Alpha2), Input.GetKeyDown(KeyCode.Alpha3));
+            MouseFrame(Input.mousePosition, Input.mouseScrollDelta.y, Input.GetMouseButtonDown(0), Input.GetMouseButtonDown(1),
+                Input.GetMouseButtonDown(2), Input.GetMouseButtonUp(0) || Input.GetMouseButtonUp(1) || Input.GetMouseButtonUp(2),
+                Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift));
+#endif
+        }
+
+        private void MouseFrame(Vector2 position, float scroll, bool left, bool right, bool middle, bool up, bool shift)
+        {
+            if (right && (_panel != Panel.None || _plan != Plan.Direct)) { EndPlan(); CancelPointer(); return; }
+            if (left || right || middle) Begin(position, false, right, middle, shift);
+            if (up) Release(position);
+            else if (_motion != Motion.Idle) Drag(position);
+            else if (scroll != 0 && _safe.Contains(position) && HudHit(Ui(position)) == null)
+            {
+                _follow = -1;
+                Rig.TransformView(MainCamera, position, position, scroll > 0 ? .85f : 1.18f, 0);
+            }
+        }
+
+        private bool OrderKeys(bool advance, bool stop, bool patrol, bool follow)
+        {
+            if (_selected.Count == 0) return false;
+            if (_motion != Motion.Idle || _panel != Panel.None) return true;
+            if (advance) SetPlan(Plan.Advance);
+            else if (stop) OnButton("stop", false);
+            else if (patrol) SetPlan(Plan.Patrol);
+            else if (follow) OnButton("follow", false);
+            return true;
+        }
+
+        private void Shortcuts(bool d, bool a, bool w, bool s, bool space, bool ctrl, bool one, bool two, bool three)
+        {
+            if (space) { _follow = -1; Rig.ToggleOverview(); }
+            if (one || two || three) UseGroup(one ? 0 : two ? 1 : 2, ctrl);
+            if (d || a || w || s)
+            {
+                _follow = -1;
+                Rig.Pan((d ? 1 : 0) - (a ? 1 : 0), (w ? 1 : 0) - (s ? 1 : 0));
+            }
+        }
+    }
+}

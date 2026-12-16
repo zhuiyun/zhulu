@@ -2,6 +2,8 @@
 
 **原创移动即时战略游戏　｜　Android 首发　｜　应用包名 `com.zhuiyun.zhulu`**
 
+[Unity 横屏客户端与移植说明](unity/README.md)　·　[模拟及联机测试](unity/Tests/run.ps1)　·　[原版操作手册](preview/README.md)
+
 [当前开发总计划](docs/13-development-plan.md)　·　[阅读 PDF](output/pdf/zhulu-development-plan.pdf)　·　[前十天的任务](docs/13-development-plan.md#22-从下一个工作日开始)
 
 **0.5.2 安卓开发版** 支持单选、框选和探索迷雾。玩家与电脑都可以持续扩军。每个角色有独立的生命值、路线和命令，骑手与坐骑算一个单位。训练花物资和金属，出营后按兵种和服役时间结算军需。

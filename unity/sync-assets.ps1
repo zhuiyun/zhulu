@@ -5,7 +5,7 @@ $ErrorActionPreference = 'Stop'
 $sourceRoot = Resolve-Path (Join-Path $PSScriptRoot '..\preview\assets')
 $targetRoot = Join-Path $PSScriptRoot 'Assets\Art\Imported'
 
-$folders = @('east', 'recruits', 'units', 'buildings', 'nature', 'surfaces')
+$folders = @('east', 'recruits', 'units', 'buildings', 'buildings/Textures', 'nature', 'surfaces')
 New-Item -ItemType Directory -Force -Path $targetRoot | Out-Null
 
 $copied = 0
@@ -23,3 +23,4 @@ foreach ($folder in $folders) {
 }
 
 Write-Host "Synced $copied art files to $targetRoot"
+& (Join-Path $PSScriptRoot 'sync-voice.ps1')

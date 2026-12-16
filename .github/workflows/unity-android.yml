@@ -21,6 +21,9 @@ jobs:
       - name: Sync 3D GLB & texture assets into Unity project
         run: bash unity/sync-assets.sh
 
+      - name: Check Zhulu simulation, saves, assets and LAN loopback
+        run: pwsh -NoProfile -File unity/Tests/run.ps1
+
       - name: Cache Unity Library
         uses: actions/cache@v4
         with:
@@ -48,4 +51,5 @@ jobs:
         with:
           name: zhulu-unity-android-apk
           path: build/Android/*.apk
+          if-no-files-found: error
           retention-days: 14

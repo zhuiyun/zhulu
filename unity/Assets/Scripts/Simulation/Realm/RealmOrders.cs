@@ -1,0 +1,237 @@
+using System;
+using System.Collections.Generic;
+
+namespace Zhulu.Simulation
+{
+    [Serializable]
+    public sealed class RealmIntent
+    {
+        public string Action, Kind;
+        public int At, To, Number;
+    }
+
+    public sealed partial class RealmState
+    {
+        public bool Paused;
+        public List<RealmIntent> Pending = new List<RealmIntent>();
+        private string Queue(string action,string kind,int at,int to=0,int number=0)
+        {
+            if(Pending.Count>=12) return "待执行指令已满，请撤回或继续";
+            Pending.Add(new RealmIntent{Action=action,Kind=kind,At=at,To=to,Number=number});
+            return "";
+        }
+
+        public void Pause(bool on)
+        {
+            Paused=on;
+            if(on || Pending.Count==0) return;
+            foreach(var order in Pending)
+            {
+                string error=order.Action switch
+                {
+                    "march" => March(order.At,order.To,order.Number),
+                    "pact" => Sign(order.At,order.Kind),
+                    "build" => Build(order.At,order.Kind),
+                    "delegate" => Delegate(order.At),
+                    _ => "无法识别"
+                };
+                if(error!="") Note("指令未执行 · "+error);
+            }
+            Pending.Clear();
+            Observe();
+        }
+
+        public string Build(int at, string kind) => Paused ? Queue("build",kind,at) : BuildFor(Player, at, kind);
+
+        private string BuildFor(int side, int at, string kind)
+        {
+            if (at < 0 || at >= Cells.Count || Cells[at].Owner != side || at == FrontTo) return "请选择己方地区";
+            if (Jobs.Exists(j=>j.To==at && j.Kind!="move")) return "本地正在施工";
+            int food, metal, seconds;
+            var f=Powers[side];
+            switch (kind)
+            {
+                case "road":
+                    if (Cells[at].Road) return "已有道路";
+                    food=60; metal=20; seconds=60; break;
+                case "mine":
+                    if (Cells[at].Level>=2) return "矿场已升级";
+                    food=80; metal=30; seconds=90; break;
+                case "raise":
+                    if (f.RationCarry>=100) return "军粮尚未结清";
+                    food=30; metal=5; seconds=45; break;
+                case "project":
+                    if (f.Project || Jobs.Exists(j=>j.Side==side && j.Kind==kind)) return "本时段已参与共建";
+                    food=60; metal=15; seconds=120; break;
+                default: return "未知项目";
+            }
+            if (f.Food<food || f.Metal<metal) return "库存不足";
+            f.Food-=food;
+            f.Metal-=metal;
+            Jobs.Add(new RealmJob{Side=side, To=at, Kind=kind, Due=Time+seconds});
+            return "";
+        }
+
+        private bool Protected(int side,Province c) =>
+            c.Id==FrontTo || (c.Owner!=side && (c.Capital || Relation(side,c.Owner)?.Peace>Time));
+
+        private int Leg(Province c,int side)
+        {
+            if (side==Player && !c.Visible) return 150;
+            int travel=new[]{128,164,115,174,152,142,159,133}[(int)c.Terrain];
+            if(c.Road) travel=travel*(Era==Era.Industry ? 45 : 68)/100;
+            if(Relation(side,c.Owner)?.Transit>Time) travel=travel*7/10;
+            return travel;
+        }
+
+        // Use public geography only when plotting a route into the fog.
+        private int Next(int side,int from,int to)
+        {
+            if (Adjacent(from,to)) return to;
+            var next=new int[Cells.Count];
+            Array.Fill(next,-1);
+            var queue=new Queue<int>();
+            queue.Enqueue(from);
+            next[from]=from;
+            while(queue.Count!=0)
+            {
+                int at=queue.Dequeue();
+                foreach(int i in Neighbors(at))
+                {
+                    if (i==FrontTo || next[i]>=0) continue;
+                    var c=Cells[i];
+                    if (i!=to && (side!=Player || c.Visible) && c.Owner!=-1 && c.Owner!=side
+                        && !(Relation(side,c.Owner)?.Transit>Time)) continue;
+                    next[i]=at==from ? i : next[at];
+                    if(i==to) return next[i];
+                    queue.Enqueue(i);
+                }
+            }
+            return -1;
+        }
+
+        public string March(int from,int to,int count) => Paused ? Queue("march","",from,to,count) : Dispatch(Player,from,to,count,false);
+        private string Dispatch(int side,int from,int to,int count,bool front)
+        {
+            if (from<0 || to<0 || from>=Cells.Count || to>=Cells.Count || from==to || Cells[from].Owner!=side)
+                return "请选择出发地和目的地";
+            var dest=Cells[to];
+            if(count<1 || count>=Cells[from].Garrison) return "出发地至少留守一队";
+            if ((side!=Player || dest.Visible) && Protected(side,dest)) return "首府、停战区或接管区不可进军";
+            if (front && (InBattle || !Adjacent(from,to) || dest.Owner==Player || !dest.Visible
+                || Jobs.Exists(j=>j.To==to))) return "接管需要相邻且无在途任务的敌方或中立地区";
+            int first=Next(side,from,to);
+            if (first<0) return "道路不通，请先签署通行协定";
+            Cells[from].Garrison-=count;
+            if (front)
+            {
+                FrontFrom=from; FrontTo=to; Defender=dest.Owner;
+                Attackers=count; Defenders=dest.Garrison;
+                AttackWeight=count*4; DefenseWeight=Defenders*4;
+                dest.Garrison=0;
+                Observe();
+            }
+            else Jobs.Add(new RealmJob{Side=side, From=from, At=from, Next=first, To=to,
+                Number=count, Kind="move", Due=Time+Leg(Cells[first],side)});
+            return "";
+        }
+
+        public string TakeOver(int from,int to,int count,out MatchConfig config)
+        {
+            config=null;
+            if(Paused) return "请先继续全境，再接管前线";
+            string issue=Dispatch(Player,from,to,count,true);
+            if(issue!="") return issue;
+            config=new MatchConfig {
+                Front=true, FrontAttack=Attackers, FrontDefense=Defenders, AiMask=2,
+                Factions=new[]{Local.Name,Defender<0 ? "地方守军" : Powers[Defender].Name},
+                Difficulty=Difficulty, Map=Cells[to].Terrain, Era=Era, Mode=MatchMode.Base,
+                Seed=unchecked(Seed ^ (uint)(Time+to*17))
+            };
+            return "";
+        }
+
+        public void UpdateFront(SimState state)
+        {
+            if (!InBattle || state?.Config.Front!=true) return;
+            Attackers=state.Units.FindAll(u=>u.Side==0 && u.Hp>0).Count;
+            Defenders=state.Units.FindAll(u=>u.Side==1 && u.Hp>0).Count;
+            AttackWeight=FordEconomySim.TotalUpkeepPerMinute(state,0);
+            DefenseWeight=FordEconomySim.TotalUpkeepPerMinute(state,1);
+        }
+
+        public void ResolveFront(SimState state,bool withdraw)
+        {
+            if (!InBattle || state?.Config.Front!=true || (!withdraw && state.Winner==-2)) return;
+            UpdateFront(state);
+            var c=Cells[FrontTo];
+            if(!withdraw && state.Winner==0 && Attackers>0)
+            {
+                if (Defender>=0) Return(Defender,FrontTo,Defenders,true);
+                c.Owner=Player;
+                c.Garrison=Attackers;
+                Note("进驻"+c.Name);
+            }
+            else
+            {
+                Return(Player,FrontFrom,Attackers,false);
+                c.Garrison=Defenders;
+                Note("撤回 "+Attackers+" 队，前线结算完毕");
+            }
+            FrontFrom=FrontTo=Defender=-1;
+            Attackers=Defenders=AttackWeight=DefenseWeight=0;
+            Observe();
+        }
+
+        private void Return(int side,int at,int number,bool capital)
+        {
+            int home=capital || Cells[at].Owner!=side ? Powers[side].Capital : at;
+            Cells[home].Garrison+=number;
+        }
+
+        private void Finish(RealmJob job)
+        {
+            var cell=Cells[job.To];
+            int a=job.Side;
+            if (job.Kind!="move")
+            {
+                if(cell.Owner!=a) { if(a==Player) Note("地区已易主，工程中止"); return; }
+                if(job.Kind=="raise") cell.Garrison+=2;
+                if(job.Kind=="mine") cell.Level=2;
+                if(job.Kind=="road") cell.Road=true;
+                if(job.Kind=="project") Powers[a].Project=true;
+                if(a==Player) Note(cell.Name+" · 项目完成");
+                return;
+            }
+            var step=Cells[job.Next];
+            if (step.Id!=job.To)
+            {
+                if (step.Id!=FrontTo && (step.Owner<0 || step.Owner==a || Relation(a,step.Owner)?.Transit>Time))
+                {
+                    job.At=step.Id;
+                    int n=Next(a,job.At,job.To);
+                    if(n>=0 && ++job.Legs<=Cells.Count)
+                    {
+                        job.Next=n;
+                        job.Due=Time+Leg(Cells[n],a);
+                        Jobs.Add(job);
+                        return;
+                    }
+                }
+                Return(a,job.From,job.Number,false);
+                if(a==Player) Note("通行受阻，部队已返回");
+                return;
+            }
+            if (Protected(a,cell)) { Return(a,job.From,job.Number,false); return; }
+            bool report=a==Player || cell.Owner==Player;
+            if (cell.Owner==a) cell.Garrison+=job.Number;
+            else if(job.Number>cell.Garrison)
+            {
+                cell.Garrison=job.Number-cell.Garrison;
+                cell.Owner=a;
+            }
+            else cell.Garrison-=job.Number;
+            if(report) Note(cell.Name+" · 调动结束，驻军 "+cell.Garrison);
+        }
+    }
+}

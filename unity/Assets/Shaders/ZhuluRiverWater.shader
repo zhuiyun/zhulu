@@ -57,6 +57,8 @@ Shader "Zhulu/URP/RiverWater"
                 return OUT;
             }
 
+            TEXTURE2D(_ZhuluVision);
+            SAMPLER(sampler_ZhuluVision);
             half4 frag(Varyings IN) : SV_Target
             {
                 float2 uv = IN.positionWS.xz * _WaveScale;
@@ -77,7 +79,9 @@ Shader "Zhulu/URP/RiverWater"
                 float4 waterCol = lerp(_ShallowColor, _DeepColor, saturate(0.45 + w1 * 0.15));
                 float3 col = lerp(waterCol.rgb, _SkyReflect.rgb, fresnel * 0.55) + mainLight.color * sunSpec;
 
-                return half4(col, saturate(waterCol.a + fresnel * 0.15));
+                float2 gridUV = (IN.positionWS.xz * 0.5 + 0.5) / float2(85, 51);
+                half vision = SAMPLE_TEXTURE2D(_ZhuluVision, sampler_ZhuluVision, gridUV).r;
+                return half4(lerp(half3(.006, .012, .018), col, vision), lerp(1, saturate(waterCol.a + fresnel * 0.15), vision));
             }
             ENDHLSL
         }

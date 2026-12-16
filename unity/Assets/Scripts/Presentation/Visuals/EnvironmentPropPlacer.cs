@@ -26,10 +26,12 @@ namespace Zhulu.Presentation
                     foreach (int col in new[] { 27, 57 })
                     {
                         if (map.TerrainAt(col, row, tick) != TerrainType.Bridge) continue;
-                        Vector3 pos = TerrainMeshBuilder.SimToWorld(map, new Vec2(col, row), tick, -0.05f);
-                        var bridge = Object.Instantiate(catalog.StoneArchBridge, pos, Quaternion.Euler(0f, 90f, 0f), root.transform);
+                        // The imported arch runs along local X. Its deck is at
+                        // y=0.215 in the middle, with a 1.90 unit span.
+                        Vector3 pos = TerrainMeshBuilder.SimToWorld(map, new Vec2(col, row), tick, -0.86f);
+                        var bridge = Object.Instantiate(catalog.StoneArchBridge, pos, Quaternion.identity, root.transform);
                         bridge.name = $"Bridge_{col}_{row}";
-                        NormalizeScale(bridge, 14.5f);
+                        bridge.transform.localScale = new Vector3(9.5f, 4.2f, 5.8f);
                     }
                 }
             }
@@ -87,6 +89,19 @@ namespace Zhulu.Presentation
             }
 
             return root;
+        }
+
+        public static void NormalizeHeight(GameObject instance, float targetHeight)
+        {
+            var renderers = instance.GetComponentsInChildren<Renderer>();
+            if (renderers.Length == 0) return;
+            Bounds bounds = renderers[0].bounds;
+            for (int i = 1; i < renderers.Length; i++) bounds.Encapsulate(renderers[i].bounds);
+            if (bounds.size.y <= 0.001f) return;
+            float ratio = targetHeight / bounds.size.y;
+            float feet = bounds.min.y - instance.transform.position.y;
+            instance.transform.localScale *= ratio;
+            instance.transform.position -= Vector3.up * (feet * ratio);
         }
 
         public static void NormalizeScale(GameObject instance, float targetMaxExtent)

@@ -1,0 +1,326 @@
+using System;
+using System.Collections.Generic;
+
+namespace Zhulu.Simulation
+{
+    public sealed partial class SimCommand
+    {
+        internal SimCommand Copy()
+        {
+            var c = (SimCommand)MemberwiseClone();
+            c.UnitIds = (int[])UnitIds?.Clone();
+            c.Points = (Vec2[])Points?.Clone();
+            c.FormationLine = (Vec2[])FormationLine?.Clone();
+            return c;
+        }
+    }
+
+    public sealed partial class SimUnit
+    {
+        public CommandType Order = CommandType.Stop;
+        public bool FaceOnArrival;
+        public double DestinationFacing;
+        public Vec2 LastSeen;
+        public long LastCombatTick = -100;
+        public long NextAttackTick;
+        public int EnemyId = -1;
+        public bool Pursuing;
+    }
+
+    public sealed partial class SimState
+    {
+        public List<SimGroup> Groups = new List<SimGroup>();
+        public List<MarchSnapshot> PreviousOrders = new List<MarchSnapshot>();
+        public List<SimContact> AiMemory = new List<SimContact>();
+    }
+
+    [Serializable]
+    public sealed class SimGroup
+    {
+        public int Side, Slot;
+        public int[] Ids;
+    }
+
+    [Serializable]
+    public sealed class SimContact
+    {
+        public int Side, Id;
+        public Vec2 Pos;
+        public long Tick;
+    }
+
+    [Serializable]
+    public sealed class MarchSnapshot
+    {
+        public int Id, Side, TargetId, WaypointIndex;
+        public string BuildingId;
+        public CommandType Order;
+        public UnitRole MarchRole;
+        public bool FaceOnArrival;
+        public double DestinationFacing, Facing;
+        public List<Vec2> Waypoints;
+        public Vec2 LastSeen;
+        public long Tick;
+    }
+
+    public sealed partial class FordGameHost
+    {
+        private static bool ValidInput(SimCommand cmd)
+        {
+            if (cmd.Type < CommandType.Move || cmd.Type > CommandType.Dispatch ||
+                cmd.Formation < FormationKind.Auto || cmd.Formation > FormationKind.Compact ||
+                double.IsNaN(cmd.Facing) || double.IsInfinity(cmd.Facing) ||
+                cmd.Points?.Length > 128 || cmd.FormationLine?.Length > 2) return false;
+            if (cmd.Points != null) foreach (var pos in cmd.Points) if (!FordMapSim.IsValid(pos)) return false;
+            if (cmd.FormationLine != null) foreach (var pos in cmd.FormationLine) if (!FordMapSim.IsValid(pos)) return false;
+            return true;
+        }
+
+        private string CheckOrder(int side, SimCommand cmd)
+        {
+            if (cmd.UnitIds == null || cmd.UnitIds.Length == 0) return "请先选择部队";
+            var ids = new HashSet<int>(cmd.UnitIds);
+            bool found = false;
+            foreach (var u in State.Units)
+            {
+                if (!ids.Contains(u.Id) || u.Hp <= 0) continue;
+                if (u.Side != side) return "只能指挥己方部队";
+                found = true;
+                if (cmd.Append && u.Waypoints.Count - u.WaypointIndex + (cmd.Points?.Length ?? 0) > 128)
+                    return "请等前方路线完成再追加";
+            }
+            if (!found) return "部队已离场";
+            switch (cmd.Type)
+            {
+                case CommandType.Move:
+                case CommandType.Advance:
+                case CommandType.Patrol:
+                    if (cmd.Points == null || cmd.Points.Length == 0) return "缺少目的地";
+                    break;
+                case CommandType.Group:
+                    if (cmd.Slot < 0 || cmd.Slot > 9) return "编队编号无效";
+                    break;
+                case CommandType.Station:
+                    if (cmd.Slot < 0 || cmd.Slot >= State.Points.Count) return "据点不存在";
+                    break;
+                case CommandType.Focus:
+                case CommandType.Escort:
+                    bool escort = cmd.Type == CommandType.Escort;
+                    if (!string.IsNullOrEmpty(cmd.BuildingId))
+                    {
+                        if (!escort && State.Config.Front) return "接管战场以部队和据点为目标";
+                        var b = State.Buildings.Find(t => t.Id == cmd.BuildingId && t.Hp > 0);
+                        if (b == null || (b.Side == side) != escort || !escort && !IsVisible(side, b.Pos))
+                            return "建筑目标不可用";
+                    }
+                    else
+                    {
+                        var target = State.Units.Find(t => t.Id == cmd.TargetId && t.Hp > 0);
+                        if (target == null || (target.Side == side) != escort || !escort && !IsVisible(side, target.Pos))
+                            return "部队目标不可用";
+                        if (escort && ids.Count == 1 && ids.Contains(target.Id)) return "不能护卫自己";
+                    }
+                    break;
+                case CommandType.Convoy:
+                    if (!State.Carts.Exists(c => c.Id == cmd.TargetId)) return "商队已经离开";
+                    break;
+            }
+            return string.Empty;
+        }
+
+        private void SaveOrders(int side, List<SimUnit> members)
+        {
+            State.PreviousOrders.RemoveAll(record => record.Side == side);
+            foreach (var u in members)
+            {
+                // Do not restore spent construction materials or collection jobs.
+                bool working = !string.IsNullOrEmpty(u.Work);
+                State.PreviousOrders.Add(new MarchSnapshot {
+                    Id = u.Id, Side = side, Tick = State.Tick, MarchRole = u.MarchRole, Facing = u.Facing,
+                    Waypoints = working ? new List<Vec2>() : new List<Vec2>(u.Waypoints),
+                    WaypointIndex = working ? 0 : u.WaypointIndex, Order = working ? CommandType.Stop : u.Order,
+                    TargetId = u.TargetId, BuildingId = u.TargetBuildingId, LastSeen = u.LastSeen,
+                    FaceOnArrival = u.FaceOnArrival, DestinationFacing = u.DestinationFacing
+                });
+            }
+        }
+
+        private string UndoOrder(int side)
+        {
+            int index = State.PendingOrders.FindLastIndex(order => order.Side == side);
+            if (index >= 0)
+            {
+                State.PendingOrders.RemoveAt(index);
+                return string.Empty;
+            }
+            int restored = 0;
+            foreach (var record in State.PreviousOrders)
+            {
+                if (record.Side != side || State.Tick - record.Tick > 30) continue;
+                var u = State.Units.Find(t => t.Id == record.Id && t.Side == side && t.Hp > 0);
+                if (u == null || !string.IsNullOrEmpty(u.Work)) continue;
+                ResetOrder(u);
+                u.MarchRole = record.MarchRole;
+                u.Order = record.Order;
+                u.Advance = record.Order == CommandType.Advance;
+                u.TargetId = record.TargetId;
+                u.TargetBuildingId = record.BuildingId;
+                u.LastSeen = record.LastSeen;
+                u.Waypoints.AddRange(record.Waypoints);
+                u.WaypointIndex = record.WaypointIndex;
+                u.Facing = record.Facing;
+                u.FaceOnArrival = record.FaceOnArrival;
+                u.DestinationFacing = record.DestinationFacing;
+                restored++;
+            }
+            State.PreviousOrders.RemoveAll(record => record.Side == side);
+            return restored == 0 ? "没有可撤回的命令" : string.Empty;
+        }
+
+        private static void ResetOrder(SimUnit u)
+        {
+            u.Advance = false;
+            u.TargetId = u.EnemyId = -1;
+            u.TargetBuildingId = string.Empty;
+            u.MarchRole = u.Role;
+            u.Waypoints.Clear();
+            u.WaypointIndex = 0;
+            u.Route.Clear();
+            u.Pursuing = false;
+            u.Order = CommandType.Stop;
+            u.FaceOnArrival = false;
+        }
+
+        // Economy tasks retain their assignment as they move between job sites.
+        internal void OrderMove(int side, int[] ids, Vec2 goal)
+        {
+            ExecuteOrder(side, new SimCommand { Type = CommandType.Move, UnitIds = ids, Points = new[] { goal } }, false);
+        }
+
+        private string ExecuteOrder(int side, SimCommand cmd, bool manual)
+        {
+            string error = CheckOrder(side, cmd);
+            if (error.Length != 0) return error;
+            var ids = new HashSet<int>(cmd.UnitIds);
+            var members = State.Units.FindAll(u => u.Side == side && u.Hp > 0 && ids.Contains(u.Id) &&
+                !(cmd.Type == CommandType.Escort && string.IsNullOrEmpty(cmd.BuildingId) && u.Id == cmd.TargetId));
+            if (cmd.Type == CommandType.Group)
+            {
+                State.Groups.RemoveAll(g => g.Side == side && g.Slot == cmd.Slot);
+                State.Groups.Add(new SimGroup { Side = side, Slot = cmd.Slot, Ids = members.ConvertAll(u => u.Id).ToArray() });
+                return string.Empty;
+            }
+            if (members.Count == 0) return "部队已离场";
+            if (manual) SaveOrders(side, members);
+            if (cmd.Type == CommandType.Face)
+            {
+                foreach (var u in members) { u.FaceOnArrival = true; u.DestinationFacing = u.Facing = cmd.Facing; }
+                return string.Empty;
+            }
+            Vec2[] points = cmd.Points ?? Array.Empty<Vec2>();
+            if (cmd.Type == CommandType.Return) points = new[] { Home(side) };
+            if (cmd.Type == CommandType.Stop) points = Array.Empty<Vec2>();
+            if (cmd.Type == CommandType.Station)
+            {
+                var destination = State.Points[cmd.Slot].Pos;
+                if (points.Length == 0 || !points[points.Length-1].Equals(destination))
+                {
+                    points = (Vec2[])points.Clone();
+                    Array.Resize(ref points, points.Length + 1);
+                    points[points.Length-1] = destination;
+                }
+            }
+
+            UnitRole slowest = members[0].Role;
+            foreach (var u in members)
+                if (FordMapSim.Speed(u.Role, TerrainType.Plain) < FordMapSim.Speed(slowest, TerrainType.Plain)) slowest = u.Role;
+
+            bool append = cmd.Append && cmd.Type != CommandType.Stop && cmd.Type != CommandType.Return;
+            foreach (var u in members)
+            {
+                if (manual) ReleaseWorker(u);
+                if (!append) ResetOrder(u);
+                else
+                {
+                    u.Waypoints.RemoveRange(0, u.WaypointIndex);
+                    u.WaypointIndex = 0;
+                    u.Route.Clear();
+                    u.Pursuing = false;
+                }
+                u.MarchRole = slowest;
+                u.Order = cmd.Type;
+                u.Advance = cmd.Type == CommandType.Advance;
+                u.FaceOnArrival = cmd.HasFacing;
+                u.DestinationFacing = cmd.Facing;
+                u.TargetId = cmd.TargetId;
+                u.TargetBuildingId = cmd.BuildingId;
+                if (u.Order == CommandType.Focus)
+                    u.LastSeen = !string.IsNullOrEmpty(cmd.BuildingId)
+                        ? State.Buildings.Find(b => b.Id == cmd.BuildingId).Pos : State.Units.Find(t => t.Id == cmd.TargetId).Pos;
+                if (cmd.Type == CommandType.Patrol && u.Waypoints.Count == 0) u.Waypoints.Add(u.Pos);
+            }
+
+            for (int p = 0; p < points.Length; p++)
+            {
+                Vec2[] slots = Map.ComputeDeployment(members, points[p], slowest, State.Tick, cmd.Formation,
+                    p == points.Length - 1 ? cmd.FormationLine : null);
+                for (int i = 0; i < members.Count; i++) members[i].Waypoints.Add(slots[i]);
+            }
+            if (cmd.Type == CommandType.Move)
+                foreach (var u in members)
+                    if (u.Waypoints.Count > 0) Map.PlanRoute(u.Route, u.Pos, u.Waypoints[0], u.Role, State.Tick);
+            return string.Empty;
+        }
+
+        private void WalkOrder(SimUnit u)
+        {
+            if (u.Pursuing) { u.Pursuing = false; u.Route.Clear(); }
+            if (u.WaypointIndex >= u.Waypoints.Count) return;
+            if (u.Route.Count == 0)
+                Map.PlanRoute(u.Route, u.Pos, u.Waypoints[u.WaypointIndex], u.Role, State.Tick);
+            if (!WalkRoute(u)) return;
+            if (++u.WaypointIndex < u.Waypoints.Count) return;
+            if (u.FaceOnArrival) u.Facing = u.DestinationFacing;
+            if (u.Order == CommandType.Patrol)
+            {
+                u.Waypoints.Reverse();
+                u.WaypointIndex = 1;
+                return;
+            }
+            u.Waypoints.Clear();
+            u.WaypointIndex = 0;
+            if (u.Order == CommandType.Move || u.Order == CommandType.Advance || u.Order == CommandType.Return)
+                ResetOrder(u);
+        }
+
+        private bool WalkRoute(SimUnit u)
+        {
+            if (u.Route.Count == 0) return true;
+            Vec2 p = u.Route[0];
+            double d = Vec2.Distance(u.Pos, p);
+            double speed = FordMapSim.Speed(u.Role, Map.TerrainAt(u.Pos.X, u.Pos.Y, State.Tick));
+            speed += u.Guided * (FordMapSim.Speed(u.Role, TerrainType.Plain) - speed);
+            if (!u.Pursuing) speed = Math.Min(speed, FordMapSim.Speed(u.MarchRole, TerrainType.Plain));
+            if (u.BoostUntil > State.Tick) speed *= 1.2;
+            if (u.Side < 2 && State.Players[u.Side].Techs.Contains("march")) speed *= 1.15;
+            double step = StepSeconds * speed * 1.4;
+            if (d > 1e-6) u.Facing = Math.Atan2(p.Y - u.Pos.Y, p.X - u.Pos.X);
+            if (d <= step)
+            {
+                u.Pos = p;
+                u.Route.RemoveAt(0);
+                return u.Route.Count == 0;
+            }
+            u.Pos = new Vec2(u.Pos.X + (p.X-u.Pos.X)*step/d, u.Pos.Y + (p.Y-u.Pos.Y)*step/d);
+            return false;
+        }
+
+        private void Pursue(SimUnit u, Vec2 destination)
+        {
+            if (!u.Pursuing || u.Route.Count == 0 || Vec2.Distance(u.Route[u.Route.Count-1], destination) > 1.2 && (State.Tick + u.Id) % 6 == 0)
+                Map.PlanRoute(u.Route, u.Pos, destination, u.Role, State.Tick);
+            u.Pursuing = true;
+            WalkRoute(u);
+        }
+    }
+}
