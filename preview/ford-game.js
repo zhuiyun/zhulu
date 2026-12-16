@@ -117,7 +117,8 @@ const FordGame = (() => {
      if(c.type==='stop')FordMap.stop(s,ids);
      else{
        if(!Array.isArray(dest)||dest.length<1||dest.length>6||!dest.every(validPoint))return '请选择有效落点';
-       const err=FordMap.order(s,ids,dest.map(({x,y})=>({x,y})),c.type==='patrol',c.formation||'auto');
+       const line=Array.isArray(c.line)&&c.line.length===2&&c.line.every(validPoint)?c.line.map(({x,y})=>({x,y})):null;
+       const err=FordMap.order(s,ids,dest.map(({x,y})=>({x,y})),c.type==='patrol',c.formation||'auto',line);
        if(err)return err;
      }
      if(s.mode==='lords')FordEconomy.release(s,ids);
@@ -207,7 +208,7 @@ const FordGame = (() => {
      else if(cmd.type==='move'||cmd.type==='patrol'){
        const u=s.units.find(u=>u.id===cmd.ids[0]);
        const seconds=Math.ceil(FordMap.eta(u,u.route||[],u.marchKind||u.role,s.tick));
-       emit(s,side,'order',(cmd.type==='move'?'前往目标':'开始巡逻')+' · 首段约 '+seconds+' 秒',u.x,u.y);
+       emit(s,side,'order',(cmd.line?'展开阵线':cmd.type==='move'?'前往目标':'开始巡逻')+' · 首段约 '+seconds+' 秒',u.x,u.y);
      }else emit(s,side,'order',({convoy:'跟随商队 · 抵达前可改令',charter:cmd.branch==='guild'?'已签商会契约':'已签驿站契约',research:'已开始研究',gather:'已派工人往返采集',advance:'进攻移动',append:'已追加途经点',dispatch:'已调度',group:'编队已保存',stop:'已停止',escort:'开始护送',guard:'驻守',build:'已开工',train:'已加入生产',upgrade:'升级中',flag:'已立旗',return:'正在撤回',rally:'已设集结点',focus:'已指定目标'})[cmd.type]||'已执行');
      s.commands.push(entry);
    }

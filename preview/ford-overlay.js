@@ -272,7 +272,12 @@ function fordOverlays(mini){
        if(u===s.units.find(a=>ids.includes(a.id)))ring(tail.at(-1)||u.route.at(-1),'#ffe196',.82);
      }
      if(u.patrol)line(u.patrol,'#b2f0de');
-     if(preview)line([u,preview],'#fff4bf');
+     if(preview){
+       if(preview.line){
+         const [a,b]=preview.line;
+         line([u,{x:(a.x+b.x)/2,y:(a.y+b.y)/2}],'#ffe59888');
+       }else line([u,preview],'#fff4bf');
+     }
      if(pins.length)line([u,...pins],'#fff6cf');
    }
    c.textBaseline='middle';c.textAlign='center';
@@ -383,10 +388,21 @@ function fordOverlays(mini){
      const ry=Math.max(13,Math.abs(foot.y-mid.y)+mid.k*(mounted?.43:machine?.85:.17));
      if(mid.x+rx<0||mid.x-rx>w||mid.y+ry<0||mid.y-ry>h)continue;
      const n=hits.length;
-     // In large formations, leave the models visible instead of filling the
-     // screen with hovering names. The single selection keeps its full label.
+     // In large formations or strategic zoom, use compact tactical counters
+     // so armies stay readable without overlapping text labels.
      const dense=s.army===36&&cam.span>=25&&!(selected&&ids.length===1);
-     if(dense){
+     const strategic=cam.span>=76&&!(selected&&ids.length===1);
+     if(strategic){
+       const icon=u.base==='builder'?'工':u.role==='cavalry'?'骑':u.role==='bow'?'弓':u.role==='cart'||u.base==='breaker'?'车':u.role==='scout'?'斥':u.base==='pike'?'枪':'盾';
+       const r=selected?11:9,bx=mid.x,by=mid.y-6;
+       c.fillStyle=selected?'#334d39ee':'#112420e6';
+       c.strokeStyle=selected?'#ffe08a':sideColor(u.side);c.lineWidth=selected?2:1.4;
+       c.fillRect(bx-r,by-r,r*2,r*2);c.strokeRect(bx-r,by-r,r*2,r*2);
+       c.font='700 11px "Microsoft YaHei",sans-serif';
+       c.fillStyle=selected?'#ffe8a3':'#f7f1dd';c.fillText(icon,bx,by+.5);
+       c.fillStyle='#13201fd9';c.fillRect(bx-r,by+r+1,r*2,3);
+       c.fillStyle=sideColor(u.side);c.fillRect(bx-r,by+r+1,r*2*clamp(u.hp/u.maxHp,0,1),3);
+     }else if(dense){
        const top=project(u,mounted?3.45:2.15);
        const size=clamp(foot.k*1.7,8,22);
        c.fillStyle='#13201fd9';c.fillRect(top.x-size/2-1,top.y-3,size+2,4);
@@ -402,7 +418,47 @@ function fordOverlays(mini){
      hit.body={...mid,rx,ry};
    }
    for(const [i,o] of pins.entries())tag(o,String(i+1),'#ffdf81','pin',.3);
-   if(preview)ring(preview,'#fff4bf');
+   if(preview){
+     if(preview.line){
+       const [a,b]=preview.line,pa=project(a,.14),pb=project(b,.14);
+       const len=Math.hypot(b.x-a.x,b.y-a.y);
+       if(pa.d>.3&&pb.d>.3){
+         c.save();
+         c.beginPath();c.moveTo(pa.x,pa.y);c.lineTo(pb.x,pb.y);
+         c.strokeStyle='#152a24cc';c.lineWidth=6;c.stroke();
+         c.strokeStyle='#ffe394';c.lineWidth=2.6;c.stroke();
+         diamond(c,pa.x,pa.y,5.5,'#ffe394','#172a23');
+         diamond(c,pb.x,pb.y,5.5,'#ffe394','#172a23');
+         const count=Math.min(Math.max(2,ids.length),18);
+         for(let i=0;i<count;i++){
+           const t=count>1?i/(count-1):.5;
+           const pt=project({x:a.x+(b.x-a.x)*t,y:a.y+(b.y-a.y)*t},.12);
+           if(pt.d>.3){
+             c.beginPath();c.arc(pt.x,pt.y,3.2,0,TAU);
+             c.fillStyle='#fff6d2';c.fill();
+           }
+         }
+         if(len>=1.2){
+           const mx=(a.x+b.x)/2,my=(a.y+b.y)/2;
+           const lx=(b.x-a.x)/len,ly=(b.y-a.y)/len;
+           let nx=-ly,ny=lx;
+           const team=s.units.filter(u=>ids.includes(u.id));
+           if(team.length){
+             const ox=team.reduce((acc,u)=>acc+u.x,0)/team.length;
+             const oy=team.reduce((acc,u)=>acc+u.y,0)/team.length;
+             if(nx*(mx-ox)+ny*(my-oy)<0){nx=-nx;ny=-ny}
+           }
+           const m0=project({x:mx,y:my},.16),m1=project({x:mx+nx*2.6,y:my+ny*2.6},.16);
+           if(m0.d>.3&&m1.d>.3){
+             c.beginPath();c.moveTo(m0.x,m0.y);c.lineTo(m1.x,m1.y);
+             c.strokeStyle='#96ffbe';c.lineWidth=2.6;c.stroke();
+             arrow(c,m1.x,m1.y,Math.atan2(m1.y-m0.y,m1.x-m0.x),'#96ffbe',6);
+           }
+         }
+         c.restore();
+       }
+     }else ring(preview,'#fff4bf');
+   }
    for(const o of slots){
      if(cam.span<16&&!ids.length)continue;
      if(o.reason==='此处已有建筑')continue;

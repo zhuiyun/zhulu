@@ -1,0 +1,51 @@
+name: Unity - Build Android APK
+
+on:
+  workflow_dispatch: {}
+  push:
+    branches: [ master, main ]
+    paths:
+      - 'unity/**'
+      - '.github/workflows/unity-android.yml'
+
+jobs:
+  build-android:
+    name: Build Zhulu Unity Android APK
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          lfs: true
+
+      - name: Sync 3D GLB & texture assets into Unity project
+        run: bash unity/sync-assets.sh
+
+      - name: Cache Unity Library
+        uses: actions/cache@v4
+        with:
+          path: unity/Library
+          key: Library-Android-${{ hashFiles('unity/Packages/manifest.json', 'unity/Assets/Scripts/**', 'unity/Assets/Shaders/**') }}
+          restore-keys: |
+            Library-Android-
+
+      - name: Build Android APK with Unity 6
+        uses: game-ci/unity-builder@v4
+        env:
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+        with:
+          projectPath: unity
+          unityVersion: 6000.0.32f1
+          targetPlatform: Android
+          androidExportType: androidPackage
+          buildName: zhulu-unity
+          buildMethod: Zhulu.Editor.ZhuluArtSetupMenu.BuildAndroidCI
+
+      - name: Upload Android APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: zhulu-unity-android-apk
+          path: build/Android/*.apk
+          retention-days: 14

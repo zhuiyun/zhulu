@@ -1,0 +1,16 @@
+{
+  "name": "Zhulu.Presentation",
+  "rootNamespace": "Zhulu.Presentation",
+  "references": [
+    "Zhulu.Simulation"
+  ],
+  "includePlatforms": [],
+  "excludePlatforms": [],
+  "allowUnsafeCode": false,
+  "overrideReferences": false,
+  "precompiledReferences": [],
+  "autoReferenced": true,
+  "defineConstraints": [],
+  "versionDefines": [],
+  "noEngineReferences": false
+}

@@ -230,7 +230,7 @@ function mountFord(){
    }
    if(panel==='orders'){
      if(!ids.length)return hideSheet();
-     const opts={advance:'进攻移动',stop:'停止',patrol:'巡逻',guard:'驻守',escort:'护送',return:'撤回',route:'途经点',shape:'队形 · '+formations[formation],near:'跟随',all:'全选',clear:'取消选择'};
+     const opts={advance:'进攻移动',lineup:'画线排阵',stop:'停止',patrol:'巡逻',guard:'驻守',escort:'护送',return:'撤回',route:'途经点',shape:'队形 · '+formations[formation],near:'跟随',all:'全选',clear:'取消选择'};
      if(s.era==='kingdom'&&s.mode!=='lords')opts.flag='立旗';
      const team=selected();
      if(!team.length)return hideSheet();
@@ -300,7 +300,7 @@ function mountFord(){
      if(!save('auto'))return modal('自动存档未成功','<p>本局最新进度无法写入。可以留在战场重试，或放弃这段进度。</p>'+grid(button('close','返回战场')+button('leave','放弃进度退出')));
      home();
    }else if(a==='leave')home();
-   else if(a==='time'){if(net||front)return;factor=factor===1?2:factor===2?4:1;setTip('时间速度 ×'+factor)}
+   else if(a==='time'){if(net||front)return;factor=factor===1?2:factor===2?4:factor===4?.5:1;setTip('时间速度 ×'+factor)}
    else if(a==='pause'){if(net)return;paused=!paused;last=performance.now();save('auto',!paused);setTip(paused?'已暂停 · 仍可排入命令':'战局继续')}
    else if(a==='save'||a==='load'){
      const files=FordArchive.list(),saving=a==='save';
@@ -324,6 +324,30 @@ function mountFord(){
      if(!u)return setTip('没有可跟随的小队');
      hideSheet();focus(u,5.5,side?-36:36);cam.y=1.15+FordMap.height(u.x,u.y,s.tick);follow=u.id;
    }else if(a==='all')choose(own().map(u=>u.id));
+   else if(a==='army'){
+     const fighters=own().filter(u=>!worker(u));
+     const list=(fighters.length?fighters:own()).map(u=>u.id);
+     if(!list.length)return setTip('暂无可指挥单位');
+     choose(list);
+     setTip(fighters.length?'已选全部战兵 '+list.length+' 个 · 可点「排阵」划定战线':'已选全部单位 '+list.length+' 个');
+   }else if(a==='lineup'){
+     if(intent==='lineup'){clearIntent();setTip('已退出画线排阵');updateHud(performance.now());return}
+     if(!ids.length){
+       const fighters=own().filter(u=>!worker(u));
+       if(fighters.length)choose(fighters.map(u=>u.id));
+     }
+     if(!ids.length)return setTip('请先选择要布阵的部队');
+     hideSheet();clearIntent();intent='lineup';until=0;
+     setTip('在地面拖动划出战线 · 盾前弓后自动排阵',4200);
+   }else if(a==='homebase'){
+     if(front)return setTip('全境前线 · 无法增援');
+     const base=s.buildings.find(b=>b.side===side&&b.hp>0&&b.kind==='base');
+     if(!base)return setTip('主基地已失守');
+     choose([]);building=base.id;anchor={x:board.clientWidth-340,y:board.clientHeight-260};
+     section('upgrade');
+   }else if(a==='zoomview'){
+     handle(cam.span>75?'back':'overview');return;
+   }
    else if(a==='slot'){
      group(n,false);
    }else if(a==='stop'||a==='return')go({type:a});
@@ -381,6 +405,7 @@ function mountFord(){
      return go({type:'escort',target:o.id});
    }
    if(intent==='advance')return go({type:'advance',points:[dest]});
+   if(intent==='lineup')return go({type:'move',points:[dest],formation:'line'});
    if(intent==='guard')return go({type:'guard',points:[dest]});
    if(intent==='patrol'||intent==='route'){
      if(k==='pin'&&o===pins.at(-1))return handle('ok');
@@ -469,8 +494,9 @@ function mountFord(){
    sound.unlock();const p=pos(e);ink.setPointerCapture(e.pointerId);fingers.set(e.pointerId,p);
    if(fingers.size===1){
      const touch=e.pointerType!=='mouse',hit=at(p);
-     const mode=e.button===2?'command':(e.button===1||e.altKey)?'pan':touch?'touch':'box';
-     hold={from:p,cam:{...cam},moved:false,mode,hit,touch,when:performance.now()};
+     const mode=e.button===2?'command':(e.button===1||e.altKey)?'pan':intent==='lineup'?'lineup':touch?'touch':'box';
+     const world=mode==='lineup'?view.pick(p.x,p.y):null;
+     hold={from:p,cam:{...cam},moved:false,mode,hit,touch,when:performance.now(),world};
    }else{
      const [a,b]=[...fingers.values()];
      gesture={pivot:view.pick((a.x+b.x)/2,(a.y+b.y)/2),from:Math.max(2,gap(a,b)),angle:Math.atan2(b.y-a.y,b.x-a.x),cam:{...cam}};
@@ -500,6 +526,11 @@ function mountFord(){
        }else hold.mode='pan';
      }
    }
+   if(hold.mode==='lineup'){
+     const dest=view.pick(q.x,q.y);
+     if(hold.world&&dest)preview={line:[hold.world,dest]};
+     return;
+   }
    if(hold.mode==='box'){drag={a:hold.from,b:q,append:e.shiftKey};return}
    if(hold.mode==='command'){preview=view.pick(q.x,q.y);return}
    const a=cam.yaw*Math.PI/180,k=cam.span/ink.clientHeight;
@@ -515,7 +546,12 @@ function mountFord(){
        choose(fordBoxIds(hits,side,{...drag,b:p,append:e.shiftKey},ids));
        if(!ids.length)setTip('框内没有己方单位',1000);
      }else if(!hold.moved)tap(p,hold,e);
-     else if(hold.mode==='command'&&document.elementFromPoint(e.clientX,e.clientY)===ink)order(p,at(p),true,e.shiftKey);
+     else if(hold.mode==='lineup'&&hold.world){
+       const dest=view.pick(p.x,p.y);
+       if(dest&&Math.hypot(dest.x-hold.world.x,dest.y-hold.world.y)>=1.2){
+         go({type:'move',points:[{x:(hold.world.x+dest.x)/2,y:(hold.world.y+dest.y)/2}],formation:'line',line:[hold.world,dest]});
+       }else if(dest)go({type:'move',points:[dest],formation:'line'});
+     }else if(hold.mode==='command'&&document.elementFromPoint(e.clientX,e.clientY)===ink)order(p,at(p),true,e.shiftKey);
    }
    if(!fingers.size)gesture=false;
    hold=null;drag=null;preview=null;
@@ -557,7 +593,7 @@ function mountFord(){
    else if(k==='.'&&s.mode==='lords')findIdle();
    else if(k==='enter'&&pins.length)handle('ok');
    else if(k==='backspace'&&pins.length)pins.pop();
-   else if(ids.length&&['s','p','f','g','a'].includes(k))handle(({a:'advance',s:'stop',p:'patrol',f:'near',g:'guard'})[k]);
+   else if(ids.length&&['s','p','f','g','a','l'].includes(k))handle(({a:'advance',s:'stop',p:'patrol',f:'near',g:'guard',l:'lineup'})[k]);
  });
  function findIdle(){
    const units=own().filter(u=>worker(u)&&!u.buildSite&&!u.harvest&&!u.route?.length);
@@ -569,11 +605,25 @@ function mountFord(){
    if(atHome)return;
    const p=self();
    ids=controllable(ids);
-   if(!ids.length&&['advance','patrol','route','escort','guard'].includes(intent))clearIntent();
+   if(!ids.length&&['advance','patrol','route','escort','guard','lineup'].includes(intent))clearIntent();
    const score=s.points.map(q=>'<i style="background:'+(inSight(q)&&['#69b5f1','#fb795b'][q.owner]||'transparent')+'"></i>').join('');
    const goal=s.mode==='base'?'基地决胜':s.tick<1800?'3 分钟起计分':'目标 420';
    if(front)html(el('budget'),'<span>前线 · '+own().length+' 队</span>');
-   else html(el('budget'),'<span><b>物资</b>'+Math.floor(p.food)+'</span><span><b>金属</b>'+Math.floor(p.metal)+'</span><span><b>在场</b>'+own().length+'</span><span><b>军需</b>'+FordEconomy.upkeep(s,side)+'/分</span>');
+   else{
+     const bill=FordEconomy.upkeep(s,side),inc=FordEconomy.income(s,side).food,netRate=Math.round(inc-bill);
+     const rateTag=s.mode==='lords'?(bill>0&&p.food<bill?'<em class="fv-net neg">告急</em>':''):
+       '<em class="fv-net '+(netRate>=0?'pos':'neg')+'">'+(netRate>=0?'+':'')+netRate+'</em>';
+     html(el('budget'),'<span><b>物资</b>'+Math.floor(p.food)+'</span><span><b>金属</b>'+Math.floor(p.metal)+'</span><span><b>在场</b>'+own().length+'</span><span><b>军需</b>'+bill+'/分'+rateTag+'</span>');
+   }
+   const quick=el('quick');
+   if(quick){
+     const lineBtn=quick.querySelector('[data-f="lineup"]');
+     const baseBtn=quick.querySelector('[data-f="homebase"]');
+     const zoomBtn=quick.querySelector('[data-f="zoomview"]');
+     if(lineBtn)lineBtn.classList.toggle('active',intent==='lineup');
+     if(baseBtn)baseBtn.hidden=!!front;
+     if(zoomBtn)text(zoomBtn,cam.span>75?'返回':'全景');
+   }
    if(s.mode==='lords'){
      const idle=own().filter(u=>worker(u)&&!u.harvest&&!u.buildSite&&!u.route?.length).length;
      const summary=idle?'空闲 '+idle+' 人':p.study?FordLords.branches[p.study.key].name+' '+Math.ceil((p.study.until-s.tick)/10)+' 秒':
@@ -586,7 +636,7 @@ function mountFord(){
    }
    text(el('clock'),fmt(s.tick)+(net?' 联机':' ×'+factor));text(el('bar').querySelector('[data-f="pause"]'),paused?'继续':'暂停');
    el('bar').querySelector('[data-f="pause"]').hidden=!!net;
-   const hint={advance:'点进攻移动终点 · 遇敌停下，脱离后继续',patrol:'点巡逻位置，再点末点确认',route:'点途经位置，再点末点确认',
+   const hint={advance:'点进攻移动终点 · 遇敌停下，脱离后继续',lineup:'在地面拖动划出战线 · 松手后按盾前弓后自动排阵',patrol:'点巡逻位置，再点末点确认',route:'点途经位置，再点末点确认',
     guard:'点要驻守的位置',escort:'选择要护送的小队',rally:'点新队的集结位置'}[intent]||'';
    if(!sheet.hidden&&!sheet.matches(':active')&&now-openSheetAt>500){refreshSheet();openSheetAt=now}
    const ready=hold?.mode==='touch'&&!hold.moved&&now-hold.when>=boxDelay;

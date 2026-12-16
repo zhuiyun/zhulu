@@ -269,10 +269,19 @@ const FordMap = (() => {
       u.patrolIndex=0;u.patrolDir=1;u.marchKind=role(u);
     }
   }
+  // 按战术职责分层：前排近战/斥候 -> 机动骑兵 -> 远程弓手 -> 后排支援/攻城。
+  // 同梯队保持 id 顺序，确保换边与双端重放完全确定。
+  function tacticalTier(u){
+    const r=role(u);
+    if(r==='guard'||r==='scout')return 0;
+    if(r==='cavalry')return 1;
+    if(r==='bow')return 2;
+    return 3;
+  }
   // A fixed shape is a set of destinations, never an override of the route or
   // bridge queue. Resolve every waypoint independently so a narrow intermediate
   // crossing can fold the formation without losing its final deployment.
-  function deployment(state,members,points,kind,formation){
+  function deployment(state,members,points,kind,formation,line=null){
     const n=members.length,side=members[0].side,dir=side===1?-1:1;
     const origin={x:0,y:0},reserved=[];
     for(const u of members){origin.x+=u.x/n;origin.y+=u.y/n}
@@ -285,19 +294,32 @@ const FordMap = (() => {
     }
     for(const b of state.buildings||[])if(b.side===side&&b.hp>0)reserved.push(b);
     const layout=members.map(()=>[]);
+    const orderIdx=members.map((_,i)=>i).sort((a,b)=>tacticalTier(members[a])-tacticalTier(members[b])||a-b);
+    const drawn=Array.isArray(line)&&line.length===2&&dist(line[0],line[1])>=1.2;
+    const lineLen=drawn?dist(line[0],line[1]):0;
     // Fold long files into ranks so a large formation fits around its target.
     const widthLimit=n>16?12:n;
-    const across=formation==='line'?widthLimit:formation==='column'?Math.ceil(n/widthLimit):Math.ceil(Math.sqrt(n));
-    const space=formation==='compact'?1.2:1.45;
+    const space=drawn?Math.max(1.2,Math.min(1.9,lineLen/Math.max(1,Math.min(n,18)-1))):formation==='compact'?1.2:1.45;
+    const across=drawn?Math.max(2,Math.min(n,Math.min(18,Math.round(lineLen/space)+1))):
+      formation==='line'?widthLimit:formation==='column'?Math.ceil(n/widthLimit):Math.ceil(Math.sqrt(n));
     let centerRow=0;
     for(let j=0;j<n;j++)centerRow+=Math.floor(j/across)/n;
     for(let k=0;k<points.length;k++){
       const goal=points[k];
       // Work in the local bank frame, including fallback tie breaks. A patrol
       // keeps each member on the same side of a straight route on the way back.
-      const a=k?points[k-1]:points.length>1?goal:origin;
-      const b=k?goal:points[1]||goal;
-      const len=dist(a,b),fx=len>EPS?dir*(b.x-a.x)/len:1,fy=len>EPS?(b.y-a.y)/len:0;
+      let fx,fy;
+      if(drawn&&k===points.length-1){
+        const lx=(line[1].x-line[0].x)/lineLen,ly=(line[1].y-line[0].y)/lineLen;
+        let nx=-ly,ny=lx;
+        if(nx*(goal.x-origin.x)+ny*(goal.y-origin.y)<0){nx=-nx;ny=-ny}
+        fx=dir*nx;fy=ny;
+      }else{
+        const a=k?points[k-1]:points.length>1?goal:origin;
+        const b=k?goal:points[1]||goal;
+        const len=dist(a,b);
+        fx=len>EPS?dir*(b.x-a.x)/len:1;fy=len>EPS?(b.y-a.y)/len:0;
+      }
       const places=[],vacant=[],bridge=bridgeId[index(goal.x,goal.y)];
       function legal(p){
         if(!canWalk(p.x,p.y,kind,state.tick)||reserved.some(r=>dist(p,r)<1.18))return false;
@@ -312,9 +334,10 @@ const FordMap = (() => {
         }
         return true;
       }
-      for(let j=0;j<n;j++){
-        const rowIndex=Math.floor(j/across),width=Math.min(across,n-rowIndex*across);
-        const lateral=(j%across-(width-1)/2)*space,forward=(centerRow-rowIndex)*space;
+      for(let slotIdx=0;slotIdx<n;slotIdx++){
+        const j=orderIdx[slotIdx];
+        const rowIndex=Math.floor(slotIdx/across),width=Math.min(across,n-rowIndex*across);
+        const lateral=(slotIdx%across-(width-1)/2)*space,forward=(centerRow-rowIndex)*space;
         const p={x:goal.x+dir*(forward*fx-lateral*fy),y:goal.y+forward*fy+lateral*fx};
         if(legal(p))places[j]=p;
         else vacant.push({j,p});
@@ -337,10 +360,11 @@ const FordMap = (() => {
     }
     return layout;
   }
-  function order(state,ids,points,patrol=false,formation='auto'){
+  function order(state,ids,points,patrol=false,formation='auto',line=null){
     const members=party(state,ids);
     if(!members.length)return '请先选队';
     const tick=state.tick;
+    const drawn=Array.isArray(line)&&line.length===2&&line.every(valid)&&dist(line[0],line[1])>=1.2;
     if(!Array.isArray(points)||!points.length||points.some(p=>!valid(p)))return '请选择地图内的目标';
     if(points.length>(patrol?6:4))return patrol?'巡逻最多六个点':'最多追加四段';
     const slow=role(members.reduce((a,b)=>speed(role(a),'plain')<=speed(role(b),'plain')?a:b));
@@ -353,9 +377,10 @@ const FordMap = (() => {
     if(!['auto','line','column','compact'].includes(formation))return '未知队形';
     // Near bridges the old automatic offset ring may run out of legal places
     // and stack the tail on one cell. Use the checked layout for large groups.
-    if(formation==='auto'&&members.length>16)formation='compact';
+    if(drawn)formation='line';
+    else if(formation==='auto'&&members.length>16)formation='compact';
     const fixed=formation!=='auto'&&members.length>1;
-    const layout=fixed&&deployment(state,members,points,slow,formation);
+    const layout=fixed&&deployment(state,members,points,slow,formation,drawn?line:null);
     if(fixed&&!layout)return '附近空间不足，请换一处开阔地';
     const staged=[],used=new Set();
     for(const u of members){

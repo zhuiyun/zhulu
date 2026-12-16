@@ -12,6 +12,12 @@
     <span class="fv-event" role="status" hidden></span>
     <div class="fv-hint"></div>
     <canvas class="fv-mini" aria-label="导航缩略图" width="252" height="152"></canvas>
+    <div class="fv-quick" aria-label="快捷指挥">
+      <button data-f="army">全军</button>
+      <button data-f="lineup">排阵</button>
+      <button data-f="homebase">主城</button>
+      <button data-f="zoomview">全景</button>
+    </div>
     <section class="fv-sheet" hidden></section>
   </div>
   <div class="fv-lobby" hidden>
@@ -83,6 +89,11 @@ html.ford-body,html.ford-body body{display:block;margin:0;height:100%;overflow:h
 #ford .fv-hint{bottom:7px;border-radius:4px;padding:6px 14px;pointer-events:none}
 #ford .fv-hint:empty{display:none}
 #ford .fv-mini{position:absolute;width:156px;left:10px;bottom:10px;box-shadow:0 3px 12px #0c1819aa;border:2px solid #b5af86;border-radius:2px;cursor:crosshair;touch-action:none}
+#ford .fv-quick{position:absolute;right:10px;bottom:10px;display:flex;gap:6px;z-index:4}
+#ford .fv-quick button{min-height:40px;padding:5px 11px;font-size:13px;background:#112926d9;box-shadow:0 2px 10px #09151399}
+#ford .fv-net{margin-left:4px;font-size:12px;font-weight:600}
+#ford .fv-net.pos{color:#94ebb2}
+#ford .fv-net.neg{color:#ff8f7a}
 #ford .fv-sheet,#ford .fv-box{background:var(--bg);border:1px solid #9b8e68;box-shadow:0 12px 60px #08131080;padding:18px;border-radius:5px;overflow:auto;overscroll-behavior:contain;touch-action:pan-y}
 #ford .fv-sheet{position:absolute;max-height:calc(100% - var(--bar) - 16px);width:min(320px,49%);padding:12px;touch-action:pan-y}
 #ford .fv-groups{display:flex;gap:6px;margin-block:5px}
@@ -123,6 +134,8 @@ html.ford-body,html.ford-body body{display:block;margin:0;height:100%;overflow:h
  #ford .fv-sheet,#ford .fv-box{padding:10px 13px}
  #ford .fv-score{font-size:16px;gap:3px}
  #ford .fv-mini{width:100px;left:5px;bottom:5px}
+ #ford .fv-quick{right:5px;bottom:5px;gap:4px}
+ #ford .fv-quick button{min-height:36px;padding:4px 8px;font-size:12px}
  #ford .fv-hint{font-size:12px;max-width:53%;padding:4px 7px}
  #ford .fv-menu{font-size:17px}
  #ford .fv-event{font-size:12px;padding:4px 9px;min-height:35px}
