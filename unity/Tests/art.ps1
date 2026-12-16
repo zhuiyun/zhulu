@@ -5,6 +5,9 @@ $editor = Get-Content (Join-Path $root 'Assets/Scripts/Editor/ZhuluArtSetupMenu.
 $models = [regex]::Matches($editor, '"(Assets/Art/Imported/[^"]+\.glb)"') |
     ForEach-Object { $_.Groups[1].Value } | Sort-Object -Unique
 if (-not $models) { throw 'Art catalog contains no model paths' }
+if (Test-Path -LiteralPath (Join-Path $root 'Assets/Art/Imported/units/knight.glb')) {
+    throw 'Legacy unreferenced knight.glb breaks the Unity import. Re-run unity/sync-assets.'
+}
 $motion = @{
     plate = 'Idle','Walk','Run'
     lamellar = 'Idle','Walk','Run'
@@ -26,6 +29,15 @@ foreach ($relative in $models) {
     $gltf = [Text.Encoding]::UTF8.GetString($bytes,20,[BitConverter]::ToInt32($bytes,12)) |
         ConvertFrom-Json -Depth 100 -AsHashtable
     if (-not $gltf.meshes) { throw "Missing mesh in $path" }
+    foreach ($animation in $gltf.animations) {
+        foreach ($sampler in $animation.samplers) {
+            foreach ($index in $sampler.input, $sampler.output) {
+                if ($null -eq $gltf.accessors[$index].bufferView) {
+                    throw "Animation accessor $index in $path has no bufferView for glTFast 6.9"
+                }
+            }
+        }
+    }
     foreach ($image in $gltf.images) {
         if ($image.uri -and $image.uri -notlike 'data:*' -and
             -not (Test-Path -LiteralPath (Join-Path (Split-Path $path) $image.uri))) {

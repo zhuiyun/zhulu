@@ -64,5 +64,5 @@ pwsh -NoProfile -File unity/Tests/match.ps1 -Balance
 
 ## 已知边界
 
-- 同步内容涉及 40 个 GLB，目录绑定和候选引用合计 31 个。士兵和建筑使用现有美术模型，战地地表随地形数据生成网格。部分兵种共用模型，尤其工业时代共用现有工业步兵外观。具体来源和改动见[兵种美术](../preview/assets/recruits/README.md)、[单位授权](../preview/assets/units/LICENSE.md)及[建筑说明](../preview/assets/east/README.md)。语音取自现有离线语音库，发行前仍需核实授权。
+- 素材同步按美术目录筛选 31 个 GLB，包含候选模型。旧版原型使用的 units/knight.glb 有不兼容的动画数据，保留在原工程中。士兵和建筑使用现有美术模型，战地地表随地形数据生成网格。部分兵种共用模型，尤其工业时代共用现有工业步兵外观。具体来源和改动见[兵种美术](../preview/assets/recruits/README.md)、[单位授权](../preview/assets/units/LICENSE.md)及[建筑说明](../preview/assets/east/README.md)。语音取自现有离线语音库，发行前仍需核实授权。
 - C# 模拟、资源检查、输入分支编译和本机回环可在无 Unity 环境下验证。实际导入、材质、动作、中文字体、触控手感、安卓打包、系统后台回收和两台设备网络行为仍需用 Unity 6 与目标设备验收。
