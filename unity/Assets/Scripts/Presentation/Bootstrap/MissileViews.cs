@@ -56,15 +56,18 @@ namespace Zhulu.Presentation
                 }
                 _flights.Add(flight);
             }
-            flight.Start=start+Vector3.up*(stone ? 2.6f : 1.44f);
+            // A crewed catapult or ballista already animates a local round.
+            // Let its arm reach release before handing off to this pooled flight.
+            float delay=_actors.TryGetValue(unit.Id,out var actor) ? actor.PrepareMissile(unit,ref start) : 0;
+            flight.Start=delay>0 ? start : start+Vector3.up*(stone ? 2.6f : 1.44f);
             flight.End=TerrainMeshBuilder.SimToWorld(Host.Map,unit.AttackPoint,now,.92f);
             float distance=Vector3.Distance(flight.Start,flight.End);
             flight.Arc=rifle ? 0 : distance*(stone ? .32f : unit.Kind=="crossbow" ? .04f : .13f);
             flight.Duration=rifle ? .115f : Mathf.Clamp(distance/(stone ? 25 : 44),.085f,.72f);
-            flight.Age=0;
+            flight.Age=delay>0 ? Mathf.Min(0,(float)((now-unit.FiredAt)*FordGameHost.StepSeconds)-delay) : 0;
             flight.Flying=true;
             flight.Model.transform.position=flight.Start;
-            flight.Model.SetActive(true);
+            flight.Model.SetActive(flight.Age>=0);
         }
 
         private void AnimateEffects(float dt,bool strategic)
@@ -80,6 +83,7 @@ namespace Zhulu.Presentation
                     f.Model.SetActive(false);
                     continue;
                 }
+                if(t<0) continue;
                 Vector3 flight=Vector3.Lerp(f.Start,f.End,t)+Vector3.up*(4*f.Arc*t*(1-t));
                 bool visible=Host.IsVisible(PlayerSide,TerrainMeshBuilder.WorldToSim(flight));
                 if(visible!=f.Model.activeSelf) f.Model.SetActive(visible);

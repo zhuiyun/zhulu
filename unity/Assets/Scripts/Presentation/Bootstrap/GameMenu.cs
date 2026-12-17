@@ -281,7 +281,8 @@ namespace Zhulu.Presentation
                 _notice="";
                 return;
             }
-            Txt(x+126,y,665,42,world ? "千川全境   /   议会与征途" : _hosting ? "局域网   /   房主设定" : "遭遇战   /   战场设定",24);
+            Txt(x+126,y,447,42,world ? "千川全境   /   议会与征途" : _hosting ? "局域网   /   房主设定" : "遭遇战   /   战场设定",24);
+            if(Era==Era.Industry) DrawVehicleStyle(x+591,y,244);
             y+=59;
             for(int i=0;i<2;i++) if(Btn(x+i*210,y,204,46,Eras[i],(int)Era==i)) Era=(Era)i;
             if(!world && _hosting) Txt(x+435,y,405,46,"双人直连  ·  双方使用同一时代");
@@ -365,13 +366,13 @@ namespace Zhulu.Presentation
             {
                 float Slider(string name,float top,float value)
                 {
-                    Txt(x,top,220,55,name+"   "+Mathf.RoundToInt(value*100)+"%",19);
+                    Txt(x,top,220,50,name+"   "+Mathf.RoundToInt(value*100)+"%",19);
                     return GUI.HorizontalSlider(new Rect(x+232,top+19,510,34),value,0,1);
                 }
-                _sound.MasterVolume=Slider("主音量",y+52,_sound.MasterVolume);
-                _sound.VoiceVolume=Slider("军令语音",y+109,_sound.VoiceVolume);
-                _sound.MusicVolume=Slider("背景音乐",y+166,_sound.MusicVolume);
-                DrawPreferences(x,y+233);
+                _sound.MasterVolume=Slider("主音量",y+48,_sound.MasterVolume);
+                _sound.VoiceVolume=Slider("军令语音",y+100,_sound.VoiceVolume);
+                _sound.MusicVolume=Slider("背景音乐",y+152,_sound.MusicVolume);
+                DrawPreferences(x,y+208);
                 return;
             }
             string[] guide={

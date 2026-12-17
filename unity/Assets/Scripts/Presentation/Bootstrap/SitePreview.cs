@@ -8,7 +8,7 @@ namespace Zhulu.Presentation
         public Material PaintedScenery, Blueprint;
         private GameObject _ghost;
         private string _planKind;
-        private MeshRenderer[] _ghostParts;
+        private Renderer[] _ghostParts;
         private LineRenderer _boundary;
         private MaterialPropertyBlock _tintBlock;
         private Vec2 _ghostPosition;
@@ -40,15 +40,19 @@ namespace Zhulu.Presentation
             if(create)
             {
                 ClearPreview();
-                var prefab=Catalog.GetBuildingPrefab(state.Config.Era,PlayerSide,kind,state.Players[PlayerSide].Faction);
-                if(prefab==null) return;
                 _ghost=new GameObject("选址 · "+kind);
                 _ghost.transform.SetParent(_scene.transform,false);
                 _planKind=kind;
-                var model=Instantiate(prefab,_ghost.transform);
-                CityGrowthVisuals.PlaceModel(model,kind,PlayerSide);
+                var model=CityGrowthVisuals.PlaceHanModel(_ghost.transform,kind,PlayerSide,1,Catalog.HanModelMaterial)?.Root;
+                if(model==null)
+                {
+                    var prefab=Catalog.GetBuildingPrefab(state.Config.Era,PlayerSide,kind,state.Players[PlayerSide].Faction);
+                    if(prefab==null) { ClearPreview(); return; }
+                    model=Instantiate(prefab,_ghost.transform);
+                    CityGrowthVisuals.PlaceModel(model,kind,PlayerSide);
+                }
                 foreach(var collider in model.GetComponentsInChildren<Collider>()) collider.enabled=false;
-                _ghostParts=model.GetComponentsInChildren<MeshRenderer>(true);
+                _ghostParts=model.GetComponentsInChildren<Renderer>(true);
                 foreach(var part in _ghostParts)
                 {
                     part.shadowCastingMode=UnityEngine.Rendering.ShadowCastingMode.Off;

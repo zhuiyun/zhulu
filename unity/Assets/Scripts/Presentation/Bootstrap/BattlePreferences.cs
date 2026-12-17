@@ -17,6 +17,7 @@ namespace Zhulu.Presentation
         private static readonly string[] Doctrines={"随机","强攻","固守","兴业","游骑","控点","护运","均衡"};
         private static readonly string[] Tiers={"自动","省电","均衡","精细"};
         private int DefendingSide => (Mode==MatchMode.Survival ? (_hosting ? 0 : _side) : 1)^(_switchDefender ? 1 : 0);
+        private const string VehicleStyleKey="zl.industrialVehicles";
 
         private void LoadPreferences()
         {
@@ -26,7 +27,28 @@ namespace Zhulu.Presentation
             TutorialEnabled=PlayerPrefs.GetInt("zl.learn",1)!=0;
             Haptics=PlayerPrefs.GetInt("zl.touch",0)!=0;
             Quality=Mathf.Clamp(PlayerPrefs.GetInt("zl.quality",0),0,3);
+            HanStyle.IndustrialVehicles=PlayerPrefs.GetInt(VehicleStyleKey,0)!=0;
             ApplyDetail();
+        }
+
+        // Keep existing actors and their labels in sync for the whole match.
+        // This preference is local, never sent to the host or stored in a save.
+        private bool CanChangeVehicleStyle => Host==null && !InRealm && !IsNetworked &&
+            (_page==Page.Setup || _page==Page.WorldSetup || (_page==Page.Sound && _previous==Page.Home));
+
+        private void DrawVehicleStyle(float x,float y,float width)
+        {
+            bool industrial=HanStyle.IndustrialVehicles;
+            string label=industrial ? "火器载具　工业车辆" : "火器载具　国风机关";
+            if(!CanChangeVehicleStyle)
+            {
+                Txt(x,y,width,44,label,17);
+                return;
+            }
+            if(!Btn(x,y,width,44,label+"  ⇄",industrial)) return;
+            HanStyle.IndustrialVehicles=!industrial;
+            PlayerPrefs.SetInt(VehicleStyleKey,HanStyle.IndustrialVehicles ? 1 : 0);
+            PlayerPrefs.Save();
         }
 
         public void FinishTutorial()
@@ -90,23 +112,26 @@ namespace Zhulu.Presentation
             ColorAssist=Toggle(207,"色觉辅助","zl.colors",ColorAssist);
             Haptics=Toggle(414,"操作震动","zl.touch",Haptics);
             TutorialEnabled=Toggle(621,"新手指引","zl.learn",TutorialEnabled);
-            Txt(x,y+59,104,45,"画面细节",18);
+            Txt(x,y+53,104,45,"画面细节",18);
             for(int i=0;i<Tiers.Length;i++)
-                if(Btn(x+108+i*178,y+59,172,45,Tiers[i],Quality==i))
+                if(Btn(x+108+i*178,y+53,172,45,Tiers[i],Quality==i))
                 {
                     Quality=i;
                     PlayerPrefs.SetInt("zl.quality",Quality);
                     PlayerPrefs.Save();
                     ApplyDetail();
                 }
-            if(Btn(x,y+121,201,46,"试听军令")) _sound.Cue("order");
-            if(Btn(x+207,y+121,244,46,DragToMarch ? "单指拖动　拖兵行军" : "单指拖动　直接框选",DragToMarch))
+            if(Btn(x,y+106,201,46,"试听军令")) _sound.Cue("order");
+            if(Btn(x+207,y+106,244,46,DragToMarch ? "单指拖动　拖兵行军" : "单指拖动　直接框选",DragToMarch))
             {
                 DragToMarch=!DragToMarch;
                 PlayerPrefs.SetInt("zl.dragMarch",DragToMarch ? 1 : 0);
                 PlayerPrefs.Save();
             }
-            Txt(x+458,y+121,364,46,DragToMarch ? "短拖友军行军，按住再拖框选" : "双指移动镜头，选兵后点地行军",16);
+            Txt(x+458,y+106,364,46,DragToMarch ? "短拖友军行军，按住再拖框选" : "双指移动镜头，选兵后点地行军",16);
+            DrawVehicleStyle(x,y+159,244);
+            Txt(x+258,y+159,564,44,!CanChangeVehicleStyle ? "返回首页后可切换载具外观" :
+                "仅改变机关火器时代 9 种载具的外观与名称，战斗规则不变。",16);
         }
 
         private void DrawBattleSetup(float x,float y)

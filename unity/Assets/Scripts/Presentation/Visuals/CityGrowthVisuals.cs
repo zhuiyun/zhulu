@@ -4,8 +4,7 @@ using Zhulu.Simulation;
 namespace Zhulu.Presentation
 {
     /// <summary>
-    /// Three Kingdoms settlements with visible city growth
-    /// (Level 1 -> 2 -> 3 decorative outskirts), construction progress rise, and damage smoke.
+    /// Derives the displayed structure, construction progress and activity from the battle.
     /// </summary>
     public sealed class CityGrowthVisuals : MonoBehaviour
     {
@@ -21,6 +20,57 @@ namespace Zhulu.Presentation
         private GameObject _level3Decor;
         private ParticleSystem _damageSmoke;
         private int _appliedLevel = -1;
+        private HanModelInstance _model;
+        private Renderer _renderer;
+        private Material _modelMaterial;
+        private Color _team;
+        private Vec2 _plot;
+        private int _modelLevel;
+        private float _clock, _sampleWait, _gateTime, _smokeSpeed=1;
+        private bool _ready, _working;
+        internal bool UsesHanModel => _model!=null;
+
+        // Use the same footprint for construction previews and their completed buildings.
+        // A renderer's current bounds may describe a flattened Build pose or a swinging gate.
+        internal static HanModelInstance PlaceHanModel(Transform parent,string kind,int side,int level,Material material)
+        {
+            if(material==null) return null;
+            var model=HanModelInstance.Create(HanModelIds.Building(kind,level),parent,material);
+            if(model==null) return null;
+            FitModel(model,kind,side,level);
+            model.Sample("Build",1f);
+            return model;
+        }
+
+        private static void FitModel(HanModelInstance model,string kind,int side,int level)
+        {
+            var bounds=model.RestBounds;
+            var root=model.Root.transform;
+            float span=(float)FordEconomySim.BuildRadius(kind)*TerrainMeshBuilder.CellScale*2f;
+            // Reserve the outer edge for later upgrades. Adjacent wall segments must meet.
+            if(kind is not ("wall" or "gate" or "palisade" or "stakes" or "trap"))
+                span*=1f-(3-Mathf.Clamp(level,1,3))*(kind=="base" ? .08f : .035f);
+            float scale=span/Mathf.Max(.001f,Mathf.Max(bounds.size.x,bounds.size.z));
+            root.localRotation=Quaternion.Euler(0f,side==0 ? 90f : -90f,0f);
+            root.localScale=Vector3.one*scale;
+            root.localPosition=root.localRotation*(new Vector3(-bounds.center.x,-bounds.min.y,-bounds.center.z)*scale);
+        }
+
+        private void InstallModel(int level)
+        {
+            _modelLevel=level;
+            var next=PlaceHanModel(transform,Kind,Side,level,_modelMaterial);
+            if(next==null) return;
+            next.SetTeam(_team);
+            if(_model!=null)
+            {
+                _model.Root.SetActive(false);
+                Destroy(_model.Root);
+            }
+            _model=next;
+            _renderer=next.Root.GetComponentInChildren<Renderer>(true);
+            _sampleWait=0;
+        }
 
         public static void PlaceModel(GameObject inst,string kind,int side)
         {
@@ -36,7 +86,19 @@ namespace Zhulu.Presentation
             BuildingId = b.Id;
             Side = b.Side;
             Kind = b.Kind;
+            _plot=b.Pos;
+            _clock=(float)(b.Pos.X*.37 + b.Pos.Y*.71);
+            _team=HanStyle.FactionColor(faction,Side);
+            _modelMaterial=catalog!=null ? catalog.HanModelMaterial : null;
+            InstallModel(Kind=="base" ? townLevel : b.Level);
+            if(_model==null) InstallLegacy(b,era,catalog,faction);
 
+            if (catalog != null && catalog.Dust != null) _damageSmoke = CreateDamageSmoke(catalog.Dust);
+            SyncState(b, townLevel);
+        }
+
+        private void InstallLegacy(SimBuilding b,Era era,ArtCatalog catalog,string faction)
+        {
             GameObject prefab = catalog != null ? catalog.GetBuildingPrefab(era, b.Side, b.Kind, faction) : null;
 
             if (prefab != null)
@@ -85,13 +147,25 @@ namespace Zhulu.Presentation
                     }, 4.4f);
                 }
             }
-
-            if (catalog != null && catalog.Dust != null) _damageSmoke = CreateDamageSmoke(catalog.Dust);
-            SyncState(b, townLevel);
         }
 
         public void SyncState(SimBuilding b, int townLevel)
         {
+            if(_model!=null)
+            {
+                int level=Kind=="base" ? townLevel : b.Level;
+                if(_modelLevel!=level)
+                {
+                    if(Kind=="base") InstallModel(level);
+                    else
+                    {
+                        FitModel(_model,Kind,Side,level);
+                        _modelLevel=level;
+                    }
+                }
+                if(!b.Ready || !_ready) _model.Sample("Build",b.Ready ? 1f : Mathf.Clamp01((float)b.Progress));
+                _ready=b.Ready;
+            }
             if(_scaffold!=null && b.Ready) { Destroy(_scaffold); _scaffold=null; }
             if(_ornament!=null && _ornament.activeSelf!=b.Ready) _ornament.SetActive(b.Ready);
             if (_modelRoot != null)
@@ -114,6 +188,102 @@ namespace Zhulu.Presentation
                 if (damaged && !_damageSmoke.isPlaying) _damageSmoke.Play();
                 else if (!damaged && _damageSmoke.isPlaying) _damageSmoke.Stop();
             }
+        }
+
+        // Called once per simulation change, including guest snapshots. Never consult an
+        // opponent's private production orders or reveal units concealed by fog.
+        internal void Observe(SimBuilding b,FordGameHost host,int viewer)
+        {
+            if(_model==null || !_ready || !_model.Has("Action") || Kind=="trap") return;
+            bool own=Side==viewer;
+            bool producing=own && b.Queue.Count>0 && !b.Queue[0].Blocked;
+            bool working=producing || (Kind switch
+            {
+                "farm" or "market" or "quarry" or "ore" or "lumber" or "dock" or "house" => true,
+                "mine" => host.State.Config.Mode!=MatchMode.Lords || Nearby(host,viewer,3),
+                "gate" => Nearby(host,viewer,2),
+                "clinic" or "shipyard" or "smith" => Nearby(host,viewer,4+b.Level),
+                "granary" or "relayPost" => Nearby(host,viewer,3),
+                "tower" => own && Nearby(host,viewer,8),
+                "beacon" => own && Nearby(host,viewer,13+b.Level),
+                "base" => own && (host.State.Players[viewer].UpgradeSeconds>0 || Nearby(host,viewer,6)),
+                "drillGround" => own && TrainingNearby(host.State),
+                _ => false
+            });
+            if(_working==working) return;
+            _working=working;
+            if(Kind=="archery" && !working) _model.Sample("Build",1f);
+            _sampleWait=0;
+        }
+
+        private bool TrainingNearby(SimState state)
+        {
+            foreach(var site in state.Buildings)
+                if(site.Side==Side && site.Kind!="base" && site.Hp>0 && site.Ready &&
+                   site.Queue.Count>0 && !site.Queue[0].Blocked && Vec2.Distance(site.Pos,_plot)<=10) return true;
+            return false;
+        }
+
+        private bool Nearby(FordGameHost host,int viewer,double range)
+        {
+            bool alert=Kind is "tower" or "beacon" or "base";
+            foreach(var u in host.State.Units)
+            {
+                if(u.Hp<=0 || (alert ? u.Side==Side : u.Side!=Side)) continue;
+                if(u.Side!=viewer && !host.IsVisible(viewer,u.Pos)) continue;
+                if(!alert && (Kind=="shipyard" ? u.Role!=UnitRole.Boat : u.Role==UnitRole.Boat)) continue;
+                if((Kind=="clinic" || Kind=="shipyard") && u.Hp>=u.MaxHp) continue;
+                if(Vec2.Distance(u.Pos,_plot)<=range) return true;
+            }
+            return false;
+        }
+
+        internal void Animate(float elapsed,float speed,bool strategic)
+        {
+            if(_damageSmoke!=null && _smokeSpeed!=speed)
+            {
+                var main=_damageSmoke.main;
+                main.simulationSpeed=_smokeSpeed=speed;
+            }
+            if(_model==null || !_ready || elapsed<=0 || Kind=="trap") return;
+            _clock+=elapsed;
+            if(Kind=="gate")
+            {
+                // Gate leaves finish opening at 31% of Action. Reverse this segment
+                // after the last friendly unit clears the passage.
+                _gateTime=Mathf.MoveTowards(_gateTime,_working ? .31f : 0f,elapsed/_model.Duration("Action"));
+            }
+            _sampleWait-=Time.unscaledDeltaTime;
+            if(_sampleWait>0 || _renderer!=null && !_renderer.isVisible) return;
+            _sampleWait=strategic ? .2f : .04f;
+            if(Kind=="gate" && _gateTime>0) _model.Sample("Action",_gateTime);
+            else
+            {
+                string clip=_working ? "Action" : "Idle";
+                if(_model.Has(clip)) _model.Sample(clip,Mathf.Repeat(_clock/_model.Duration(clip),1f));
+            }
+        }
+
+        // A trap is removed on the hit tick. Keep the jaws briefly only if an actual,
+        // locally reported strike occurred at this visible plot.
+        internal bool SpringTrap(FordGameHost host,int viewer,long previousTick)
+        {
+            if(Kind!="trap" || !_ready || _model==null || !host.IsVisible(viewer,_plot)) return false;
+            foreach(var ev in host.State.Events)
+            {
+                if(ev.Side!=viewer || ev.Tick<=previousTick || ev.Code!="snare" || !ev.Pos.Equals(_plot)) continue;
+                _clock=.22f;
+                return true;
+            }
+            return false;
+        }
+
+        internal bool AdvanceTrap(FordGameHost host,int viewer,float elapsed)
+        {
+            _clock+=elapsed/_model.Duration("Action");
+            if(_clock>=.60f || !host.IsVisible(viewer,_plot)) return false;
+            _model.Sample("Action",_clock);
+            return true;
         }
 
         private GameObject BuildOutskirtRing(string groupName, GameObject prefab, Vector3[] offsets, float size)
