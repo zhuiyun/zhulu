@@ -86,12 +86,21 @@ namespace Zhulu.Editor
             host.CreateMatch(new MatchConfig {Mode=MatchMode.Lords,Seed=7041,AiMask=0});
             host.State.Players[0].Food=500;
             var hall=host.State.Buildings.Find(b=>b.Kind=="base" && b.Side==0);
+            var gate = new SimBuilding { Id="ci-gate", Side=0, Kind="gate", Ready=true, Level=2,
+                Pos=new Vec2(7,7), QuarterTurns=3, Hp=180, MaxHp=937.5 };
+            host.State.Buildings.Add(gate);
+            if (host.Submit(0, new SimCommand { Type=CommandType.SetGate, BuildingId=gate.Id, GateLocked=true })!="")
+                throw new InvalidOperationException("城门锁闭下令异常");
             var recruit=new SimCommand{Type=CommandType.Train,BuildingId=hall.Id,Kind="builder",Count=4};
             if(host.Submit(0,recruit)!="") throw new InvalidOperationException("农民批量招募异常");
             restored.Restore(JsonUtility.FromJson<SimState>(JsonUtility.ToJson(host.State)));
             restored.Step();
             host.Restore(JsonUtility.FromJson<SimState>(JsonUtility.ToJson(restored.State)));
             var saved=host.State.Buildings.Find(b=>b.Id==hall.Id);
+            var savedGate=host.State.Buildings.Find(b=>b.Id==gate.Id);
+            if(savedGate==null || !savedGate.GateLocked || savedGate.QuarterTurns!=3 || savedGate.Level!=2 ||
+               savedGate.Hp!=gate.Hp || savedGate.MaxHp!=gate.MaxHp)
+                throw new InvalidOperationException("城门方向、锁闭或受损状态读档异常");
             if(saved.Queue.Count!=4 || saved.Queue[0].Id==saved.Queue[3].Id ||
                 saved.Pos.X!=host.Home(0).X || saved.Pos.Y!=host.Home(0).Y)
                 throw new InvalidOperationException("出生点或招募队列读档异常");

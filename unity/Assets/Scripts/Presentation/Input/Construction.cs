@@ -10,6 +10,17 @@ namespace Zhulu.Presentation
     {
         private bool RequiresMine => !Lords && _blueprint == "mine";
         private bool DryMap(string kind) => (kind == "shipyard" || kind == "dock") && !Host.Map.HasWater;
+        private bool LinearSite => _blueprint is "wall" or "palisade";
+        private int _quarterTurns;
+        private Vec2? _lineStart;
+        private Vec2[] _previewSites;
+        private int[] _previewTurns;
+        private bool _enclosesFort;
+        private long _enclosureTick = -1;
+
+        public int PreviewCount => HasBuildPreview ? _previewSites?.Length ?? 0 : 0;
+        public Vec2 PreviewPoint(int i) => _previewSites[i];
+        public int PreviewTurns(int i) => _previewTurns[i];
 
         // Freeze the chosen worker IDs for the entire placement. A lost worker
         // must not silently turn an explicit order into automatic assignment.
@@ -58,17 +69,69 @@ namespace Zhulu.Presentation
                 foreach (var deposit in Host.Plots(PlayerSide, true))
                     if (Vec2.Distance(deposit, at) <= 2) { pos = deposit; break; }
             }
-            if (_hasPlot && pos.Equals(_plot)) return;
-            _plot = pos;
-            _hasPlot = true;
-            _noticeUntil = 0;
-            ValidateSite();
+            SetPlot(pos, null);
         }
 
-        private void ValidateSite()
+        private void PositionLine(Vec2 start, Vec2 end)
         {
-            _siteError = Host.PreviewBuild(PlayerSide, _blueprint, _plot, _builders);
+            if (_plan != Plan.Build || !LinearSite) return;
+            var a = SnapSite(start);
+            var b = SnapSite(end);
+            SetPlot(b, a.Equals(b) ? (Vec2?)null : a);
+        }
+
+        private void SetPlot(Vec2 pos, Vec2? start)
+        {
+            if (_hasPlot && pos.Equals(_plot) && Nullable.Equals(start, _lineStart)) return;
+            _plot = pos;
+            _lineStart = start;
+            _hasPlot = true;
+            _noticeUntil = 0;
+            ValidateSite(true);
+        }
+
+        private void ClearPlot()
+        {
+            _hasPlot = false;
+            _lineStart = null;
+            _previewSites = null;
+            _previewTurns = null;
+            _enclosesFort = false;
+            _siteError = null;
+            _validatedTick = _enclosureTick = -1;
+        }
+
+        private void RotateSite()
+        {
+            if (_plan != Plan.Build) return;
+            // Swapping the two legs twice must leave the original facing intact.
+            _quarterTurns = _lineStart.HasValue ? _quarterTurns ^ 1 : (_quarterTurns + 1) % 4;
+            if (_hasPlot) ValidateSite(true);
+        }
+
+        // Preserve the requested endpoints. Only the host expands these into
+        // buildable segments, skipping existing joins for both preview and cost.
+        private SimCommand BuildOrder() => new SimCommand {
+            Type = CommandType.Build, Kind = _blueprint, QuarterTurns = _quarterTurns,
+            Points = _lineStart.HasValue ? new[] { _lineStart.Value, _plot } : new[] { _plot },
+            UnitIds = _builders, Append = _builders?.Length > 0
+        };
+
+        private void ValidateSite(bool moved = false)
+        {
+            _siteError = Host.PreviewConstruction(PlayerSide, BuildOrder(), out _previewSites, out _previewTurns);
             _validatedTick = State.Tick;
+            // Recheck a stationary route occasionally in case another wall was finished.
+            if (!LinearSite || !PreviewValid)
+            {
+                _enclosesFort = false;
+                _enclosureTick = -1;
+            }
+            else if (moved || _enclosureTick < 0 || State.Tick - _enclosureTick >= 10)
+            {
+                _enclosesFort = Host.EnclosesFort(PlayerSide, _blueprint, _previewSites);
+                _enclosureTick = State.Tick;
+            }
         }
 
         private void ConfirmBuild(bool repeat)
@@ -76,17 +139,13 @@ namespace Zhulu.Presentation
             if (_plan != Plan.Build || !_hasPlot) { Notice("请先选址"); return; }
             ValidateSite();
             if (!PreviewValid) { Notice(_siteError); return; }
-            var command = new SimCommand {
-                Type = CommandType.Build, Kind = _blueprint,
-                Points = new[] { _plot }, UnitIds = _builders, Append = _builders?.Length > 0
-            };
-            if (!Send(command, "已下令建造" + SiteName(_blueprint))) return;
+            string label = "已下令建造" + SiteName(_blueprint) + (PreviewCount > 1 ? $" ×{PreviewCount}" : "");
+            if (!Send(BuildOrder(), label)) return;
             if (!repeat) EndPlan();
             else
             {
-                _hasPlot = false;
-                _siteError = null;
-                Notice("已下令建造 · 点下一处地块继续");
+                ClearPlot();
+                Notice(LinearSite ? "已下令建造 · 拖动继续铺墙" : "已下令建造 · 点下一处地块继续");
             }
         }
 
@@ -110,6 +169,26 @@ namespace Zhulu.Presentation
             _building = b;
             _batch = 1;
             Open(Panel.Facility);
+        }
+
+        private void SetGate(bool locked)
+        {
+            var b = _building;
+            if (_panel != Panel.Facility || b == null || b.Kind != "gate" || !b.Ready ||
+                b.Side != PlayerSide || b.GateLocked == locked) return;
+            Send(new SimCommand { Type = CommandType.SetGate, BuildingId = b.Id, GateLocked = locked },
+                locked ? "已下令锁闭城门" : "已下令允许己方通行");
+        }
+
+        private void Demolish(bool confirm)
+        {
+            var b = _building;
+            if (_panel != (confirm ? Panel.Demolish : Panel.Facility) ||
+                b == null || b.Side != PlayerSide || !b.Ready || b.Kind == "base") return;
+            if (b.Queue.Count > 0) { Notice("请先清空生产队列"); return; }
+            if (!confirm) { Open(Panel.Demolish); return; }
+            if (Send(new SimCommand { Type = CommandType.Demolish, BuildingId = b.Id },
+                "已下令拆除" + SiteName(b.Kind))) EndPlan();
         }
 
         private bool Production(SimBuilding b)

@@ -362,6 +362,7 @@ namespace Zhulu.Presentation
 
         private void DrawPanel()
         {
+            if (_panel == Panel.Demolish) { DrawDemolition(); return; }
             if (_panel == Panel.Supplies) { DrawSupplies(); return; }
             if (_panel == Panel.Site) { DrawSites(); return; }
             if (_panel == Panel.Queue && _building != null) { DrawQueue(_building); return; }

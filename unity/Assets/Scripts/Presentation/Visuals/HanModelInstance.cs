@@ -9,9 +9,36 @@ namespace Zhulu.Presentation
     {
         internal GameObject Root { get; }
         internal Bounds RestBounds => _asset.Geometry.bounds;
+
+        // SkinnedMeshRenderer.localBounds is padded for animation culling. Anchor
+        // building effects to the actual mesh and the Build clip's root instead.
+        internal Bounds GeometryBounds()
+        {
+            var pose = _bones[0].localToWorldMatrix * Matrix4x4.Translate(-_asset.Joints[0].Offset);
+            var bounds = TransformBounds(RestBounds, pose);
+            if (_upgrade != null && _upgrade.sharedMesh != null)
+                bounds.Encapsulate(TransformBounds(_upgrade.sharedMesh.bounds, _upgrade.transform.localToWorldMatrix));
+            return bounds;
+        }
+
+        private static Bounds TransformBounds(Bounds local, Matrix4x4 pose)
+        {
+            var min = local.min;
+            var max = local.max;
+            var bounds = new Bounds(pose.MultiplyPoint3x4(min), Vector3.zero);
+            for (int mask = 1; mask < 8; mask++)
+                bounds.Encapsulate(pose.MultiplyPoint3x4(new Vector3(
+                    (mask & 1) == 0 ? min.x : max.x,
+                    (mask & 2) == 0 ? min.y : max.y,
+                    (mask & 4) == 0 ? min.z : max.z)));
+            return bounds;
+        }
+
         private readonly HanModelAsset _asset;
         private readonly Transform[] _bones;
         private readonly SkinnedMeshRenderer _renderer;
+        private MeshFilter _upgrade;
+        private MeshRenderer _upgradeRenderer;
         private HanModelAsset.Clip _active;
         private static readonly int TeamColor = Shader.PropertyToID("_TeamColor");
 
@@ -60,6 +87,26 @@ namespace Zhulu.Presentation
             tint.a = 1;
             block.SetColor(TeamColor, tint);
             _renderer.SetPropertyBlock(block);
+            if (_upgradeRenderer != null) _upgradeRenderer.SetPropertyBlock(block);
+        }
+
+        internal void ApplyUpgrade(int level)
+        {
+            var mesh = level >= 3 ? _asset.Upgrade3 : level == 2 ? _asset.Upgrade2 : null;
+            if (_upgrade == null)
+            {
+                if (mesh == null) return;
+                var detail = new GameObject("Building upgrade");
+                detail.transform.SetParent(Root.transform, false);
+                _upgrade = detail.AddComponent<MeshFilter>();
+                _upgradeRenderer = detail.AddComponent<MeshRenderer>();
+                _upgradeRenderer.sharedMaterial = _renderer.sharedMaterial;
+                var block = new MaterialPropertyBlock();
+                _renderer.GetPropertyBlock(block);
+                _upgradeRenderer.SetPropertyBlock(block);
+            }
+            _upgrade.sharedMesh = mesh;
+            _upgradeRenderer.enabled = mesh != null;
         }
 
         internal bool Has(string clip) => _asset.Find(clip) != null;

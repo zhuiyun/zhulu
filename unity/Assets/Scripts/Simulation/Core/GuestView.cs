@@ -53,6 +53,7 @@ namespace Zhulu.Simulation
             {
                 if (b == null || string.IsNullOrEmpty(b.Id) || b.Side < 0 || b.Side > 1 || b.Queue == null ||
                     !FordMapSim.IsValid(b.Pos) || b.Kind == null ||
+                    b.QuarterTurns < 0 || b.QuarterTurns > 3 || b.GateLocked && b.Kind != "gate" ||
                     (b.Kind != "base" && Array.IndexOf(FordEconomySim.BuildableKinds, b.Kind) < 0) ||
                     !(b.MaxHp > 0 && b.Hp >= 0 && b.Hp <= b.MaxHp && b.MaxHp <= double.MaxValue)) return false;
                 foreach (var q in b.Queue)
@@ -151,7 +152,8 @@ namespace Zhulu.Simulation
                     if(b.Kind=="base") view.Players[0].Level=s.Players[0].Level;
                     view.Buildings.Add(new SimBuilding {
                         Id=b.Id, Side=b.Side, Kind=b.Kind, Pos=b.Pos, Hp=b.Hp, MaxHp=b.MaxHp,
-                        Ready=b.Ready, Progress=b.Progress, Level=b.Level
+                        Ready=b.Ready, Progress=b.Progress, Level=b.Level,
+                        QuarterTurns=b.QuarterTurns, GateLocked=b.GateLocked
                     });
                 }
             }

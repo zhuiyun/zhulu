@@ -35,7 +35,7 @@ namespace Zhulu.Presentation
 
         private void RemovePin()
         {
-            if (_hasPlot) _hasPlot = false;
+            if (_hasPlot) ClearPlot();
             else if (_pins.Count > 0) _pins.RemoveAt(_pins.Count - 1);
         }
 
@@ -83,6 +83,11 @@ namespace Zhulu.Presentation
                 case "nextUnits": _portraitPage++; return;
                 case "sites": OpenSites(); return;
                 case "reselect": OpenSites(_hasPlot ? _plot : (Vec2?)null); return;
+                case "rotate": RotateSite(); return;
+                case "lockGate": SetGate(true); return;
+                case "unlockGate": SetGate(false); return;
+                case "demolish": Demolish(false); return;
+                case "confirmDemolish": Demolish(true); return;
                 case "science": Open(Panel.Science); return;
                 case "facility": Open(Panel.Facility); return;
                 case "queue": Open(Panel.Queue); return;
@@ -154,7 +159,16 @@ namespace Zhulu.Presentation
                 return;
             }
             if (_building == null) return;
-            if (verb == "train") { Recruit(arg); return; }
+            if (verb == "train")
+            {
+                if (!held) Recruit(arg);
+                else if (GetCard(State, arg) is UnitCard card)
+                {
+                    Notice(RecruitAdvice(card, State.Config.Era).Detail);
+                    _noticeUntil = Time.unscaledTime + 4.5f;
+                }
+                return;
+            }
             var cmd = new SimCommand { BuildingId = _building.Id, Kind = arg };
             string label;
             switch (verb)
@@ -207,16 +221,35 @@ namespace Zhulu.Presentation
         private void PriceItem(string key, string name, UnitCard c)
             => Item(key, name, PriceText(c), Local.Food < c.FoodCost || Local.Metal < c.MetalCost);
 
+        private RecruitmentForecast _recruitForecast;
+        private SimBuilding _forecastProducer;
+        private long _forecastTick;
+
         private void OfferRecruits(SimBuilding building)
         {
+            // A long production queue is scanned once per tick, not per card or repaint.
+            if (_forecastProducer != building || _forecastTick != State.Tick)
+            {
+                RefreshBudget();
+                _recruitForecast = new RecruitmentForecast(State, building, _income, _upkeep);
+                _forecastProducer = building;
+                _forecastTick = State.Tick;
+            }
             foreach (var pair in Catalog)
             {
                 var card = GetCard(State, pair.Key);
                 if (!Available(State, PlayerSide, card) || !CanTrain(building.Kind, card)) continue;
-                string label = card.Name(State.Config.Era) + "×" + _batch + " 耗" + card.Upkeep(State.Config.Era) * _batch;
+                string label = card.Name(State.Config.Era) + "×" + _batch;
                 string info = $"物{card.FoodCost * _batch} 金{card.MetalCost * _batch}";
                 bool locked = Local.Level < card.RequiredLevel;
-                info += locked ? $" 需{card.RequiredLevel}级" : " " + TimeLeft(Host.TrainingSeconds(building, card)) + (building.Kind == "shipyard" ? "/艘" : "/人");
+                if (locked) info += $" 需主城{card.RequiredLevel}级";
+                else
+                {
+                    info += " " + TimeLeft(Host.TrainingSeconds(building, card));
+                    if (building.Kind != "base" && building.Level < 3)
+                        info += " 升后" + TimeLeft(Host.ImprovedTrainingSeconds(building, card));
+                    else info += building.Kind == "shipyard" ? "/艘" : "/人";
+                }
                 Item("train/" + card.Kind, label, info,
                     locked || Local.Food < card.FoodCost * _batch || Local.Metal < card.MetalCost * _batch);
             }
@@ -280,6 +313,11 @@ namespace Zhulu.Presentation
                 Item("cancel/0", "取消施工", "返还一半物资");
                 return SiteName(b.Kind) + (b.Paused ? "  ·  停工" : "  ·  剩余 " + TimeLeft(b.LeftSeconds));
             }
+            if (b.Side == PlayerSide && b.Kind == "gate")
+            {
+                if (b.GateLocked) Item("unlockGate", "允许己方通行", "当前锁闭 · 所有部队禁行");
+                else Item("lockGate", "锁闭城门", "当前仅己方可通行");
+            }
             if (Production(b)) OfferRecruits(b);
             if (b.Kind == "base")
             {
@@ -290,10 +328,15 @@ namespace Zhulu.Presentation
                 if (Local.UpgradeSeconds > 0) Item("cancel/-1", "取消升级", "剩余 " + TimeLeft(Local.UpgradeSeconds));
                 else if (Local.Level == 1)
                 {
-                    PriceItem("upgrade/expand", "升级 · 开拓", Cost["upgrade"]);
-                    PriceItem("upgrade/drill", "升级 · 整备", Cost["upgrade"]);
+                    PriceItem("upgrade/expand", Lords ? "开拓·采集站交付+25%" : "开拓·每站+10物资/分", Cost["upgrade"]);
+                    PriceItem("upgrade/drill", "整备·攻+8% 兵营耗时-15%", Cost["upgrade"]);
                 }
-                else if (Local.Level == 2) PriceItem("upgrade/" + Local.Branch, "三级基地", Cost["upgrade3"]);
+                else if (Local.Level == 2)
+                {
+                    string upgradeTitle = Local.Branch == "expand" ? "三级主城·保留开拓" :
+                        Local.Branch == "drill" ? "三级主城·保留整备" : "升至三级主城";
+                    PriceItem("upgrade/" + Local.Branch, upgradeTitle, Cost["upgrade3"]);
+                }
                 if (State.Config.Mode == MatchMode.Trade)
                 {
                     bool locked = Local.CharterReady > State.Tick;
@@ -307,8 +350,7 @@ namespace Zhulu.Presentation
                 title = SiteName(b.Kind) + $" {b.Level}级 · {Math.Ceiling(b.Hp)}/{Math.Ceiling(b.MaxHp)}";
                 if (b.Level < 3 && ImprovementCost(b.Kind) is UnitCard upgrade)
                 {
-                    string benefit = b.Kind == "farm" ? $"　+{FarmFoodPerMinute(b.Level+1)-FarmFoodPerMinute(b.Level)}/分" : "";
-                    PriceItem("improve", $"改建至 {b.Level+1} 级{benefit}", upgrade);
+                    PriceItem("improve", $"升{b.Level+1}级 {Host.ImprovementBenefit(b)}", upgrade);
                 }
             }
             if (Lords && b.Kind == "workshop") Item("science", "研究");
@@ -318,6 +360,8 @@ namespace Zhulu.Presentation
                 if (b.HasRally) Item("clearRally", "清除集结点");
             }
             if (_options.Count == 0) { Item("sites", "建造"); Item("home", "主基地"); }
+            if (b.Side == PlayerSide && b.Kind != "base")
+                Item("demolish", "拆除建筑", b.Queue.Count > 0 ? "请先清空生产队列" : "不返还物资和金属", b.Queue.Count > 0);
             return title;
         }
         private static readonly string[] TechKeys = { "craft", "march", "care" };

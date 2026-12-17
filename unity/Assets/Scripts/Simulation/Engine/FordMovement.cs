@@ -132,21 +132,71 @@ namespace Zhulu.Simulation
         static bool AvoidCombat(SimUnit u) => u.Order == CommandType.Move ||
             u.Order == CommandType.Return || !string.IsNullOrEmpty(u.Work);
 
+        // Only the owner can pass through an unlocked gate. Stakes keep their original
+        // anti-enemy role and traps must be traversable in order to trigger.
+        static bool Blocks(SimUnit u, SimBuilding b) => u.Role != UnitRole.Boat && b.Ready && b.Hp > 0 &&
+            (b.Kind == "wall" || b.Kind == "palisade" ||
+             b.Kind == "gate" && (b.Side != u.Side || b.GateLocked) ||
+             b.Kind == "stakes" && b.Side != u.Side);
+
+        bool KnownBlock(SimUnit u, SimBuilding b) => Blocks(u, b) &&
+            (b.Side == u.Side || u.Side == 2 || IsVisible(u.Side, b.Pos));
+
+        // Commands run before the per-tick index refresh. Read the live buildings
+        // here so a gate order and a move in the same tick agree, even on restore.
+        bool ClearApproach(SimUnit u, Vec2 from, Vec2 to)
+        {
+            if (!Map.WalkSegment(from, to, u.Role, State.Tick)) return false;
+            foreach (var b in State.Buildings)
+                if (KnownBlock(u, b) && Intersects(from, to, b.Pos,
+                    BodyRadius(u.Role) + FordEconomySim.BuildRadius(b.Kind))) return false;
+            return true;
+        }
+
+        void AvoidForts(SimUnit u, List<SimBuilding> buildings, Vec2? attackGoal)
+        {
+            _avoid.Clear();
+            foreach (var b in buildings)
+            {
+                if (!KnownBlock(u, b)) continue;
+                // A hostile panel can itself be the attack destination. Omit
+                // only that footprint from A*, never from physical collision.
+                if (attackGoal.HasValue && b.Side != u.Side && b.Pos.Equals(attackGoal.Value)) continue;
+                double clearance = BodyRadius(u.Role) + FordEconomySim.BuildRadius(b.Kind);
+                for (int dy = -1; dy <= 1; dy++)
+                for (int dx = -1; dx <= 1; dx++)
+                    if (dx * dx + dy * dy < clearance * clearance)
+                        _avoid.Add(FordMapSim.Index(new Vec2(b.Pos.X + dx, b.Pos.Y + dy)));
+            }
+            _avoid.Remove(FordMapSim.Index(u.Pos));
+        }
+
+        bool PlanMarch(SimUnit u, Vec2 end, List<Vec2> path, bool site = false)
+        {
+            if (u.Role == UnitRole.Boat)
+                return Map.PlanRoute(path, u.Pos, end, u.Role, State.Tick);
+            if (ClearApproach(u, u.Pos, end))
+            {
+                path.Clear();
+                path.Add(end);
+                return true;
+            }
+            AvoidForts(u, State.Buildings, site || AvoidCombat(u) ? null : end);
+            if (_avoid.Count == 0) return Map.PlanRoute(path, u.Pos, end, u.Role, State.Tick);
+            if (!_avoid.Contains(FordMapSim.Index(end)) &&
+                Map.PlanRoute(path, u.Pos, end, u.Role, State.Tick, _avoid)) return true;
+            // Reject unreachable worksites. Soldiers keep their order at a sealed
+            // perimeter so a breach or opening the gate can release them later.
+            return !site && Map.PlanRoute(path, u.Pos, end, u.Role, State.Tick);
+        }
+
         // Replan only on persistent congestion. Pathfinding is a fallback, the common
         // case uses a short steer. Hidden enemy walls are not used to infer a route.
         void Reroute(SimUnit u, Vec2 end, bool intercepted)
         {
             if (State.Tick < u.RepathAfter) return;
             u.RepathAfter = State.Tick + 25 + u.Id % 9;
-            _avoid.Clear();
-            foreach (var b in _forts)
-            {
-                if (u.Role == UnitRole.Boat || b.Kind == "trap" || b.Side == u.Side || u.Side < 2 && !IsVisible(u.Side, b.Pos)) continue;
-                for (int dy = -1; dy <= 1; dy++)
-                for (int dx = -1; dx <= 1; dx++)
-                    if (dx * dx + dy * dy < Math.Pow(BodyRadius(u.Role) + FordEconomySim.BuildRadius(b.Kind), 2))
-                        _avoid.Add(FordMapSim.Index(new Vec2(b.Pos.X + dx, b.Pos.Y + dy)));
-            }
+            AvoidForts(u, _forts, AvoidCombat(u) ? null : end);
             foreach (var other in _neighbors)
                 if (other != u && other.Side == u.Side && (other.Role == UnitRole.Boat) == (u.Role == UnitRole.Boat)
                     && other.Stationary > 5)
@@ -176,7 +226,7 @@ namespace Zhulu.Simulation
             Within(_neighbors, u.Pos, 1.65);
             _barriers.Clear();
             foreach (var b in _forts)
-                if (u.Role != UnitRole.Boat && b.Side != u.Side && b.Kind != "trap" && Vec2.Distance(u.Pos, b.Pos) <= 2.2)
+                if (Blocks(u, b) && Vec2.Distance(u.Pos, b.Pos) <= 2.2)
                     _barriers.Add(b);
             if (CanStep(u, direct, out var other, out var wall))
             {
@@ -195,8 +245,9 @@ namespace Zhulu.Simulation
                 ActAgainst(u, other, null);
                 return false;
             }
-            if (wall != null && !avoid && !State.Config.Front && u.Side < 2 && IsVisible(u.Side, wall.Pos) &&
-                CanStrike(u, wall.Pos, u.Reach + 1.4) &&
+            if (wall != null && wall.Side != u.Side && !avoid && !State.Config.Front &&
+                u.Side < 2 && IsVisible(u.Side, wall.Pos) &&
+                CanStrike(u, wall.Pos, u.Reach + 1.4, wall) &&
                 (u.Order == CommandType.Focus || u.Order == CommandType.Advance))
             {
                 ActAgainst(u, null, wall);
@@ -218,11 +269,16 @@ namespace Zhulu.Simulation
                     }
                 }
             }
+            // Queue behind an ally already moving through a narrow opening.
+            if (other != null && other.Side == u.Side && u.BlockedTicks < 12 && _barriers.Count > 0 &&
+                Vec2.Distance(other.Pos, goal) < distance && other.MovedAt + 2 >= State.Tick) return false;
             if (u.BlockedTicks >= 9 || other == null)
                 Reroute(u, u.Route[u.Route.Count - 1], intercepted && avoid);
             if (u.BlockedTicks == 0) return false;
             // Relative right first avoids the two walkers constantly mirroring each other.
-            for (int i = 1; i <= 4; i++)
+            // In a packed gateway allow backing up to clear a two-cart jam.
+            int turns = u.BlockedTicks >= 6 && _barriers.Count != 0 ? 6 : 4;
+            for (int i = 1; i <= turns; i++)
             {
                 double c = Math.Cos(i * Math.PI / 6), s = Math.Sin(i * Math.PI / 6);
                 for (int turn = 1; turn >= -1; turn -= 2)

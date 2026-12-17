@@ -26,7 +26,7 @@ namespace Zhulu.Simulation
         public int Upkeep(Era era) => era == Era.Industry ? IndustryUpkeep : KingdomUpkeep;
     }
 
-    public static class FordEconomySim
+    public static partial class FordEconomySim
     {
         // Bound the work triggered by one network message, not queue length or population.
         public const int BatchSize = 99;
@@ -215,7 +215,8 @@ namespace Zhulu.Simulation
             => type == CommandType.Train || type == CommandType.Build || type == CommandType.Upgrade ||
                type == CommandType.Gather || type == CommandType.Research || type == CommandType.Cancel ||
                type == CommandType.Rally || type == CommandType.Charter || type == CommandType.Dispatch ||
-               type == CommandType.Prioritize || type == CommandType.Improve;
+               type == CommandType.Prioritize || type == CommandType.Improve ||
+               type == CommandType.SetGate || type == CommandType.Demolish;
 
         internal static bool ControlsStation(SimState state, int side, int index)
         {
@@ -351,16 +352,31 @@ namespace Zhulu.Simulation
             {
                 if (b.Side != side || !b.Ready || b.Hp <= 0) continue;
                 int level = Math.Max(1, b.Level);
-                if (b.Kind == "mine" && !gathering) food += MineFood + (p.Branch == "expand" ? 10 : 0) + 10 * (level - 1);
-                else if (b.Kind == "farm") food += FarmFoodPerMinute(level);
-                else if (b.Kind == "lumber") food += 20 + 10 * (level - 1);
-                else if (b.Kind == "house") food += 8 * level;
-                else if (b.Kind == "market") food += 12 * level;
-                else if (b.Kind == "dock") food += 18 * level;
+                food += SiteFood(b.Kind, level, gathering, p.Branch == "expand");
             }
             buildings = food;
             return (gathering ? 12 : BaseFood) + stations + food + SiegeSupplyPerMinute(state, side);
         }
+
+        internal static int SiteFood(string kind, int level, bool gathering, bool expand) => kind switch
+        {
+            "mine" when !gathering => MineFood + (expand ? 10 : 0) + 10 * (level - 1),
+            "farm" => FarmFoodPerMinute(level),
+            "lumber" => 20 + 10 * (level - 1),
+            "house" => 8 * level,
+            "market" => 12 * level,
+            "dock" => 18 * level,
+            _ => 0
+        };
+
+        internal static int SiteMetal(string kind, int level, bool gathering) => kind switch
+        {
+            "mine" when !gathering => 10 + (level - 1) * 3,
+            "quarry" or "market" => 6 * level,
+            "ore" => 12 + (level - 1) * 5,
+            "dock" => 8 * level,
+            _ => 0
+        };
 
         public static int TotalUpkeepPerMinute(SimState state, int side)
             => TotalUpkeepPerMinute(state, side, out _);
@@ -368,28 +384,14 @@ namespace Zhulu.Simulation
         public static int TotalUpkeepPerMinute(SimState state, int side, out int transport)
         {
             transport = 0;
-            Vec2 home = default;
-            bool hasDepot = false;
-            foreach (var b in state.Buildings)
-            {
-                if (b.Side != side || b.Hp <= 0 || !b.Ready) continue;
-                if (b.Kind == "base") home = b.Pos;
-                if (b.Kind == "granary" || b.Kind == "relayPost") hasDepot = true;
-            }
+            var coverage = new SupplyCoverage(state, side);
             int sum = 0;
             foreach (var u in state.Units)
             {
                 if (u.Side != side || u.Hp <= 0) continue;
                 int upkeep = GetCard(state, u.Kind)?.Upkeep(state.Config.Era) ?? 0;
                 sum += upkeep;
-                if (state.Config.Front || upkeep == 0 || Vec2.Distance(u.Pos, home) <= 36) continue;
-                bool supplied = false;
-                if (hasDepot)
-                    foreach (var b in state.Buildings)
-                        if (b.Side == side && b.Hp > 0 && b.Ready && (b.Kind == "granary" || b.Kind == "relayPost") &&
-                            Vec2.Distance(u.Pos, b.Pos) <= 14 + 4 * b.Level)
-                        { supplied = true; break; }
-                if (!supplied) transport += (upkeep + 3) / 4;
+                if (upkeep > 0 && coverage.NeedsTransport(u.Pos)) transport += TransportCost(upkeep);
             }
             return sum + transport;
         }

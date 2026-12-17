@@ -107,8 +107,7 @@ namespace Zhulu.Simulation
         }
 
         bool CanReachSite(SimUnit u, Vec2 pos) => Vec2.Distance(pos,u.Pos) <= 2 ||
-            Map.WalkSegment(u.Pos,pos,u.Role,State.Tick) ||
-            Map.PlanRoute(new List<Vec2>(), u.Pos, pos, u.Role, State.Tick);
+            PlanMarch(u, pos, _detour, site: true);
 
         SimUnit BuilderFor(int side, Vec2 pos, int[] ids, SimBuilding site, bool append = false)
         {

@@ -151,7 +151,7 @@ namespace Zhulu.Presentation
                 new Vector3(0, -.15f, _mounted ? .88f : .55f);
         }
 
-        public void UpdateVisual(Vector3 targetPos, bool moving, bool selected, bool strategicZoom, float lerpFactor, SimUnit state = null, int detail=2, float speed=1f, long tick=0)
+        public void UpdateVisual(Vector3 targetPos, bool moving, bool selected, bool strategicZoom, float lerpFactor, SimUnit state = null, int detail=2, float speed=1f, long tick=0, Color? rangeTint=null)
         {
             Vector3 delta = targetPos - transform.position;
             delta.y = 0;
@@ -160,7 +160,11 @@ namespace Zhulu.Presentation
             if (speed <= 0) lerpFactor = 0;
             transform.rotation = Quaternion.Slerp(transform.rotation, heading, lerpFactor);
             transform.position = Vector3.Lerp(transform.position, targetPos, lerpFactor);
-            if (_ring != null) _ring.enabled = selected;
+            if (_ring != null)
+            {
+                _ring.enabled = selected || rangeTint.HasValue;
+                if (_ring.enabled) _ring.startColor = _ring.endColor = selected ? _tint : rangeTint.Value;
+            }
             if (_modelRoot == null && _sprite == null) return;
             if (_strategic != strategicZoom)
             {

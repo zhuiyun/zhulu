@@ -148,29 +148,35 @@ public static class Audit {
         var start=possible.First(t=>Enumerable.Range(0,4).All(i=>possible.Contains(new Vec2(t.X,t.Y+2*i))));
         var ps=Enumerable.Range(0,4).Select(i=>new Vec2(start.X,start.Y+2*i)).ToArray();
         var crew=g.State.Units.Where(u=>u.Side==0&&u.Kind=="builder").Select(u=>u.Id).ToArray();
-        var multi=Build("palisade",start);multi.Points=ps;
+        var multi=Build("palisade",start);multi.Points=new[]{start,ps[3]};multi.UnitIds=crew;multi.Append=true;
         var multiErr=Probe(g,0,multi);
         var baseErr=Probe(g,0,Build("base",start));
-        var err=ps.Select(pt=>g.Submit(0,new SimCommand{Type=CommandType.Build,Kind="palisade",Points=new[]{pt},UnitIds=crew,Append=true})).ToArray();
+        var err=multiErr=="" ? new[]{g.Submit(0,multi)} :
+            ps.Select(pt=>g.Submit(0,new SimCommand{Type=CommandType.Build,Kind="palisade",Points=new[]{pt},UnitIds=crew,Append=true})).ToArray();
         g.Step();
         var placed=g.State.Buildings.Where(b=>b.Side==0&&b.Kind=="palisade").ToArray();
         var waiting=placed.Select(b=>b.WaitingWorkers.Count).ToArray();
         var repeat=Probe(g,0,Build("palisade",start));
         int ticks=1;
         for(;ticks<900&&placed.Any(b=>!b.Ready);ticks++)g.Step();
-        return new{start=start.ToString(),spacing=2,workers=crew.Length,multiErr,baseErr,singleErrors=err,sites=placed.Length,waiting,repeat,ticks,complete=placed.Count(b=>b.Ready)};
+        return new{start=start.ToString(),spacing=2,workers=crew.Length,multiErr,baseErr,orderErrors=err,sites=placed.Length,waiting,repeat,ticks,complete=placed.Count(b=>b.Ready)};
     }
     static object Rotation(){
         var g=Game();var pt=Visible(g,0).First(t=>Probe(g,0,Build("camp",t))=="");
         var results=new List<object>();
         foreach(int deg in new[]{0,90,180,270}){
-            g=Game();var cmd=Build("camp",pt);cmd.HasFacing=true;cmd.Facing=deg*Math.PI/180;
+            g=Game();var cmd=Build("camp",pt);
+            // Use the legacy facing probe when auditing pre-rotation revisions.
+            var turns=typeof(SimCommand).GetField("QuarterTurns");
+            if(turns==null){cmd.HasFacing=true;cmd.Facing=deg*Math.PI/180;}
+            else turns.SetValue(cmd,deg/90);
             string err=g.Submit(0,cmd);g.Step();
             var b=g.State.Buildings.FirstOrDefault(c=>c.Side==0&&c.Kind=="camp");
             int open=Visible(g,0).Count(t=>Probe(g,0,Build("house",t))=="");
-            results.Add(new{deg,err,camp=b?.Pos.ToString(),houseOptions=open});
+            var stored=b==null ? null : typeof(SimBuilding).GetField("QuarterTurns")?.GetValue(b);
+            results.Add(new{deg,err,storedTurns=stored,camp=b?.Pos.ToString(),houseOptions=open});
         }
-        return new{hasFacingField=typeof(SimBuilding).GetField("Facing")!=null,results};
+        return new{hasQuarterTurns=typeof(SimBuilding).GetField("QuarterTurns")!=null,results};
     }
     public static object Run(int start,int count,string sha){
         var all=new List<int[]>();var maps=new List<object>();
@@ -197,7 +203,7 @@ public static class Audit {
             method="Submit Build on every visible integer cell, revert only pending order and sequence on success. Counts are independently valid alternatives, not concurrent capacity. Invisible centers are excluded by SiteError. wallL2 changes only base and player level. straightPalisadeRun is longest horizontal or vertical run of independent centers spaced 2 apart.",
             proof=new{sample="Submit one accepted opening order per side, rotating house/camp/mine/palisade then Step once",tried,verified},
             total=Stats(all),maps,rejectionsInVision=Enumerable.Range(0,6).ToDictionary(k=>keys[k],k=>rejects[k]),
-            probes=new{fixture="Valley 2718. Chain uses actual orders, rotation passes HasFacing. Workers removed before house tests. Barrier test uses injected ready walls, Base mode Move from (6,3) to (14,3) for 20s; owner 0 allied, 1 enemy. This tests movement only, not legal full-map wall construction. Ring builds 6 real palisades with unmodified opening workers and resources via Submit and Step. Then troops are replaced by one default guard for a controlled movement test. Checks movement for 30s.",ring=new[]{Ring(0,CommandType.Move),Ring(1,CommandType.Move),Ring(1,CommandType.Advance)},chain=Chain(),rotation=Rotation(),workers=new[]{Worker(MatchMode.Lords),Worker(MatchMode.Base)},barrier=new[]{Barrier(0,1),Barrier(1,1),Barrier(0,25),Barrier(1,25)}}};
+            probes=new{fixture="Valley 2718. Chain uses a two-point order with a single-site fallback on older revisions. Rotation uses QuarterTurns when supported. Workers removed before house tests. Barrier test uses injected ready walls, Base mode Move from (6,3) to (14,3) for 20s; owner 0 allied, 1 enemy. This tests movement only, not legal full-map wall construction. Ring builds 6 real palisades with unmodified opening workers and resources via Submit and Step. Then troops are replaced by one default guard for a controlled movement test. Checks movement for 30s.",ring=new[]{Ring(0,CommandType.Move),Ring(1,CommandType.Move),Ring(1,CommandType.Advance)},chain=Chain(),rotation=Rotation(),workers=new[]{Worker(MatchMode.Lords),Worker(MatchMode.Base)},barrier=new[]{Barrier(0,1),Barrier(1,1),Barrier(0,25),Barrier(1,25)}}};
     }
 }
 '@ | Set-Content -LiteralPath "$tmp/Audit.cs" -Encoding utf8

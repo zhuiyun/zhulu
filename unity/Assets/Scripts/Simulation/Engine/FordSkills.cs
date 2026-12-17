@@ -17,9 +17,18 @@ namespace Zhulu.Simulation
 
     public sealed partial class FordGameHost
     {
-        bool CanStrike(SimUnit u, Vec2 to, double reach) =>
-            Vec2.Distance(u.Pos, to) <= reach &&
-            (u.Reach > 2.1 ? SightLine(u.Pos, to) : Map.WalkSegment(u.Pos, to, u.Role, State.Tick));
+        bool CanStrike(SimUnit u, Vec2 to, double reach, SimBuilding target = null)
+        {
+            if (Vec2.Distance(u.Pos, to) > reach) return false;
+            if (u.Reach > 2.1) return SightLine(u.Pos, to);
+            if (!Map.WalkSegment(u.Pos, to, u.Role, State.Tick)) return false;
+            // Two pikemen fit within reach across a seam. Melee must hit the
+            // barrier first, without obstructing an attack on that barrier.
+            foreach (var b in _forts)
+                if (b != target && b.Kind != "stakes" && Blocks(u, b) &&
+                    Intersects(u.Pos, to, b.Pos, BodyRadius(u.Role) + FordEconomySim.BuildRadius(b.Kind))) return false;
+            return true;
+        }
 
         void LayTrail(Vec2 pos)
         {
@@ -63,7 +72,7 @@ namespace Zhulu.Simulation
             {
                 bool cover = b.Kind == "wall" || b.Kind == "gate" || b.Kind == "palisade";
                 if (!b.Ready || b.Hp <= 0 || (!cover && b.Kind != "clinic" && b.Kind != "smith" && b.Kind != "shipyard")) continue;
-                Within(_targets, b.Pos, cover ? 1.8 : 5 + Math.Max(0, b.Level - 1));
+                Within(_targets, b.Pos, cover ? 1.8 : FordEconomySim.SupportRadius(b.Level));
                 foreach (var t in _targets)
                 {
                     if (t.Side != b.Side) continue;
