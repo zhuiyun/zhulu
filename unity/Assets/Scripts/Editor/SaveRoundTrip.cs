@@ -48,8 +48,17 @@ namespace Zhulu.Editor
                 for(int i=0;i<6;i++) if(r.Gather(i%3)!="") throw new InvalidOperationException("无法采集");
                 r=JsonUtility.FromJson<RealmState>(JsonUtility.ToJson(r));
                 var home=r.Cells[r.Local.Capital];
-                if(!r.ValidWorld() || r.Found(home.X,home.Y)!="" || r.GatherLeft(2)!=4)
-                    throw new InvalidOperationException("选址或库存读档错误 "+map);
+                if(!r.ValidWorld()) throw new InvalidOperationException("沙盘读档结构错误 "+map);
+                for(int resource=0;resource<3;resource++)
+                {
+                    int expected=RealmState.GatherLimit-2, actual=r.GatherLeft(resource);
+                    if(actual!=expected)
+                        throw new InvalidOperationException($"采集余量读档错误 map={map} resource={resource} expected={expected} actual={actual}");
+                }
+                if(r.Local.Food!=80 || r.Local.Wood!=60 || r.Local.Metal!=30)
+                    throw new InvalidOperationException($"库存读档错误 map={map} food={r.Local.Food} wood={r.Local.Wood} iron={r.Local.Metal}");
+                string found=r.Found(home.X,home.Y);
+                if(found!="") throw new InvalidOperationException($"读档后无法建城 map={map}: {found}");
                 int target=Array.Find(home.Links,id=>r.Cells[id].Site!=WorldSite.Clearing);
                 if(r.TakeOver(home.Id,target,4,out var battle)!="")
                     throw new InvalidOperationException("无法接管相邻据点 "+map);
