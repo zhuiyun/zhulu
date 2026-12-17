@@ -30,6 +30,20 @@ namespace Zhulu.Presentation
 #endif
         }
 
+        static Texture2D ReadFrame()
+        {
+            var old=RenderTexture.active;
+            try
+            {
+                RenderTexture.active=null;
+                var image=new Texture2D(Screen.width,Screen.height,TextureFormat.RGB24,false);
+                image.ReadPixels(new Rect(0,0,Screen.width,Screen.height),0,0,false);
+                image.Apply(false,false);
+                return image;
+            }
+            finally { RenderTexture.active=old; }
+        }
+
         IEnumerator TestWorlds()
         {
             yield return null;
@@ -46,7 +60,7 @@ namespace Zhulu.Presentation
                 { Debug.LogError($"MAP_FAIL {i} {_worldView?.ProbeState}"); yield break; }
                 yield return new WaitForSecondsRealtime(1);
                 yield return new WaitForEndOfFrame();
-                var tex=ScreenCapture.CaptureScreenshotAsTexture();
+                var tex=ReadFrame();
                 var path=Path.Combine(Application.persistentDataPath,$"world-{i}.png");
                 File.WriteAllBytes(path,tex.EncodeToPNG());
                 Destroy(tex);
@@ -67,7 +81,7 @@ namespace Zhulu.Presentation
                 WorldHome();
                 yield return new WaitForSecondsRealtime(2);
                 yield return new WaitForEndOfFrame();
-                tex=ScreenCapture.CaptureScreenshotAsTexture();
+                tex=ReadFrame();
                 File.WriteAllBytes(Path.Combine(Application.persistentDataPath,$"city-{i}.png"),tex.EncodeToPNG());
                 Destroy(tex);
                 Debug.Log($"MAP_PASS {i} {_worldView.ProbeState}");
