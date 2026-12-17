@@ -45,7 +45,7 @@ namespace Zhulu.Presentation
             if(model==null)
             {
                 var state=Host.State;
-                var prefab=Catalog.GetBuildingPrefab(state.Config.Era,PlayerSide,kind,state.Players[PlayerSide].Faction);
+                var prefab=Catalog.Fallback().GetBuildingPrefab(state.Config.Era,PlayerSide,kind,state.Players[PlayerSide].Faction);
                 if(prefab==null) return null;
                 model=Instantiate(prefab,plot.transform);
                 CityGrowthVisuals.PlaceModel(model,kind,PlayerSide);

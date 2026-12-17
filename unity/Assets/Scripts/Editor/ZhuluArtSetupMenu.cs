@@ -17,7 +17,8 @@ namespace Zhulu.Editor
     /// </summary>
     public static class ZhuluArtSetupMenu
     {
-        internal const string CatalogPath = "Assets/Art/ArtCatalog.asset";
+        internal const string CatalogPath = "Assets/Resources/" + ArtCatalog.LegacyResource + ".asset";
+        private const string FieldPath = "Assets/Resources/" + ArtCatalog.FieldResource + ".asset";
         private const string TerrainMatPath = "Assets/Art/Materials/ZhuluTerrainPBR.mat";
         private const string WaterMatPath = "Assets/Art/Materials/ZhuluRiverWater.mat";
         private const string ScenePath = "Assets/Scenes/Battlefield.unity";
@@ -88,6 +89,7 @@ namespace Zhulu.Editor
         {
             EnsureFolder("Assets/Art");
             EnsureFolder("Assets/Art/Materials");
+            EnsureFolder("Assets/Resources/ZhuluBattle");
             ActivatePipeline();
 
             Material terrainMat = CreateOrLoadMaterial(TerrainMatPath, "Zhulu/URP/TerrainPBR");
@@ -219,11 +221,68 @@ namespace Zhulu.Editor
                 catalog.EastDecorHouse, catalog.Trebuchet, catalog.StoneArchBridge, catalog.MountainPeak })
                 if (model == null) throw new InvalidOperationException("Missing GLB in Assets/Art/Imported. Run unity/sync-assets.");
 
+            catalog.LegacyOnDemand = false;
             EditorUtility.SetDirty(catalog);
+            BuildFieldCatalog(catalog);
             AssetDatabase.SaveAssets();
             AssetDatabase.Refresh();
             Debug.Log("[Zhulu] ArtCatalog built and linked to Assets/Art/Imported/ GLB models.");
             return catalog;
+        }
+
+        // Only shared terrain, effects and small projectiles belong here.
+        // Scenery identifiers are strings. Each Han3D model is resolved separately.
+        private static void BuildFieldCatalog(ArtCatalog source)
+        {
+            var field = AssetDatabase.LoadAssetAtPath<ArtCatalog>(FieldPath);
+            if (field == null)
+            {
+                field = ScriptableObject.CreateInstance<ArtCatalog>();
+                AssetDatabase.CreateAsset(field, FieldPath);
+            }
+            field.LegacyOnDemand = true;
+            field.TerrainMaterial = source.TerrainMaterial;
+            field.WaterMaterial = source.WaterMaterial;
+            field.Markers = source.Markers;
+            field.Dust = source.Dust;
+            field.UnitInk = source.UnitInk;
+            field.HanModelMaterial = source.HanModelMaterial;
+            field.WorldShader = source.WorldShader;
+            field.LandTiles = source.LandTiles;
+            field.Landmarks = source.Landmarks;
+            field.StoneArchBridge = source.StoneArchBridge;
+            field.Trees = source.Trees;
+            field.Cliffs = source.Cliffs;
+            field.Boulders = source.Boulders;
+            field.MountainPeak = source.MountainPeak;
+            field.Arrow = source.Arrow;
+            field.RockShot = source.RockShot;
+            EditorUtility.SetDirty(field);
+        }
+
+        private static void VerifyArtDependencies()
+        {
+            var field = Resources.Load<ArtCatalog>(ArtCatalog.FieldResource);
+            if (field == null || !field.LegacyOnDemand || field.HanModelMaterial == null ||
+                field.LandTiles?.Length != 7 || field.Landmarks == null || field.Landmarks.Length == 0 ||
+                field.Arrow == null || field.RockShot == null ||
+                Resources.Load<ArtCatalog>(ArtCatalog.LegacyResource) == null)
+                throw new InvalidOperationException("Incomplete battle resource catalogs");
+
+            foreach (var root in new[] { ScenePath, FieldPath })
+            {
+                string[] dependencies = AssetDatabase.GetDependencies(root, true);
+                foreach (string path in dependencies)
+                {
+                    if (path == CatalogPath || (root == ScenePath && path == FieldPath) ||
+                        path.Contains("/ZhuluWorld/Stream/") || path.Contains("/Resources/Han3D/") ||
+                        path.Contains("/HanScenery/") || path.Contains("/HanBuildings/") ||
+                        path.Contains("/HanUnits/") || path.Contains("/Imported/recruits/") ||
+                        path.EndsWith("medieval-battering-ram.glb") || path.EndsWith("chinese-junk-ship.glb"))
+                        throw new InvalidOperationException($"Unexpected eager dependency of {root}: {path}");
+                }
+                Debug.Log($"[Zhulu] Dependency check passed: {root} ({dependencies.Length} paths)");
+            }
         }
 
         [MenuItem("逐鹿 (Zhulu)/2. 一键生成仿真 3D 战场场景 (Battlefield)")]
@@ -238,7 +297,7 @@ namespace Zhulu.Editor
             var crest = Brand("ZhuluIcon");
             PlayerSettings.SetIcons(UnityEditor.Build.NamedBuildTarget.Unknown, new[] { crest }, IconKind.Application);
             PlayerSettings.Android.minSdkVersion = AndroidSdkVersions.AndroidApiLevel24;
-            ArtCatalog catalog = BuildArtCatalog();
+            BuildArtCatalog();
             EnsureFolder("Assets/Scenes");
 
             var scene = EditorSceneManager.NewScene(NewSceneSetup.DefaultGameObjects, NewSceneMode.Single);
@@ -256,7 +315,7 @@ namespace Zhulu.Editor
             rig.SunLight = UnityEngine.Object.FindFirstObjectByType<Light>();
 
             var bootstrap = hostGo.AddComponent<BattleBootstrap>();
-            bootstrap.Catalog = catalog;
+            // The menu and the world atlas never need the battle catalog.
             bootstrap.TitleArt = Brand("ZhuluTitle");
             bootstrap.HomeButtons = Brand("HomeButtons");
             bootstrap.ValleyArt = Brand("PeachValley");
@@ -269,7 +328,9 @@ namespace Zhulu.Editor
             bootstrap.AtmosphereRig = rig;
             bootstrap.InitialArmy = 12;
 
-            EditorSceneManager.SaveScene(scene, ScenePath);
+            if (!EditorSceneManager.SaveScene(scene, ScenePath))
+                throw new InvalidOperationException("Could not save battlefield scene");
+            VerifyArtDependencies();
             EditorBuildSettings.scenes = new[] { new EditorBuildSettingsScene(ScenePath, true) };
             Debug.Log($"[Zhulu] Created {ScenePath}. Press Play to enter the URP 3D battlefield.");
         }

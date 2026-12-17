@@ -65,7 +65,11 @@ namespace Zhulu.Presentation
                 _mounted=_han.Mounted;
                 _siege=_han.Vehicle;
             }
-            else InitializeFallback(unit,era,catalog,faction);
+            else
+            {
+                if (catalog != null) _catalog = catalog.Fallback();
+                InitializeFallback(unit,era,_catalog,faction);
+            }
             transform.rotation = Heading(unit.Facing);
             if (catalog == null) return;
 
