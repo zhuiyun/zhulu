@@ -49,11 +49,7 @@ namespace Zhulu.Simulation
                     for(int j=0;j<c.BuildRows.Length;j++) c.BuildRows[j]=input.ReadInt32();
                 }
                 c.Terrain=r.WorldTerrain(c);
-                c.Good=c.Site switch
-                {
-                    WorldSite.Mine=>1, WorldSite.Market=>2, WorldSite.Ferry=>3,
-                    WorldSite.Lumber=>4, WorldSite.Pass=>5, _=>0
-                };
+                c.Good=WorldGood(c.Site);
                 c.Garrison=c.Site switch
                 {
                     WorldSite.Clearing=>0, WorldSite.City=>6+r.Roll(i,390,4),
@@ -79,6 +75,7 @@ namespace Zhulu.Simulation
                 (seats[i],seats[j])=(seats[j],seats[i]);
             }
             (seats[0],seats[player])=(seats[player],seats[0]);
+            r.SpreadWorldStarts(seats,player);
             for(int a=0;a<n;a++)
             {
                 var c=r.Cells[seats[a]];
@@ -88,6 +85,7 @@ namespace Zhulu.Simulation
                 r.Powers.Add(new RealmPower { Name=name,Capital=c.Id,Metal=0,Food=0,Workers=4,Scouts=1,
                     Personality=r.Roll(a,103,8),HomeX=c.X,HomeY=c.Y });
             }
+            r.SpreadOpeningCamps();
             r.Topic=r.Roll(0,50,towns);
             if (!r.ValidWorld() || input.BaseStream.Position!=bytes.Length)
                 throw new InvalidDataException("全境路网数据不完整");
@@ -95,6 +93,12 @@ namespace Zhulu.Simulation
             r.Note(WorldNames[world]+" · 先采集粮、木、铁，再在空地选址建城。");
             return r;
         }
+
+        private static int WorldGood(WorldSite site) => site switch
+        {
+            WorldSite.Mine=>1, WorldSite.Market=>2, WorldSite.Ferry=>3,
+            WorldSite.Lumber=>4, WorldSite.Pass=>5, _=>0
+        };
 
         private MapKind WorldTerrain(Province c)
         {

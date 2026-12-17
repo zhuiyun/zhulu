@@ -377,8 +377,9 @@ namespace Zhulu.Simulation
             return x*x+y*y;
         }
 
-        bool AwayFromHomes(Province c)
+        bool AwayFromHomes(Province c,bool faction=false)
         {
+            if(InsidePlayerOpening(c,faction ? OpeningFactionDistance : OpeningCampDistance,faction ? 4 : 3)) return false;
             int radius=Math.Max(1,FoundRadius*4);
             foreach(var f in Powers)
             {
@@ -389,7 +390,7 @@ namespace Zhulu.Simulation
             return true;
         }
 
-        Province FindVacancy(WorldSite kind,Province origin,bool[] reserved)
+        Province FindVacancy(WorldSite kind,Province origin,bool[] reserved,bool faction=false)
         {
             int best=int.MinValue, season=(int)(Time/1800);
             Province choice=null;
@@ -421,7 +422,7 @@ namespace Zhulu.Simulation
                     }
                     else value-=distance/600;
                 }
-                if(value>best && AwayFromHomes(c)) { choice=c; best=value; }
+                if(value>best && AwayFromHomes(c,faction)) { choice=c; best=value; }
             }
             return choice;
         }
@@ -458,7 +459,7 @@ namespace Zhulu.Simulation
             for(int i=initial;i<Powers.Count;i++)
                 if(Cells[Powers[i].Capital].Site==kind) same++;
             if(same>=(room+3)/4) return -1;
-            var seat=FindVacancy(kind,origin,reserved);
+            var seat=FindVacancy(kind,origin,reserved,true);
             if(seat==null) return -1;
             int side=Powers.Count;
             int nature=kind switch
@@ -494,7 +495,7 @@ namespace Zhulu.Simulation
                 if(c.Visible) Note(c.Name+"聚众筑垒，首夺奖励提高");
             }
             if(c.Site!=WorldSite.Stronghold || c.Harvest<age+24 || Time%1800!=0 ||
-                Powers.Count>=PowerLimit || Roll(c.Id,(int)(Time/1800)+927,16)!=0 || !AwayFromHomes(c)) return;
+                Powers.Count>=PowerLimit || Roll(c.Id,(int)(Time/1800)+927,16)!=0 || !AwayFromHomes(c,true)) return;
             int side=RaisePower(WorldSite.Stronghold,c,reserved);
             if(side<0) return;
             // Leave the original site contestable. The organised raiders

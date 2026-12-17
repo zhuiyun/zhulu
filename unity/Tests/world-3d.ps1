@@ -93,12 +93,17 @@ foreach ($i in 0..4) {
 }
 Assert-World ($spots -eq 503) 'Missing clearing data'
 
-# A real camp from the preview layout, a second capture and an off-site respawn.
+# A distant camp, approached from an established neighbouring outpost, followed by a second capture and off-site respawn.
 $r=[RealmState]::CreateWorld(0,2,0,0,1,(Read-Map 2))
 $c=$r.Cells[$r.Local.Capital]
 foreach ($k in 0..2) { foreach ($j in 1..6) { $null=$r.Gather($k) } }
 Assert-World ($r.Found($c.X,$c.Y) -eq '') 'Reward setup failed'
-$site=($c.Links | ForEach-Object { $r.Cells[$_] } | Where-Object Site -eq 'Bandits')[0]
+$capital=$c
+$site=($r.Cells | Where-Object Site -eq 'Bandits' | Sort-Object { [Math]::Pow($_.X-$capital.X,2)+[Math]::Pow($_.Y-$capital.Y,2) })[0]
+$c=($site.Links | ForEach-Object { $r.Cells[$_] } | Where-Object { $_.Owner -eq -1 -and $_.Site -ne 'Clearing' } | Sort-Object { [Math]::Pow($_.X-$capital.X,2)+[Math]::Pow($_.Y-$capital.Y,2) })[0]
+Assert-World ($null -ne $c) 'No approach to the distant camp'
+$c.Owner=$r.Player; $c.Garrison=6
+$r.Observe()
 # A player victory and a simulated victory award the same stock, exactly once.
 $manual=Read-World (Save-World $r)
 Assert-World ($manual.TakeOver($c.Id,$site.Id,5,[ref]$config) -eq '') 'No control of the bandit front'
