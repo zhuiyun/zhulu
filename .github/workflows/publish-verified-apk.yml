@@ -1,0 +1,46 @@
+name: Publish verified Zhulu APK
+
+on:
+  push:
+    branches: [fix/publish-0.9.0-apk]
+    paths: ['.github/workflows/publish-verified-apk.yml']
+
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  deliver:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download the already verified Android build
+        uses: actions/download-artifact@v4
+        with:
+          name: zhulu-unity-android-apk
+          run-id: 50085441903
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/apk-delivery
+      - name: Verify and publish the single APK download
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/apk-delivery"
+          mv zhulu-unity.apk Zhulu-0.9.0.apk
+          printf '%s  %s\n' '55a57147c5e9af7853eda0481880cf0642aa9de8a4e403b1c83b028d955699a2' 'Zhulu-0.9.0.apk' > SHA256.txt
+          sha256sum --check SHA256.txt
+          if gh release view v0.9.0 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo 'Release already exists; refusing to overwrite it.' >&2
+            exit 1
+          fi
+          cat > "$RUNNER_TEMP/apk-release-notes.md" <<'NOTES'
+          逐鹿 0.9.0（版本号 18）体验安装包。
+
+          - 地图直接点选农民、斥候和士兵；双击选择附近可见的己方同类角色或建筑。
+          - 开局资源、资源点自动采集和建造入口；移除开局魏蜀吴选择、倍速按钮及常驻管理面板。
+          - Q 版界面与模型、地图边界和镜头调整。
+
+          自动检查、Unity Android 构建、APK 完整性和签名校验通过。此包使用 Android Debug 签名，未重启云端模拟器玩法测试。
+          NOTES
+          gh release create v0.9.0 Zhulu-0.9.0.apk SHA256.txt --repo "$GITHUB_REPOSITORY" --target d79794f93e301e18280f767096e92a31a9434df9 --title '逐鹿 0.9.0 体验版' --notes-file "$RUNNER_TEMP/apk-release-notes.md" --prerelease --latest=false
