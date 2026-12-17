@@ -34,7 +34,9 @@ namespace Zhulu.Editor
             {
                 var data=catalog.WorldMaps[map];
                 if(data==null) throw new InvalidOperationException($"Missing Map{map}.bytes");
-                if(catalog.WorldPreviews[map]==null) throw new InvalidOperationException($"Missing Preview{map}.jpg");
+                var preview=catalog.WorldPreviews[map];
+                if(preview==null || preview.width<2 || preview.height<2 || !AssetDatabase.Contains(preview))
+                    throw new InvalidOperationException($"Missing Preview{map}.jpg");
                 VerifyWorldArchive(catalog.WorldTerrain[map],"ZWT1");
                 var r=RealmState.CreateWorld((uint)(731+map),map,map%4,Era.Kingdom,1,data.bytes);
                 for(int i=0;i<6;i++) if(r.Gather(i%3)!="") throw new InvalidOperationException("无法采集");
