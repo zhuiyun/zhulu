@@ -21,16 +21,20 @@ jobs:
         run: |
           set -e
           mkdir out
-          sha256sum *.apk
+          sha256sum *.apk |tee out/sha256.txt
+          buildtools=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
+          "$buildtools/apksigner" verify --verbose --print-certs zhulu-unity.apk |tee out/cert.txt
+          "$buildtools/aapt" dump badging zhulu-unity.apk > out/manifest.txt
+          grep -E 'package: name|native-code|targetSdkVersion|sdkVersion' out/manifest.txt
           sudo chmod 666 /dev/kvm
           export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$PATH"
-          sdkmanager 'system-images;android-33;google_apis;x86_64' 'emulator' > android.log || { tail -c 1600 android.log; exit 1; }
+          sdkmanager 'system-images;android-30;google_apis;x86_64' 'emulator' > android.log || { tail -c 1600 android.log; exit 1; }
           export ANDROID_AVD_HOME="$RUNNER_TEMP/avds"
           mkdir -p "$ANDROID_AVD_HOME" "$HOME/.android/avd"
-          echo no | avdmanager create avd --name qa --path "$RUNNER_TEMP/qa.avd" -k 'system-images;android-33;google_apis;x86_64' --force
+          echo no | avdmanager create avd --name qa --path "$RUNNER_TEMP/qa.avd" -k 'system-images;android-30;google_apis;x86_64' --force
           echo 'disk.dataPartition.size=6000M' >> "$RUNNER_TEMP/qa.avd/config.ini"
           avdmanager list avd
-          printf 'avd.ini.encoding=UTF-8\npath=%s\ntarget=android-33\n' "$RUNNER_TEMP/qa.avd" > "$ANDROID_AVD_HOME/qa.ini"
+          printf 'avd.ini.encoding=UTF-8\npath=%s\ntarget=android-30\n' "$RUNNER_TEMP/qa.avd" > "$ANDROID_AVD_HOME/qa.ini"
           "$ANDROID_HOME/emulator/emulator" -list-avds
           adb start-server
           "$ANDROID_HOME/emulator/emulator" -avd qa -no-window -no-boot-anim -no-snapshot -no-audio -camera-back none -gpu swiftshader_indirect -feature -Vulkan -memory 4096 -cores 4 -skin 1280x720 -partition-size 6000 >emulator.log 2>&1 &
@@ -41,6 +45,9 @@ jobs:
             sleep 2
           done
           adb shell getprop ro.product.cpu.abilist
+          adb shell getprop ro.dalvik.vm.native.bridge
+          adb shell 'ls /system/lib64/ | grep -Ei "translation|houdini"' || :
+          if ! adb shell getprop ro.product.cpu.abilist | grep -q arm64; then echo 'No ARM64 support'; exit 1; fi
           adb shell input keyevent 82
           adb shell wm size 1280x720
           adb shell wm density 240
@@ -55,6 +62,10 @@ jobs:
           export PATH="$ANDROID_HOME/platform-tools:$PATH"
           pkg=com.zhuiyun.zhulu
           trap 'adb logcat -d -v threadtime > out/android.log; grep -E "(FATAL EXCEPTION|signal [0-9]+ |(E|W) Unity | ANR in| AndroidRuntime|OutOfMemory)" out/android.log | tail -45 || true; adb shell dumpsys meminfo "$pkg" > out/memory.txt' EXIT
+          adb shell wm size | tee out/resolution.txt
+          adb shell wm density|tee -a out/resolution.txt
+          adb shell getprop ro.product.cpu.abilist |tee -a out/resolution.txt
+          adb logcat -G 12M || :
           adb logcat -c
           launch() { adb shell am start -S -W "$(adb shell cmd package resolve-activity --brief "$pkg" | tail -1 | tr -d '\r')"; }
           shot() { echo "$(date -u +%T) $1"; adb exec-out screencap -p > "out/$1.png"; adb shell pidof "$pkg"; }
