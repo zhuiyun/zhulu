@@ -16,7 +16,7 @@ jobs:
         with:
           name: zhulu-unity-android-apk
           github-token: ${{ github.token }}
-          run-id: 50046651325
+          run-id: 50052530934
       - name: Install Google APIs emulator
         run: |
           set -e
@@ -124,6 +124,7 @@ jobs:
           collect construction
           sample fast
           shot 12-fast
+          tap 1095 59 2 90
           tap 771 331 3 80
           shot 12a-barracks
           tap 487 411 3 80
@@ -167,7 +168,7 @@ jobs:
         with:
           name: zhulu-unity-android-apk
           github-token: ${{ github.token }}
-          run-id: 50046651325
+          run-id: 50052530934
       - name: Install Google APIs emulator
         run: |
           set -e
@@ -265,6 +266,7 @@ jobs:
           shot s10-attack
           tap 1191 59 3 90
           shot s11-unpause
+          tap 928 152 1 90
           adb shell input swipe 245 593 180 593 350
           sample approach 7
           shot s12-approach
@@ -308,7 +310,7 @@ jobs:
         with:
           name: zhulu-unity-android-apk
           github-token: ${{ github.token }}
-          run-id: 50046651325
+          run-id: 50052530934
       - name: Install Google APIs emulator
         run: |
           set -e
@@ -394,9 +396,10 @@ jobs:
           shot a03-sixty
           tap 941 588 16
           shot a04-group
-          tap 1078 632 4 90
+          tap 1078 632 5 90
           shot a05-all
           sample selected 7
+          shot a05b-selected
           tap 1078 632 3 90
           shot a06-orders
           tap 487 411 3 90
@@ -419,16 +422,9 @@ jobs:
           adb shell input swipe 218 593 251 609 400
           sleep 5
           shot a13-arrive
-          tap 1095 59 3 90
-          shot a14-4x
-          sample fast 6
-          shot a15-4x
-          tap 980 632 4 90
-          adb shell input swipe 194 593 194 593 1400
-          sleep 5
-          shot a16-overview
-          sample overview 7
-          shot a17-end
+          shot a14-front
+          sleep 3
+          shot a15-front
       - name: Upload device evidence
         if: always()
         uses: actions/upload-artifact@v4
