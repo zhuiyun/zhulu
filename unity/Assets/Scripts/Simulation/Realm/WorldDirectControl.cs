@@ -56,18 +56,18 @@ namespace Zhulu.Simulation
                 b.Worker=-1; b.Automatic=true;
             }
             var home = Cells[Local.Capital];
-            float s = FoundRadius / 8f * WorldUnit;
+            float s = FoundRadius / 8f;
             for (int i = 0; i < Math.Min(4, Local.Workers); i++)
             {
                 if (Pawns.Exists(p => p.Kind == WorldPawnKind.Farmer && p.Worker == i)) continue;
                 var p = AddPawn(WorldPawnKind.Farmer, home.Id, Local.HomeX + (i % 2 == 0 ? -4 : 4) * s,
-                    Local.HomeY + (Local.Founded ? 9 : 3) * s + i / 2 * 5 * s);
+                    Local.HomeY + (Local.Founded ? 9 : 5) * s + i / 2 * 5 * s);
                 p.Worker = i;
                 int task = WorkerResource(i);
                 if (task >= 0) AssignWorker(i, task);
             }
             if (Local.Scouts > 0 && !Pawns.Exists(p => p.Kind == WorldPawnKind.Scout))
-                AddPawn(WorldPawnKind.Scout, home.Id, Local.HomeX + 11 * s, Local.HomeY + 3 * s);
+                AddPawn(WorldPawnKind.Scout, home.Id, Local.HomeX + 8 * s, Local.HomeY);
             SyncWorldArmies();
         }
 
@@ -90,7 +90,7 @@ namespace Zhulu.Simulation
                 int wanted=c.Garrison-1;
                 var idle=Pawns.FindAll(p=>p.Kind==WorldPawnKind.Army && p.Site==c.Id && p.Soldiers==0);
                 for (int i=idle.Count-1;i>=wanted;i--) Pawns.Remove(idle[i]);
-                float x=c.Capital?Local.HomeX:c.X, y=c.Capital?Local.HomeY:c.Y, s=FoundRadius/8f*WorldUnit;
+                float x=c.Capital?Local.HomeX:c.X, y=c.Capital?Local.HomeY:c.Y, s=FoundRadius/8f;
                 for (int i=idle.Count;i<wanted;i++)
                     AddPawn(WorldPawnKind.Army,c.Id,x+(8+(i%4)*2.3f)*s,y+(8+(i/4)*2.5f)*s);
             }

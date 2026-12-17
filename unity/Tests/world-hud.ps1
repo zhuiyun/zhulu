@@ -54,7 +54,7 @@ namespace Zhulu.Presentation {
         void SelectCue() {}
         struct Hit {public int Id; public Rect Bounds,Body;}
         bool _placing;
-        List<Hit> _pawnHits=new(),_buildingHits=new(),_siteHits=new(),_resourceHits=new();
+        List<Hit> _pawnHits=new(),_buildingHits=new(),_siteHits=new(),_resourceHits=new(),_campLabels=new(),_resourceLabels=new();
         /* controls */
         /* pick */
         static void Check(bool ok,string why) {if(!ok) throw new Exception(why);}

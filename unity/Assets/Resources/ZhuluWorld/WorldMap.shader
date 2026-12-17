@@ -38,6 +38,8 @@ Shader "Zhulu/URP/WorldMap"
                 half _LightAmount;
                 half _GroundDetail;
                 float _DetailScale;
+                float4 _CampPaths, _WorkPaths;
+                float _TrackWidth;
                 half _Water;
             CBUFFER_END
 
@@ -83,6 +85,14 @@ Shader "Zhulu/URP/WorldMap"
                 return lerp(lerp(a,b,f.x),lerp(c,d,f.x),f.y);
             }
 
+            float PathDistance(float2 p, float2 a, float2 b)
+            {
+                float2 v=b-a;
+                float t=saturate(dot(p-a,v)/max(.001,dot(v,v)));
+                float2 d=p-a-v*t;
+                return dot(d,d);
+            }
+
             half4 AtlasFragment(Pixel p) : SV_Target
             {
                 half3 rgb = SAMPLE_TEXTURE2D(_BaseMap,sampler_BaseMap,p.uv.xy).rgb * _BaseColor.rgb;
@@ -101,6 +111,15 @@ Shader "Zhulu/URP/WorldMap"
                     // Preserve the biome and roads in the large-scale painting.
                     half3 tint=rgb/max(.16h,dot(rgb,half3(.21h,.72h,.07h)));
                     rgb=lerp(rgb,surface*lerp(half3(1,1,1),tint,.22h),.72h);
+                    if (_TrackWidth>.001)
+                    {
+                        float2 origin=_CampPaths.xy;
+                        float d=min(PathDistance(ground,origin,_CampPaths.zw),
+                                min(PathDistance(ground,origin,_WorkPaths.xy),PathDistance(ground,origin,_WorkPaths.zw)));
+                        float w=_TrackWidth*(.85+.35*grass.g);
+                        half path=(1-smoothstep(.15*w*w,1.6*w*w,d))*(1-cliff);
+                        rgb=lerp(rgb,earth*half3(1.09,.91,.76),path*.81h);
+                    }
                     half wet=1-smoothstep(.03,.65,p.surface.x);
                     rgb=lerp(rgb,rgb*half3(.68h,.82h,.79h),wet*.65h);
                 }

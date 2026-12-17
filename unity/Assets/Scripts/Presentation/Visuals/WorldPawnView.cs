@@ -86,6 +86,16 @@ namespace Zhulu.Presentation
             return new Hit {Id=id,Body=rect,Bounds=new Rect(rect.center-size*.5f,size),Foot=Project(new Vector2(at.x,-at.z),at.y)};
         }
 
+        readonly List<Hit> _resourceLabels=new List<Hit>(3);
+        readonly List<Hit> _campLabels=new List<Hit>(1);
+        void AddLabelHit(List<Hit> hits,int id,Vector2 screen,float width)
+        {
+            if(!OnScreen(screen,0)) return;
+            var center=_center+(screen-_middle)/_scale;
+            var size=new Vector2(width,26)/_scale;
+            hits.Add(new Hit {Id=id,Bounds=new Rect(center-size*.5f,size)});
+        }
+
         static int Pick(List<Hit> hits,Vector2 point,bool body=false)
         {
             float best=float.MaxValue;
@@ -101,7 +111,7 @@ namespace Zhulu.Presentation
         }
         public int PickPawn(Vector2 point)
         {
-            if(_placing) return -1;
+            if(_placing || Pick(_campLabels,point)>=0 || Pick(_resourceLabels,point)>=0) return -1;
             int body=Pick(_pawnHits,point,true);
             if(body>=0) return body;
             // A nearby unit's enlarged touch target must not steal a tap on a
@@ -110,8 +120,16 @@ namespace Zhulu.Presentation
             return Pick(_pawnHits,point);
         }
         public int PickBuilding(Vector2 point) => _placing?-1:Pick(_buildingHits,point);
-        public int PickSite(Vector2 point) => _placing?-1:Pick(_siteHits,point);
-        public int PickResource(Vector2 point) => _placing?-1:Pick(_resourceHits,point);
+        public int PickSite(Vector2 point) {
+            if(_placing) return -1;
+            int label=Pick(_campLabels,point);
+            return label>=0 ? label : Pick(_siteHits,point);
+        }
+        public int PickResource(Vector2 point) {
+            if(_placing || Pick(_campLabels,point)>=0) return -1;
+            int label=Pick(_resourceLabels,point);
+            return label>=0 ? label : Pick(_resourceHits,point);
+        }
 
         public float[] Route(WorldPawn pawn,Vector2 target)
         {
@@ -124,7 +142,7 @@ namespace Zhulu.Presentation
                 bool endpoint=(x-ex)*(x-ex)+(y-ey)*(y-ey)<9;
                 if (!endpoint)
                 {
-                    float radius=_realm.FoundRadius*.22f*_realm.WorldUnit;
+                    float radius=_realm.FoundRadius*.22f;
                     foreach (var b in _realm.Buildings)
                         if ((x-b.X)*(x-b.X)+(y-b.Y)*(y-b.Y)<radius*radius) return false;
                     if (_realm.Local.Founded && (x-_realm.Local.HomeX)*(x-_realm.Local.HomeX)+(y-_realm.Local.HomeY)*(y-_realm.Local.HomeY)<radius*radius*3) return false;
@@ -151,7 +169,7 @@ namespace Zhulu.Presentation
                 if (!OnScreen(ScreenPoint(Project(new Vector2(b.X,b.Y),at.y)),80)) continue;
                 int first=_used;
                 float size=b.Kind=="base"?CapitalSize[_realm.WorldIndex]:_realm.FoundRadius*.045f;
-                Instance(RealmState.WorldBuildModel(b.Kind),at,size*_realm.WorldUnit*(b.Ready?1:.78f));
+                Instance(RealmState.WorldBuildModel(b.Kind),at,size*(b.Ready?1:.78f));
                 if (_used>first) _buildingHits.Add(ModelHit(b.Id,_instances[_used-1]));
             }
             foreach (var p in _realm.Pawns)

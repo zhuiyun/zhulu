@@ -1,0 +1,78 @@
+// Copied into the staged Android project for PRs only. Requires an explicit launch extra.
+using System.Collections;
+using System.IO;
+using UnityEngine;
+using Zhulu.Simulation;
+
+namespace Zhulu.Presentation
+{
+    internal sealed partial class WorldAtlasView
+    {
+        internal string ProbeState => $"ready={_ready} pawns={_pawnHits.Count} actors={_actorsSeen.Count} resources={_resourceHits.Count} props={_art?.VisibleScenery} sites={_siteHits.Count}";
+        internal bool ProbeReady => _ready && _art!=null && _art.VisibleScenery>=3 &&
+            _actorsSeen.Count>=5 && _resourceHits.Count==3 && _campLabels.Count==1;
+        internal Vector2 ProbeFarmer => _pawnHits.Find(h=>h.Id==0).Body.center;
+        internal Vector2 ProbeCamp => _campLabels[0].Bounds.center;
+    }
+
+    public sealed partial class BattleBootstrap
+    {
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
+        static void CheckMapTestIntent()
+        {
+#if UNITY_ANDROID && !UNITY_EDITOR
+            using var unity=new AndroidJavaClass("com.unity3d.player.UnityPlayer");
+            using var activity=unity.GetStatic<AndroidJavaObject>("currentActivity");
+            using var intent=activity.Call<AndroidJavaObject>("getIntent");
+            if (!intent.Call<bool>("getBooleanExtra","worldProbe",false)) return;
+            var app=UnityEngine.Object.FindFirstObjectByType<BattleBootstrap>();
+            if(app!=null) app.StartCoroutine(app.TestWorlds());
+#endif
+        }
+
+        IEnumerator TestWorlds()
+        {
+            yield return null;
+            for(int i=0;i<5;i++)
+            {
+                _worldIndex=i; Seed=2718; _worldName="云";
+                if(!StartWorld()) { Debug.LogError("MAP_FAIL start "+_notice); yield break; }
+                _page=Page.World; PlayerSide=0;
+                yield return new WaitForEndOfFrame();
+                float until=Time.realtimeSinceStartup+90;
+                while ((_worldView==null || !_worldView.ProbeReady) && Time.realtimeSinceStartup<until)
+                    yield return null;
+                if(_worldView==null || !_worldView.ProbeReady)
+                { Debug.LogError($"MAP_FAIL {i} {_worldView?.ProbeState}"); yield break; }
+                yield return new WaitForSecondsRealtime(1);
+                yield return new WaitForEndOfFrame();
+                var tex=ScreenCapture.CaptureScreenshotAsTexture();
+                var path=Path.Combine(Application.persistentDataPath,$"world-{i}.png");
+                File.WriteAllBytes(path,tex.EncodeToPNG());
+                Destroy(tex);
+                Debug.Log($"MAP_VIEW {i} {_worldView.ProbeState}");
+                SelectWorldPosition(_worldView.ProbeFarmer);
+                if(_worldPawn!=0) { Debug.LogError("MAP_FAIL farmer "+i); yield break; }
+                SelectWorldPosition(GatherPoint(_realm.Cells[_realm.Local.Capital],2));
+                if(_realm.WorkerResource(0)!=2) { Debug.LogError("MAP_FAIL mine "+i+" "+_notice); yield break; }
+                SelectWorldPosition(_worldView.ProbeCamp);
+                if(!_placingCapital) { Debug.LogError("MAP_FAIL camp "+i); yield break; }
+                ConfirmSettlement();
+                if(_placingCapital || !_realm.Buildings.Exists(b=>b.Kind=="base"))
+                { Debug.LogError("MAP_FAIL build "+i); yield break; }
+                _realm.Advance(31);
+                if(!_realm.Local.Founded) { Debug.LogError("MAP_FAIL city "+i); yield break; }
+                _cellSize*=.7f;
+                yield return new WaitForSecondsRealtime(2);
+                WorldHome();
+                yield return new WaitForSecondsRealtime(2);
+                yield return new WaitForEndOfFrame();
+                tex=ScreenCapture.CaptureScreenshotAsTexture();
+                File.WriteAllBytes(Path.Combine(Application.persistentDataPath,$"city-{i}.png"),tex.EncodeToPNG());
+                Destroy(tex);
+                Debug.Log($"MAP_PASS {i} {_worldView.ProbeState}");
+            }
+            Debug.Log("MAP_DONE");
+        }
+    }
+}
