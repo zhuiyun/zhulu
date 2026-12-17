@@ -86,6 +86,10 @@ Shader "Zhulu/URP/RiverWater"
 
                 float2 gridUV = (IN.positionWS.xz * 0.5 + 0.5) / float2(85, 51);
                 half vision = SAMPLE_TEXTURE2D(_ZhuluVision, sampler_ZhuluVision, gridUV).r;
+                // The decorative four-tile skirt fades into the camera clear
+                // colour. Never fade the outermost playable cell.
+                float2 outside = (abs(gridUV - .5) - .5) * float2(85, 51);
+                vision *= 1 - smoothstep(0, 3.8, max(outside.x, outside.y));
                 return half4(lerp(half3(.006, .012, .018), col, vision), lerp(1, saturate(waterCol.a + fresnel * 0.15), vision));
             }
             ENDHLSL

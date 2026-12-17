@@ -201,6 +201,7 @@ namespace Zhulu.Simulation
                 Note("撤回 "+Attackers+" 队，前线结算完毕");
             }
             FrontFrom=FrontTo=Defender=-1;
+            SyncWorldArmies();
             Attackers=Defenders=AttackWeight=DefenseWeight=0;
             Observe();
             CheckMilestones();

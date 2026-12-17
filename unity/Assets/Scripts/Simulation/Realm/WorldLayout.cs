@@ -15,6 +15,10 @@ namespace Zhulu.Simulation
     {
         public bool Sandbox;
         public int WorldIndex, LayoutIndex, PowerLimit, FoundRadius;
+        // Normalized terrain coordinates remain compatible with streamed art.
+        // New worlds cover more playable ground per coordinate; old saves use 1.
+        public int WorldDistanceScale;
+        public float WorldUnit => 1f / Math.Max(1,WorldDistanceScale);
         public static readonly string[] WorldNames={"剑门群峰","河西走廊","九州逐鹿","云梦水国","万里山河"};
         public static readonly int[] Starts={8,16,24,48,72};
         public static readonly int[] Limits={12,24,36,72,108};
@@ -26,7 +30,7 @@ namespace Zhulu.Simulation
             if ((uint)world>=WorldNames.Length || (uint)player>=4 || bytes==null)
                 throw new ArgumentException("地图或主公无效");
             var r=new RealmState { Sandbox=true, WorldIndex=world, LayoutIndex=(int)(seed%12),
-                Width=1200, PowerLimit=Limits[world], Player=player, Era=era, Seed=seed, Difficulty=difficulty };
+                Width=1200, WorldDistanceScale=world<2?2:world+1, PowerLimit=Limits[world], Player=player, Era=era, Seed=seed, Difficulty=difficulty };
             using var input=new BinaryReader(new MemoryStream(bytes,false),Encoding.UTF8);
             if (input.ReadUInt32()!=0x31574c5a || input.ReadByte()!=world) throw new InvalidDataException("地图版本不匹配");
             r.FoundRadius=input.ReadByte();
@@ -49,11 +53,7 @@ namespace Zhulu.Simulation
                     for(int j=0;j<c.BuildRows.Length;j++) c.BuildRows[j]=input.ReadInt32();
                 }
                 c.Terrain=r.WorldTerrain(c);
-                c.Good=c.Site switch
-                {
-                    WorldSite.Mine=>1, WorldSite.Market=>2, WorldSite.Ferry=>3,
-                    WorldSite.Lumber=>4, WorldSite.Pass=>5, _=>0
-                };
+                c.Good=WorldGood(c.Site);
                 c.Garrison=c.Site switch
                 {
                     WorldSite.Clearing=>0, WorldSite.City=>6+r.Roll(i,390,4),
@@ -79,22 +79,30 @@ namespace Zhulu.Simulation
                 (seats[i],seats[j])=(seats[j],seats[i]);
             }
             (seats[0],seats[player])=(seats[player],seats[0]);
+            r.SpreadWorldStarts(seats,player);
             for(int a=0;a<n;a++)
             {
                 var c=r.Cells[seats[a]];
                 if(c.Owner!=-1) throw new InvalidDataException("重复的出生点");
                 c.Owner=a;
                 string name=a<Nations.Length ? Nations[a] : r.Cells[c.Links[0]].Name+"·"+(a+1);
-                r.Powers.Add(new RealmPower { Name=name,Capital=c.Id,Metal=0,Food=0,Workers=4,Scouts=1,
+                r.Powers.Add(new RealmPower { Name=name,Capital=c.Id,Metal=400,Food=1200,Wood=900,Coins=200,Horses=10,Workers=4,Scouts=1,
                     Personality=r.Roll(a,103,8),HomeX=c.X,HomeY=c.Y });
             }
+            r.SpreadOpeningCamps();
             r.Topic=r.Roll(0,50,towns);
             if (!r.ValidWorld() || input.BaseStream.Position!=bytes.Length)
                 throw new InvalidDataException("全境路网数据不完整");
             r.Observe();
-            r.Note(WorldNames[world]+" · 先采集粮、木、铁，再在空地选址建城。");
+            r.Note(WorldNames[world]+" · 已备粮 1200、木 900、铁 400、钱 200、马 10。点农民后点资源采集，点击建造选址。");
             return r;
         }
+
+        private static int WorldGood(WorldSite site) => site switch
+        {
+            WorldSite.Mine=>1, WorldSite.Market=>2, WorldSite.Ferry=>3,
+            WorldSite.Lumber=>4, WorldSite.Pass=>5, _=>0
+        };
 
         private MapKind WorldTerrain(Province c)
         {
@@ -130,7 +138,7 @@ namespace Zhulu.Simulation
         public bool ValidWorld()
         {
             if(!Sandbox || (uint)WorldIndex>=Starts.Length || (uint)LayoutIndex>=12 ||
-                FoundRadius!=Radii[WorldIndex] || PowerLimit!=Limits[WorldIndex] ||
+                FoundRadius!=Radii[WorldIndex] || PowerLimit!=Limits[WorldIndex] || WorldDistanceScale<0 || WorldDistanceScale>5 ||
                 Cells==null || Powers==null || Jobs==null || Pending==null || Pacts==null || News==null || History==null ||
                 Cells.Count!=7*Starts[WorldIndex]+Places[WorldIndex] || (uint)Topic>=Cells.Count ||
                 Powers.Count<Starts[WorldIndex] || (uint)Player>=Powers.Count || Time<0 || Width!=1200) return false;
@@ -146,6 +154,10 @@ namespace Zhulu.Simulation
                     (c.LastOwner!=-1 && !Side(c.LastOwner)) || (uint)c.Terrain>=12 ||
                     (uint)c.Site>(uint)WorldSite.Remnants || (uint)c.LastSite>(uint)WorldSite.Remnants ||
                     float.IsNaN(c.Elevation) || float.IsInfinity(c.Elevation)) return false;
+                // JsonUtility round-trips an uninitialized array as []. Like
+                // null, it means the legacy counter is still authoritative.
+                if(c.OpeningHarvest!=null && c.OpeningHarvest.Length>0 && (c.OpeningHarvest.Length!=3 ||
+                    Array.Exists(c.OpeningHarvest,n=>n<0 || n>GatherLimit))) return false;
                 foreach(int j in c.Links)
                     if(!Cell(j) || j==i || Cells[j]?.Links==null || Array.IndexOf(Cells[j].Links,i)<0) return false;
                 if(i<7*Starts[WorldIndex]) continue;
@@ -157,12 +169,20 @@ namespace Zhulu.Simulation
             {
                 var f=Powers[a];
                 if(f==null || !Cell(f.Capital) || (f.Active && Cells[f.Capital].Owner!=a)) return false;
+                // No worker orders yet: both null and [] are valid save forms.
+                if(f.Gathering!=null && f.Gathering.Length>0)
+                {
+                    if(f.Gathering.Length!=4) return false;
+                    foreach(var task in f.Gathering)
+                        if(task==null || task.Resource < -1 || task.Resource>2 ||
+                            (task.Resource>=0 && task.Due<Time)) return false;
+                }
             }
             foreach(var j in Jobs)
                 if(j==null || !Side(j.Side) || !Cell(j.To) || !Cell(j.From) || j.Due<Time ||
                     (j.Kind=="move" && (!Cell(j.Next) || !Cell(j.At)))) return false;
             foreach(var p in Pacts) if(p==null || !Side(p.A) || !Side(p.B)) return false;
-            return true;
+            return ValidPawns() && ValidBuildings();
         }
     }
 }

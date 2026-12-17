@@ -307,7 +307,7 @@ namespace Zhulu.Presentation
                 Item("facility", "返回");
                 return $"研究  ·  {Local.Techs.Count}/{Local.Level}  图纸 {Local.Plans}";
             }
-            string title = SiteName(b.Kind) + $"  ·  {Math.Ceiling(b.Hp)}/{Math.Ceiling(b.MaxHp)}";
+            string title = SiteName(b.Kind) + (_selectedFacilities.Count>1 ? " · 已选 "+_selectedFacilities.Count+" 座" : $"  ·  {Math.Ceiling(b.Hp)}/{Math.Ceiling(b.MaxHp)}");
             if (!b.Ready)
             {
                 Item("cancel/0", "取消施工", "返还一半物资");

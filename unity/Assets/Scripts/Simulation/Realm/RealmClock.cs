@@ -14,11 +14,16 @@ namespace Zhulu.Simulation
                 long next=Math.Min(end,Time-Time%300+300);
                 if(Sandbox && Time<180) next=Math.Min(next,Time-Time%15+15);
                 foreach(var job in Jobs) next=Math.Min(next,job.Due);
+                next=NextGathering(next);
+                next=NextPawnEvent(next);
+                next=NextBuildingEvent(next);
                 if(next<Time) throw new InvalidOperationException("任务时间损坏");
                 int manager=Cells[Topic].Owner;
                 if(manager>=0 && Topic!=FrontTo) Powers[manager].Held+=(int)(next-Time);
                 Time=next;
-                bool changed=false;
+                bool changed=FinishGathering();
+                changed=AdvancePawns() || changed;
+                changed=AdvanceBuildings() || changed;
                 for(int i=0;i<Jobs.Count;)
                 {
                     var job=Jobs[i];
@@ -31,6 +36,7 @@ namespace Zhulu.Simulation
                 if(Time%300==0)
                 {
                     Economy();
+                    WorldBuildingIncome();
                     if(Sandbox) WorldPulse();
                     if(Time%Session==0) Council();
                     Pacts.RemoveAll(p=>p.Peace<=Time && p.Transit<=Time && p.Trade<=Time && p.War<=Time);
@@ -38,6 +44,7 @@ namespace Zhulu.Simulation
                     if(Time%900==0) Strategy();
                     changed=true;
                 }
+                SyncWorldArmies();
                 if(changed) Observe();
                 if(Time%86400==0) saveday?.Invoke(this);
             }
@@ -50,6 +57,7 @@ namespace Zhulu.Simulation
             foreach(var j in Jobs) if(j.Side==side && (j.Kind=="move" || j.Kind=="aid")) weight+=4*j.Number;
             if(InBattle && side==Player) weight+=AttackWeight;
             if(InBattle && side==Defender) weight+=DefenseWeight;
+            if (DirectControl && side == Player) foreach (var p in Pawns) weight += 4 * p.Soldiers;
             return weight;
         }
 
@@ -71,6 +79,7 @@ namespace Zhulu.Simulation
             }
             foreach(var job in Jobs)
                 if(job.Kind=="move" || job.Kind=="aid") Powers[job.Side].RationCarry+=job.Number*4;
+            if (DirectControl) foreach (var p in Pawns) Local.RationCarry += p.Soldiers * 4;
             if(InBattle)
             {
                 Local.RationCarry+=AttackWeight;

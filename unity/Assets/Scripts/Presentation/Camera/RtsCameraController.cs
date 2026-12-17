@@ -22,6 +22,17 @@ namespace Zhulu.Presentation
 
         public bool IsStrategicZoom => Distance >= 95f;
 
+        private void OnEnable()
+        {
+            _lens = GetComponent<Camera>();
+            if (_lens == null) return;
+            // Match the unexplored color in TerrainPBR and RiverWater wherever
+            // the viewport extends beyond the map, including after menu returns.
+            var fog = new Color(.006f, .012f, .018f);
+            _lens.clearFlags = CameraClearFlags.SolidColor;
+            _lens.backgroundColor = QualitySettings.activeColorSpace == ColorSpace.Linear ? fog.gamma : fog;
+        }
+
         public void ResetView(int side)
         {
             Yaw = side == 1 ? 180f : 0f;

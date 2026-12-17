@@ -6,7 +6,7 @@ namespace Zhulu.Simulation
     public sealed partial class RealmState
     {
         public const int FoundFood = 80, FoundWood = 60, FoundIron = 30;
-        public const int GatherLimit = 6, MineLimit = 30;
+        public const int GatherLimit = 60, MineLimit = 30, WorkerSeconds = 12;
         public static string FoundCost => $"粮 {FoundFood} · 木 {FoundWood} · 铁 {FoundIron}";
         static readonly string[] WorldSites =
         {
@@ -82,15 +82,17 @@ namespace Zhulu.Simulation
             _ => "地方势力据点"
         };
 
-        // Three decimal digits record the separate finite stocks on a clearing.
-        // These stay on the province across founding, saving and loading.
+        // Read old saves without resetting consumption. New counters cannot carry
+        // into a neighbouring resource when an opening has more than nine harvests.
         static int HarvestUnit(int resource) => resource==0 ? 1 : resource==1 ? 10 : 100;
+        static int OpeningUsed(Province c,int resource) => c.OpeningHarvest?.Length==3
+            ? c.OpeningHarvest[resource] : c.Harvest/HarvestUnit(resource)%10;
         public int GatherLeftAt(int at,int resource)
         {
             if(!Sandbox || (uint)at>=Cells.Count || (uint)resource>=3) return 0;
             var c=Cells[at];
             if(c.Site!=WorldSite.Clearing || c.ResourceXY==null || c.ResourceXY.Length<6) return 0;
-            return Math.Max(0,GatherLimit-c.Harvest/HarvestUnit(resource)%10);
+            return Math.Max(0,GatherLimit-OpeningUsed(c,resource));
         }
 
         public int GatherLeft(int resource) => Sandbox ? GatherLeftAt(Local.Capital,resource) : 0;
@@ -106,45 +108,51 @@ namespace Zhulu.Simulation
         }
 
         public string Gather(int resource) => GatherFor(Player,resource);
-        string GatherFor(int side,int resource)
+        string GatherFor(int side,int resource,bool announce=true)
         {
             string problem=GatherCheck(side,resource);
             if(problem!="") return problem;
             var f=Powers[side];
-            Cells[f.Capital].Harvest+=HarvestUnit(resource);
+            var c=Cells[f.Capital];
+            if(c.OpeningHarvest==null || c.OpeningHarvest.Length!=3)
+                c.OpeningHarvest=new[]{OpeningUsed(c,0),OpeningUsed(c,1),OpeningUsed(c,2)};
+            c.OpeningHarvest[resource]++;
             if(resource==0) f.Food+=40;
             else if(resource==1) f.Wood+=30;
             else f.Metal+=15;
-            if(side==Player) Note(GatherText(resource)+" · 剩余 "+GatherLeft(resource)+" 次");
+            if(side==Player && announce) Note(GatherText(resource)+" · 剩余 "+GatherLeft(resource)+" 次");
             return "";
         }
 
         public string CanFound(int x,int y) => CanFound(Player,x,y);
-        string CanFound(int side,int x,int y)
+        string CanFound(int side,int x,int y,bool prepaid=false)
         {
             if(!Sandbox) return "仅全境开荒可以选址";
             if(Paused || (side==Player && InBattle)) return "请先回到运行中的全境";
             var f=Powers[side];
             var c=Cells[f.Capital];
             if(f.Founded || c.Capital) return "已选定首府";
+            if(!prepaid && side==Player && Buildings!=null && Buildings.Exists(b=>b.Kind=="base" && !b.Ready)) return "主城正在建设";
             if(!f.Active || c.Owner!=side || c.Site!=WorldSite.Clearing || c.Id==FrontTo) return "此地不能建城";
-            if(f.Food<FoundFood || f.Wood<FoundWood || f.Metal<FoundIron) return "建城需要 "+FoundCost;
+            if(!prepaid && (f.Food<FoundFood || f.Wood<FoundWood || f.Metal<FoundIron))
+                return side==Player ? FoundShortage() : "建城需要 "+FoundCost;
             if((uint)x>=1200 || (uint)y>=800 || !IsBuildable(c.Id,x,y))
                 return "请在出生空地内选址，避开资源、水面与陡坡";
             return "";
         }
 
         public string Found(int x,int y) => FoundFor(Player,x,y);
-        string FoundFor(int side,int x,int y)
+        string FoundFor(int side,int x,int y,bool prepaid=false)
         {
-            string problem=CanFound(side,x,y);
+            string problem=CanFound(side,x,y,prepaid);
             if(problem!="") return problem;
             var f=Powers[side];
             var c=Cells[f.Capital];
-            f.Food-=FoundFood; f.Wood-=FoundWood; f.Metal-=FoundIron;
+            if(!prepaid) { f.Food-=FoundFood; f.Wood-=FoundWood; f.Metal-=FoundIron; }
             f.Founded=true; f.FoundedAt=Time; f.HomeX=x; f.HomeY=y;
             c.Capital=true; c.Garrison=6; c.Loyalty=100;
-            c.Name=f.Name+"城";
+            c.Name=CapitalTitle(f.Name);
+            if(side!=Player) for(int i=0;i<Math.Min(4,f.Workers);i++) AssignWorkerFor(side,i,i%3);
             if(side==Player)
             {
                 Note("在选址处建起"+c.Name+"，六队守军就绪。可继续采集、招募或派兵争夺据点。");
@@ -177,7 +185,7 @@ namespace Zhulu.Simulation
                             if(IsBuildable(c.Id,c.X+x,c.Y+y)) FoundFor(side,c.X+x,c.Y+y);
                     continue;
                 }
-                if(c.Harvest==111*GatherLimit) continue;
+                if(f.Founded || (GatherLeftAt(c.Id,0)==0 && GatherLeftAt(c.Id,1)==0 && GatherLeftAt(c.Id,2)==0)) continue;
                 int first=(int)((Time/15+side)%3);
                 for(int k=0;k<3;k++) if(GatherFor(side,(first+k)%3)=="") break;
             }
@@ -370,8 +378,9 @@ namespace Zhulu.Simulation
             return x*x+y*y;
         }
 
-        bool AwayFromHomes(Province c)
+        bool AwayFromHomes(Province c,bool faction=false)
         {
+            if(InsidePlayerOpening(c,faction ? OpeningFactionDistance : OpeningCampDistance,faction ? 4 : 3)) return false;
             int radius=Math.Max(1,FoundRadius*4);
             foreach(var f in Powers)
             {
@@ -382,7 +391,7 @@ namespace Zhulu.Simulation
             return true;
         }
 
-        Province FindVacancy(WorldSite kind,Province origin,bool[] reserved)
+        Province FindVacancy(WorldSite kind,Province origin,bool[] reserved,bool faction=false)
         {
             int best=int.MinValue, season=(int)(Time/1800);
             Province choice=null;
@@ -414,7 +423,7 @@ namespace Zhulu.Simulation
                     }
                     else value-=distance/600;
                 }
-                if(value>best && AwayFromHomes(c)) { choice=c; best=value; }
+                if(value>best && AwayFromHomes(c,faction)) { choice=c; best=value; }
             }
             return choice;
         }
@@ -451,7 +460,7 @@ namespace Zhulu.Simulation
             for(int i=initial;i<Powers.Count;i++)
                 if(Cells[Powers[i].Capital].Site==kind) same++;
             if(same>=(room+3)/4) return -1;
-            var seat=FindVacancy(kind,origin,reserved);
+            var seat=FindVacancy(kind,origin,reserved,true);
             if(seat==null) return -1;
             int side=Powers.Count;
             int nature=kind switch
@@ -487,7 +496,7 @@ namespace Zhulu.Simulation
                 if(c.Visible) Note(c.Name+"聚众筑垒，首夺奖励提高");
             }
             if(c.Site!=WorldSite.Stronghold || c.Harvest<age+24 || Time%1800!=0 ||
-                Powers.Count>=PowerLimit || Roll(c.Id,(int)(Time/1800)+927,16)!=0 || !AwayFromHomes(c)) return;
+                Powers.Count>=PowerLimit || Roll(c.Id,(int)(Time/1800)+927,16)!=0 || !AwayFromHomes(c,true)) return;
             int side=RaisePower(WorldSite.Stronghold,c,reserved);
             if(side<0) return;
             // Leave the original site contestable. The organised raiders

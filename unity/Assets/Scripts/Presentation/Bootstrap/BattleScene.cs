@@ -38,7 +38,8 @@ namespace Zhulu.Presentation
         }
 
         private UnityEngine.Rendering.Universal.UniversalRenderPipelineAsset _scaledPipeline;
-        private float _fullScale;
+        private float _fullScale, _fullShadowDistance;
+        private bool _crowdMode;
         private int _fullSamples, _slowFrames, _smoothFrames;
 
         private void RestoreFieldQuality()
@@ -46,6 +47,7 @@ namespace Zhulu.Presentation
             if (_scaledPipeline != null)
             {
                 _scaledPipeline.renderScale = _fullScale;
+                _scaledPipeline.shadowDistance = _fullShadowDistance;
                 _scaledPipeline.msaaSampleCount = _fullSamples;
                 _scaledPipeline = null;
             }
@@ -70,6 +72,8 @@ namespace Zhulu.Presentation
                     UnityEngine.Rendering.Universal.UniversalRenderPipelineAsset;
                 if (_scaledPipeline == null) return;
                 _fullScale = _scaledPipeline.renderScale;
+                _fullShadowDistance = _scaledPipeline.shadowDistance;
+                _scaledPipeline.shadowDistance = Mathf.Min(22f, _fullShadowDistance);
                 _fullSamples = _scaledPipeline.msaaSampleCount;
                 _scaledPipeline.msaaSampleCount = 1;
                 _scaledPipeline.renderScale = Mathf.Min(.75f, _fullScale);
@@ -102,6 +106,7 @@ namespace Zhulu.Presentation
             _falling.Clear();
             _flights.Clear();
             _actors.Clear();
+            _crowdMode = false;
             _towns.Clear();
             _ruins.Clear();
             _collapseRemaining = 0;
@@ -204,7 +209,7 @@ namespace Zhulu.Presentation
             }
             if(moved || _refreshProps)
             {
-                _props.Refresh(_mask,_occupiedGround,_viewPlanes);
+                _props.Refresh(_mask,_occupiedGround,_viewPlanes,_terrainCamera);
                 _refreshProps=false;
             }
             _props.Pump(PaintedScenery,_detail==1 ? 2 : 4);
@@ -275,6 +280,13 @@ namespace Zhulu.Presentation
             AnimateEffects(elapsed,zoom);
             _selected.Clear();
             foreach(int id in _input.SelectedIds) _selected.Add(id);
+            // Count only known troops. A hidden army must not change the
+            // player's rendering. Use different enter/leave thresholds so
+            // models do not alternate while units cross a fog boundary.
+            bool stressed = _scaledPipeline != null && Quality == 0;
+            int groupLimit = stressed || _detail == 1 ? 10 : 30;
+            _crowdMode = Quality <= 1 && _actors.Count >= (_crowdMode ? groupLimit - 4 : groupLimit)
+                && CameraController.Distance >= (_crowdMode ? 29f : 34f);
             _shown.Clear();
             foreach(var u in s.Units)
             {
@@ -297,7 +309,7 @@ namespace Zhulu.Presentation
                 float sq=(CameraController.Pivot-pos).sqrMagnitude;
                 int detail=sq>2304 ? 1 : sq>784 ? Mathf.Min(2,_detail) : _detail;
                 actor.UpdateVisual(pos,moving && speed>0,_selected.Contains(u.Id),zoom,
-                    Mathf.Clamp01(Time.unscaledDeltaTime*12),u,detail,speed,s.Tick,RangeTint(u));
+                    Mathf.Clamp01(Time.unscaledDeltaTime*12),u,detail,speed,s.Tick,RangeTint(u),_crowdMode);
             }
             _removeUnits.Clear();
             foreach(var pair in _actors) if(!_shown.Contains(pair.Key)) _removeUnits.Add(pair.Key);

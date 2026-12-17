@@ -1,0 +1,584 @@
+{
+  "version": 2,
+  "battle": [
+    {
+      "path": "Assets/Resources/Han3D/base.han3d",
+      "sha256": "393c141fe71d2961324fd6f0e3f8554fbb9c4c8b19c5f164377d745c6fc8a3c5",
+      "triangles": 20470
+    },
+    {
+      "path": "Assets/Resources/Han3D/base2.han3d",
+      "sha256": "d71315ec5f63b5dff39149fc657f4c4591e7aca4d6da5cbaff45fd1212d7d41d",
+      "triangles": 28088
+    },
+    {
+      "path": "Assets/Resources/Han3D/base3.han3d",
+      "sha256": "b9830e1dcc02ef0bcbb34409b550a16fe50e7efcf6f39dc6530f57db0cbeac3a",
+      "triangles": 42647
+    },
+    {
+      "path": "Assets/Resources/Han3D/house.han3d",
+      "sha256": "7222dcb26521eaa4a4496a0c195fcdcef5fbc8da44be55d79ba816d1bb98ae67",
+      "triangles": 5368
+    },
+    {
+      "path": "Assets/Resources/Han3D/market.han3d",
+      "sha256": "0a971d702997dce37218211dbd322340a9987d074d065a8248a9af7e16d26803",
+      "triangles": 10851
+    },
+    {
+      "path": "Assets/Resources/Han3D/clinic.han3d",
+      "sha256": "5268feb1af8eeb8bf3e656fdadca0ded7a9313ff38538f258045f1ae7bbcd5a2",
+      "triangles": 8699
+    },
+    {
+      "path": "Assets/Resources/Han3D/relayPost.han3d",
+      "sha256": "5eb5241c47f320d3427ee06443b33c16fed132e49dd0b28c64e1b0cdd5d3e984",
+      "triangles": 9432
+    },
+    {
+      "path": "Assets/Resources/Han3D/mine.han3d",
+      "sha256": "95e10d8564088221909757b9dba5101f3f3b4482f7d95d4603c6e09d3177cceb",
+      "triangles": 13634
+    },
+    {
+      "path": "Assets/Resources/Han3D/workshop.han3d",
+      "sha256": "f51429b3c693742a7b575abe4e3567340776def6812ce77859e9f95c138ae49d",
+      "triangles": 16552
+    },
+    {
+      "path": "Assets/Resources/Han3D/smith.han3d",
+      "sha256": "ac6f933e716a57a5a506b559cff734696599b40e459dc762f6a158ad56adead3",
+      "triangles": 20060
+    },
+    {
+      "path": "Assets/Resources/Han3D/stable.han3d",
+      "sha256": "7651d97dd555c0a1fcb248be476b6f1f0d72c333c7f85c3346269b85ae27c0d6",
+      "triangles": 19871
+    },
+    {
+      "path": "Assets/Resources/Han3D/K_guard.han3d",
+      "sha256": "f629f720e1e11d602a68e90e79fc25222483c468a178aee530b3a67bb8192ff0",
+      "triangles": 27231
+    },
+    {
+      "path": "Assets/Resources/Han3D/K_bow.han3d",
+      "sha256": "7b74af680dd86aee82c241023e1252f80cd54559ab4583b65811b62043031992",
+      "triangles": 13497
+    },
+    {
+      "path": "Assets/Resources/Han3D/K_cavalry.han3d",
+      "sha256": "816b37e2e836400f9ea0a42ce8c85a79396bda31e2e29f414aae136d42955530",
+      "triangles": 23116
+    },
+    {
+      "path": "Assets/Resources/Han3D/C_farmer.han3d",
+      "sha256": "acea657dff12900acae7593d19959106f3b818155e9c5e7edd947ceaf4cc7bf5",
+      "triangles": 16726
+    },
+    {
+      "path": "Assets/Resources/Han3D/K_breaker.han3d",
+      "sha256": "33fcf55306ac649729898f359d8b70303391a77ad86f2c6b0287b6236b872a9b",
+      "triangles": 29042
+    },
+    {
+      "path": "Assets/Resources/Han3D/K_ram.han3d",
+      "sha256": "a90cd7b860c9f16455c500c6eabbc8a63d691a167d5cc191df93fdc2518da70a",
+      "triangles": 29234
+    },
+    {
+      "path": "Assets/Resources/Han3D/K_wagon.han3d",
+      "sha256": "0ee979abd280a23e48a682cc2a7c6f73e2bc35fc1e5568dc823c060e68e53bf0",
+      "triangles": 41285
+    },
+    {
+      "path": "Assets/Resources/Han3D/gate.han3d",
+      "sha256": "76cc5e9beb0e81196a951f110ab517e81d48b50410bc437965f7075ff687a96e",
+      "triangles": 23644
+    },
+    {
+      "path": "Assets/Resources/HanVegetation/Pine_L0.han3d",
+      "sha256": "a1dbee9a10d85998b39906ee95df73ff1821f1bc59539be565b9a9d9ef0c3220",
+      "triangles": 14378
+    },
+    {
+      "path": "Assets/Resources/HanVegetation/Pine_L1.han3d",
+      "sha256": "4edeb6970633b95921ac71367e8e99b324163772d205404b7a3e5e2d66a337b7",
+      "triangles": 7010
+    },
+    {
+      "path": "Assets/Resources/HanVegetation/Pine_L2.han3d",
+      "sha256": "920fae109cc5eb390bdff1c72b6123e614eda6187e1a2896acf668ba3327a449",
+      "triangles": 2902
+    },
+    {
+      "path": "Assets/Resources/HanVegetation/Pine_2_L0.han3d",
+      "sha256": "58c81fd157dcd89ac9cc2aa3429ca465352c956ae7a0e758be6283c11e89218f",
+      "triangles": 14378
+    },
+    {
+      "path": "Assets/Resources/HanVegetation/Pine_2_L1.han3d",
+      "sha256": "09767d6bdc1794af422ef21163919f1b099a9dfc036d6d6662aceb15270ee18e",
+      "triangles": 7010
+    },
+    {
+      "path": "Assets/Resources/HanVegetation/Pine_2_L2.han3d",
+      "sha256": "11001bc573ee20d85efb872db947d8d51e683b2a35818e1472c014a93782b04e",
+      "triangles": 2902
+    },
+    {
+      "path": "Assets/Resources/HanVegetation/Pine_3_L0.han3d",
+      "sha256": "6c59f5b7c3cf16d4e227596b8204f2df73504032d8a1b517de36e6b2ebf1d4ea",
+      "triangles": 14378
+    },
+    {
+      "path": "Assets/Resources/HanVegetation/Pine_3_L1.han3d",
+      "sha256": "8e58fba7fa3814061ac2667fdb82a50937b1f0e62e867202886a8b2053b3aea2",
+      "triangles": 7010
+    },
+    {
+      "path": "Assets/Resources/HanVegetation/Pine_3_L2.han3d",
+      "sha256": "ce46d618948b102bf143fc0fdadfae2db48b4cd590ce1043f4d9cd7e04e3dedb",
+      "triangles": 2902
+    },
+    {
+      "path": "Assets/Resources/HanVegetation/Willow_L0.han3d",
+      "sha256": "52d229d79917bb7b8e8635ae4e890a4b0d01d7bb7a20859b527cf36261927d08",
+      "triangles": 17756
+    },
+    {
+      "path": "Assets/Resources/HanVegetation/Willow_L1.han3d",
+      "sha256": "a6ce1cef81c030ab3f31dc71928bdc8c8948646ab142b4b41666983749a8cdad",
+      "triangles": 8468
+    },
+    {
+      "path": "Assets/Resources/HanVegetation/Willow_L2.han3d",
+      "sha256": "41858483ef599a22dc6e227de199c08c954ab8d979b12d9274555746f7e3d159",
+      "triangles": 3554
+    },
+    {
+      "path": "Assets/Resources/HanVegetation/Willow_2_L0.han3d",
+      "sha256": "f9b321e74ab83a26aec90d3fdbe0b3ce0dfbd0e291dd6c7c8e3fa996b9025074",
+      "triangles": 17756
+    },
+    {
+      "path": "Assets/Resources/HanVegetation/Willow_2_L1.han3d",
+      "sha256": "1e08f3d20cb084d2a8444f9105ce8cf4ee60f4ec5366195bdd69e67206220e17",
+      "triangles": 8468
+    },
+    {
+      "path": "Assets/Resources/HanVegetation/Willow_2_L2.han3d",
+      "sha256": "cb47fbc5338bbdbcf71e3e652891ec46b2dc97f79945504c51a89b29a681bf9a",
+      "triangles": 3554
+    },
+    {
+      "path": "Assets/Resources/HanVegetation/Willow_3_L0.han3d",
+      "sha256": "7b63cc48849c772af6fa6085aa45ccdfaeeee406a70b388615bf5261cff4b8ba",
+      "triangles": 17756
+    },
+    {
+      "path": "Assets/Resources/HanVegetation/Willow_3_L1.han3d",
+      "sha256": "758fcdaa19d5f1db5a865f642ce666208ca59c7a5bf2ea52c54b782bf79c8b2d",
+      "triangles": 8468
+    },
+    {
+      "path": "Assets/Resources/HanVegetation/Willow_3_L2.han3d",
+      "sha256": "8a78748507ec185a4843f9011640ebbf5244c041f1f4d4fc8aa823b1d26030dd",
+      "triangles": 3554
+    },
+    {
+      "path": "Assets/Resources/HanVegetation/Bamboo_L0.han3d",
+      "sha256": "ee8896497cfc85b057f0fb0a7c22c74b034baa0407b41b68b9db10110049d082",
+      "triangles": 11578
+    },
+    {
+      "path": "Assets/Resources/HanVegetation/Bamboo_L1.han3d",
+      "sha256": "ec31c0e81dbfb4b800af9be58dbd076f7da3c9af504ff2d1e9c4600834236fbe",
+      "triangles": 7966
+    },
+    {
+      "path": "Assets/Resources/HanVegetation/Bamboo_L2.han3d",
+      "sha256": "a1c295a90fb0815064a1cb9e697db6bf8ce3b7bdd23479a044fddc72560077d3",
+      "triangles": 2640
+    },
+    {
+      "path": "Assets/Resources/HanVegetation/Bamboo_2_L0.han3d",
+      "sha256": "8585db44277132b7db0a069a4252896d850f4d91aa1ef387c32b7d069ae2bf83",
+      "triangles": 11578
+    },
+    {
+      "path": "Assets/Resources/HanVegetation/Bamboo_2_L1.han3d",
+      "sha256": "e6151084d43c0b35e7042abee7f2e793100d7bcc96d99a61f22404acb8040230",
+      "triangles": 7966
+    },
+    {
+      "path": "Assets/Resources/HanVegetation/Bamboo_2_L2.han3d",
+      "sha256": "377f8be7e5dedd8592acff312741c7a425e185f315eb04e44159aa5331bfa9af",
+      "triangles": 2640
+    },
+    {
+      "path": "Assets/Resources/HanVegetation/Bamboo_3_L0.han3d",
+      "sha256": "854309ed3146193b62f521168973b498cff5034abdce419e64dc24b2fc71a096",
+      "triangles": 11578
+    },
+    {
+      "path": "Assets/Resources/HanVegetation/Bamboo_3_L1.han3d",
+      "sha256": "1afe25b4753d1274585f758a193f463a25a3270c22c61b7e84f242ffecbda646",
+      "triangles": 7966
+    },
+    {
+      "path": "Assets/Resources/HanVegetation/Bamboo_3_L2.han3d",
+      "sha256": "e4556bfaaf1669be789ff59a12bfeba1140e7dcec1443935f8bc7d966853ce5a",
+      "triangles": 2640
+    },
+    {
+      "path": "Assets/Resources/HanVegetation/Broadleaf_L0.han3d",
+      "sha256": "6566bc62437f7a283855a803f10da0a27782f9e7c95a69f77d44fe950e907160",
+      "triangles": 23012
+    },
+    {
+      "path": "Assets/Resources/HanVegetation/Broadleaf_L1.han3d",
+      "sha256": "bf0fe14f905dd0bda3d3eb90603677938ab201200852fd8d7f30642a18cdf122",
+      "triangles": 8360
+    },
+    {
+      "path": "Assets/Resources/HanVegetation/Broadleaf_L2.han3d",
+      "sha256": "5cd992307ae5820c6ab9c8c89d5950a7eaa5d34d84631b90bedbc7979a04a6a3",
+      "triangles": 3626
+    },
+    {
+      "path": "Assets/Resources/HanVegetation/Broadleaf_2_L0.han3d",
+      "sha256": "95a7500da34cd94a077d3a41a58c49e00b13a8a745c88e55db0ea52ee55a490c",
+      "triangles": 23012
+    },
+    {
+      "path": "Assets/Resources/HanVegetation/Broadleaf_2_L1.han3d",
+      "sha256": "2a65a1c646b1a6de2ed171c8b8e64ff2460a61481cd31f140decce740e9e4f24",
+      "triangles": 8360
+    },
+    {
+      "path": "Assets/Resources/HanVegetation/Broadleaf_2_L2.han3d",
+      "sha256": "a4a7e710dc067174323c95ecc9fcc2f88bdda8ad4566594a826945c5de85b799",
+      "triangles": 3626
+    },
+    {
+      "path": "Assets/Resources/HanVegetation/Broadleaf_3_L0.han3d",
+      "sha256": "2420f7e6080e3dda75a2b7aa3473d9e488a96a080c105c174f001e4d3023c221",
+      "triangles": 23012
+    },
+    {
+      "path": "Assets/Resources/HanVegetation/Broadleaf_3_L1.han3d",
+      "sha256": "6bb6d73ac58f39cb2d8847aba10bf5b58fe61963fa94b3f9a907f1421eebb73c",
+      "triangles": 8360
+    },
+    {
+      "path": "Assets/Resources/HanVegetation/Broadleaf_3_L2.han3d",
+      "sha256": "53ebbc635d04a326804a455959ffde5cf0e8388cd45fab216caa5ec91be646f7",
+      "triangles": 3626
+    },
+    {
+      "path": "Assets/Resources/HanVegetation/GrassShort_L0.han3d",
+      "sha256": "4222e0ab6e34eb1a63d4fbe04c123c9fddc22dc643c7c9f4ada9b94089e291b0",
+      "triangles": 792
+    },
+    {
+      "path": "Assets/Resources/HanVegetation/GrassShort_L1.han3d",
+      "sha256": "a7cb873dbbb530a1579fa9f4ca23b4729f62ef43ce2da2ff79c2a26c809a6f47",
+      "triangles": 504
+    },
+    {
+      "path": "Assets/Resources/HanVegetation/GrassShort_L2.han3d",
+      "sha256": "895810a7c1aad48c33b23234205ce9e16a8132ebfbd9901834f9b457b3bd0cef",
+      "triangles": 192
+    },
+    {
+      "path": "Assets/Resources/HanVegetation/GrassShort_2_L0.han3d",
+      "sha256": "ff0af1418825f09496f2821bc99c608f3303debc9f7f4fdaeffa9916b63a1f9e",
+      "triangles": 792
+    },
+    {
+      "path": "Assets/Resources/HanVegetation/GrassShort_2_L1.han3d",
+      "sha256": "1a3fb095c1997a7250188516dbd5b353415ba1204750488b7fd511d2830ae42f",
+      "triangles": 504
+    },
+    {
+      "path": "Assets/Resources/HanVegetation/GrassShort_2_L2.han3d",
+      "sha256": "9a963259be65d8cfc4222d76995b99ac435781be533296efef26e3782c1f7357",
+      "triangles": 192
+    },
+    {
+      "path": "Assets/Resources/HanVegetation/GrassShort_3_L0.han3d",
+      "sha256": "e493589dc873439786adc07f12e55eff2a1ab5d980a7a756278c954355174e70",
+      "triangles": 792
+    },
+    {
+      "path": "Assets/Resources/HanVegetation/GrassShort_3_L1.han3d",
+      "sha256": "225b4fd2d417fc770d9d705d90e9eb35aa7afbb35aacb3ebc8f78ba694ab8329",
+      "triangles": 504
+    },
+    {
+      "path": "Assets/Resources/HanVegetation/GrassShort_3_L2.han3d",
+      "sha256": "710ee5549c43f387744c754b9ef849cfe6c8937389a52dd6d4afcd1edb45264d",
+      "triangles": 192
+    },
+    {
+      "path": "Assets/Resources/HanVegetation/GrassTall_L0.han3d",
+      "sha256": "a9f52f7773b87517ccc3f6048ba3067e7b501588b4a4767eb2e513d0346267da",
+      "triangles": 792
+    },
+    {
+      "path": "Assets/Resources/HanVegetation/GrassTall_L1.han3d",
+      "sha256": "49845444578fbe6f342fb0359840617d1347812f1c030594669d2fd681880f74",
+      "triangles": 504
+    },
+    {
+      "path": "Assets/Resources/HanVegetation/GrassTall_L2.han3d",
+      "sha256": "004a4a3862443ebd6ee63ea525b14e356a34d89503df9bba01a45f8ddef9458f",
+      "triangles": 192
+    },
+    {
+      "path": "Assets/Resources/HanVegetation/GrassTall_2_L0.han3d",
+      "sha256": "bc5a041a4222a99b591d8cfbfecb804a7e54880cf041726de9f495d6bb3468ac",
+      "triangles": 792
+    },
+    {
+      "path": "Assets/Resources/HanVegetation/GrassTall_2_L1.han3d",
+      "sha256": "c4fdfad74761b7747cf8d68d29b6750e1de04e039bfedf18d4359d36645582ff",
+      "triangles": 504
+    },
+    {
+      "path": "Assets/Resources/HanVegetation/GrassTall_2_L2.han3d",
+      "sha256": "47cd7fcb67dddf7b7fe7034c08515f1b2477b2c758d66dad8fc109c4a7709b2b",
+      "triangles": 192
+    },
+    {
+      "path": "Assets/Resources/HanVegetation/GrassTall_3_L0.han3d",
+      "sha256": "3bcee18ea6dbd5ad486637359100ce3ea4fdac4e8061351234519382a54a1849",
+      "triangles": 792
+    },
+    {
+      "path": "Assets/Resources/HanVegetation/GrassTall_3_L1.han3d",
+      "sha256": "5ea802485747e77e0ecf7a97c739c9038c8816ff704efa4d3fddb7e031488e94",
+      "triangles": 504
+    },
+    {
+      "path": "Assets/Resources/HanVegetation/GrassTall_3_L2.han3d",
+      "sha256": "ef110d788affc1c3911dd4d60f69e1a160acb32cd76cfc6af2c49aa916382d30",
+      "triangles": 192
+    },
+    {
+      "path": "Assets/Resources/HanVegetation/Shrub_L0.han3d",
+      "sha256": "0494d05f5aeb23a76a80a71c28346148f146e67427c967491f738b2abe4efe4c",
+      "triangles": 3682
+    },
+    {
+      "path": "Assets/Resources/HanVegetation/Shrub_L1.han3d",
+      "sha256": "3e0898b151d892e1b5281dd2b94246456fe0f0d6eae065f29c8d430b4366ec79",
+      "triangles": 2086
+    },
+    {
+      "path": "Assets/Resources/HanVegetation/Shrub_L2.han3d",
+      "sha256": "290fab8176abb5248f9578c406e8871eeb152472d24ce2a1e9cfd43857e4a877",
+      "triangles": 910
+    },
+    {
+      "path": "Assets/Resources/HanVegetation/Shrub_2_L0.han3d",
+      "sha256": "de58f8348ba6a4b112248fdb9875f6f5cd0ae5467cd3d5a14b599db135efe092",
+      "triangles": 3682
+    },
+    {
+      "path": "Assets/Resources/HanVegetation/Shrub_2_L1.han3d",
+      "sha256": "4e78b674080a0f07b87c7ac16e11e5d78ce6c8d42d1c794cd7a090ad38c78fb5",
+      "triangles": 2086
+    },
+    {
+      "path": "Assets/Resources/HanVegetation/Shrub_2_L2.han3d",
+      "sha256": "a1a40c3b0b5f412b7a07c4fc18cde1201a5621b8068f0a9ce36b492de4cdd67d",
+      "triangles": 910
+    },
+    {
+      "path": "Assets/Resources/HanVegetation/Shrub_3_L0.han3d",
+      "sha256": "25d1c911a6a0fea39e68d40c04841609c60a23e95145d65d1638e93af6b43135",
+      "triangles": 3682
+    },
+    {
+      "path": "Assets/Resources/HanVegetation/Shrub_3_L1.han3d",
+      "sha256": "78266df7e5ff7bf5f4f9a9d07da4ea251ed45dc59ead78513707d485b7d3c566",
+      "triangles": 2086
+    },
+    {
+      "path": "Assets/Resources/HanVegetation/Shrub_3_L2.han3d",
+      "sha256": "79086519f61953db557487b3dd0fce87548703f26051625b7b22ef6b3e9cc974",
+      "triangles": 910
+    },
+    {
+      "path": "Assets/Resources/HanVegetation/Fern_L0.han3d",
+      "sha256": "51e39d38d4b49287eb28bec302e21e29cef79a19fed0d53b853ffd2f5d4a41e3",
+      "triangles": 1692
+    },
+    {
+      "path": "Assets/Resources/HanVegetation/Fern_L1.han3d",
+      "sha256": "c5644fe6a114bac0df809c10eb571f8366ebbb8e071dda4fb6cd0b717b17bbf5",
+      "triangles": 980
+    },
+    {
+      "path": "Assets/Resources/HanVegetation/Fern_L2.han3d",
+      "sha256": "3576f331552231dd60231fd4bffae379aee3cb6481b14f703220e4cb666af25e",
+      "triangles": 540
+    },
+    {
+      "path": "Assets/Resources/HanVegetation/Fern_2_L0.han3d",
+      "sha256": "f2b6aea022d097bce8cc13c7e7fbbf665a49dba8d4a9aa6d07bb87e680b81262",
+      "triangles": 1692
+    },
+    {
+      "path": "Assets/Resources/HanVegetation/Fern_2_L1.han3d",
+      "sha256": "67200f10d436ec26a9bd62c3e5183563ef2d506dea3662e63c3af727c80e42a6",
+      "triangles": 980
+    },
+    {
+      "path": "Assets/Resources/HanVegetation/Fern_2_L2.han3d",
+      "sha256": "8bd9a05a2796a0a6abfd3c4832aec06807ee723eda99c1a5753d179ed9cafa23",
+      "triangles": 540
+    },
+    {
+      "path": "Assets/Resources/HanVegetation/Fern_3_L0.han3d",
+      "sha256": "386da2965c4a7092881385704865ca9219fd617a43a9a7321b0904e718692d4c",
+      "triangles": 1692
+    },
+    {
+      "path": "Assets/Resources/HanVegetation/Fern_3_L1.han3d",
+      "sha256": "4abc61473dc327c7ad288b883e0106f0da44b2d4c07c7d284f74571a9bfe4c1f",
+      "triangles": 980
+    },
+    {
+      "path": "Assets/Resources/HanVegetation/Fern_3_L2.han3d",
+      "sha256": "e27351c258f57c96bfb92eb1311f812192a026c627ed2ff7e076d9cb8ac252cc",
+      "triangles": 540
+    },
+    {
+      "path": "Assets/Resources/HanVegetation/Reed_L0.han3d",
+      "sha256": "28453b0faea95b36b97c1389db2a745cc4f89d2dcf2f8dcdd88eaba2d6e7617b",
+      "triangles": 3500
+    },
+    {
+      "path": "Assets/Resources/HanVegetation/Reed_L1.han3d",
+      "sha256": "9ff5dfb289fa84927741c5f4b56fb79ddd67e9c8f691f8313ed904819a871003",
+      "triangles": 1700
+    },
+    {
+      "path": "Assets/Resources/HanVegetation/Reed_L2.han3d",
+      "sha256": "dbc46a917fe3d464b168118465a7673919189a1312cca3450b0a404978431a7d",
+      "triangles": 800
+    },
+    {
+      "path": "Assets/Resources/HanVegetation/Reed_2_L0.han3d",
+      "sha256": "f1202b70aca548be5c1d5e4b8cae0089e37d54b6b46bd4f3ab3264f7bc13c0f1",
+      "triangles": 3500
+    },
+    {
+      "path": "Assets/Resources/HanVegetation/Reed_2_L1.han3d",
+      "sha256": "f2d57fd30fc007aeb0e827cd4974b6f36e266e855554cac6b1989e61da633e46",
+      "triangles": 1700
+    },
+    {
+      "path": "Assets/Resources/HanVegetation/Reed_2_L2.han3d",
+      "sha256": "7f9e8f792e32fef9bb8e16a9a75ba1a5ff822ee2131d04b0d59bf14bf26f08c9",
+      "triangles": 800
+    },
+    {
+      "path": "Assets/Resources/HanVegetation/Reed_3_L0.han3d",
+      "sha256": "71375c96dd0f6a0ea394dce75b65eb8e0e16ce39dcc1dcf003f1c7b414cfa116",
+      "triangles": 3500
+    },
+    {
+      "path": "Assets/Resources/HanVegetation/Reed_3_L1.han3d",
+      "sha256": "b0f16d2527cfd96af8f1a96cdc1f8f2bd11f9a1d3def7bd0426cf462447471bb",
+      "triangles": 1700
+    },
+    {
+      "path": "Assets/Resources/HanVegetation/Reed_3_L2.han3d",
+      "sha256": "5e8d1dc6255c005e52039c618763672e2f879df22106b0fc47380da7652be077",
+      "triangles": 800
+    },
+    {
+      "path": "Assets/Resources/HanVegetation/Meadow_L0.han3d",
+      "sha256": "90bfa22f9de06504ff442d2cc613021b68f952a7a87297be4a6e10d0834ac942",
+      "triangles": 1320
+    },
+    {
+      "path": "Assets/Resources/HanVegetation/Meadow_L1.han3d",
+      "sha256": "b7f8619547f810be56f75356b514bc4d2d45410bbdf4a23fff12265fb3856563",
+      "triangles": 924
+    },
+    {
+      "path": "Assets/Resources/HanVegetation/Meadow_L2.han3d",
+      "sha256": "debd3d9dfe213b98a22e3611706ddd39d859da746502e32285b4c6174d24c207",
+      "triangles": 496
+    },
+    {
+      "path": "Assets/Resources/HanVegetation/Meadow_2_L0.han3d",
+      "sha256": "60128817f75372c659a08fa1022c750ada3dc296561d0abfcc8f3e3d9983f2c7",
+      "triangles": 1320
+    },
+    {
+      "path": "Assets/Resources/HanVegetation/Meadow_2_L1.han3d",
+      "sha256": "163806516fbf46f942e507bce9d784cd1228929842feb28be29d3390a833e8b7",
+      "triangles": 924
+    },
+    {
+      "path": "Assets/Resources/HanVegetation/Meadow_2_L2.han3d",
+      "sha256": "5a2cb09bc82c2e3124843eaf8800d824882d119890df0c3f5b09dc8660af7d01",
+      "triangles": 496
+    },
+    {
+      "path": "Assets/Resources/HanVegetation/Meadow_3_L0.han3d",
+      "sha256": "3b031d706f9ecef0ec0f16c7d50e102e562e137c33825074e22a6c6d014c2888",
+      "triangles": 1320
+    },
+    {
+      "path": "Assets/Resources/HanVegetation/Meadow_3_L1.han3d",
+      "sha256": "657b93bf6e5232f046fb53cdb1a221cc5e14a72a5b7a73573edbdcf17bfac9ac",
+      "triangles": 924
+    },
+    {
+      "path": "Assets/Resources/HanVegetation/Meadow_3_L2.han3d",
+      "sha256": "5e4e4b9bf75fa8cb2153269bf3a9ba8be831e09301429fc362d4cc18db38b22d",
+      "triangles": 496
+    }
+  ],
+  "worldTriangles": {
+    "City": 14491,
+    "Stronghold": 14981,
+    "Village": 3776,
+    "Market": 8605,
+    "Mine": 12520,
+    "Stable": 14857,
+    "Pine": 4130,
+    "Willow": 4782,
+    "Bamboo": 6508,
+    "Forest": 12106,
+    "PineGrove": 9934,
+    "Maple": 4854,
+    "Peach": 4854,
+    "Reeds": 3628,
+    "Wood": 14883
+  },
+  "worldSha256": {
+    "City": "88e446618294a952abe468e98ac725a82550288f9346e744d730277dfff3302e",
+    "Stronghold": "c9b1ce71e3952c035ed61765c0724c3097acafc68c2a0453f37c5f8b24c68a6e",
+    "Village": "62f95da7af2baea588e4dacff2d1a2b26805016e0ede24ef2445c1500dc90c93",
+    "Market": "28e80f53346d19197d004ba3aa8b706b8c14661e8caa9094db1045986604e58f",
+    "Mine": "69e1f18437ebcd524e567fc2c3374e0277d283b139c0d4f0a548b9f4e8ded06e",
+    "Stable": "6ef50e78c5ebc5079e79992e7ef973647bf5cfd11fa13f0b49be94636f746181",
+    "Pine": "d8ecf3797a7ae84b9c03e332d4274d3aba5fbcf8e265b5da7cbc27a32c5c5060",
+    "Willow": "1ba57ad87f056766665bc38535050c8f42abe74dbf274f2b0f1416654a39a5ee",
+    "Bamboo": "334fe64e386fc154d47dfa895dbf1058ed5eb892cc88932cb81e58d0725bca8d",
+    "Forest": "fb05d08f33468eb88f2ba8fe0c8356300f5983c9345d606cd7a2ed5af927318e",
+    "PineGrove": "728ae19c4eee335c320dd78812a26152208c1fce123d1f4ebce8a4faa8f5f311",
+    "Maple": "878db4462e42bb31e8f9cadd8379780cf36d518bfb64446156adb7b535795343",
+    "Peach": "fb577d3fff681ca9600d954d95ef0fadeac09b879b52d8536be3c3e4663c3109",
+    "Reeds": "472634fc4697dd580c03d8fd8ce44fd71f9e3a9cc835c4f44bc77a7df2484a6d",
+    "Wood": "6832c153d5e1dbc4d0806dc8bc0b05cf227464be2e42a177c1bdcbfc4aa625e2"
+  }
+}

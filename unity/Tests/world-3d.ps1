@@ -37,9 +37,10 @@ foreach ($i in 0..4) {
         foreach ($f in $r.Powers) {
             $seat=$r.Cells[$f.Capital]
             Assert-World (!$seat.Capital -and !$f.Founded -and $seat.Garrison -eq 0 -and
-                $f.Workers -eq 4 -and $f.Scouts -eq 1 -and ($f.Metal+$f.Food+$f.Wood) -eq 0 -and
+                $f.Workers -eq 4 -and $f.Scouts -eq 1 -and ($f.Food -eq 1200 -and $f.Wood -eq 900 -and $f.Metal -eq 400) -and
                 $seat.Links.Length -ge 2) "$id uneven starts"
         }
+        foreach($f in $r.Powers) { $f.Food=0; $f.Wood=0; $f.Metal=0; $f.Coins=0; $f.Horses=0 }
         Assert-World ($r.Found($c.X,$c.Y) -ne '' -and $r.Build($c.Id,'raise') -ne '' -and
             $r.Gather(-1) -ne '' -and $r.Gather(3) -ne '') "$id missing opening checks"
         $r.Pause($true)
@@ -60,8 +61,8 @@ foreach ($i in 0..4) {
                 $r.Cells[$f.Capital].Garrison -eq 6 -and $r.IsBuildable($f.Capital,$f.HomeX,$f.HomeY)) "$id AI settlement"
         }
         foreach ($k in 0..2) {
-            Assert-World ($r.GatherLeft($k) -eq 4) "$id founding reset gathering"
-            foreach ($j in 1..4) { Assert-World ($r.Gather($k) -eq '') "$id gathering after founding" }
+            Assert-World ($r.GatherLeft($k) -eq ([RealmState]::GatherLimit-2)) "$id founding reset gathering"
+            foreach ($j in 1..([RealmState]::GatherLimit-2)) { Assert-World ($r.Gather($k) -eq '') "$id gathering after founding" }
             Assert-World ($r.Gather($k) -ne '' -and $r.GatherLeft($k) -eq 0) "$id infinite gathering"
         }
         # Use the actual battle host. Withdrawing must restore both armies.
@@ -93,12 +94,18 @@ foreach ($i in 0..4) {
 }
 Assert-World ($spots -eq 503) 'Missing clearing data'
 
-# A real camp from the preview layout, a second capture and an off-site respawn.
+# A distant camp, approached from an established neighbouring outpost, followed by a second capture and off-site respawn.
 $r=[RealmState]::CreateWorld(0,2,0,0,1,(Read-Map 2))
+foreach($f in $r.Powers) { $f.Food=0; $f.Wood=0; $f.Metal=0; $f.Coins=0; $f.Horses=0 }
 $c=$r.Cells[$r.Local.Capital]
 foreach ($k in 0..2) { foreach ($j in 1..6) { $null=$r.Gather($k) } }
 Assert-World ($r.Found($c.X,$c.Y) -eq '') 'Reward setup failed'
-$site=($c.Links | ForEach-Object { $r.Cells[$_] } | Where-Object Site -eq 'Bandits')[0]
+$capital=$c
+$site=($r.Cells | Where-Object Site -eq 'Bandits' | Sort-Object { [Math]::Pow($_.X-$capital.X,2)+[Math]::Pow($_.Y-$capital.Y,2) })[0]
+$c=($site.Links | ForEach-Object { $r.Cells[$_] } | Where-Object { $_.Owner -eq -1 -and $_.Site -ne 'Clearing' } | Sort-Object { [Math]::Pow($_.X-$capital.X,2)+[Math]::Pow($_.Y-$capital.Y,2) })[0]
+Assert-World ($null -ne $c) 'No approach to the distant camp'
+$c.Owner=$r.Player; $c.Garrison=6
+$r.Observe()
 # A player victory and a simulated victory award the same stock, exactly once.
 $manual=Read-World (Save-World $r)
 Assert-World ($manual.TakeOver($c.Id,$site.Id,5,[ref]$config) -eq '') 'No control of the bandit front'

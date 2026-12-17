@@ -166,6 +166,7 @@ namespace Zhulu.Presentation
                     _groups[cmd.Slot].AddRange(cmd.UnitIds);
                 }
             }
+            _selectedFacilities.RemoveWhere(id=>!State.Buildings.Exists(b=>b.Id==id && b.Side==PlayerSide && b.Hp>0));
             if (_building != null)
                 _building = State.Buildings.Find(b => b.Id == _building.Id && b.Side == PlayerSide && b.Hp > 0);
             if (_building == null && (_panel == Panel.Facility || _panel == Panel.Queue ||
@@ -232,7 +233,7 @@ namespace Zhulu.Presentation
             if (twice)
             {
                 foreach (var v in State.Units)
-                    if (Friendly(v) && u.Kind == v.Kind && Project(v.Pos, out _) && (!additive || !_selected.Contains(v.Id))) _selected.Add(v.Id);
+                    if (Friendly(v) && u.Kind == v.Kind && Vec2.Distance(u.Pos,v.Pos)<=18 && Project(v.Pos, out _) && (!additive || !_selected.Contains(v.Id))) _selected.Add(v.Id);
             }
             else if (!_selected.Contains(u.Id)) _selected.Add(u.Id);
             else if (additive) _selected.Remove(u.Id);
@@ -278,6 +279,14 @@ namespace Zhulu.Presentation
 
         // Minimize screen distance across categories, including the drawn label.
         // An explicit station/focus order always overrides ambiguous hits.
+        private float BuildingLabelHeight(SimBuilding b)
+        {
+            if (!b.Ready) return 21f;
+            bool tall = b.Kind == "tower" || b.Kind == "base" || b.Kind == "gate";
+            if (!tall && b.Hp >= b.MaxHp) return 21f;
+            return Mathf.Clamp((tall ? 42f : 33f) * 48f / Mathf.Max(10f, Rig.Distance), 21f, 72f);
+        }
+
         private Pick Nearest(Vector2 pointer, bool issuing)
         {
             Pick pick = default;
@@ -344,7 +353,7 @@ namespace Zhulu.Presentation
             }
             if (!sail && _plan != Plan.Escort && !State.Config.Front)
                 foreach (var b in State.Buildings)
-                    if (b.Hp > 0 && (b.Side == PlayerSide ? _plan != Plan.Focus : Visible(b.Pos)) && Better(b.Pos, 3.5f, -21))
+                    if (b.Hp > 0 && (b.Side == PlayerSide ? _plan != Plan.Focus : Visible(b.Pos)) && Better(b.Pos, 3.5f, -BuildingLabelHeight(b)))
                         pick = new Pick { Building = b };
             foreach (var u in State.Units)
             {
@@ -359,6 +368,7 @@ namespace Zhulu.Presentation
 
         private void EndPlan()
         {
+            _selectedFacilities.Clear();
             _panel = Panel.None;
             _plan = Plan.Direct;
             _page = 0;

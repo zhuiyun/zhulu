@@ -9,13 +9,13 @@ namespace Zhulu.Presentation
     public sealed partial class RtsInputController
     {
         // Repaint-only IMGUI. Input and hit targets share the same safe-area transform.
-        private static readonly Color Ink = new Color32(49, 27, 23, 247);
-        private static readonly Color Slate = new Color32(97, 54, 37, 250);
-        private static readonly Color Accent = new Color32(255, 204, 100, 255);
-        private static readonly Color Paper = new Color32(255, 242, 209, 255);
-        private static readonly Color Muted = new Color32(221, 192, 155, 255);
-        private static readonly Color Jade = new Color32(109, 237, 181, 255);
-        private static readonly Color Danger = new Color32(255, 137, 109, 255);
+        private static readonly Color Ink = new Color32(86, 55, 36, 255);
+        private static readonly Color Slate = new Color32(255, 243, 211, 250);
+        private static readonly Color Accent = new Color32(168, 91, 30, 255);
+        private static readonly Color Paper = new Color32(86, 55, 36, 255);
+        private static readonly Color Muted = new Color32(137, 105, 75, 255);
+        private static readonly Color Jade = new Color32(47, 133, 93, 255);
+        private static readonly Color Danger = new Color32(183, 67, 47, 255);
         private static readonly Color Stroke = new Color32(229, 161, 78, 174);
         private static readonly Color Seal = new Color32(173, 48, 35, 255);
         private static readonly Color Scroll = new Color32(255, 227, 171, 255);
@@ -81,20 +81,16 @@ namespace Zhulu.Presentation
         private void Plate(Rect r)
         {
             _buttons.Add((r, "-"));
-            Fill(r, Ink, 8);
-            Fill(new Rect(r.x + 6, r.y, r.width - 12, 2), Stroke);
-            Fill(new Rect(r.x + 6, r.yMax - 1, r.width - 12, 1), Stroke);
+            ChibiTheme.Panel(r);
         }
 
         private void Button(Rect r, string key, string title, bool selected = false, string hint = null, bool muted = false)
         {
             _buttons.Add((r, key));
             bool down = _motion == Motion.Hud && _pressed == key && r.Contains(_at);
-            Color bg = down ? Jade : selected ? Accent : muted ? Ink : key == "menu" ? Seal : Slate;
-            Fill(r, bg, 7f);
-            Fill(new Rect(r.x + 5, r.y + 1, r.width - 10, 1), Stroke);
-            bool light = down || selected;
-            var primary = light ? Ink : muted ? Muted : Paper;
+            ChibiTheme.Surface(r, selected, down, muted);
+            bool light = true;
+            var primary = muted ? Muted : ChibiTheme.Ink;
             if (hint == null) Text(r, title, 14, primary);
             else
             {
@@ -124,7 +120,7 @@ namespace Zhulu.Presentation
             {
                 DrawWorld();
                 DrawHeader();
-                DrawMini();
+                DrawMini(); // Shown only with a unit, building or temporary menu.
                 DrawDock();
                 if (_panel != Panel.None) DrawPanel();
                 DrawMessages();
@@ -145,7 +141,8 @@ namespace Zhulu.Presentation
             {
                 Button(new Rect(end - 55, 8, 55, 42), "pause", Bootstrap.Paused ? "继续" : "暂停", Bootstrap.Paused);
                 if (Bootstrap.InRealm) Button(new Rect(end - 106, 8, 47, 42), "realm", "全境");
-                else Button(new Rect(end - 106, 8, 47, 42), "speed", $"{Bootstrap.TimeScale:0.#}×");
+                else if (!State.Config.Front) Button(new Rect(end - 106, 8, 47, 42), "sites", "建造");
+                else Button(new Rect(end - 106, 8, 47, 42), "home", "主城");
                 end -= 110;
             }
             else
@@ -221,6 +218,7 @@ namespace Zhulu.Presentation
 
         private void DrawDock()
         {
+            if (_selected.Count == 0 && _plan == Plan.Direct && _panel == Panel.None) return;
             float y = _height - 54;
             float left = Bootstrap.LeftHanded ? 7 : 164;
             float right = _width - (Bootstrap.LeftHanded ? 164 : 7);
@@ -438,7 +436,7 @@ namespace Zhulu.Presentation
                 int second = Math.Min(limit, _report.Length - first);
                 float wReport = Math.Min(_width - 165, 26 + first * 13);
                 var notice = new Rect((_width - wReport) / 2, 58, wReport, second > 0 ? 52 : 31);
-                Fill(notice, Ink, 5);
+                Fill(notice, ChibiTheme.Cream, 12);
                 Text(new Rect(notice.x, 60, notice.width, 26), _report.Substring(0, first), 13, Paper);
                 if (second > 0) Text(new Rect(notice.x, 83, notice.width, 23), _report.Substring(first, second), 13, Accent);
                 return;
@@ -478,7 +476,7 @@ namespace Zhulu.Presentation
             if (string.IsNullOrEmpty(msg)) return;
             float w = Mathf.Clamp(msg.Length * 14f + 25, 96, _width - 165);
             var rect = new Rect((_width - w) / 2, 58, w, 31);
-            Fill(rect, Ink, 5);
+            Fill(rect, ChibiTheme.Cream, 12);
             Text(rect, msg, 13, Paper);
         }
     }

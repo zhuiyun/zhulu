@@ -177,7 +177,13 @@ namespace Zhulu.Presentation
         private static BattleBootstrap World()
         {
             var app=Boot();
-            app._realm=RealmState.Create(718,36,0,Era.Industry,7,1);
+            app._realm=RealmState.CreateWorld(718,0,0,Era.Industry,1,System.IO.File.ReadAllBytes(Environment.GetEnvironmentVariable("ZHULU_TEST_MAP")));
+            var seat=app._realm.Cells[app._realm.Local.Capital];
+            Check(app._realm.Found(seat.X,seat.Y)=="","world recovery founding fixture");
+            seat.Garrison=20;
+            var neighbour=app._realm.Cells[seat.Links.First(i=>app._realm.Cells[i].Site!=WorldSite.Clearing)];
+            neighbour.Name="南田"; neighbour.Owner=-1; neighbour.Garrison=2;
+            app._realm.EnableDirectControl();
             app._page=Page.World;
             Check(app.AutoSave(),"initial realm save");
             return app;
@@ -690,4 +696,5 @@ try {
 finally {
     $buffer.Dispose()
 }
+$env:ZHULU_TEST_MAP=(Resolve-Path "$PSScriptRoot/../Assets/Resources/ZhuluWorld/Map0.bytes").Path
 [Zhulu.Presentation.BattleBootstrap]::TestRecovery()

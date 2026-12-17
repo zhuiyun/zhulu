@@ -40,7 +40,8 @@ namespace Zhulu.Editor
         public static void Validate()
         {
             var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            int upgrades = 0, ruins = 0;
+            int upgrades = 0, ruins = 0, crowdCount = 0;
+            long fullTriangles = 0, crowdTriangles = 0;
             void Check(string id, bool building)
             {
                 if (!seen.Add(id)) throw new InvalidOperationException("Repeated Han3D asset " + id);
@@ -57,6 +58,7 @@ namespace Zhulu.Editor
                 if (building)
                 {
                     Require("Build");
+                    if (model.Crowd != null) throw new InvalidOperationException("Unexpected crowd detail for " + id);
                     if (model.Ruins == null || model.Ruins.vertexCount < 3 || model.Ruins.subMeshCount != 1)
                         throw new InvalidOperationException("Missing rubble for " + id);
                     CheckFracture(model.Geometry);
@@ -88,6 +90,15 @@ namespace Zhulu.Editor
                     return;
                 }
                 if (model.Ruins != null) throw new InvalidOperationException("Unexpected rubble for " + id);
+                var crowd = model.Crowd;
+                if (crowd == null || crowd.vertexCount < 3 || crowd.subMeshCount != 1 ||
+                    crowd.bindposes.Length != model.Joints.Length || crowd.uv.Length != crowd.vertexCount ||
+                    crowd.colors32.Length != crowd.vertexCount || crowd.boneWeights.Length != crowd.vertexCount ||
+                    crowd.GetIndexCount(0) < 3 || crowd.GetIndexCount(0) >= model.Geometry.GetIndexCount(0))
+                    throw new InvalidOperationException("Invalid mobile crowd mesh for " + id);
+                ++crowdCount;
+                fullTriangles += model.Geometry.GetIndexCount(0) / 3;
+                crowdTriangles += crowd.GetIndexCount(0) / 3;
                 Require("Idle");
                 bool crew = id.StartsWith("I_", StringComparison.Ordinal) ? false :
                     id == "F_crossbow" || id.Substring(2) is "breaker" or "ram" or "porter" or "merchant" or
@@ -123,9 +134,32 @@ namespace Zhulu.Editor
             if (seen.Count != 94) throw new InvalidOperationException("Unexpected Han3D count " + seen.Count);
             if (upgrades != 48) throw new InvalidOperationException("Unexpected building upgrade count " + upgrades);
             if (ruins != 28) throw new InvalidOperationException("Unexpected rubble count " + ruins);
+            if (crowdCount != 66) throw new InvalidOperationException("Unexpected crowd mesh count " + crowdCount);
+            Debug.Log("[Zhulu] Validated " + crowdCount + " mobile crowd meshes, " + crowdTriangles +
+                " triangles vs " + fullTriangles + " at close range.");
             Debug.Log("[Zhulu] Validated " + (ruins + upgrades) + " fracture meshes and " + ruins + " rubble meshes.");
             Debug.Log("[Zhulu] Validated " + upgrades + " building upgrade meshes.");
             Debug.Log("[Zhulu] Validated " + seen.Count + " animated Han3D models.");
+            string[] families={"Pine","Willow","Bamboo","Broadleaf","GrassShort","GrassTall","Shrub","Fern","Reed","Meadow"};
+            int plants=0;
+            foreach(string family in families)
+            for(int variant=1;variant<=3;variant++)
+            {
+                long previous=long.MaxValue;
+                for(int lod=0;lod<3;lod++)
+                {
+                    string id=family+(variant==1 ? "" : "_"+variant)+"_L"+lod;
+                    var model=AssetDatabase.LoadAssetAtPath<HanModelAsset>("Assets/Resources/HanVegetation/"+id+".han3d");
+                    if(model==null || model.Geometry==null || model.Geometry.vertexCount<3 ||
+                        model.Geometry.subMeshCount!=1 || model.Find("Wind")==null || model.Ruins!=null)
+                        throw new InvalidOperationException("Invalid vegetation LOD " + id);
+                    long triangles=model.Geometry.GetIndexCount(0)/3;
+                    if(triangles>previous) throw new InvalidOperationException("Increasing plant LOD cost " + id);
+                    previous=triangles;
+                    plants++;
+                }
+            }
+            Debug.Log("[Zhulu] Validated " + plants + " imported vegetation LODs.");
         }
     }
 }

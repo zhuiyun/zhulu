@@ -41,17 +41,19 @@ namespace Zhulu.Presentation
             "蜀汉凭险据守，工匠修筑蜀道，斥候穿越山林，伏兵直出险关。",
             "东吴经营江东水路，弓手掩护商队，联络沿江城镇。",
             "群雄逐鹿中原，西凉铁骑与白马义从沿驿道疾驰，争夺关隘。"};
-        private static readonly Color PanelColor=new Color32(48,70,65,255);
-        private static readonly Color Gold=new Color32(255,204,112,255);
+        private static readonly Color PanelColor=new Color32(255,247,221,250);
+        private static readonly Color Gold=new Color32(163,92,30,255);
         private static readonly Color Ink=new Color32(36,29,32,255);
-        private static readonly Color Paper=new Color32(255,243,210,255);
-        private static readonly Color Teal=new Color32(44,125,108,255);
+        private static readonly Color Paper=new Color32(86,55,36,255);
+        private static readonly Color Teal=new Color32(146,216,176,255);
         private GUIStyle _label,_field,_homeCaption;
         private int _west,_east=3,_difficulty=1,_side,_armyIndex=2,_sizeIndex=1,_powers=6;
         private string _seedField;
         private bool _hosting;
         private float W,H;
         private int _menuRevision = -1;
+        private string _visibleWorldNotice;
+        private double _worldNoticeUntil;
 
         public void SelectCue() { _sound?.Cue("select"); Pulse(); }
 
@@ -63,13 +65,13 @@ namespace Zhulu.Presentation
             GUI.color=old;
         }
 
-        private void Label(Rect rect,string label,int size,Color color,TextAnchor align)
+        private void Label(Rect rect,string label,int size,Color color,TextAnchor align,bool literal=false)
         {
             _label??=new GUIStyle(GUI.skin.label){font=GameSkin.Font,richText=false,wordWrap=false,clipping=TextClipping.Clip};
             _label.fontSize=size;
             _label.normal.textColor=color;
             _label.alignment=align;
-            GUI.Label(rect,HanStyle.Text(label),_label);
+            GUI.Label(rect,literal ? label : MenuText(label),_label);
         }
 
         private void Txt(float x,float y,float w,float h,string label,int size=16) =>
@@ -83,19 +85,26 @@ namespace Zhulu.Presentation
         private bool Btn(float x,float y,float w,float h,string label,bool active=false)
         {
             var r=new Rect(x,y,w,h);
+            int previous=GUIUtility.hotControl;
             bool pressed=GUI.Button(r,GUIContent.none,GUIStyle.none);
-            Plaque(r,active ? new Color32(255,237,158,255) : new Color32(146,121,81,255));
-            Plaque(Inset(r,1.5f),active ? Gold : r.Contains(Event.current.mousePosition) ? Teal : PanelColor,7);
-            Label(r,label,Mathf.Min(17,Mathf.Max(12,Mathf.FloorToInt((w-6)/Mathf.Max(1,label.Length)))),
-                active ? Ink : Paper,TextAnchor.MiddleCenter);
+            bool held=GUIUtility.hotControl!=0 && r.Contains(Event.current.mousePosition);
+            ChibiTheme.Surface(r,active,held);
+            var text=new Rect(r.x,r.y+(held?2:0),r.width,r.height-2);
+            Label(text,label,Mathf.Min(17,Mathf.Max(12,Mathf.FloorToInt((w-10)/Mathf.Max(1,label.Length)))),
+                ChibiTheme.Ink,TextAnchor.MiddleCenter);
             if(pressed) SelectCue();
             return pressed;
         }
 
         private string Field(float x,float y,float width,string value,int max)
         {
-            _field??=new GUIStyle(GUI.skin.textField) {font=GameSkin.Font,fontSize=19,alignment=TextAnchor.MiddleCenter};
-            return GUI.TextField(new Rect(x,y,width,46),value,max,_field);
+            _field??=new GUIStyle(GUI.skin.textField) {font=GameSkin.Font,fontSize=19,alignment=TextAnchor.MiddleCenter,
+                padding=new RectOffset(12,12,7,7),border=new RectOffset(),richText=false};
+            _field.normal.background=_field.focused.background=_field.hover.background=_field.active.background=null;
+            _field.normal.textColor=_field.focused.textColor=_field.hover.textColor=_field.active.textColor=ChibiTheme.Ink;
+            var r=new Rect(x,y,width,46);
+            ChibiTheme.Surface(r);
+            return GUI.TextField(r,value,max,_field);
         }
 
         private void OnGUI()
@@ -124,7 +133,7 @@ namespace Zhulu.Presentation
             {
                 if(ValleyArt==null) Box(0,0,Screen.width,Screen.height,Ink);
                 else GUI.DrawTexture(new Rect(0,0,Screen.width,Screen.height),ValleyArt,ScaleMode.ScaleAndCrop,false);
-                if(_page!=Page.Home) Box(0,0,Screen.width,Screen.height,new Color32(28,25,28,233));
+                if(_page!=Page.Home) Box(0,0,Screen.width,Screen.height,new Color32(248,235,203,237));
             }
             GUI.matrix=Matrix4x4.TRS(new Vector3(safe.x,Screen.height-safe.yMax,0),Quaternion.identity,new Vector3(scale,scale,1));
             try
@@ -151,11 +160,15 @@ namespace Zhulu.Presentation
                         if(Btn(W/2+100,H/2-24,105,48,"退出房间")) Leave();
                         break;
                 }
-                if(!string.IsNullOrEmpty(_notice))
+                if (_page==Page.World && _notice!=_visibleWorldNotice)
+                { _visibleWorldNotice=_notice; _worldNoticeUntil=Time.realtimeSinceStartupAsDouble+4; }
+                if(!string.IsNullOrEmpty(_notice) && (_page!=Page.World || Time.realtimeSinceStartupAsDouble<_worldNoticeUntil))
                 {
                     var note=new Rect(Mathf.Max(340,W/2-205),H-38,410,32);
                     if(_page==Page.Home) Plaque(note,Ink);
                     else note=new Rect(28,H-36,W-56,30);
+                    if (_page==Page.World)
+                    { note=new Rect(W/2-Mathf.Min(W-30,_notice.Length*14+26)/2,76,Mathf.Min(W-30,_notice.Length*14+26),32); ChibiTheme.Panel(note); }
                     Label(note,_notice,15,Gold,TextAnchor.MiddleCenter);
                 }
             }
@@ -164,23 +177,7 @@ namespace Zhulu.Presentation
 
         private bool HomeAction(Rect r,string label,Rect sprite)
         {
-            if(HomeButtons==null) return Btn(r.x,r.y,r.width,r.height,label);
-            int previous=GUIUtility.hotControl;
-            bool pressed=GUI.Button(r,GUIContent.none,GUIStyle.none);
-            if(previous!=GUIUtility.hotControl) _heldHomeAction=GUIUtility.hotControl==0 ? null : label;
-            if(pressed) SelectCue();
-
-            // Keep the full hit target while the illustrated button moves underneath the finger.
-            bool over=r.Contains(Event.current.mousePosition);
-            bool held=over && GUIUtility.hotControl!=0 && _heldHomeAction==label;
-            float scale=held ? .955f : over && GUIUtility.hotControl==0 ? 1.015f : 1f;
-            float w=r.width*scale, h=w*sprite.height/sprite.width;
-            var face=new Rect(r.x+(r.width-w)/2,r.y+(r.height-h)/2+(held ? 2 : 0),w,h);
-            // Source rectangles use top-left pixels in the 1254 x 1254 HomeButtons atlas.
-            const float side=1254f;
-            var uv=new Rect(sprite.x/side,1-sprite.yMax/side,sprite.width/side,sprite.height/side);
-            GUI.DrawTextureWithTexCoords(face,HomeButtons,uv);
-            return pressed;
+            return Btn(r.x,r.y,r.width,r.height,label,label=="九州全境·长局");
         }
 
         private void HomeCaption(Rect r,string text,int size)
@@ -247,8 +244,7 @@ namespace Zhulu.Presentation
             bool chosen=(int)Map==index;
             var r=new Rect(x,y,135,46);
             bool clicked=GUI.Button(r,GUIContent.none,GUIStyle.none);
-            Plaque(r,chosen ? Gold : new Color32(132,109,77,255));
-            Plaque(Inset(r,2),chosen ? new Color32(142,54,28,255) : PanelColor);
+            ChibiTheme.Surface(r,chosen);
             if(index<8) Landscape(new Rect(x+4,y+6,34,34),index);
             else
             {
@@ -280,7 +276,7 @@ namespace Zhulu.Presentation
         private MatchConfig Config(int mask) => new MatchConfig {
             Seed=Seed, Map=Map, Mode=Mode, Era=Era, InitialArmy=Army[_armyIndex],
             Personality=_personality, Defender=DefendingSide,
-            Factions=new[]{RealmState.Nations[_west],RealmState.Nations[_east]}, Difficulty=_difficulty, AiMask=mask
+            Factions=new[]{PlayerPrefs.GetString("zhulu.world.name","云"),"对手"}, Difficulty=_difficulty, AiMask=mask
         };
 
         private void DrawSetup(bool world)
@@ -295,8 +291,7 @@ namespace Zhulu.Presentation
             if(world)
             {
                 Txt(x+117,y,138,42,"九州全境",24);
-                if(Btn(x+262,y,151,42,"山河沙盘 · 3D",!_classicRealm)) _classicRealm=false;
-                if(Btn(x+420,y,151,42,"经典分区",_classicRealm)) _classicRealm=true;
+                Txt(x+280,y,440,42,"点选单位 · 自由行军 · 农民采集建造",16);
             }
             else Txt(x+126,y,447,42,_hosting ? "局域网   /   房主设定" : "遭遇战   /   战场设定",24);
             if(Era==Era.Industry) DrawVehicleStyle(x+591,y,244);
@@ -306,32 +301,11 @@ namespace Zhulu.Presentation
             else for(int i=0;i<3;i++)
                 if(Btn(x+428+i*138,y,132,46,Levels[i],i==_difficulty)) _difficulty=i;
             y+=55;
-            bool sandbox=world && !_classicRealm;
+            bool sandbox=world;
             if(sandbox)
             {
                 DrawWorldChoices(x,y);
                 y+=220;
-            }
-            else if(world)
-            {
-                for(int i=0;i<RealmState.Sizes.Length;i++)
-                    if(Btn(x+168*i,y,162,46,RealmState.Sizes[i]+" 地区",_sizeIndex==i)) _sizeIndex=i;
-                int size=RealmState.Sizes[_sizeIndex];
-                _powers=Mathf.Clamp(_powers,4,size-1);
-                y+=55;
-                for(int i=0;i<4;i++)
-                    if(Btn(x+210*i,y,204,46,RealmState.Nations[i],i==_west)) { _west=i; if(_west==_east) _east=(_west+1)%4; }
-                y+=55;
-                Txt(x,y,844,44,Origins[_west],18);
-                y+=55;
-                Txt(x,y,170,45,"初始势力  "+_powers);
-                if(Btn(x+172,y,70,45,"−")) _powers=Math.Max(4,_powers-1);
-                if(Btn(x+250,y,70,45,"＋")) _powers=Math.Min(size-1,_powers+1);
-                if(Btn(x+328,y,80,45,"＋10")) _powers=Math.Min(size-1,_powers+10);
-                if(Btn(x+424,y,170,45,"重抽局势")) { Reroll(); _powers=UnityEngine.Random.Range(4,size); }
-                Txt(x+608,y,235,45,"首府受旧约保护",15);
-                y+=55;
-                Txt(x,y,850,43,"每 6 小时结算声望，每日更换议题。第 168 小时换届，疆域、军队与战局保留。");
             }
             else
             {
@@ -351,11 +325,7 @@ namespace Zhulu.Presentation
                 if(!uint.TryParse(_seedField,out Seed)) { _notice="请填写有效种子"; return; }
                 if(world)
                 {
-                    if(sandbox)
-                    {
-                        if(!StartWorld()) return;
-                    }
-                    else _realm=RealmState.Create(Seed,RealmState.Sizes[_sizeIndex],_west,Era,_powers,_difficulty);
+                    if(!StartWorld()) return;
                     _notice="";
                     _page=Page.World;
                     PlayerSide=0;
@@ -412,7 +382,7 @@ namespace Zhulu.Presentation
                 "单指拖动框选，双指平移、缩放或旋转。设置可切回拖兵行军。",
                 "点农民选建造，选建筑后点地或拖动，再确认。点主城或兵营选数量，点兵种排队。",
                 "临水处建造船厂，点选艨艟下水。混编军令会按水陆拆分，受损舰船可回港维修。",
-                "全境点粮、木、铁采集，再选址建城。从己方调兵，相邻可见据点可亲自指挥。",
+                "点农民再点资源，自动前往采集。顶部建造可选址。双击选附近同类，点地移动。",
                 "单机快速遭遇切后台暂停，其他单机局按 1 倍速补算。主动暂停、保存退出停表。联机断线双方等待。",
                 $"离开超过 {ImmediateRecoverySeconds} 秒时，补算前可暂缓推演或放弃剩余后台时间。已推演进度保留。",
                 "War Horse · Plate Armour Knight · Samurai Warrior   /   vinish.dev   /   CC BY 4.0",

@@ -8,6 +8,9 @@ namespace Zhulu.Presentation
 {
     public sealed partial class RtsInputController
     {
+        private readonly HashSet<string> _selectedFacilities=new HashSet<string>();
+        private string _lastFacility;
+        private float _facilityTapTime=-100;
         private bool RequiresMine => !Lords && _blueprint == "mine";
         private bool DryMap(string kind) => (kind == "shipyard" || kind == "dock") && !Host.Map.HasWater;
         private bool LinearSite => _blueprint is "wall" or "palisade";
@@ -166,9 +169,17 @@ namespace Zhulu.Presentation
 
         private void InspectBuilding(SimBuilding b)
         {
+            bool twice=_lastFacility==b.Id && Time.unscaledTime-_facilityTapTime<.32f;
+            _facilityTapTime=Time.unscaledTime;
+            _lastFacility=twice?null:b.Id;
             _building = b;
             _batch = 1;
+            _selected.Clear();
             Open(Panel.Facility);
+            _selectedFacilities.Add(b.Id);
+            if (twice) foreach (var other in State.Buildings)
+                if (other.Side==PlayerSide && other.Hp>0 && other.Kind==b.Kind && Vec2.Distance(other.Pos,b.Pos)<=18 &&
+                    Project(other.Pos,out _)) _selectedFacilities.Add(other.Id);
         }
 
         private void SetGate(bool locked)

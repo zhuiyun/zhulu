@@ -219,50 +219,9 @@ namespace Zhulu.Editor
 
         void District(string id, bool high)
         {
+            if (EnvironmentUpgrade(id,high)) return;
             switch (id)
             {
-                case "house":
-                    Arch(.41f,-2.52f,0,2.82f,1.84f);
-                    if (high) Loft(.441f,.863f,2.714f,2.53f,1.49f,1.27f);
-                    break;
-                case "market":
-                    Awning(-1.93f,-2.081f,1.71f,2.361f,1.375f,Ink);
-                    Awning(1.93f,-2.081f,1.71f,2.361f,1.375f,Straw);
-                    if (high)
-                    {
-                        Loft(0,1.399f,2.795f,4.61f,1.55f,1.43f);
-                        for (int i=-2; i<=2; i++) Lamp(i*.917f,.326f,4.12f);
-                    }
-                    break;
-                case "clinic":
-                    // Drying racks over the herb beds, below the swinging gourd.
-                    Porch(2.064f,-1.942f,0,2.123f,1.78f,1.846f,Jade);
-                    for (int i=0; i<2; i++)
-                    {
-                        float z=.979f+i*.429f;
-                        Box(Timber,2.069f,-1.961f,z,1.682f,.797f,.073f);
-                        for(int j=0; j<4; j++)
-                            Column((j+i)%2==0 ? Leaf : Straw,1.463f+j*.396f,-2.067f,z,.204f,.17f,.093f);
-                    }
-                    if (high)
-                    {
-                        Loft(.416f,.81f,3.193f,3.166f,1.829f,1.336f,Jade);
-                        // Brass medicine gourd above the dispensary roof.
-                        Column(Gold,.416f,.81f,5.221f,.318f,.193f,.321f);
-                        Column(Gold,.416f,.81f,5.539f,.231f,.321f,.108f);
-                        Column(Silk,.416f,.81f,5.77f,.081f,.133f);
-                        Column(Gold,.416f,.81f,5.851f,.179f,.102f,.221f);
-                        Column(Gold,.416f,.81f,6.03f,.212f,.221f,.057f);
-                    }
-                    break;
-                case "relayPost":
-                    Arch(.795f,-2.36f,0,2.712f,2.179f);
-                    if (high)
-                    {
-                        Loft(.795f,1.022f,4.918f,1.81f,1.441f,1.33f);
-                        Pennant(.795f,1.022f,6.87f,-1,Ink);
-                    }
-                    break;
                 case "camp":
                     for (int s=-1; s<=1; s+=2)
                     {
@@ -300,40 +259,6 @@ namespace Zhulu.Editor
                     if (high)
                         for (int j=-1; j<=1; j++)
                             Awning(j*2,-2.182f,2.209f,1.958f,1.771f,j==0 ? Silk : Ink);
-                    break;
-                case "mine":
-                    Porch(2.026f,-1.658f,.221f,2.576f,1.911f,1.648f);
-                    if (high)
-                    {
-                        Loft(-1.392f,-.17f,4.355f,1.959f,1.421f,1.286f);
-                        Lamp(-1.392f,-1.168f,5.467f);
-                    }
-                    break;
-                case "workshop":
-                    Porch(-2.747f,1.138f,.212f,1.736f,2.513f,2.101f);
-                    // Timber portal carrying the axle bearings in front of both gears.
-                    Box(Timber,-1.236f,-1.842f,3.038f,4.449f,.234f,.207f);
-                    for (int s=-1; s<=1; s+=2)
-                    {
-                        float x=-1.236f+s*1.901f;
-                        Box(Red,x,-1.842f,1.606f,.214f,.21f,2.836f);
-                        Box(Gold,x,-1.842f,2.893f,.273f,.261f,.139f);
-                        Rod(Timber,new(x,-1.842f,2.65f),new(x,-2.537f,.223f),.091f);
-                    }
-                    Rod(Iron,new(-1.735f,-1.843f,1.62f),new(-1.735f,-1.843f,3.079f),.074f);
-                    Rod(Gold,new(-1.735f,-1.517f,1.62f),new(-1.735f,-1.946f,1.62f),.167f);
-                    if (high)
-                    {
-                        // Spoked wheel hangs from the mechanics' loft.
-                        Loft(.67f,.983f,3.836f,3.134f,1.849f,1.437f);
-                        for (int i=0; i<12; i++)
-                        {
-                            Vector3 Rim(int j) => new Vector3(.67f+.606f*Mathf.Cos(j*Mathf.PI/6),
-                                                             -.121f,4.511f+.606f*Mathf.Sin(j*Mathf.PI/6));
-                            Rod(Gold,Rim(i),Rim(i+1),.087f);
-                            if (i%2==0) Rod(Oak,new(.67f,-.121f,4.511f),Rim(i),.063f);
-                        }
-                    }
                     break;
                 case "farm":
                     // Irrigation channel branching off from the wheel's trough.
@@ -429,34 +354,105 @@ namespace Zhulu.Editor
                             Lamp(3.181f*s,-2.639f,4.794f);
                     }
                     break;
-                case "smith":
-                    for(int j=0; j<3; j++)
-                        Column(j==1 ? Iron : Gold,-1.832f,.48f,4.091f+j*.327f,.333f,.673f,.628f,12);
-                    Column(Iron,-1.832f,.48f,5.068f,.233f,.726f,.786f,12);
-                    Column(0x212532,-1.832f,.48f,5.292f,.024f,.556f,.553f,12);
-                    if (high)
-                    {
-                        Loft(1.062f,1.185f,3.322f,2.649f,1.527f,1.308f);
-                        Lamp(.062f,.183f,4.431f);
-                        Lamp(2.062f,.183f,4.431f);
-                    }
-                    break;
-                case "stable":
-                    Arch(0,-2.919f,0,2.982f,2.101f);
-                    if (high)
-                    {
-                        Loft(0,.93f,3.821f,4.336f,1.953f,1.481f);
-                        Box(Beam,0,-.192f,3.982f,4.292f,.659f,.192f);
-                        for(int j=-2; j<=2; j++)
-                        {
-                            Column(Straw,.82f*j,-.257f,4.041f,.779f,.284f,.229f);
-                            Column(Timber,.82f*j,-.257f,4.408f,.068f,.272f);
-                        }
-                    }
-                    break;
                 default:
                     Fortification(id, high);
                     break;
+            }
+        }
+
+        // Environment v2 has lower gables, open courtyards and working yards.
+        // Keep upgrades on the ground or on existing functional structures;
+        // the old floating palace lofts no longer match these roof profiles.
+        bool EnvironmentUpgrade(string id,bool high)
+        {
+            switch(id)
+            {
+                case "house":
+                    for(int s=-1;s<=1;s+=2)
+                        Box(Timber,.35f+s*.68f,-2.52f,.72f,.12f,.12f,1.44f);
+                    Box(Timber,.35f,-2.52f,1.48f,1.62f,.15f,.13f);
+                    if(high)
+                    {
+                        Lamp(-.33f,-2.52f,1.43f);
+                        for(int i=0;i<3;i++)
+                            Column(Straw,1.55f+i*.39f,2.02f,.12f,.48f,.17f,.13f);
+                    }
+                    return true;
+                case "market":
+                    for(int s=-1;s<=1;s+=2)
+                        Column(Timber,s*2.95f,.05f,0,2.65f,.065f);
+                    Rod(Timber,new(-2.95f,.05f,2.65f),new(2.95f,.05f,2.65f),.025f);
+                    for(int i=-2;i<=2;i++) Lamp(i*1.18f,.05f,2.55f);
+                    if(high)
+                        for(int s=-1;s<=1;s+=2)
+                        for(int i=0;i<3;i++)
+                        {
+                            Box(Oak,s*3.05f,-.9f+i*.62f,.25f,.48f,.48f,.5f);
+                            Column(i==1 ? Leaf : Straw,s*3.05f,-.9f+i*.62f,.51f,.22f,.18f,.23f);
+                        }
+                    return true;
+                case "clinic":
+                    for(int i=0;i<3;i++)
+                    {
+                        Box(Timber,1.02f,-1.45f,.46f+i*.38f,.45f,1.1f,.07f);
+                        for(int j=0;j<3;j++)
+                            Column(Leaf,1.02f,-1.8f+j*.35f,.5f+i*.38f,.15f,.13f,.09f);
+                    }
+                    for(int s=-1;s<=1;s+=2) Column(Timber,1.02f,-1.45f+s*.5f,0,1.4f,.04f);
+                    if(high) Awning(-.5f,-1.5f,1.64f,2.72f,1.5f,Straw);
+                    return true;
+                case "relayPost":
+                    for(int i=0;i<3;i++) Box(Oak,-2.35f+i*.4f,2.25f,.3f,.36f,.48f,.6f);
+                    if(high)
+                    {
+                        for(int s=-1;s<=1;s+=2) Column(Timber,.75f+s*.6f,-2.55f,0,2.1f,.07f);
+                        Box(Timber,.75f,-2.55f,2.1f,1.56f,.15f,.14f);
+                        Lamp(.15f,-2.55f,2.07f); Lamp(1.35f,-2.55f,2.07f);
+                    }
+                    return true;
+                case "mine":
+                    Porch(2.026f,-1.658f,.221f,2.576f,1.911f,1.648f);
+                    if(high)
+                    {
+                        // Reinforce the open hoist instead of putting a roof on it.
+                        for(int s=-1;s<=1;s+=2)
+                            Rod(Iron,new(-1.392f+s*.8f,-.17f,.3f),new(-1.392f,-.17f,3.8f),.075f);
+                        Box(Iron,-1.392f,-.17f,3.8f,2.1f,.22f,.19f);
+                    }
+                    return true;
+                case "workshop":
+                    Porch(-2.747f,1.138f,.212f,1.736f,2.513f,2.101f);
+                    if(high)
+                    {
+                        // A front gantry frames the visible gears and twin gables.
+                        for(int s=-1;s<=1;s+=2)
+                            Box(Timber,-1.2f+s*1.65f,-2.45f,1.45f,.17f,.17f,2.9f);
+                        Box(Timber,-1.2f,-2.45f,2.9f,3.55f,.22f,.2f);
+                        Lamp(-2.85f,-2.45f,2.8f); Lamp(.45f,-2.45f,2.8f);
+                    }
+                    return true;
+                case "smith":
+                    for(int j=0;j<(high ? 5 : 2);j++)
+                        Column(j%2==0 ? Iron : Gold,-1.832f,.48f,4.091f+j*.24f,.24f,.673f,.628f,12);
+                    if(high)
+                    {
+                        Column(Iron,-1.832f,.48f,5.29f,.18f,.72f,.78f,12);
+                        Column(0x212532,-1.832f,.48f,5.47f,.024f,.55f,.55f,12);
+                    }
+                    return true;
+                case "stable":
+                    for(int s=-1;s<=1;s+=2) Box(Timber,s*1.4f,-2.9f,.75f,.14f,.14f,1.5f);
+                    Box(Timber,0,-2.9f,1.5f,2.95f,.16f,.16f);
+                    if(high)
+                    {
+                        for(int j=-2;j<=2;j++)
+                        {
+                            Column(Straw,.82f*j,2.45f,.16f,.83f,.33f,.28f);
+                            Column(Timber,.82f*j,2.45f,.56f,.06f,.34f);
+                        }
+                    }
+                    return true;
+                default: return false;
             }
         }
 

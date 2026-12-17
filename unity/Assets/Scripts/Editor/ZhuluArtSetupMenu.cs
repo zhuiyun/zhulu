@@ -208,10 +208,8 @@ namespace Zhulu.Editor
             // Nature & landmarks
             catalog.StoneArchBridge = LoadModel("Assets/Art/Imported/east/stone-arch-bridge.glb");
             catalog.MountainPeak = LoadModel("Assets/Art/Imported/east/snowy-mountain-peak.glb");
-            catalog.Trees = LoadList(
-                "Assets/Art/Imported/east/fir-tree.glb",
-                "Assets/Art/Imported/east/cypress-tree.glb",
-                "Assets/Art/Imported/east/japanese-black-pine-tree.glb");
+            // Tree and ground-cover LODs resolve by resource ID only in the current view.
+            catalog.Trees = Array.Empty<GameObject>();
             catalog.Cliffs = LoadList(
                 "Assets/Art/Imported/east/granite-cliff-rock.glb",
                 "Assets/Art/Imported/east/basalt-column-rock.glb");
@@ -292,8 +290,8 @@ namespace Zhulu.Editor
             PlayerSettings.companyName = "zhuiyun";
             PlayerSettings.productName = "逐鹿";
             PlayerSettings.SetApplicationIdentifier(UnityEditor.Build.NamedBuildTarget.Android, "com.zhuiyun.zhulu");
-            PlayerSettings.bundleVersion = "0.8.5";
-            PlayerSettings.Android.bundleVersionCode = 16;
+            PlayerSettings.bundleVersion = "0.9.1";
+            PlayerSettings.Android.bundleVersionCode = 19;
             var crest = Brand("ZhuluIcon");
             PlayerSettings.SetIcons(UnityEditor.Build.NamedBuildTarget.Unknown, new[] { crest }, IconKind.Application);
             PlayerSettings.Android.minSdkVersion = AndroidSdkVersions.AndroidApiLevel24;
@@ -368,8 +366,7 @@ namespace Zhulu.Editor
                 throw new Exception($"[Zhulu] Android CI build failed: {report.summary.result} (errors: {report.summary.totalErrors})");
             }
 
-            Debug.Log($"[Zhulu] Android CI build succeeded: {outputPath} " +
-                $"(APK: {new FileInfo(outputPath).Length} bytes; build report total: {report.summary.totalSize} bytes)");
+            Debug.Log($"[Zhulu] Android CI build succeeded: {outputPath} (APK: {new FileInfo(outputPath).Length} bytes; build report total: {report.summary.totalSize} bytes)");
         }
 
         private static Texture2D Brand(string name)

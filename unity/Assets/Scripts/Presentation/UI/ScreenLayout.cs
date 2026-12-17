@@ -95,5 +95,7 @@ namespace Zhulu.Presentation
         public static float SidePanelWidth(float width) => Mathf.Clamp(width * .38f, 348, 454);
         public static Rect AtlasViewport(float width, float height) =>
             new Rect(10, 61, width - SidePanelWidth(width) - 41, height - 154);
+        public static Rect WorldViewport(Rect safe, float scale, int width, int height) =>
+            new Rect(-safe.x / scale, -(height - safe.yMax) / scale, width / scale, height / scale);
     }
 }

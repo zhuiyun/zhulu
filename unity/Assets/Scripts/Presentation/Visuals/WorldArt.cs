@@ -25,6 +25,8 @@ namespace Zhulu.Presentation
         private readonly Shader _shader;
         private readonly int _world;
         private readonly Texture2D _fog;
+        private readonly Texture _groundAtlas;
+        private readonly float _worldUnit;
         private readonly Tile[] _tiles=new Tile[TileCount];
         private readonly GameObject[] _backdrop=new GameObject[TileCount];
         private readonly List<Object> _permanent=new List<Object>();
@@ -65,6 +67,7 @@ namespace Zhulu.Presentation
             public readonly List<Object> Assets=new List<Object>(6);
             public readonly short[] Heights=new short[Stride*(Rows+3)];
             public Decoration[] Props;
+            public readonly List<Decoration> Bridges=new List<Decoration>();
             public void Release()
             {
                 if (Root!=null) { Root.SetActive(false); Object.Destroy(Root); }
@@ -131,11 +134,13 @@ namespace Zhulu.Presentation
         public Material ModelMaterial { get; private set; }
         public bool Detailed => _desired!=0;
 
-        public WorldArt(int world,Transform root,ArtCatalog catalog,Texture2D fog)
+        public WorldArt(int world,Transform root,ArtCatalog catalog,Texture2D fog,float worldUnit=1)
         {
             _world=world;
+            _worldUnit=worldUnit;
             _root=root;
             _fog=fog;
+            _groundAtlas=catalog!=null && catalog.TerrainMaterial!=null ? catalog.TerrainMaterial.GetTexture("_Atlas") : null;
             _shader=catalog!=null && catalog.WorldShader!=null
                 ? catalog.WorldShader : Resources.Load<Shader>("ZhuluWorld/WorldMap");
             if (_shader==null || !_shader.isSupported)
@@ -146,7 +151,7 @@ namespace Zhulu.Presentation
 
         public string SiteModel(int id) => (uint)id<_sites.Length ? _sites[id].Id : null;
         public float SiteYaw(int id) => (uint)id<_sites.Length ? _sites[id].Yaw : 0f;
-        public float SiteScale(int id) => (uint)id<_sites.Length ? _sites[id].Size : Scale;
+        public float SiteScale(int id) => (uint)id<_sites.Length ? _sites[id].Size*_worldUnit : Scale;
 
         private static int Cell(float x,float y) =>
             Mathf.Clamp((int)(x/Width),0,3)+4*Mathf.Clamp((int)(y/Depth),0,3);
@@ -161,21 +166,32 @@ namespace Zhulu.Presentation
         // Fine terrain reproduces the same triangle diagonal as the buildability mask.
         public float Height(float x,float y,float fallback)
         {
+            foreach(var tile in _tiles)
+            {
+                if(tile==null) continue;
+                foreach(var bridge in tile.Bridges)
+                {
+                    if(!_models.TryGetValue(bridge.Id,out var model)) continue;
+                    var relative=Quaternion.Euler(0,-bridge.Yaw,0)*(new Vector3(x,0,-y)-new Vector3(bridge.Position.x,0,bridge.Position.z));
+                    var bounds=model.Mesh.bounds;
+                    if(Mathf.Abs(relative.x-bounds.center.x*bridge.Scale.x)<bounds.extents.x*bridge.Scale.x*.85f &&
+                        Mathf.Abs(relative.z-bounds.center.z*bridge.Scale.z)<bounds.extents.z*bridge.Scale.z*.85f)
+                        return Mathf.Max(.25f,bridge.Position.y+(bounds.center.y+bounds.extents.y*.45f)*bridge.Scale.y);
+                }
+            }
             if (ReadyAt(x,y))
             {
                 int id=Cell(x,y);
                 float s=Mathf.Clamp((x-(id%4)*Width)/Step,0,Columns);
                 float t=Mathf.Clamp((y-(id/4)*Depth)/Step,0,Rows);
-                int i=Mathf.Min((int)s,Columns-1), j=Mathf.Min((int)t,Rows-1);
-                int a=(j+1)*Stride+i+1;
-                float u=s-i, v=t-j;
-                var h=_tiles[id].Heights;
-                return HeightUnit*(u+v<=1
-                    ? h[a]*(1-u-v)+h[a+1]*u+h[a+Stride]*v
-                    : h[a+Stride+1]*(u+v-1)+h[a+1]*(1-v)+h[a+Stride]*(1-u));
+                return SampleGround(_tiles[id].Heights,s,t);
             }
             if (x==(int)x && y==(int)y && _samples.TryGetValue((int)y*1200+(int)x,out float sample)) return sample;
-            return fallback;
+            float gx=Mathf.Clamp(x/20,0,60), gy=Mathf.Clamp(y/20,0,40);
+            int ix=Mathf.Min((int)gx,59), iy=Mathf.Min((int)gy,39);
+            float tx=gx-ix, ty=gy-iy;
+            return HeightUnit*Mathf.Lerp(Mathf.Lerp(_low[iy*61+ix],_low[iy*61+ix+1],tx),
+                Mathf.Lerp(_low[(iy+1)*61+ix],_low[(iy+1)*61+ix+1],tx),ty);
         }
 
         // Order the 4 x 4 grid by distance to the actual viewport. The top edge
@@ -252,7 +268,7 @@ namespace Zhulu.Presentation
                 if ((_desired & (1<<i))==0 || _tiles[i]==null) continue;
                 foreach (var prop in _tiles[i].Props)
                 {
-                    if (_used>=64) break;
+                    if (_used>=128) break;
                     float size=Mathf.Max(prop.Scale.x,prop.Scale.z);
                     float span=size*12;
                     bool bridge=prop.Id=="Bridge" || prop.Id=="ArchBridge";
@@ -404,6 +420,9 @@ namespace Zhulu.Presentation
             paint.SetTexture("_BaseMap",tex);
             paint.SetTexture("_FogTex",_fog);
             paint.SetFloat("_LightAmount",light);
+            paint.SetFloat("_GroundDetail",!palette && light>0 ? 1 : 0);
+            paint.SetFloat("_Water",!palette && light==0 ? 1 : 0);
+            if(_groundAtlas!=null) paint.SetTexture("_GroundAtlas",_groundAtlas);
             return paint;
         }
 
@@ -417,13 +436,22 @@ namespace Zhulu.Presentation
             finally { Resources.UnloadAsset(source); }
             using var input=Open(bytes,"ZWO2");
             if (input.ReadByte()!=_world) throw new InvalidDataException(id);
-            Scale=input.ReadSingle();
+            Scale=input.ReadSingle()*_worldUnit;
             _sites=new Site[input.ReadUInt16()];
             for(int i=0;i<_sites.Length;i++)
                 _sites[i]=new Site {Id=ReadName(input),Yaw=input.ReadSingle(),Size=input.ReadSingle()};
             for(int i=0;i<_low.Length;i++) _low[i]=input.ReadInt16();
             _land=Paint(input,"全境略图",.25f,_permanent);
             ModelMaterial=Paint(input,"全境设色",1f,_permanent,true);
+            // A continuous water floor also covers relief exposed at the north
+            // boundary and gaps while visible terrain chunks are being swapped.
+            var sea=new Material(_shader){name="远海"};_permanent.Add(sea);
+            sea.SetColor("_BaseColor",new Color(.12f,.48f,.57f));
+            sea.SetTexture("_FogTex",_fog);sea.SetFloat("_LightAmount",0);sea.SetFloat("_Water",1);
+            var plane=Build("全境水底",new[]{new Vector3(-60,-.04f,60),new Vector3(1260,-.04f,60),new Vector3(-60,-.04f,-860),new Vector3(1260,-.04f,-860)},
+                new[]{Vector3.up,Vector3.up,Vector3.up,Vector3.up},new[]{Vector2.zero,Vector2.right,Vector2.up,Vector2.one},new[]{0,1,2,2,1,3},_permanent,
+                new[]{new Vector2(8,0),new Vector2(8,0),new Vector2(8,0),new Vector2(8,0)});
+            Place(_root,plane,sea);
             int count=input.ReadUInt16();
             for(int i=0;i<count;i++)
             {
@@ -432,13 +460,14 @@ namespace Zhulu.Presentation
             }
         }
 
-        private static Mesh Build(string name,Vector3[] positions,Vector3[] normals,Vector2[] uv,int[] faces,List<Object> owner)
+        private static Mesh Build(string name,Vector3[] positions,Vector3[] normals,Vector2[] uv,int[] faces,List<Object> owner,Vector2[] depth=null)
         {
             var mesh=new Mesh {name=name};
             owner?.Add(mesh);
             mesh.vertices=positions;
             mesh.normals=normals;
             mesh.uv=uv;
+            if(depth!=null) mesh.uv2=depth;
             mesh.triangles=faces;
             mesh.UploadMeshData(true);
             return mesh;
@@ -517,32 +546,53 @@ namespace Zhulu.Presentation
                         Scale=new Vector3(input.ReadSingle(),input.ReadSingle(),input.ReadSingle())
                     };
                 }
+                foreach(var prop in tile.Props) if(prop.Id=="Bridge" || prop.Id=="ArchBridge") tile.Bridges.Add(prop);
                 var land=Paint(input,"山川与驿道",.29f,tile.Assets);
                 var sea=Paint(input,"江海",0,tile.Assets);
                 tile.Root=Place(_root,Ground(id,tile.Heights,tile.Assets),land);
                 // Swap the backdrop and detail together at the next BeginView.
                 tile.Root.SetActive(false);
-                float x=id%4*Width,z=-id/4*Depth;
-                var points=new[] {new Vector3(x,0,z),new Vector3(x+Width,0,z),
-                    new Vector3(x,0,z-Depth),new Vector3(x+Width,0,z-Depth)};
-                const float u=16f/416f,v=16f/288f;
-                var uv=new[] {new Vector2(u,1-v),new Vector2(1-u,1-v),new Vector2(u,v),new Vector2(1-u,v)};
-                var up=Vector3.up;
-                var water=Build("水面 "+id,points,new[] {up,up,up,up},uv,new[] {0,1,2,2,1,3},tile.Assets);
-                Place(tile.Root.transform,water,sea);
+                Place(tile.Root.transform,Water(id,tile.Heights,tile.Assets),sea);
                 _tiles[id]=tile;
                 _resident++;
             }
             catch { tile.Release(); throw; }
         }
 
+        private static float SampleGround(short[] heights,float s,float t)
+        {
+            s=Mathf.Clamp(s,-1,Columns+1);t=Mathf.Clamp(t,-1,Rows+1);
+            int x=Mathf.Min(Mathf.FloorToInt(s),Columns),y=Mathf.Min(Mathf.FloorToInt(t),Rows);
+            int a=(y+1)*Stride+x+1;float u=s-x,v=t-y;
+            return HeightUnit*Mathf.Lerp(Mathf.Lerp(heights[a],heights[a+1],u),Mathf.Lerp(heights[a+Stride],heights[a+Stride+1],u),v);
+        }
+
+        private Mesh Water(int id,short[] heights,List<Object> assets)
+        {
+            const int nx=Columns*2,ny=Rows*2,row=nx+1;
+            var points=new Vector3[row*(ny+1)];var normals=new Vector3[points.Length];
+            var uv=new Vector2[points.Length];var depth=new Vector2[points.Length];
+            var faces=new int[nx*ny*6];int k=0;
+            for(int y=0;y<=ny;y++) for(int x=0;x<=nx;x++)
+            {
+                int v=y*row+x;float s=x*.5f,t=y*.5f;
+                points[v]=new Vector3(id%4*Width+s*Step,0,-(id/4*Depth+t*Step));normals[v]=Vector3.up;
+                uv[v]=new Vector2((16+x*1.6f)/416,1-(16+y*1.6f)/288);
+                depth[v]=new Vector2(-SampleGround(heights,s,t),0);
+                if(x==nx || y==ny) continue;
+                faces[k++]=v;faces[k++]=v+1;faces[k++]=v+row;
+                faces[k++]=v+row;faces[k++]=v+1;faces[k++]=v+row+1;
+            }
+            return Build("水面 "+id,points,normals,uv,faces,assets,depth);
+        }
+
         private Mesh Ground(int id,short[] heights,List<Object> assets)
         {
             bool fine=heights!=null;
-            int nx=fine?Columns:Columns/8, ny=fine?Rows:Rows/8;
+            int nx=fine?Columns*2:Columns/8, ny=fine?Rows*2:Rows/8;
             int x0=id%4*nx,y0=id/4*ny;
             int row=nx+1,total=row*(ny+1),perimeter=2*(nx+ny);
-            float spacing=fine?Step:Step*8;
+            float spacing=fine?Step*.5f:Step*8;
             var pts=new Vector3[total+perimeter];
             var normals=new Vector3[pts.Length];
             var uv=new Vector2[pts.Length];
@@ -556,12 +606,12 @@ namespace Zhulu.Presentation
                 if (fine)
                 {
                     // The one-sample apron gives identical normals across tile boundaries.
-                    int a=(y+1)*Stride+x+1;
-                    h=heights[a]*HeightUnit;
-                    float dx=(heights[a-1]-heights[a+1])*HeightUnit;
-                    float dz=(heights[a+Stride]-heights[a-Stride])*HeightUnit;
+                    float s=x*.5f,t=y*.5f;
+                    h=SampleGround(heights,s,t);
+                    float dx=SampleGround(heights,s-1,t)-SampleGround(heights,s+1,t);
+                    float dz=SampleGround(heights,s,t+1)-SampleGround(heights,s,t-1);
                     normals[v]=new Vector3(dx,Step*2,dz).normalized;
-                    uv[v]=new Vector2((16+4*x)/512f,1-(16+4*y)/352f);
+                    uv[v]=new Vector2((16+2*x)/512f,1-(16+2*y)/352f);
                 }
                 else
                 {

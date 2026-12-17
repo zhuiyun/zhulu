@@ -24,6 +24,22 @@ namespace Zhulu.Editor
 
         private static void CheckWorldMaps()
         {
+            var icons=Resources.Load<TextAsset>("UI/ChibiIcons");
+            var atlas=new Texture2D(2,2,TextureFormat.RGBA32,false);
+            try
+            {
+                if(icons==null || !ImageConversion.LoadImage(atlas,icons.bytes,false) || atlas.width<1024 || atlas.height<1024)
+                    throw new InvalidOperationException("主界面图标解码失败");
+                for(int i=0;i<12;i++)
+                {
+                    float y=1-((i/4==0?120:i/4==1?460:830)+340)/1280f;
+                    int opaque=0;
+                    for(int v=0;v<30;v++) for(int u=0;u<30;u++)
+                        if(atlas.GetPixelBilinear((i%4+(u+.5f)/30)/4,y+(v+.5f)/30*340/1280).a>.1f) opaque++;
+                    if(opaque<40) throw new InvalidOperationException("主界面图标为空 "+i);
+                }
+            }
+            finally {UnityEngine.Object.DestroyImmediate(atlas);if(icons!=null) Resources.UnloadAsset(icons);}
             var catalog=AssetDatabase.LoadAssetAtPath<ArtCatalog>(ZhuluArtSetupMenu.CatalogPath);
             if(catalog==null || catalog.WorldShader==null)
                 throw new InvalidOperationException("请先生成山河沙盘资源目录");
@@ -48,8 +64,28 @@ namespace Zhulu.Editor
                 for(int i=0;i<6;i++) if(r.Gather(i%3)!="") throw new InvalidOperationException("无法采集");
                 r=JsonUtility.FromJson<RealmState>(JsonUtility.ToJson(r));
                 var home=r.Cells[r.Local.Capital];
-                if(!r.ValidWorld() || r.Found(home.X,home.Y)!="" || r.GatherLeft(2)!=4)
-                    throw new InvalidOperationException("选址或库存读档错误 "+map);
+                if(!r.ValidWorld()) throw new InvalidOperationException("沙盘读档结构错误 "+map);
+                for(int resource=0;resource<3;resource++)
+                {
+                    int expected=RealmState.GatherLimit-2, actual=r.GatherLeft(resource);
+                    if(actual!=expected)
+                        throw new InvalidOperationException($"采集余量读档错误 map={map} resource={resource} expected={expected} actual={actual}");
+                }
+                if(r.Local.Food!=1280 || r.Local.Wood!=960 || r.Local.Metal!=430)
+                    throw new InvalidOperationException($"库存读档错误 map={map} food={r.Local.Food} wood={r.Local.Wood} iron={r.Local.Metal}");
+                r.EnableDirectControl();
+                if(r.AssignWorker(0,2)!="") throw new InvalidOperationException("直接采矿任务异常");
+                var direct=JsonUtility.FromJson<RealmState>(JsonUtility.ToJson(r));
+                if(!direct.ValidWorld() || !direct.DirectControl || direct.Pawns.Count!=5 || direct.WorkerResource(0)!=2)
+                    throw new InvalidOperationException("单位位置或直接操作任务读档异常");
+                r.StopPawn(r.Pawns.Find(p=>p.Kind==WorldPawnKind.Farmer && p.Worker==0).Id);
+                string found=r.PlaceWorldBuilding("base",home.X,home.Y);
+                if(found!="") throw new InvalidOperationException($"读档后无法建城 map={map}: {found}");
+                r=JsonUtility.FromJson<RealmState>(JsonUtility.ToJson(r));
+                if(!r.ValidWorld() || !r.Buildings[0].Automatic || r.Buildings[0].Worker!=-1)
+                    throw new InvalidOperationException("自动施工读档异常");
+                r.Advance(30);
+                if(!r.Local.Founded || r.Buildings.Count!=0) throw new InvalidOperationException("主城未自动完成");
                 int target=Array.Find(home.Links,id=>r.Cells[id].Site!=WorldSite.Clearing);
                 if(r.TakeOver(home.Id,target,4,out var battle)!="")
                     throw new InvalidOperationException("无法接管相邻据点 "+map);

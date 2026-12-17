@@ -4,6 +4,7 @@ Shader "Zhulu/URP/HanModel"
     {
         _TeamColor("Faction dye (alpha controls strength)", Color) = (1,1,1,0)
         [HideInInspector] _StructuralDamage("Collapse progress and sway", Vector) = (0,0,0,0)
+        [HideInInspector] _VegetationWind("Plant bend and speed", Vector) = (0,0,0,0)
     }
     SubShader
     {
@@ -17,6 +18,7 @@ Shader "Zhulu/URP/HanModel"
         CBUFFER_START(UnityPerMaterial)
             half4 _TeamColor;
             float4 _StructuralDamage;
+            float4 _VegetationWind;
         CBUFFER_END
 
         // Every vertex of a timber, tile or masonry block shares its pivot, release
@@ -66,6 +68,15 @@ Shader "Zhulu/URP/HanModel"
 
         half Fracture(inout float3 positionOS, inout float3 normalOS, float4 pivot, float4 landing)
         {
+            // Zero by default for buildings and troops. The rooted bend is shared
+            // by color, depth and shadows and requires no per-frame CPU updates.
+            UNITY_BRANCH if (_VegetationWind.x > 0.0)
+            {
+                float height=max(0.0,positionOS.y);
+                float phase=_Time.y*_VegetationWind.y+unity_ObjectToWorld._m03*.31+unity_ObjectToWorld._m23*.23;
+                float bend=sin(phase)+.25*sin(phase*1.73+positionOS.x);
+                positionOS.xz+=float2(1,.4)*bend*_VegetationWind.x*height;
+            }
             // Troops, vehicles and intact buildings share the same material.
             half scorch = 0.0h;
             UNITY_BRANCH if (_StructuralDamage.x > 0.0)

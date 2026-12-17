@@ -25,7 +25,7 @@ function Get-HudMembers([string]$path, [string[]]$methods, [switch]$state) {
 }
 $members = Get-HudMembers 'Input/RtsInputController.cs' -state -methods @(
     'ResetBattle','ShowReport','Notice','Friendly','Visible','Find','HasWorker','Choose','EndPlan','SetPlan','Send','SelectedCue',
-    'Direct','Pin','FinishPins','Line','UseGroup','SelectAllArmy','RefreshSelection','Nearest','WaterHit','SelectedBoats','ForceSize','IndexSelection'
+    'Direct','Pin','FinishPins','Line','UseGroup','SelectAllArmy','RefreshSelection','BuildingLabelHeight','Nearest','WaterHit','SelectedBoats','ForceSize','IndexSelection'
 )
 $members += Get-HudMembers 'UI/BattleHud.cs' -methods @(
     'RefreshBudget','GuildReserve','PlanHint','DrawDock','DrawPanel','DrawSupplies','DrawSelection','DrawHeader','Stat','DrawMessages'
@@ -143,6 +143,7 @@ namespace UnityEngine
 
 namespace Zhulu.Presentation
 {
+    static class ChibiTheme { public static Color Cream; public static void Surface(Rect r,bool selected=false,bool down=false,bool disabled=false) {} }
     public static class HanStyle { /* label members */ }
     public static class TerrainMeshBuilder
     {
@@ -352,6 +353,8 @@ namespace Zhulu.Presentation
         {
             Host.CreateMatch(new MatchConfig { Mode=MatchMode.Base, AiMask=0, InitialArmy=2 });
             ResetBattle();
+            Draw();
+            Choose(State.Units.Find(u=>u.Side==0),false,true);
             Draw();
             var mini=ScreenPoint(Mini.center);
             const double epoch=123456.0;
@@ -779,6 +782,8 @@ namespace Zhulu.Presentation
             var home=State.Buildings.Find(b=>b.Side==0 && b.Kind=="base");
             var worker=State.Units.Find(u=>u.Side==0 && u.Kind=="builder");
             Draw();
+            Check(!_buttons.Any(b=>b.key=="g3" || b.key=="mini"),"unselected scene has persistent controls");
+            Choose(worker,false,true); Draw();
             float g3=_buttons.Find(x=>x.key=="g3").rect.x;
             Check((Mini.x>width/2)==left,"map position");
             Choose(worker,false,true);
@@ -950,6 +955,16 @@ namespace Zhulu.Presentation
                 if(mode==MatchMode.Quick)Check(rendered.Contains("15:00"),"no quick clock");
             }
             CheckFortControls(era);
+            Host.CreateMatch(new MatchConfig {Mode=MatchMode.Base,AiMask=0,InitialArmy=2}); ResetBattle();
+            var b1=new SimBuilding {Id="multi-one",Kind="camp",Side=0,Hp=500,MaxHp=500,Ready=true,Pos=new Vec2(12,15)};
+            var b2=new SimBuilding {Id="multi-two",Kind="camp",Side=0,Hp=500,MaxHp=500,Ready=true,Pos=new Vec2(16,15)};
+            var b3=new SimBuilding {Id="multi-enemy",Kind="camp",Side=1,Hp=500,MaxHp=500,Ready=true,Pos=new Vec2(18,15)};
+            State.Buildings.Add(b1); State.Buildings.Add(b2); State.Buildings.Add(b3);
+            Time.unscaledTime=100; InspectBuilding(b1);
+            Check(_selectedFacilities.Count==1,"single building click selected extras");
+            Time.unscaledTime=100.2f; InspectBuilding(b1);
+            Check(_selectedFacilities.Contains(b1.Id) && _selectedFacilities.Contains(b2.Id) && !_selectedFacilities.Contains(b3.Id),"building double click ownership/type mismatch");
+            EndPlan(); Check(_selectedFacilities.Count==0,"closed building selection retained markers");
             CheckTouchClock();
             CheckGestures();
             CheckDenseSelection(era);
