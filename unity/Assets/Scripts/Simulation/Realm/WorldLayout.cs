@@ -150,7 +150,9 @@ namespace Zhulu.Simulation
                     (c.LastOwner!=-1 && !Side(c.LastOwner)) || (uint)c.Terrain>=12 ||
                     (uint)c.Site>(uint)WorldSite.Remnants || (uint)c.LastSite>(uint)WorldSite.Remnants ||
                     float.IsNaN(c.Elevation) || float.IsInfinity(c.Elevation)) return false;
-                if(c.OpeningHarvest!=null && (c.OpeningHarvest.Length!=3 ||
+                // JsonUtility round-trips an uninitialized array as []. Like
+                // null, it means the legacy counter is still authoritative.
+                if(c.OpeningHarvest!=null && c.OpeningHarvest.Length>0 && (c.OpeningHarvest.Length!=3 ||
                     Array.Exists(c.OpeningHarvest,n=>n<0 || n>GatherLimit))) return false;
                 foreach(int j in c.Links)
                     if(!Cell(j) || j==i || Cells[j]?.Links==null || Array.IndexOf(Cells[j].Links,i)<0) return false;
@@ -163,7 +165,8 @@ namespace Zhulu.Simulation
             {
                 var f=Powers[a];
                 if(f==null || !Cell(f.Capital) || (f.Active && Cells[f.Capital].Owner!=a)) return false;
-                if(f.Gathering!=null)
+                // No worker orders yet: both null and [] are valid save forms.
+                if(f.Gathering!=null && f.Gathering.Length>0)
                 {
                     if(f.Gathering.Length!=4) return false;
                     foreach(var task in f.Gathering)
