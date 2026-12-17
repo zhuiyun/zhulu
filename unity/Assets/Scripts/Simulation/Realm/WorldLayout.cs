@@ -146,6 +146,8 @@ namespace Zhulu.Simulation
                     (c.LastOwner!=-1 && !Side(c.LastOwner)) || (uint)c.Terrain>=12 ||
                     (uint)c.Site>(uint)WorldSite.Remnants || (uint)c.LastSite>(uint)WorldSite.Remnants ||
                     float.IsNaN(c.Elevation) || float.IsInfinity(c.Elevation)) return false;
+                if(c.OpeningHarvest!=null && (c.OpeningHarvest.Length!=3 ||
+                    Array.Exists(c.OpeningHarvest,n=>n<0 || n>GatherLimit))) return false;
                 foreach(int j in c.Links)
                     if(!Cell(j) || j==i || Cells[j]?.Links==null || Array.IndexOf(Cells[j].Links,i)<0) return false;
                 if(i<7*Starts[WorldIndex]) continue;
@@ -157,6 +159,13 @@ namespace Zhulu.Simulation
             {
                 var f=Powers[a];
                 if(f==null || !Cell(f.Capital) || (f.Active && Cells[f.Capital].Owner!=a)) return false;
+                if(f.Gathering!=null)
+                {
+                    if(f.Gathering.Length!=4) return false;
+                    foreach(var task in f.Gathering)
+                        if(task==null || task.Resource < -1 || task.Resource>2 ||
+                            (task.Resource>=0 && task.Due<Time)) return false;
+                }
             }
             foreach(var j in Jobs)
                 if(j==null || !Side(j.Side) || !Cell(j.To) || !Cell(j.From) || j.Due<Time ||

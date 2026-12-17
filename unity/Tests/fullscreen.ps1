@@ -185,6 +185,10 @@ namespace Zhulu.Presentation
             Check(width>=919.99f && height>=489.99f && (Near(width,920) || Near(height,490)), "menu scale");
             /* menu transform */
             CheckCorners(safe,width,height);
+            Rect worldView=ScreenLayout.WorldViewport(safe,scale,w,h);
+            Check(Near(ToScreen(new Vector2(worldView.x,worldView.y)),new Vector2(0,h)) &&
+                  Near(ToScreen(new Vector2(worldView.xMax,worldView.yMax)),new Vector2(w,0)),
+                  $"{name}: world does not fill the physical window");
             Rect view=ScreenLayout.AtlasViewport(width,height);
             Check(view.width>=529 && view.height>=335.99f && view.x>=0 && view.y>=53 &&
                   view.xMax<=width-348 && view.yMax<=height-49, "atlas overlaps controls");

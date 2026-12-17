@@ -60,8 +60,8 @@ foreach ($i in 0..4) {
                 $r.Cells[$f.Capital].Garrison -eq 6 -and $r.IsBuildable($f.Capital,$f.HomeX,$f.HomeY)) "$id AI settlement"
         }
         foreach ($k in 0..2) {
-            Assert-World ($r.GatherLeft($k) -eq 4) "$id founding reset gathering"
-            foreach ($j in 1..4) { Assert-World ($r.Gather($k) -eq '') "$id gathering after founding" }
+            Assert-World ($r.GatherLeft($k) -eq ([RealmState]::GatherLimit-2)) "$id founding reset gathering"
+            foreach ($j in 1..([RealmState]::GatherLimit-2)) { Assert-World ($r.Gather($k) -eq '') "$id gathering after founding" }
             Assert-World ($r.Gather($k) -ne '' -and $r.GatherLeft($k) -eq 0) "$id infinite gathering"
         }
         # Use the actual battle host. Withdrawing must restore both armies.

@@ -18,6 +18,8 @@ namespace Zhulu.Simulation
         public float Elevation;
         public WorldSite Site, LastSite;
         public int[] Links, ResourceXY, BuildRows;
+        // Separate counters; Harvest remains the legacy packed opening counter and mine counter.
+        public int[] OpeningHarvest;
         public bool Looted;
         public long RespawnAt;
     }
@@ -26,6 +28,7 @@ namespace Zhulu.Simulation
     public sealed class RealmPower
     {
         public string Name;
+        public bool CustomName;
         public bool Minor, Project, Active = true;
         public int Capital, Metal = 110, Food = 260, Score, Held, RationCarry;
         public int Policy, Budget, IsolatedDays;
@@ -34,6 +37,14 @@ namespace Zhulu.Simulation
         public int HomeX, HomeY;
         public bool Founded;
         public long FoundedAt;
+        public WorldWorker[] Gathering;
+    }
+
+    [Serializable]
+    public sealed class WorldWorker
+    {
+        public int Resource = -1;
+        public long Due;
     }
 
     [Serializable]
