@@ -23,11 +23,12 @@ jobs:
           mkdir out
           sha256sum *.apk
           sudo chmod 666 /dev/kvm
+          export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$PATH"
           sdkmanager 'system-images;android-33;google_apis;x86_64' 'emulator' > android.log || { tail -c 1600 android.log; exit 1; }
           echo no | avdmanager create avd --name qa -k 'system-images;android-33;google_apis;x86_64' --force
           echo 'disk.dataPartition.size=6000M' >> ~/.android/avd/qa.avd/config.ini
           adb start-server
-          "$ANDROID_HOME/emulator/emulator" -avd qa -no-window -no-boot-anim -no-snapshot -noaudio -no-metrics -camera-back none -gpu swiftshader_indirect -feature -Vulkan -memory 4096 -cores 4 -skin 1280x720 -partition-size 6000 >emulator.log 2>&1 &
+          "$ANDROID_HOME/emulator/emulator" -avd qa -no-window -no-boot-anim -no-snapshot -no-audio -camera-back none -gpu swiftshader_indirect -feature -Vulkan -memory 4096 -cores 4 -skin 1280x720 -partition-size 6000 >emulator.log 2>&1 &
           for n in {1..160}; do
             if [[ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" == "1" ]]; then break; fi
             if ! kill -0 $!; then tail -c 1400 emulator.log; exit 1; fi
@@ -45,6 +46,7 @@ jobs:
       - name: Play on device and collect actual SurfaceFlinger frames
         run: |
           set -e
+          export PATH="$ANDROID_HOME/platform-tools:$PATH"
           pkg=com.zhuiyun.zhulu
           trap 'adb logcat -d -v threadtime > out/android.log; grep -E "(FATAL EXCEPTION|signal [0-9]+ |(E|W) Unity | ANR in| AndroidRuntime|OutOfMemory)" out/android.log | tail -45 || true; adb shell dumpsys meminfo "$pkg" > out/memory.txt' EXIT
           adb logcat -c
