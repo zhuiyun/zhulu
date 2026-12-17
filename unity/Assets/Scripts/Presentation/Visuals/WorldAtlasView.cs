@@ -58,7 +58,13 @@ namespace Zhulu.Presentation
         public WorldAtlasView(RealmState realm,ArtCatalog catalog)
         {
             _realm = realm;
-            _actorMaterial=catalog!=null?catalog.HanModelMaterial:null;
+            if(catalog!=null && catalog.HanModelMaterial!=null)
+            {
+                _actorMaterial=new Material(catalog.HanModelMaterial){name="全境角色"};
+                // This isolated camera sits 1550 units above its ground. Its
+                // actors must not inherit the battlefield's 245-unit fog cutoff.
+                _actorMaterial.SetFloat("_FogStrength",0);
+            }
             _visibility = new byte[realm.Cells.Count];
             _detail = new bool[realm.Cells.Count];
             try
@@ -726,6 +732,8 @@ namespace Zhulu.Presentation
             _camera=null;
             _instances.Clear();
             _actors.Clear();_routes.Clear();
+            if(_actorMaterial!=null) Object.Destroy(_actorMaterial);
+            _actorMaterial=null;
             if(_routeMaterial!=null) Object.Destroy(_routeMaterial);
             _routeMaterial=null;
             _contacts.Clear();

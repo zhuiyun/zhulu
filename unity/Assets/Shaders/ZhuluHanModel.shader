@@ -3,6 +3,7 @@ Shader "Zhulu/URP/HanModel"
     Properties
     {
         _TeamColor("Faction dye (alpha controls strength)", Color) = (1,1,1,0)
+        _FogStrength("Scene fog", Range(0,1)) = 1
         [HideInInspector] _StructuralDamage("Collapse progress and sway", Vector) = (0,0,0,0)
         [HideInInspector] _VegetationWind("Plant bend and speed", Vector) = (0,0,0,0)
     }
@@ -17,6 +18,7 @@ Shader "Zhulu/URP/HanModel"
         #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
         CBUFFER_START(UnityPerMaterial)
             half4 _TeamColor;
+            half _FogStrength;
             float4 _StructuralDamage;
             float4 _VegetationWind;
         CBUFFER_END
@@ -176,7 +178,7 @@ Shader "Zhulu/URP/HanModel"
                 #if defined(UNITY_COLORSPACE_GAMMA)
                     lit = LinearToSRGB(lit);
                 #endif
-                return half4(MixFog(lit, i.surfaceFog.z), 1.0h);
+                return half4(lerp(lit,MixFog(lit, i.surfaceFog.z),_FogStrength), 1.0h);
             }
             ENDHLSL
         }
