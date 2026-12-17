@@ -118,7 +118,7 @@ namespace Zhulu.Presentation
             _team=HanStyle.FactionColor(faction,Side);
             _modelMaterial=catalog!=null ? catalog.HanModelMaterial : null;
             InstallModel(Kind=="base" ? townLevel : b.Level);
-            if(_model==null) InstallLegacy(b,era,catalog,faction);
+            if(_model==null) InstallLegacy(b,era,catalog != null ? catalog.Fallback() : null,faction);
 
             SyncState(b, townLevel);
         }

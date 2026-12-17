@@ -9,6 +9,21 @@ namespace Zhulu.Presentation
     [CreateAssetMenu(fileName = "ArtCatalog", menuName = "Zhulu/Art Catalog")]
     public sealed class ArtCatalog : ScriptableObject
     {
+        public const string FieldResource = "ZhuluBattle/Field";
+        public const string LegacyResource = "ZhuluBattle/Legacy";
+
+        // Keep the editor's older models available without a serialized dependency
+        // from the boot scene or the normal Han3D battle. Custom catalogs still work.
+        public bool LegacyOnDemand;
+        internal ArtCatalog Fallback()
+        {
+            if (!LegacyOnDemand) return this;
+            var legacy = Resources.Load<ArtCatalog>(LegacyResource);
+            if (legacy != null) return legacy;
+            Debug.LogError("[Zhulu] Missing backup art catalog");
+            return this;
+        }
+
         [Header("URP Materials")]
         public Material TerrainMaterial;
         public Material WaterMaterial;

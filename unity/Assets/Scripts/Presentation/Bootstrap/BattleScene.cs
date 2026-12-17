@@ -26,6 +26,7 @@ namespace Zhulu.Presentation
         private long _visualTick=-1;
         private bool _lowTide;
         private BuildingDamageEffects _damageEffects;
+        private ArtCatalog _loadedField;
 
         private void ClearScene()
         {
@@ -43,6 +44,8 @@ namespace Zhulu.Presentation
             _ground=null;
             _terrainCamera=null;
             _props=null;
+            if (_loadedField != null && Catalog == _loadedField) Catalog = null;
+            _loadedField = null;
             _falling.Clear();
             _flights.Clear();
             _actors.Clear();
@@ -55,6 +58,13 @@ namespace Zhulu.Presentation
 
         private void CreateScene()
         {
+            if (Catalog == null)
+            {
+                _loadedField = Resources.Load<ArtCatalog>(ArtCatalog.FieldResource);
+                if (_loadedField == null)
+                    throw new System.InvalidOperationException("请重新生成逐鹿战场资源目录");
+                Catalog = _loadedField;
+            }
             var config=Host.State.Config;
             AtmosphereRig.ApplyBiome(config.Map,config.Era);
             _scene=new GameObject("逐鹿 · "+config.Map);
