@@ -294,6 +294,9 @@ namespace Zhulu.Presentation
                 if (_finger >= 0 || _multi) CancelPointer();
                 return false;
             }
+            // EnhancedTouch can report the next tap immediately after the last
+            // Ended frame. Only a fresh Began can release the multi-touch guard.
+            if (_multi && count == 1 && a.State == Phase.Began) CancelPointer();
             if (count >= 2 || _multi)
             {
                 if (!_multi) { CancelPointer(); _multi = true; }

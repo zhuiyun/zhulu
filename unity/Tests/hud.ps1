@@ -394,9 +394,18 @@ namespace Zhulu.Presentation
                 var shift=new Vector2(20,0);
                 TouchFrame(2,Finger(1,Phase.Moved,goal+shift),Finger(2,Phase.Moved,second+shift));
                 TouchFrame(1,Finger(1,Phase.Ended,goal+shift),default);
-                TouchFrame(0,default,default);
                 Check(Rig.ViewChanges==before+1 && _selected.SequenceEqual(new[]{h.Id}) &&
                     State.PendingOrders.Count==0,"two-finger pan changed selection or issued an order");
+                // A new contact can begin on the frame immediately following
+                // the last lifted finger, with no empty frame in between.
+                Time.unscaledTime=.14f;
+                TouchFrame(1,Finger(3,Phase.Began,start),default);
+                Check(_origin==g.Id,"first tap after pinch was swallowed");
+                TouchFrame(1,Finger(3,Phase.Ended,start),default);
+                Check(_selected.SequenceEqual(new[]{g.Id}) && State.PendingOrders.Count==0,
+                    "post-pinch tap was not a clean selection");
+                TouchFrame(0,default,default);
+                Choose(h,false,false);
                 Time.unscaledTime=1;
                 Begin(start,true);
                 Time.unscaledTime=1.1f;

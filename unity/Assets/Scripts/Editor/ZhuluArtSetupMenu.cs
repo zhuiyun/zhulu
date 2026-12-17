@@ -292,8 +292,8 @@ namespace Zhulu.Editor
             PlayerSettings.companyName = "zhuiyun";
             PlayerSettings.productName = "逐鹿";
             PlayerSettings.SetApplicationIdentifier(UnityEditor.Build.NamedBuildTarget.Android, "com.zhuiyun.zhulu");
-            PlayerSettings.bundleVersion = "0.8.3";
-            PlayerSettings.Android.bundleVersionCode = 14;
+            PlayerSettings.bundleVersion = "0.8.4";
+            PlayerSettings.Android.bundleVersionCode = 15;
             var crest = Brand("ZhuluIcon");
             PlayerSettings.SetIcons(UnityEditor.Build.NamedBuildTarget.Unknown, new[] { crest }, IconKind.Application);
             PlayerSettings.Android.minSdkVersion = AndroidSdkVersions.AndroidApiLevel24;
@@ -342,6 +342,11 @@ namespace Zhulu.Editor
         {
             CreateBattlefieldScene();
             SaveRoundTrip.Check();
+
+            // Keep one APK for arm64 handsets and native x86_64 Android emulators.
+            PlayerSettings.SetScriptingBackend(UnityEditor.Build.NamedBuildTarget.Android, ScriptingImplementation.IL2CPP);
+            PlayerSettings.Android.targetArchitectures = AndroidArchitecture.ARM64 | AndroidArchitecture.X86_64;
+            PlayerSettings.Android.buildApkPerCpuArchitecture = false;
 
             string outputPath = GetArg("-customBuildPath") ?? "build/Android/zhulu-unity.apk";
             string dir = Path.GetDirectoryName(outputPath);
