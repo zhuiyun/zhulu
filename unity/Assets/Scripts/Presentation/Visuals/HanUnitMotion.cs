@@ -18,6 +18,8 @@ namespace Zhulu.Presentation
         private int _cargo;
         private bool _running, _awaitingRelease;
 
+        internal void SetCrowd(bool reduced) => _model.SetCrowd(reduced);
+
         internal bool Mounted { get; }
         internal bool Vehicle { get; }
         internal float SelectionRadius { get; }

@@ -278,6 +278,14 @@ namespace Zhulu.Presentation
 
         // Minimize screen distance across categories, including the drawn label.
         // An explicit station/focus order always overrides ambiguous hits.
+        private float BuildingLabelHeight(SimBuilding b)
+        {
+            if (!b.Ready) return 21f;
+            bool tall = b.Kind == "tower" || b.Kind == "base" || b.Kind == "gate";
+            if (!tall && b.Hp >= b.MaxHp) return 21f;
+            return Mathf.Clamp((tall ? 42f : 33f) * 48f / Mathf.Max(10f, Rig.Distance), 21f, 72f);
+        }
+
         private Pick Nearest(Vector2 pointer, bool issuing)
         {
             Pick pick = default;
@@ -344,7 +352,7 @@ namespace Zhulu.Presentation
             }
             if (!sail && _plan != Plan.Escort && !State.Config.Front)
                 foreach (var b in State.Buildings)
-                    if (b.Hp > 0 && (b.Side == PlayerSide ? _plan != Plan.Focus : Visible(b.Pos)) && Better(b.Pos, 3.5f, -21))
+                    if (b.Hp > 0 && (b.Side == PlayerSide ? _plan != Plan.Focus : Visible(b.Pos)) && Better(b.Pos, 3.5f, -BuildingLabelHeight(b)))
                         pick = new Pick { Building = b };
             foreach (var u in State.Units)
             {

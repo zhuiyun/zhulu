@@ -34,6 +34,8 @@ namespace Zhulu.Presentation
         }
 
         public Mesh Geometry;
+        // Mobile crowd detail shares the same bind poses and action tracks.
+        public Mesh Crowd;
         // Static additions share the animated building's bind-space origin.
         // A level-three addition includes all retained level-two details.
         public Mesh Upgrade2, Upgrade3;
