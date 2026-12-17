@@ -16,7 +16,7 @@ jobs:
         with:
           name: zhulu-unity-android-apk
           github-token: ${{ github.token }}
-          run-id: 50029470628
+          run-id: 50033498085
       - name: Install Google APIs emulator
         run: |
           set -e
@@ -25,13 +25,15 @@ jobs:
           sudo chmod 666 /dev/kvm
           export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$PATH"
           sdkmanager 'system-images;android-33;google_apis;x86_64' 'emulator' > android.log || { tail -c 1600 android.log; exit 1; }
-          echo no | avdmanager create avd --name qa -k 'system-images;android-33;google_apis;x86_64' --force
-          echo 'disk.dataPartition.size=6000M' >> ~/.android/avd/qa.avd/config.ini
+          echo no | avdmanager create avd --name qa --path "$RUNNER_TEMP/qa.avd" -k 'system-images;android-33;google_apis;x86_64' --force
+          echo 'disk.dataPartition.size=6000M' >> "$RUNNER_TEMP/qa.avd/config.ini"
+          avdmanager list avd
           adb start-server
           "$ANDROID_HOME/emulator/emulator" -avd qa -no-window -no-boot-anim -no-snapshot -no-audio -camera-back none -gpu swiftshader_indirect -feature -Vulkan -memory 4096 -cores 4 -skin 1280x720 -partition-size 6000 >emulator.log 2>&1 &
+          emupid=$!
           for n in {1..160}; do
             if [[ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" == "1" ]]; then break; fi
-            if ! kill -0 $!; then tail -c 1400 emulator.log; exit 1; fi
+            if ! kill -0 "$emupid"; then tail -c 1400 emulator.log; exit 1; fi
             sleep 2
           done
           adb shell getprop ro.product.cpu.abilist
@@ -41,7 +43,7 @@ jobs:
           adb shell settings put system accelerometer_rotation 0
           adb shell settings put system user_rotation 0
           adb shell settings put system screen_off_timeout 1800000
-          adb install -r zhulu-unity.apk
+          adb install --no-incremental -r zhulu-unity.apk
           adb shell dumpsys package com.zhuiyun.zhulu | grep -E 'versionName|versionCode|primaryCpuAbi'
       - name: Play on device and collect actual SurfaceFlinger frames
         run: |
@@ -84,7 +86,7 @@ jobs:
           shot 08-build
           tap 561 311
           shot 09-barracks
-          tap 875 370
+          tap 771 346
           shot 10-place
           tap 1064 632
           shot 11-confirm
