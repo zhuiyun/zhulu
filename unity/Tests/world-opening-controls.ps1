@@ -59,6 +59,26 @@ Check ($copy.GatherLeft(0) -eq 42) 'migration did not survive save'
 $copy.Local.Gathering=@([WorldWorker]::new())
 Check (!$copy.ValidWorld()) 'malformed task save accepted'
 
+# Unity JsonUtility writes uninitialized array fields as empty arrays. Loading
+# that representation must retain legacy counters and allow the first worker order.
+$r=NewWorld
+foreach($cell in $r.Cells) { $cell.OpeningHarvest=[int[]]@() }
+foreach($power in $r.Powers) { $power.Gathering=[WorldWorker[]]@() }
+$r.Cells[$r.Local.Capital].Harvest=426
+$r=Load (Save $r)
+Check ($r.ValidWorld()) 'Unity empty optional arrays rejected'
+Check ($r.GatherLeft(0) -eq 54 -and $r.GatherLeft(1) -eq 58 -and $r.GatherLeft(2) -eq 56) 'Unity empty array reset legacy usage'
+Check ($r.AssignWorker(0,0) -eq '') 'Unity empty worker array cannot accept orders'
+$r.Advance([RealmState]::WorkerSeconds)
+Check ($r.Local.Food -eq 40 -and $r.GatherLeft(0) -eq 53 -and $r.ValidWorld()) 'Unity empty array failed to resume collection'
+$copy=Load (Save $r)
+Check ($copy.ValidWorld() -and $copy.WorkerResource(0) -eq 0 -and $copy.GatherLeft(0) -eq 53) 'active worker or migrated usage lost'
+foreach($invalid in @(@(0),@(0,0),@(0,0,0,0),@(-1,0,0),@(61,0,0))) {
+    $copy=Load (Save $r)
+    $copy.Cells[$copy.Local.Capital].OpeningHarvest=[int[]]$invalid
+    Check (!$copy.ValidWorld()) 'malformed opening usage accepted'
+}
+
 # Fund the first expansion and 20 real recruitment batches from this opening alone.
 $r=NewWorld; $openingSeat=$r.Cells[$r.Local.Capital]
 foreach($resource in 0..2) { foreach($i in 1..60) { $null=$r.Gather($resource) } }
