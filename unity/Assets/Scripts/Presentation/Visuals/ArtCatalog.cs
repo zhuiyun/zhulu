@@ -15,6 +15,7 @@ namespace Zhulu.Presentation
         public Material Markers;
         public Material Dust;
         public Material UnitInk;
+        public Material HanModelMaterial;
         [System.NonSerialized] private UnitWardrobe _wardrobe;
 
         [Header("Han architecture · both eras")]

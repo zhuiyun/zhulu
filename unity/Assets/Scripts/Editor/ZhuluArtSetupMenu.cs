@@ -98,6 +98,8 @@ namespace Zhulu.Editor
             catalog.Landmarks=HanSceneryAssets.Load();
             catalog.TerrainMaterial = terrainMat;
             catalog.WaterMaterial = waterMat;
+            catalog.HanModelMaterial = CreateOrLoadMaterial("Assets/Art/Materials/ZhuluHanModel.mat", "Zhulu/URP/HanModel");
+            HanModelCheck.Validate();
             catalog.UnitInk = CreateOrLoadMaterial("Assets/Art/Materials/ZhuluUnitInk.mat", "Zhulu/URP/UnitInk");
             catalog.Markers = CreateOrLoadMaterial("Assets/Art/Materials/ZhuluMarkers.mat", "Zhulu/URP/Markers");
             catalog.Dust = CreateOrLoadMaterial("Assets/Art/Materials/ZhuluDust.mat", "Zhulu/URP/Markers");

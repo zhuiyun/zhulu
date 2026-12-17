@@ -11,6 +11,7 @@ namespace Zhulu.Presentation
         private readonly Color32[] _mask=new Color32[FordMapSim.CellCount];
         private readonly Dictionary<int,UnitVisualActor> _actors=new Dictionary<int,UnitVisualActor>();
         private readonly Dictionary<string,CityGrowthVisuals> _towns=new Dictionary<string,CityGrowthVisuals>();
+        private readonly List<CityGrowthVisuals> _sprungTraps=new List<CityGrowthVisuals>();
         private readonly HashSet<int> _shown=new HashSet<int>(), _selected=new HashSet<int>();
         private readonly HashSet<string> _standing=new HashSet<string>();
         private readonly List<int> _removeUnits=new List<int>();
@@ -30,6 +31,7 @@ namespace Zhulu.Presentation
             _flights.Clear();
             _actors.Clear();
             _towns.Clear();
+            _sprungTraps.Clear();
             _visualTick=-1;
         }
 
@@ -124,19 +126,35 @@ namespace Zhulu.Presentation
                         go.transform.position=TerrainMeshBuilder.SimToWorld(Host.Map,b.Pos,s.Tick);
                         item=go.AddComponent<CityGrowthVisuals>();
                         item.Initialize(b,s.Config.Era,Catalog,level,b.Side>=0 && b.Side<2 ? s.Players[b.Side].Faction : null);
-                        HanStyle.Paint(go,PaintedScenery,HanStyle.FactionColor(b.Side>=0 && b.Side<2 ? s.Players[b.Side].Faction : null,b.Side),true);
+                        if(!item.UsesHanModel)
+                            HanStyle.Paint(go,PaintedScenery,HanStyle.FactionColor(b.Side>=0 && b.Side<2 ? s.Players[b.Side].Faction : null,b.Side),true);
                         _towns.Add(b.Id,item);
                     }
                     else item.SyncState(b,level);
+                    item.Observe(b,Host,PlayerSide);
                 }
                 _removeTowns.Clear();
                 foreach(var pair in _towns) if(!_standing.Contains(pair.Key)) _removeTowns.Add(pair.Key);
-                foreach(string id in _removeTowns) { Destroy(_towns[id].gameObject); _towns.Remove(id); }
+                foreach(string id in _removeTowns)
+                {
+                    var old=_towns[id];
+                    _towns.Remove(id);
+                    if(old.SpringTrap(Host,PlayerSide,_visualTick)) _sprungTraps.Add(old);
+                    else Destroy(old.gameObject);
+                }
             }
 
             bool zoom=CameraController.IsStrategicZoom;
             float speed=RunningOrGuest() ? (IsNetworked || InRealm ? 1 : TimeScale) : 0;
-            AnimateEffects(Time.unscaledDeltaTime*speed,zoom);
+            float elapsed=Time.unscaledDeltaTime*speed;
+            foreach(var town in _towns.Values) town.Animate(elapsed,speed,zoom);
+            for(int i=_sprungTraps.Count-1;i>=0;i--)
+            {
+                if(_sprungTraps[i].AdvanceTrap(Host,PlayerSide,elapsed)) continue;
+                Destroy(_sprungTraps[i].gameObject);
+                _sprungTraps.RemoveAt(i);
+            }
+            AnimateEffects(elapsed,zoom);
             _selected.Clear();
             foreach(int id in _input.SelectedIds) _selected.Add(id);
             _shown.Clear();
@@ -146,7 +164,6 @@ namespace Zhulu.Presentation
                 _shown.Add(u.Id);
                 var pos=TerrainMeshBuilder.SimToWorld(Host.Map,u.Pos,s.Tick);
                 if(u.Role==UnitRole.Boat) pos.y=TerrainMeshBuilder.WaterY;
-                if(!zoom && changed) Fire(u,pos,s.Tick);
                 bool moving=u.Route.Count!=0;
                 if(!_actors.TryGetValue(u.Id,out var actor))
                 {
@@ -157,6 +174,7 @@ namespace Zhulu.Presentation
                     actor.Initialize(u,s.Config.Era,Catalog,u.Side>=0 && u.Side<2 ? s.Players[u.Side].Faction : null);
                     _actors.Add(u.Id,actor);
                 }
+                if(!zoom && changed) Fire(u,pos,s.Tick);
                 moving|=(pos-actor.transform.position).sqrMagnitude>0.02f;
                 float sq=(CameraController.Pivot-pos).sqrMagnitude;
                 int detail=sq>2304 ? 1 : sq>784 ? Mathf.Min(2,_detail) : _detail;

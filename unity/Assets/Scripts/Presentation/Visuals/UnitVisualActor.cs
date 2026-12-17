@@ -11,6 +11,7 @@ namespace Zhulu.Presentation
         public int Side;
 
         private GameObject _modelRoot;
+        private HanUnitMotion _han;
         private HanSpriteActor _sprite;
         private LineRenderer _ring, _counter;
         private ParticleSystem _dust;
@@ -32,6 +33,7 @@ namespace Zhulu.Presentation
         private Vector3 _neutralOffset;
         private Quaternion _neutralRotation;
         private float _sampleWait;
+        private bool _missedPose, _lastWalking;
         private static readonly Plane[] ViewPlanes = new Plane[6];
         private static int _viewFrame = -1;
         private static bool _hasCamera;
@@ -43,16 +45,52 @@ namespace Zhulu.Presentation
             Side = unit.Side;
             _catalog = catalog;
             _elapsed = UnitId * 0.137f;
-            _entry=catalog?.Troops?.Find(era,unit.Kind);
             // FiredAt is in simulation ticks. A newly revealed actor may be mid-swing.
             _lastAttack=0;
             _lastAbility=0;
             _aidCooldown=era==Era.Industry ? 240 : 10;
             _swingTime=10;
             _tint = HanStyle.FactionColor(faction, unit.Side);
+            _boat=unit.Kind=="gunboat";
+            // A mounted rig includes its horse. Crewed vehicles include their
+            // operator. Never layer the old sprite, wardrobe or rider on either.
+            var model = catalog != null && catalog.HanModelMaterial != null
+                ? HanModelInstance.Create(HanModelIds.Unit(unit,era), transform, catalog.HanModelMaterial)
+                : null;
+            if (model != null)
+            {
+                model.SetTeam(_tint);
+                _modelRoot=model.Root;
+                _han=new HanUnitMotion(model,unit,_elapsed);
+                _mounted=_han.Mounted;
+                _siege=_han.Vehicle;
+            }
+            else InitializeFallback(unit,era,catalog,faction);
+            transform.rotation = Heading(unit.Facing);
+            if (catalog == null) return;
+
+            _ring = MakeOutline("Selection", _tint, 0.08f, 28);
+            float radius = _mounted || unit.Role == UnitRole.Cavalry || unit.Role == UnitRole.Cart ? 1.28f : 0.86f;
+            if (_han != null && _siege) radius=_han.SelectionRadius;
+            for (int i = 0; i < 28; i++)
+            {
+                float phase = i * (Mathf.PI * 2f / 28f);
+                _ring.SetPosition(i, new Vector3(Mathf.Sin(phase) * radius, 0.11f, Mathf.Cos(phase) * radius));
+            }
+            _counter = MakeOutline("Direction", _tint, 0.44f, 4);
+            _counter.SetPositions(new[] {
+                new Vector3(0,1.35f,1.6f), new Vector3(-1.25f,1.35f,-1),
+                new Vector3(0,1.35f,-0.5f), new Vector3(1.25f,1.35f,-1)
+            });
+            UpdateCounter();
+            _ring.enabled = false;
+        }
+
+        private void InitializeFallback(SimUnit unit, Era era, ArtCatalog catalog, string faction)
+        {
+            _entry=catalog?.Troops?.Find(era,unit.Kind);
             GameObject prefab = catalog != null ? catalog.GetUnitPrefab(era, unit.Side, unit, faction) : null;
             var rig=_entry?.Skeleton;
-            _boat=unit.Kind=="gunboat";
             bool vehicle=prefab!=null && HanSpriteActor.HasCrew(unit.Kind) &&
                 (rig is HanRoster.Rig.Engine or HanRoster.Rig.Cart or HanRoster.Rig.Ship ||
                  prefab==catalog.Trebuchet || prefab==catalog.Ram || prefab==catalog.Gunboat);
@@ -94,23 +132,12 @@ namespace Zhulu.Presentation
                     _combat=new CombatTransfer(_mount?.Rider ?? _modelRoot,source,unit.Kind,_mount!=null);
             }
             else if (_sprite == null) Debug.LogWarning("[Zhulu] Missing unit art: " + unit.Kind);
-            transform.rotation = Heading(unit.Facing);
-            if (catalog == null) return;
+        }
 
-            _ring = MakeOutline("Selection", _tint, 0.08f, 28);
-            float radius = _mounted || unit.Role == UnitRole.Cavalry || unit.Role == UnitRole.Cart ? 1.28f : 0.86f;
-            for (int i = 0; i < 28; i++)
-            {
-                float phase = i * (Mathf.PI * 2f / 28f);
-                _ring.SetPosition(i, new Vector3(Mathf.Sin(phase) * radius, 0.11f, Mathf.Cos(phase) * radius));
-            }
-            _counter = MakeOutline("Direction", _tint, 0.44f, 4);
-            _counter.SetPositions(new[] {
-                new Vector3(0,1.35f,1.6f), new Vector3(-1.25f,1.35f,-1),
-                new Vector3(0,1.35f,-0.5f), new Vector3(1.25f,1.35f,-1)
-            });
-            UpdateCounter();
-            _ring.enabled = false;
+        internal float PrepareMissile(SimUnit unit, ref Vector3 start)
+        {
+            if (_han == null) return 0;
+            return _han.PrepareMissile(unit.FiredAt, Heading(unit.Facing), ref start);
         }
 
         private void UpdateCounter()
@@ -130,7 +157,7 @@ namespace Zhulu.Presentation
             delta.y = 0;
             Quaternion heading = state != null ? Heading(state.Facing) :
                 delta.sqrMagnitude > 0.0005f ? Quaternion.LookRotation(delta) : transform.rotation;
-            if (_sprite != null && speed <= 0) lerpFactor = 0;
+            if (speed <= 0) lerpFactor = 0;
             transform.rotation = Quaternion.Slerp(transform.rotation, heading, lerpFactor);
             transform.position = Vector3.Lerp(transform.position, targetPos, lerpFactor);
             if (_ring != null) _ring.enabled = selected;
@@ -139,13 +166,14 @@ namespace Zhulu.Presentation
             {
                 _strategic = strategicZoom;
                 if (_modelRoot != null) _modelRoot.SetActive(!strategicZoom);
+                if (strategicZoom) _han?.CancelFlight();
                 _sprite?.Show(!strategicZoom);
                 UpdateCounter();
                 if (_mount != null) _mount.Rider.SetActive(!strategicZoom);
             }
             _fighting = state?.Engaged == true;
             bool walking = moving && !_fighting && delta.sqrMagnitude > 0.00001f;
-            float elapsed=Time.unscaledDeltaTime*speed;
+            float elapsed=Time.unscaledDeltaTime*Mathf.Max(0,speed);
             _elapsed+=elapsed;
             _hitTime+=elapsed;
             if(state!=null)
@@ -153,7 +181,10 @@ namespace Zhulu.Presentation
                 if(_lastHp>(float)state.Hp) _hitTime=0;
                 _lastHp=(float)state.Hp;
             }
-            if (walking) _distance += delta.magnitude * Mathf.Clamp01(lerpFactor);
+            float travel = walking ? delta.magnitude * Mathf.Clamp01(lerpFactor) : 0;
+            _distance += travel;
+            if (elapsed>0) _lastWalking=walking;
+            _han?.Advance(state,walking,travel,elapsed,tick);
             _swingTime+=elapsed;
             _aidTime+=elapsed;
             if(state!=null && state.FiredAt>_lastAttack)
@@ -170,23 +201,38 @@ namespace Zhulu.Presentation
             // and particles until the unit approaches the edge of the view.
             if (strategicZoom || !InView(transform.position))
             {
+                if (elapsed>0) _missedPose=true;
                 if (_dust != null && _dust.isPlaying) _dust.Stop();
                 return;
             }
+            if (_missedPose)
+            {
+                // A paused camera may return to a unit whose last visible pose
+                // was several simulated seconds ago. Refresh once, then freeze.
+                _missedPose=false;
+                _sampleWait=0;
+                if (speed<=0) _han?.Sample(state,_lastWalking,_elapsed,_swingTime,_lastAttack,_hitTime,_aidTime,tick);
+            }
             _sprite?.FaceCamera(_viewRotation,transform.forward);
-            if (_sprite != null && speed <= 0)
+            if (speed <= 0)
             {
                 if (_dust != null && _dust.isPlaying) _dust.Stop();
                 return;
             }
             _sampleWait-=Time.unscaledDeltaTime;
-            if(_sampleWait>0 && !selected && _swingTime>elapsed && _hitTime>0) return;
+            bool releasing=_han?.ReleaseDue(_lastAttack,_swingTime)==true;
+            if(_sampleWait>0 && !selected && _swingTime>elapsed && _hitTime>0 && !releasing) return;
             _sampleWait=detail==1 ? .08f : detail==2 ? .035f : 0;
             if (!_boat && detail>1 && walking && _dust == null && _catalog?.Dust != null) _dust = CreateMarchDust();
             if (_dust != null)
             {
                 if (walking && detail>1 && !_dust.isPlaying) _dust.Play();
                 else if ((!walking || detail==1) && _dust.isPlaying) _dust.Stop();
+            }
+            if (_han != null)
+            {
+                _han.Sample(state,walking,_elapsed,_swingTime,_lastAttack,_hitTime,_aidTime,tick);
+                return;
             }
             float duration=state?.Kind switch {
                 "breaker" or "crossbow" or "ram" => 1.32f,
@@ -234,6 +280,11 @@ namespace Zhulu.Presentation
             if(_ring!=null) _ring.enabled=false;
             if(_counter!=null) _counter.enabled=false;
             if(_dust!=null && _dust.isPlaying) _dust.Stop();
+            if (_han != null)
+            {
+                _han.Fall(Mathf.Clamp01(_fallProgress));
+                return _fallProgress>=1;
+            }
             _sprite?.Fall(_fallProgress,_viewRotation);
             if (_modelRoot==null) return _fallProgress>=1;
             if(_entry?.Wreck!=null)

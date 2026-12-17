@@ -10,3 +10,5 @@
 *.7z binary
 *.zip binary
 *.pdf binary
+
+*.han3d binary
