@@ -175,12 +175,19 @@ namespace Zhulu.Presentation
         private void DrawHome()
         {
             float width=Mathf.Clamp(W*.32f,302,388), x=W*.79f-width/2, y=(H-458)/2;
-            var title=new Rect(x-15,y-5,width+30,155);
+            var title=new Rect(x-12,y-3,width+24,146);
             if(TitleArt!=null) GUI.DrawTexture(title,TitleArt,ScaleMode.ScaleToFit,true);
             else Label(title,"逐  鹿",76,Ink,TextAnchor.MiddleCenter);
-            var subtitle=new Rect(x+width/2-111,y+142,222,24);
-            Plaque(subtitle,new Color32(73,38,25,213),12);
-            Label(subtitle,"V Y I N G   F O R   S U P R E M A C Y",12,Paper,TextAnchor.MiddleCenter);
+            float center=x+width/2;
+            const string english="V Y I N G   F O R   S U P R E M A C Y";
+            Color indigo=new Color32(26,40,45,255), bronze=new Color32(124,78,38,230);
+            for(int i=-1;i<=1;i+=2)
+            {
+                Box(center+i*131-10,y+154,20,1.5f,bronze);
+                Box(center+i*116-1.5f,y+153,3,3.5f,bronze);
+            }
+            Label(new Rect(center-114,y+143,228,24),english,12,Paper,TextAnchor.MiddleCenter);
+            Label(new Rect(center-114,y+142,228,24),english,12,indigo,TextAnchor.MiddleCenter);
             if(HomeAction(new Rect(x-6,y+180,width+12,60),"单机遭遇战",true))
             {
                 Reroll(); _hosting=false; _page=Page.Setup; _notice="";
