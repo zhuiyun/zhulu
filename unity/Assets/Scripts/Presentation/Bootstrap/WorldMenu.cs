@@ -39,7 +39,8 @@ namespace Zhulu.Presentation
             {
                 _worldPreviews = new Texture2D[RealmState.WorldNames.Length];
                 for (int i = 0; i < _worldPreviews.Length; i++)
-                    _worldPreviews[i] = Resources.Load<Texture2D>("ZhuluWorld/Preview" + i);
+                    _worldPreviews[i] = Catalog != null && Catalog.WorldPreviews?.Length > i
+                        ? Catalog.WorldPreviews[i] : Resources.Load<Texture2D>("ZhuluWorld/Preview" + i);
             }
             for (int i = 0; i < _worldPreviews.Length; i++)
             {
@@ -83,7 +84,8 @@ namespace Zhulu.Presentation
         {
             try
             {
-                var bytes = Resources.Load<TextAsset>("ZhuluWorld/Map" + _worldIndex);
+                var bytes = Catalog != null && Catalog.WorldMaps?.Length > _worldIndex
+                    ? Catalog.WorldMaps[_worldIndex] : Resources.Load<TextAsset>("ZhuluWorld/Map" + _worldIndex);
                 if (bytes == null)
                 {
                     _notice = "未找到这张地图的数据，请切换地图或使用经典分区";

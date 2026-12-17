@@ -48,7 +48,7 @@ namespace Zhulu.Presentation
 
         public bool HasArt => _art != null;
 
-        public WorldAtlasView(RealmState realm)
+        public WorldAtlasView(RealmState realm,ArtCatalog catalog)
         {
             _realm = realm;
             _visibility = new byte[realm.Cells.Count];
@@ -59,7 +59,7 @@ namespace Zhulu.Presentation
                 // scene outside its frustum and use a dedicated layer for the atlas camera.
                 _root = new GameObject("九州全境") {layer=AtlasLayer};
                 _root.transform.position = new Vector3(0,4096,0);
-                _art = new WorldArt(realm.WorldIndex,_root.transform);
+                _art = new WorldArt(realm.WorldIndex,_root.transform,catalog);
                 _fogTexture = new Texture2D(FogWidth,FogHeight,TextureFormat.RGBA32,false,true)
                 { name="全境探索", wrapMode=TextureWrapMode.Clamp, filterMode=FilterMode.Bilinear };
                 var materials = new HashSet<Material> {_art.ModelMaterial};

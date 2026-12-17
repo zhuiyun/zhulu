@@ -17,12 +17,44 @@ namespace Zhulu.Editor
     /// </summary>
     public static class ZhuluArtSetupMenu
     {
-        private const string CatalogPath = "Assets/Art/ArtCatalog.asset";
+        internal const string CatalogPath = "Assets/Art/ArtCatalog.asset";
         private const string TerrainMatPath = "Assets/Art/Materials/ZhuluTerrainPBR.mat";
         private const string WaterMatPath = "Assets/Art/Materials/ZhuluRiverWater.mat";
         private const string ScenePath = "Assets/Scenes/Battlefield.unity";
         private const string PipelinePath = "Assets/Art/Settings/ZhuluMobile.asset";
         private const string RendererPath = "Assets/Art/Settings/ZhuluRenderer.asset";
+
+        // Use the exact import path once. The scene and the editor round-trip then
+        // dereference the same objects without an extensionless Resources lookup.
+        private static T WorldAsset<T>(string file) where T : UnityEngine.Object
+        {
+            string path = "Assets/Resources/ZhuluWorld/" + file;
+            var item = AssetDatabase.LoadAssetAtPath<T>(path);
+            if (item == null)
+            {
+                AssetDatabase.ImportAsset(path, ImportAssetOptions.ForceSynchronousImport | ImportAssetOptions.ForceUpdate);
+                item = AssetDatabase.LoadAssetAtPath<T>(path);
+            }
+            if (item == null) throw new InvalidOperationException($"Missing {typeof(T).Name} at {path}");
+            return item;
+        }
+
+        private static void BindWorldAssets(ArtCatalog catalog)
+        {
+            int count = Zhulu.Simulation.RealmState.WorldNames.Length;
+            catalog.WorldShader = WorldAsset<Shader>("WorldMap.shader");
+            catalog.WorldModels = new[] { WorldAsset<TextAsset>("Models0.bytes"), WorldAsset<TextAsset>("Models1.bytes") };
+            catalog.WorldMaps = new TextAsset[count];
+            catalog.WorldTerrain = new TextAsset[count];
+            catalog.WorldPreviews = new Texture2D[count];
+            for (int i = 0; i < count; i++)
+            {
+                catalog.WorldMaps[i] = WorldAsset<TextAsset>($"Map{i}.bytes");
+                catalog.WorldTerrain[i] = WorldAsset<TextAsset>($"Terrain{i}.bytes");
+                catalog.WorldPreviews[i] = WorldAsset<Texture2D>($"Preview{i}.jpg");
+            }
+            Debug.Log($"[Zhulu] Bound {count} world maps with terrain, previews and shared models.");
+        }
 
         private static void ActivatePipeline()
         {
@@ -181,6 +213,7 @@ namespace Zhulu.Editor
                 motions.Add(new ArtCatalog.MotionSet { Model = model, Clips = clips.ToArray() });
             }
             catalog.Motions = motions.ToArray();
+            BindWorldAssets(catalog);
 
             // Nature & landmarks
             catalog.StoneArchBridge = LoadModel("Assets/Art/Imported/east/stone-arch-bridge.glb");

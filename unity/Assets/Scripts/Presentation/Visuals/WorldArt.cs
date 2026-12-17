@@ -41,16 +41,16 @@ namespace Zhulu.Presentation
         public float Scale { get; private set; }
         public Material ModelMaterial { get; private set; }
 
-        public WorldArt(int world,Transform root)
+        public WorldArt(int world,Transform root,ArtCatalog catalog)
         {
-            _shader = Resources.Load<Shader>(Path + "WorldMap");
+            _shader = catalog != null && catalog.WorldShader != null ? catalog.WorldShader : Resources.Load<Shader>(Path + "WorldMap");
             if (_shader == null || !_shader.isSupported)
                 throw new InvalidOperationException("全境材质不可用");
             try
             {
-                ReadModels(0);
-                ReadModels(1);
-                ReadTerrain(world,root);
+                for(int i=0;i<2;i++)
+                    ReadModels(i,catalog != null && catalog.WorldModels?.Length > i ? catalog.WorldModels[i] : null);
+                ReadTerrain(world,root,catalog != null && catalog.WorldTerrain?.Length > world ? catalog.WorldTerrain[world] : null);
             }
             catch
             {
@@ -99,12 +99,13 @@ namespace Zhulu.Presentation
             return value;
         }
 
-        private static BinaryReader Open(string id,string signature)
+        private static BinaryReader Open(TextAsset source,string id,string signature)
         {
-            var source = Resources.Load<TextAsset>(Path + id);
+            bool temporary = source == null;
+            if (temporary) source = Resources.Load<TextAsset>(Path + id);
             if (source == null) throw new FileNotFoundException(Path+id);
             var bytes = source.bytes;
-            Resources.UnloadAsset(source);
+            if (temporary) Resources.UnloadAsset(source);
             // Inflate once. Face decoding then uses memory reads instead of
             // crossing into the decompressor for each vertex component.
             using var packed = new MemoryStream(bytes,false);
@@ -147,9 +148,9 @@ namespace Zhulu.Presentation
             return mesh;
         }
 
-        private void ReadModels(int part)
+        private void ReadModels(int part,TextAsset packed)
         {
-            using var input = Open("Models"+part,"ZWM1");
+            using var input = Open(packed,"Models"+part,"ZWM1");
             int units = input.ReadUInt16();
             int count = input.ReadUInt16();
             if (part == 0) ModelMaterial = Paint(input,"全境设色",1f,true);
@@ -200,9 +201,9 @@ namespace Zhulu.Presentation
             return go;
         }
 
-        private void ReadTerrain(int world,Transform root)
+        private void ReadTerrain(int world,Transform root,TextAsset packed)
         {
-            using var input = Open("Terrain"+world,"ZWT1");
+            using var input = Open(packed,"Terrain"+world,"ZWT1");
             if (input.ReadByte() != world) throw new InvalidDataException("全境地形序号不符");
             Scale = input.ReadSingle();
             _sites = new Site[input.ReadUInt16()];

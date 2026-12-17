@@ -208,7 +208,7 @@ namespace Zhulu.Presentation
             Box(viewport.x, viewport.y, viewport.width, viewport.height, MapInk);
             if (_realm.Sandbox)
             {
-                _worldView ??= new WorldAtlasView(_realm);
+                _worldView ??= new WorldAtlasView(_realm, Catalog);
                 _worldView.Draw(viewport, _atlasCenter, _cellSize, _land, _originLand, _placingCapital, _candidate);
                 return;
             }

@@ -18,6 +18,11 @@ namespace Zhulu.Presentation
         public Material HanModelMaterial;
         [System.NonSerialized] private UnitWardrobe _wardrobe;
 
+        [Header("World atlas")]
+        public Shader WorldShader;
+        public TextAsset[] WorldModels, WorldMaps, WorldTerrain;
+        public Texture2D[] WorldPreviews;
+
         [Header("Han architecture · both eras")]
         public HanBuildings Buildings;
         public string[] Landmarks;
