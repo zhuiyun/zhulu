@@ -6,6 +6,8 @@ Shader "Zhulu/URP/WorldMap"
         [MainColor] _BaseColor("Tint", Color) = (1,1,1,1)
         _FogTex("Exploration", 2D) = "white" {}
         _LightAmount("Relief", Range(0,1)) = 1
+        _GroundDetail("Ground detail", Range(0,1)) = 0
+        _Water("Water", Range(0,1)) = 0
     }
     SubShader
     {
@@ -30,6 +32,8 @@ Shader "Zhulu/URP/WorldMap"
             CBUFFER_START(UnityPerMaterial)
                 half4 _BaseColor;
                 half _LightAmount;
+                half _GroundDetail;
+                half _Water;
             CBUFFER_END
 
             struct Input
@@ -55,21 +59,42 @@ Shader "Zhulu/URP/WorldMap"
                 p.uv = float4(v.uv, world.x / 1200.0, -world.z / 800.0);
                 half3 n = TransformObjectToWorldNormal(v.normalOS);
                 half light = saturate(dot(n, half3(-.46h,.77h,-.44h)));
-                half3 shade = half3(.44h,.51h,.58h) + light * half3(.87h,.76h,.62h);
+                half3 shade = half3(.64h,.69h,.70h) + light * half3(.64h,.56h,.43h);
                 p.shade = lerp(half3(1,1,1),shade,_LightAmount);
                 return p;
+            }
+
+            float GroundNoise(float2 p)
+            {
+                float2 i=floor(p), f=frac(p);
+                f=f*f*(3-2*f);
+                float a=frac(sin(dot(i,float2(127.1,311.7)))*43758.5453);
+                float b=frac(sin(dot(i+float2(1,0),float2(127.1,311.7)))*43758.5453);
+                float c=frac(sin(dot(i+float2(0,1),float2(127.1,311.7)))*43758.5453);
+                float d=frac(sin(dot(i+float2(1,1),float2(127.1,311.7)))*43758.5453);
+                return lerp(lerp(a,b,f.x),lerp(c,d,f.x),f.y);
             }
 
             half4 AtlasFragment(Pixel p) : SV_Target
             {
                 half3 rgb = SAMPLE_TEXTURE2D(_BaseMap,sampler_BaseMap,p.uv.xy).rgb * _BaseColor.rgb;
+                float2 ground=p.uv.zw*float2(1200,800);
+                // World-space detail stays crisp when zooming, without loading more textures.
+                float detail=GroundNoise(ground*3.2)*.12+GroundNoise(ground*.65)*.09-.105;
+                rgb*=1+detail*_GroundDetail;
+                if (_Water>.5h)
+                {
+                    half ripple=sin(ground.x*2.1+ground.y*1.4+_Time.y*.8)*.5h+.5h;
+                    half sparkle=pow(ripple,18)*.08h;
+                    rgb=lerp(rgb,half3(.10h,.52h,.61h),.35h)+sparkle;
+                }
                 half reveal = SAMPLE_TEXTURE2D(_FogTex,sampler_FogTex,p.uv.zw).r;
                 half luma = dot(rgb,half3(.21h,.72h,.07h));
-                half3 distant = half3(.018h,.043h,.055h) + luma * half3(.16h,.22h,.26h);
+                half3 distant = half3(.10h,.17h,.17h) + luma * half3(.20h,.26h,.25h);
                 half3 light = p.shade;
                 #if defined(UNITY_COLORSPACE_GAMMA)
                     light = sqrt(light);
-                    distant = half3(.08h,.14h,.17h) + luma * half3(.21h,.31h,.35h);
+                    distant = half3(.20h,.30h,.29h) + luma * half3(.22h,.30h,.27h);
                 #endif
                 return half4(lerp(distant, rgb * light, reveal),1);
             }

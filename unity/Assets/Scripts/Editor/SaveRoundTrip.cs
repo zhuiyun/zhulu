@@ -55,8 +55,14 @@ namespace Zhulu.Editor
                     if(actual!=expected)
                         throw new InvalidOperationException($"采集余量读档错误 map={map} resource={resource} expected={expected} actual={actual}");
                 }
-                if(r.Local.Food!=80 || r.Local.Wood!=60 || r.Local.Metal!=30)
+                if(r.Local.Food!=1280 || r.Local.Wood!=960 || r.Local.Metal!=430)
                     throw new InvalidOperationException($"库存读档错误 map={map} food={r.Local.Food} wood={r.Local.Wood} iron={r.Local.Metal}");
+                r.EnableDirectControl();
+                if(r.AssignWorker(0,2)!="") throw new InvalidOperationException("直接采矿任务异常");
+                var direct=JsonUtility.FromJson<RealmState>(JsonUtility.ToJson(r));
+                if(!direct.ValidWorld() || !direct.DirectControl || direct.Pawns.Count!=5 || direct.WorkerResource(0)!=2)
+                    throw new InvalidOperationException("单位位置或直接操作任务读档异常");
+                r.StopPawn(r.Pawns.Find(p=>p.Kind==WorldPawnKind.Farmer && p.Worker==0).Id);
                 string found=r.Found(home.X,home.Y);
                 if(found!="") throw new InvalidOperationException($"读档后无法建城 map={map}: {found}");
                 int target=Array.Find(home.Links,id=>r.Cells[id].Site!=WorldSite.Clearing);

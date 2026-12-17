@@ -82,7 +82,7 @@ namespace Zhulu.Simulation
                 if(c.Owner!=-1) throw new InvalidDataException("重复的出生点");
                 c.Owner=a;
                 string name=a<Nations.Length ? Nations[a] : r.Cells[c.Links[0]].Name+"·"+(a+1);
-                r.Powers.Add(new RealmPower { Name=name,Capital=c.Id,Metal=0,Food=0,Workers=4,Scouts=1,
+                r.Powers.Add(new RealmPower { Name=name,Capital=c.Id,Metal=400,Food=1200,Wood=900,Coins=200,Horses=10,Workers=4,Scouts=1,
                     Personality=r.Roll(a,103,8),HomeX=c.X,HomeY=c.Y });
             }
             r.SpreadOpeningCamps();
@@ -90,7 +90,7 @@ namespace Zhulu.Simulation
             if (!r.ValidWorld() || input.BaseStream.Position!=bytes.Length)
                 throw new InvalidDataException("全境路网数据不完整");
             r.Observe();
-            r.Note(WorldNames[world]+" · 先采集粮、木、铁，再在空地选址建城。");
+            r.Note(WorldNames[world]+" · 已备粮 1200、木 900、铁 400、钱 200、马 10。点农民后点资源采集，点击建造选址。");
             return r;
         }
 
@@ -178,7 +178,7 @@ namespace Zhulu.Simulation
                 if(j==null || !Side(j.Side) || !Cell(j.To) || !Cell(j.From) || j.Due<Time ||
                     (j.Kind=="move" && (!Cell(j.Next) || !Cell(j.At)))) return false;
             foreach(var p in Pacts) if(p==null || !Side(p.A) || !Side(p.B)) return false;
-            return true;
+            return ValidPawns() && ValidBuildings();
         }
     }
 }

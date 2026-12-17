@@ -145,10 +145,7 @@ namespace Zhulu.Presentation
             for(int i=0;i<Maps.Length;i++)
                 if(MapChoice(x+i%6*140,y+50+i/6*50,i)) Map=(MapKind)i;
             float row=y+151;
-            if(Btn(x,row,158,43,"西岸  "+RealmState.Nations[_west],_hosting || _side==0))
-                do { _west=(_west+1)%4; } while(_west==_east);
-            if(Btn(x+164,row,158,43,"东岸  "+RealmState.Nations[_east],!_hosting && _side==1))
-                do { _east=(_east+1)%4; } while(_west==_east);
+            Txt(x,row,322,43,"己方与对手 · 按出生岸分配",16);
             if(!_hosting && Btn(x+329,row,118,43,"交换出生岸")) _side=1-_side;
             if(Mode==MatchMode.Lords) Txt(x+463,row,195,43,"双方各 4 名农民");
             else if(Btn(x+453,row,196,43,"初始兵力  "+Army[_armyIndex]+" 人 / 方")) _armyIndex=(_armyIndex+1)%Army.Length;

@@ -209,7 +209,7 @@ namespace Zhulu.Presentation
             }
             if(moved || _refreshProps)
             {
-                _props.Refresh(_mask,_occupiedGround,_viewPlanes);
+                _props.Refresh(_mask,_occupiedGround,_viewPlanes,_terrainCamera);
                 _refreshProps=false;
             }
             _props.Pump(PaintedScenery,_detail==1 ? 2 : 4);

@@ -1,0 +1,85 @@
+using namespace Zhulu.Simulation
+using namespace System.Text.Json
+$ErrorActionPreference='Stop'
+$assets=Join-Path $PSScriptRoot '../Assets'
+Add-Type -Path (Get-ChildItem "$assets/Scripts/Simulation" -Recurse -Filter '*.cs').FullName
+$options=[JsonSerializerOptions]::new(); $options.IncludeFields=$true; $options.IgnoreReadOnlyProperties=$true
+function Check($ok,$why) { if(!$ok) { throw $why } }
+function Save($r) { [JsonSerializer]::Serialize($r,[RealmState],$options) }
+function Load($json) { [JsonSerializer]::Deserialize($json,[RealmState],$options) }
+foreach($map in 0..4) { foreach($seed in 0..11) {
+    $r=[RealmState]::CreateWorld($seed,$map,0,0,1,[IO.File]::ReadAllBytes("$assets/Resources/ZhuluWorld/Map$map.bytes"))
+    Check ($r.Local.Food -eq 1200 -and $r.Local.Wood -eq 900 -and $r.Local.Metal -eq 400 -and $r.Local.Coins -eq 200 -and $r.Local.Horses -eq 10) 'opening allowance missing'
+    $r.EnableDirectControl(); $openingSite=$r.Cells[$r.Local.Capital]
+    Check ($r.Pawns.Count -eq 5 -and $r.Population -eq 5 -and $r.ValidWorld()) "invalid direct start $map/$seed"
+    Check ($r.GatherLeft(0) -eq 60 -and $r.GatherLeft(1) -eq 60 -and $r.GatherLeft(2) -eq 60) 'allowance depleted deposits'
+    $farmer=$r.Pawns.Find([Predicate[WorldPawn]]{param($p) $p.Kind -eq [WorldPawnKind]::Farmer -and $p.Worker -eq 0})
+    $iron=$r.Local.Metal
+    Check ($r.AssignWorker(0,2) -eq '') 'farmer could not receive mine order'
+    Check ($farmer.Order -eq [WorldPawnOrder]::Gather -and $farmer.Arrives -gt $r.Time) 'mine order does not move farmer'
+    $due=$r.Local.Gathering[0].Due
+    $r.Advance($due-$r.Time-1)
+    Check ($r.Local.Metal -eq $iron) 'gather credited before arrival and work'
+    $copy=Load (Save $r); Check ($copy.ValidWorld()) 'in-flight save invalid'
+    $r.Advance(1); $copy.Advance(1)
+    Check ($r.Local.Metal -eq $iron+15 -and (Save $r) -ceq (Save $copy)) 'gather arrival/save mismatch'
+    $r.StopPawn($farmer.Id) | Out-Null
+    $iron=$r.Local.Metal; $r.Advance(20)
+    Check ($r.Local.Metal -eq $iron) 'stopped farmer still collecting'
+    Check ($r.FoundWithPawn($farmer.Id,$openingSite.X,$openingSite.Y) -eq '') 'cannot immediately afford main city'
+    $r.Advance($farmer.Arrives-$r.Time)
+    Check ($r.Local.Founded -and $openingSite.Garrison -eq 6 -and $r.Population -eq 11) 'city not completed on arrival'
+    $guards=@($r.Pawns | Where-Object Kind -eq Army)
+    Check ($guards.Count -eq 5) 'soldiers must be individually selectable'
+    $scout=$r.Pawns.Find([Predicate[WorldPawn]]{param($p) $p.Kind -eq [WorldPawnKind]::Scout})
+    Check ($r.MovePawn($scout.Id,$openingSite.X+10,$openingSite.Y+10) -eq '') 'scout movement rejected'
+    $r.Advance(1); $population=$r.Population
+    foreach($guard in $guards) { Check ($r.MovePawn($guard.Id,$openingSite.X+10,$openingSite.Y+8) -eq '') 'soldier movement rejected' }
+    Check ($openingSite.Garrison -eq 1 -and $r.Population -eq $population) 'moving soldiers duplicated or lost population'
+    $r.Advance(10)
+    Check ($r.Pawns.Where({$_.Kind -eq [WorldPawnKind]::Army}).Count -eq 5) 'army respawned while marching'
+    $copy=Load (Save $r); Check ($copy.ValidWorld()) 'moving army save invalid'
+    # Find an actual legal construction site, then interrupt and refund it.
+    $bx=-1; $by=-1
+    for($x=$openingSite.X-$r.FoundRadius;$x -le $openingSite.X+$r.FoundRadius -and $bx -lt 0;$x++) {
+        for($y=$openingSite.Y-$r.FoundRadius;$y -le $openingSite.Y+$r.FoundRadius;$y++) {
+            if($r.CanBuildWorld('farm',$x,$y) -eq '') { $bx=$x; $by=$y; break }
+        }
+    }
+    Check ($bx -ge 0) "no room for a second building $map/$seed"
+    $food=$r.Local.Food; $wood=$r.Local.Wood; $iron=$r.Local.Metal
+    Check ($r.PlaceWorldBuilding($farmer.Id,'farm',$bx,$by) -eq '') 'farm order failed'
+    $r.StopPawn($farmer.Id) | Out-Null
+    Check ($r.Buildings.Count -eq 0 -and $r.Local.Food -eq $food -and $r.Local.Wood -eq $wood -and $r.Local.Metal -eq $iron) 'cancelled construction lost resources'
+    Check ($r.PlaceWorldBuilding($farmer.Id,'farm',$bx,$by) -eq '') 'farm retry failed'
+    $building=$r.Buildings[0]; $r.Advance($building.Due-$r.Time)
+    Check ($building.Ready -and $farmer.Order -eq [WorldPawnOrder]::Idle -and $r.ValidWorld()) 'farm not completed'
+    Check ($r.CanBuildWorld('farm',$bx,$by) -ne '') 'overlapping buildings accepted'
+    $copy=Load (Save $r); $r.Advance(90)
+    foreach($i in 1..90) { $copy.Advance(1) }
+    Check ((Save $copy) -ceq (Save $r)) 'direct control diverged with segmented time'
+} }
+Write-Host 'PASS 60 direct starts: allowance, deposits, travel before harvest, individual soldiers/scout, construction cancellation, collision and save replay'
+# Route around an impassable strip, keep a gap and never cut across a blocked corner.
+$route=[WorldRouting]::Find(11,11,39,11,[Func[single,single,bool]]{param($x,$y) !($x -ge 20 -and $x -le 26 -and $y -lt 24)})
+Check ($null -ne $route -and $route.Length -gt 4) 'route failed to go around blocked ground'
+for($i=2;$i -lt $route.Length;$i+=2) {
+    for($step=0;$step -le 20;$step++) {
+        $t=$step/20; $x=$route[$i-2]+($route[$i]-$route[$i-2])*$t; $y=$route[$i-1]+($route[$i+1]-$route[$i-1])*$t
+        Check (!($x -ge 20 -and $x -le 26 -and $y -lt 24)) 'simplified route crossed blocked ground'
+    }
+}
+$blocked=[WorldRouting]::Find(11,11,39,11,[Func[single,single,bool]]{param($x,$y) $x -lt 20})
+Check ($null -eq $blocked) 'unreachable route accepted'
+$r=[RealmState]::CreateWorld(0,2,0,0,1,[IO.File]::ReadAllBytes("$assets/Resources/ZhuluWorld/Map2.bytes")); $r.EnableDirectControl()
+$scout=@($r.Pawns|Where-Object Kind -eq Scout)[0]; $sx=$scout.X; $sy=$scout.Y
+Check ($r.MovePawn($scout.Id,$sx+10,$sy) -eq '') 'route fixture'
+Check ($r.SetPawnRoute($scout.Id,[single[]]@($sx,$sy,$sx,($sy+10),($sx+10),($sy+10),($sx+10),$sy)) -eq '') 'route rejected'
+Check ($scout.Arrives -eq 6) 'route duration ignored detour'
+$copy=Load (Save $r); $r.Advance(3); $copy.Advance(3)
+Check ((Save $copy) -ceq (Save $r)) 'route lost on reload'
+[float]$x=0;[float]$y=0; $r.PawnPosition($scout,3,[ref]$x,[ref]$y)
+Check ([Math]::Abs($x-$sx-5) -lt .01 -and [Math]::Abs($y-$sy-10) -lt .01) 'route interpolation skipped corner'
+$copy.Pawns[4].Route[0]=[single]::NaN
+Check (!$copy.ValidWorld()) 'malformed route save accepted'
+Write-Host 'PASS terrain detours, blocked destination, corner preservation, route duration, interpolation and reload validation'

@@ -8,10 +8,11 @@ namespace Zhulu.Editor
         private void OnPreprocessTexture()
         {
             bool brand = assetPath.StartsWith("Assets/Art/Brand/");
+            bool ui = assetPath.StartsWith("Assets/Resources/UI/");
             bool troop = assetPath.StartsWith("Assets/Resources/Han2D/");
-            if (!brand && !troop && !(assetPath.StartsWith("Assets/Art/Imported/east/") && assetPath.EndsWith("-paint.jpg"))) return;
+            if (!brand && !troop && !ui && !(assetPath.StartsWith("Assets/Art/Imported/east/") && assetPath.EndsWith("-paint.jpg"))) return;
             var texture = (TextureImporter)assetImporter;
-            if (troop)
+            if (troop || ui)
             {
                 // The shared frame index addresses original, top-left PNG pixels.
                 texture.textureType = TextureImporterType.Default;

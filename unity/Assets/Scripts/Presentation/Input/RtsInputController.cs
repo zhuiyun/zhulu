@@ -166,6 +166,7 @@ namespace Zhulu.Presentation
                     _groups[cmd.Slot].AddRange(cmd.UnitIds);
                 }
             }
+            _selectedFacilities.RemoveWhere(id=>!State.Buildings.Exists(b=>b.Id==id && b.Side==PlayerSide && b.Hp>0));
             if (_building != null)
                 _building = State.Buildings.Find(b => b.Id == _building.Id && b.Side == PlayerSide && b.Hp > 0);
             if (_building == null && (_panel == Panel.Facility || _panel == Panel.Queue ||
@@ -232,7 +233,7 @@ namespace Zhulu.Presentation
             if (twice)
             {
                 foreach (var v in State.Units)
-                    if (Friendly(v) && u.Kind == v.Kind && Project(v.Pos, out _) && (!additive || !_selected.Contains(v.Id))) _selected.Add(v.Id);
+                    if (Friendly(v) && u.Kind == v.Kind && Vec2.Distance(u.Pos,v.Pos)<=18 && Project(v.Pos, out _) && (!additive || !_selected.Contains(v.Id))) _selected.Add(v.Id);
             }
             else if (!_selected.Contains(u.Id)) _selected.Add(u.Id);
             else if (additive) _selected.Remove(u.Id);
@@ -367,6 +368,7 @@ namespace Zhulu.Presentation
 
         private void EndPlan()
         {
+            _selectedFacilities.Clear();
             _panel = Panel.None;
             _plan = Plan.Direct;
             _page = 0;

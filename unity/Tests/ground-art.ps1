@@ -42,6 +42,7 @@ namespace UnityEngine {
         public static Vector3 operator +(Vector3 a,Vector3 b)=>new(a.x+b.x,a.y+b.y,a.z+b.z);
         public static Vector3 operator -(Vector3 a,Vector3 b)=>new(a.x-b.x,a.y-b.y,a.z-b.z);
         public static Vector3 operator *(Vector3 a,float n)=>new(a.x*n,a.y*n,a.z*n);
+        public static float Distance(Vector3 a,Vector3 b)=>MathF.Sqrt((a.x-b.x)*(a.x-b.x)+(a.y-b.y)*(a.y-b.y)+(a.z-b.z)*(a.z-b.z));
     }
     public record struct Ray(Vector3 origin,Vector3 direction) {
         public Vector3 GetPoint(float t)=>origin+direction*t;
@@ -81,6 +82,7 @@ namespace UnityEngine {
         public static Matrix4x4 TRS(Vector3 c,Quaternion q,Vector3 s)=>new(c,s);
     }
     public class Material {
+        public string name;
         public bool enableInstancing;
         public Material(Material source=null){}
         public void SetColor(string key,Color colour){}
@@ -135,6 +137,7 @@ namespace UnityEngine {
         public Transform transform=new();
         protected static void Destroy(Material m){}
         protected static void Destroy(Mesh m){m.Clear();}
+        protected static void Destroy(GameObject g){Object.Destroy(g);}
         protected static GameObject Instantiate(GameObject item,Vector3 pos,Quaternion q,Transform parent)=>
             Object.Instantiate(item,pos,q,parent);
     }
@@ -157,6 +160,7 @@ namespace UnityEngine {
         public void SetActive(bool value){activeSelf=value;}
         public GameObject(string n=""){name=n;}
         public T AddComponent<T>() where T:new(){component=new T();return (T)component;}
+        public T GetComponent<T>() where T:class=>component as T;
         public T GetComponentInChildren<T>(bool hidden)=>(T)component;
         public T[] GetComponentsInChildren<T>(bool hidden=false)=>Array.Empty<T>();
     }
@@ -165,7 +169,7 @@ namespace UnityEngine {
         public static readonly List<(string model,Vector3 position,float yaw)> Created=new();
         public static readonly List<GameObject> Painted=new();
         public static int Destroyed;
-        public static void Destroy(GameObject go){Destroyed++;}
+        public static void Destroy(GameObject go){if(go.name!="vegetation-probe")Destroyed++;}
         public static GameObject Instantiate(GameObject item,Vector3 pos,Quaternion angle,Transform parent){
             var clone=new GameObject(); clone.transform.position=pos;
             if(item.name=="bridge") Bridges.Add(clone.transform);
@@ -207,10 +211,21 @@ namespace Zhulu.Presentation {
         public GameObject[] LandTiles=new GameObject[7],Trees,Cliffs,Boulders;
         public string[] Landmarks;
         public GameObject StoneArchBridge=new("bridge"),MountainPeak;
-        public Material TerrainMaterial=new(),WaterMaterial=new();
+        public Material TerrainMaterial=new(),WaterMaterial=new(),HanModelMaterial=new();
     }
     public static class HanStyle {
         public static void Paint(GameObject go,Material ink,Color c,bool town)=>UnityEngine.Object.Painted.Add(go);
+    }
+    // The separate environment model test validates plant resources and LODs.
+    // This probe measures ground/bridge queues, with plant rendering substituted.
+    internal sealed class HanVegetation {
+        internal static readonly List<GameObject> Created=new();
+        internal int Lod;
+        internal bool SetLod(int lod){Lod=lod;return true;}
+        internal static string Landmark(string model)=>model.Contains("tree") || model.Contains("bamboo") || model.Contains("reeds") ? "plant" : null;
+        internal static GameObject Create(string id,int lod,Transform parent,Vector3 position,float yaw,float size,Material material){
+            var go=new GameObject("vegetation-probe");go.transform.position=position;go.AddComponent<HanVegetation>().Lod=lod;Created.Add(go);return go;
+        }
     }
 }
 
@@ -430,9 +445,26 @@ public static class GroundProbe {
         var painted=UnityEngine.Object.Painted;
         EnvironmentPropPlacer Start() {
             created.Clear(); painted.Clear(); Resources.Reads=0;
+            HanVegetation.Created.Clear();
             UnityEngine.Object.Destroyed=0;
             var p=new EnvironmentPropPlacer(map,art,2718,0,region);
             Require(created.Count==0&&Resources.Reads==0,"Eager prop load");
+            // Inspect the production plan, including the new plant stream. These
+            // plants must remain decorative and leave road/bridge approaches clear.
+            const System.Reflection.BindingFlags flags=System.Reflection.BindingFlags.NonPublic|System.Reflection.BindingFlags.Instance;
+            var slots=(System.Collections.IEnumerable)typeof(EnvironmentPropPlacer).GetField("_slots",flags).GetValue(p);
+            int plants=0;
+            foreach(var slot in slots){
+                var type=slot.GetType();
+                var species=(string)type.GetField("Species",flags).GetValue(slot);
+                if(species==null || species=="plant")continue;
+                plants++;
+                var pos=(Vector3)type.GetField("Position",flags).GetValue(slot);
+                var at=WorldToSim(pos);int sx=(int)Math.Round(at.X),sy=(int)Math.Round(at.Y);
+                for(int dy=-1;dy<=1;dy++)for(int dx=-1;dx<=1;dx++)
+                    Require(map.TerrainAt(sx+dx,sy+dy,0) is not (TerrainType.Road or TerrainType.Bridge or TerrainType.Ford),"Plant blocks road approach");
+            }
+            Require(plants>0,"Missing vegetation plan");
             return p;
         }
         void Step(EnvironmentPropPlacer p,int limit) {
@@ -443,6 +475,7 @@ public static class GroundProbe {
         var p=Start();
         p.Refresh(all,vacant,full);
         for(int i=0;i<260;i++) Step(p,4);
+        Require(HanVegetation.Created.Count<=224,"Unbounded vegetation instances");
         var expected=created.ToHashSet();
         Require(expected.Count==created.Count&&created.Count>6,"Missing or duplicate scenery");
         planned+=created.Count;

@@ -32,6 +32,9 @@ namespace Zhulu.Presentation {
         bool _background, Paused;
         int _detail=2;
         object _worldView;
+        class Pawn { public long Arrives; }
+        class Realm { public long Time=0; public System.Collections.Generic.List<Pawn> Pawns=new(); }
+        Realm _realm=new Realm();
         void ClearWorldCards(bool force) {}
         void ReleaseWorldView()=>_worldView=null;
         static void Check(bool ok, string why) { if(!ok) throw new System.Exception(why); }
@@ -49,6 +52,10 @@ namespace Zhulu.Presentation {
             Time.realtimeSinceStartupAsDouble=2;
             app.UpdateMobilePower(false);
             Check(Application.targetFrameRate==15,"map idle");
+            app._realm.Pawns.Add(new Pawn {Arrives=10});
+            app.UpdateMobilePower(false);
+            Check(Application.targetFrameRate==30,"moving units must animate smoothly");
+            app._realm.Pawns.Clear();
             app._page=Page.Pause;
             Time.realtimeSinceStartupAsDouble=6;
             app.UpdateMobilePower(false);

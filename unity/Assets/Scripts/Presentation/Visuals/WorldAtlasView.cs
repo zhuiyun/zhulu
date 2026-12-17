@@ -8,7 +8,7 @@ using Object = UnityEngine.Object;
 namespace Zhulu.Presentation
 {
     /// <summary>Isolated 3D strategic map. All interaction uses the same design projection as the RT.</summary>
-    internal sealed class WorldAtlasView : IDisposable
+    internal sealed partial class WorldAtlasView : IDisposable
     {
         private const int AtlasLayer = 30, FogWidth = 300, FogHeight = 200;
         private const float Slope = .62f;
@@ -29,6 +29,7 @@ namespace Zhulu.Presentation
         private readonly byte[] _visibility;
         private readonly bool[] _detail;
         private readonly List<MeshFilter> _instances = new List<MeshFilter>(64);
+        private readonly HashSet<int> _revealBuckets=new HashSet<int>();
         private readonly List<Rect> _captions = new List<Rect>(56);
         private readonly List<Province> _discovered = new List<Province>(64);
         private readonly List<Province> _window = new List<Province>(48);
@@ -80,7 +81,8 @@ namespace Zhulu.Presentation
                 _camera.farClipPlane = 3600f;
                 _camera.clearFlags = CameraClearFlags.SolidColor;
                 _camera.backgroundColor = Ink;
-                _camera.allowHDR = _camera.allowMSAA = _camera.useOcclusionCulling = false;
+                _camera.allowHDR = _camera.useOcclusionCulling = false;
+                _camera.allowMSAA = true;
                 RenderPipelineManager.endCameraRendering += OnRendered;
             }
             catch (Exception e) { Fallback(e); }
@@ -154,6 +156,21 @@ namespace Zhulu.Presentation
                         if (value > _fog[at].r) _fog[at]=new Color32(value,0,0,255);
                     }
             }
+            _revealBuckets.Clear();
+            foreach(var pawn in _realm.Pawns)
+            {
+                _realm.PawnPosition(pawn,_realm.Time,out float px,out float py);
+                int bucket=(int)(py/12)*100+(int)(px/12);
+                if(pawn.Kind!=WorldPawnKind.Scout && !_revealBuckets.Add(bucket)) continue;
+                float cx=px*.25f,cy=py*.25f,r=pawn.Kind==WorldPawnKind.Scout?13.5f:6f;
+                for(int y=Mathf.Max(0,(int)(cy-r));y<=Mathf.Min(FogHeight-1,(int)(cy+r));y++)
+                    for(int x=Mathf.Max(0,(int)(cx-r));x<=Mathf.Min(FogWidth-1,(int)(cx+r));x++)
+                    {
+                        int at=y*FogWidth+x;
+                        byte value=(byte)(255*Mathf.Clamp01((1-((x-cx)*(x-cx)+(y-cy)*(y-cy))/(r*r))*2));
+                        if(value>_fog[at].r) _fog[at]=new Color32(value,0,0,255);
+                    }
+            }
             _fogTexture.SetPixels32(_fog);
             _fogTexture.Apply(false,false);
         }
@@ -184,6 +201,7 @@ namespace Zhulu.Presentation
             slot.transform.localRotation=Quaternion.Euler(0,yaw,0);
             slot.transform.localScale=Vector3.one*size;
             if (!slot.gameObject.activeSelf) slot.gameObject.SetActive(true);
+            Contact(slot);
         }
 
         private bool IsHome(Province c) => c.Visible && c.Owner==_realm.Player && _realm.Local.Capital==c.Id;
@@ -230,9 +248,11 @@ namespace Zhulu.Presentation
             {
                 if (_realm.GatherLeftAt(c.Id,j)<=0) continue;
                 int x=c.ResourceXY[2*j],y=c.ResourceXY[2*j+1];
+                int beforeResource=_used;
                 Instance(Resources3D[j],new Vector3(x,Height(x,y,c.Elevation),-y),s*(j==1?1.78f:1.93f));
+                if (_used>beforeResource) _resourceHits.Add(ModelHit(j,_instances[_used-1]));
             }
-            if (_placing) return;
+            if (_placing || _realm.DirectControl) return;
             int workers=Mathf.Clamp(_realm.Local.Workers,0,4);
             for (int i=0;i<=workers;i++)
             {
@@ -254,7 +274,8 @@ namespace Zhulu.Presentation
                 if (OnScreen(ScreenPoint(SitePoint(c)),Mathf.Max(24,36*_art.Scale*_scale)))
                     _window.Add(c);
             UpdatePreview();
-            _used=0;
+            _used=0; _contactCount=0;
+            _pawnHits.Clear(); _buildingHits.Clear(); _siteHits.Clear(); _resourceHits.Clear();
             Array.Clear(_workersDrawn,0,_workersDrawn.Length);
             Array.Clear(_detail,0,_detail.Length);
             // Near the end of an epic game a full overview could expose 700+ models.
@@ -292,6 +313,7 @@ namespace Zhulu.Presentation
                 int before=_used;
                 Instance(model,pos,size,yaw);
                 _detail[c.Id]=_used>before;
+                if (_used>before) _siteHits.Add(ModelHit(c.Id,_instances[_used-1]));
                 if (_scale*size>5f && c.Visible && c.Owner>=0 && _used<144 && !c.Capital)
                 {
                     float x=pos.x-4.6f*size, y=-pos.z+3.8f*size;
@@ -299,11 +321,13 @@ namespace Zhulu.Presentation
                         new Vector3(x,Height(x,y,pos.y),-y),size*.97f,yaw);
                 }
             }
+            DirectModels();
             for(int i=_used;i<_instances.Count;i++)
             {
                 _instances[i].gameObject.SetActive(false);
                 _instances[i].sharedMesh=null;
             }
+            for(int i=_contactCount;i<_contacts.Count;i++) _contacts[i].SetActive(false);
             _art.EndView();
         }
 
@@ -320,7 +344,7 @@ namespace Zhulu.Presentation
             var c=_realm.Cells[_realm.Local.Capital];
             int x=(int)_candidate.x, y=(int)_candidate.y;
             if (!IsHome(c) || !_realm.IsBuildable(c.Id,x,y) || !_art.ReadyAt(x,y)) return;
-            var model=_art.MeshFor("City");
+            var model=_art.MeshFor(RealmState.WorldBuildModel(_blueprint));
             if (model==null) return;
             if (_cityPreview==null)
             {
@@ -335,7 +359,7 @@ namespace Zhulu.Presentation
             _cityPreview.GetComponent<MeshFilter>().sharedMesh=model;
             _previewTint.SetColor("_BaseColor",_valid ? new Color(.56f,1f,.95f) : new Color(1f,.51f,.38f));
             _cityPreview.transform.localPosition=new Vector3(x,Height(x,y,c.Elevation),-y);
-            _cityPreview.transform.localScale=Vector3.one*CapitalSize[_realm.WorldIndex];
+            _cityPreview.transform.localScale=Vector3.one*(_blueprint=="base"?CapitalSize[_realm.WorldIndex]:_realm.FoundRadius*.045f);
             _cityPreview.SetActive(true);
         }
 
@@ -366,14 +390,15 @@ namespace Zhulu.Presentation
         private void PrepareTarget(Rect viewport)
         {
             float dpi = Mathf.Clamp(Mathf.Abs(GUI.matrix.m00),1,2f);
-            int width = Mathf.Clamp(Mathf.CeilToInt(viewport.width*dpi),64,1280);
-            int height = Mathf.Clamp(Mathf.CeilToInt(viewport.height*dpi),64,768);
+            float resolution=Mathf.Min(dpi,Mathf.Min(1920f/viewport.width,1080f/viewport.height));
+            int width = Mathf.Max(64,Mathf.CeilToInt(viewport.width*resolution));
+            int height = Mathf.Max(64,Mathf.CeilToInt(viewport.height*resolution));
             if (_target!=null && _target.width==width && _target.height==height && _target.IsCreated()) return;
             ReleaseTarget();
             _target = new RenderTexture(width,height,24,RenderTextureFormat.ARGB32)
             {
                 name="全境画面", wrapMode=TextureWrapMode.Clamp, filterMode=FilterMode.Bilinear,
-                useMipMap=false, autoGenerateMips=false, antiAliasing=1
+                useMipMap=false, autoGenerateMips=false, antiAliasing=2
             };
             if (!_target.Create()) throw new InvalidOperationException("地图画面初始化失败");
             _camera.targetTexture=_target;
@@ -407,16 +432,20 @@ namespace Zhulu.Presentation
             if (_placing) sig=unchecked(sig*37+_candidate.GetHashCode()+(_valid?1:0));
             if (Exists(_realm.Local.Capital))
                 for(int j=0;j<3;j++) sig=unchecked(sig*31+_realm.GatherLeft(j));
-            if (changed) UpdateFog();
+            if (changed || (int)_clock!=(int)_paintClock) UpdateFog();
             // Reproject the last frame while the render pipeline prepares the next;
             // a static position needs no continuous camera, buffers or scene traversal.
             var size=viewport.size/_scale;
             var request=new Rect(_center-size*.5f,size);
             // A moving viewport invalidates stale work before another upload.
             // Labels and gestures remain live even on the low-detail backdrop.
-            if (changed || _signature!=sig || request!=_requested || _streamChanged)
+            bool animate=_realm.DirectControl && Math.Abs(_clock-_paintClock)>.032 &&
+                (_realm.Pawns.Exists(p=>p.Arrives>_realm.Time) || _realm.Buildings.Exists(b=>!b.Ready));
+            sig=unchecked(sig*31+_realm.Pawns.Count*13+_realm.Buildings.Count*7+(int)_realm.Time);
+            if (changed || _signature!=sig || request!=_requested || _streamChanged || animate)
             {
                 _signature=sig;
+                _paintClock=_clock;
                 _requested=request;
                 _camera.orthographicSize=size.y*.5f*Cosine;
                 _camera.aspect=size.x/(size.y*Cosine);
@@ -529,8 +558,8 @@ namespace Zhulu.Presentation
             if (owner>=0 && !own && c.Visible && _realm.Allied(_realm.Player,owner))
                 color=new Color32(150,212,250,255);
             if (c.Id==_realm.FrontTo) color=Hostile;
-            if (c.Id==_realm.Topic) Circle(p,8,Gold,1.25f);
-            if (focus || c.Id==_origin)
+            if (!_realm.DirectControl && c.Id==_realm.Topic) Circle(p,8,Gold,1.25f);
+            if ((focus || c.Id==_origin) && !_realm.DirectControl)
             {
                 float rad=Mathf.Clamp(_scale*(_art?.Scale??1)*5.9f,10,40);
                 Circle(p,rad+1.5f,Ink,4);
@@ -550,7 +579,7 @@ namespace Zhulu.Presentation
             else if (kind==WorldSite.Clearing) title=own ? "出生地" : c.Name;
             else title=c.Name;
             if (c.Id==_realm.FrontTo) title="交战 · "+title;
-            else if (c.Id==_realm.Topic) title="议题 · "+title;
+            else if (!_realm.DirectControl && c.Id==_realm.Topic) title="议题 · "+title;
             if (_scale>=3f && c.Visible && c.Garrison>0) title+=" "+c.Garrison;
             if (isSeat && owner>=0 && _detail[c.Id] && _scale*(_art?.Scale??1)>=3f)
                 NameFlag(p+new Vector2(-Mathf.Clamp(_scale*(_art?.Scale??1)*7,24,80),-24),
@@ -580,7 +609,8 @@ namespace Zhulu.Presentation
         {
             _captions.Clear();
             Province home=Exists(_realm.Local.Capital)?_realm.Cells[_realm.Local.Capital]:null;
-            if (!_placing) Connections();
+            if (!_placing && !_realm.DirectControl) Connections();
+            if (_realm.DirectControl) DirectOverlay();
             if (home!=null && IsHome(home) && home.ResourceXY!=null && home.ResourceXY.Length>=6)
             {
                 if (!_placing)
@@ -619,7 +649,7 @@ namespace Zhulu.Presentation
                     Circle(b,Mathf.Max(8,footprint),tint,2.5f);
                     Line(b-Vector2.right*7,b+Vector2.right*7,2,tint);
                     Line(b-Vector2.up*7,b+Vector2.up*7,2,tint);
-                    Label(b+Vector2.up*Mathf.Clamp(footprint+14,22,83),_valid?"可建城":"不可建",tint,true);
+                    Label(b+Vector2.up*Mathf.Clamp(footprint+14,22,83),_valid?"可建造":"不可建",tint,true);
                     return;
                 }
             }
@@ -640,7 +670,7 @@ namespace Zhulu.Presentation
             }
         }
 
-        public void Draw(Rect viewport,Vector2 center,float scale,int selected,int origin,bool placing,Vector2 candidate,int worker=-1)
+        public void Draw(Rect viewport,Vector2 center,float scale,int selected,int origin,bool placing,Vector2 candidate,int worker=-1,double clock=0,string blueprint="base")
         {
             if (_disposed || Event.current.type!=EventType.Repaint || viewport.width<1 || viewport.height<1) return;
             _middle=viewport.size*.5f;
@@ -648,10 +678,10 @@ namespace Zhulu.Presentation
             _scale=Mathf.Clamp(scale,.1f,48);
             _selected=selected;
             _origin=origin;
-            _worker=worker;
+            _worker=-1; _pawnSelection=worker; _clock=clock; _blueprint=blueprint;
             _placing=placing;
             _candidate=candidate;
-            _valid=placing && string.IsNullOrEmpty(_realm.CanFound((int)candidate.x,(int)candidate.y));
+            _valid=placing && string.IsNullOrEmpty(_realm.CanBuildWorld(blueprint,(int)candidate.x,(int)candidate.y));
             GUI.BeginGroup(viewport);
             try
             {
@@ -692,6 +722,10 @@ namespace Zhulu.Presentation
             if (_root!=null) { _root.SetActive(false); Object.Destroy(_root); _root=null; }
             _camera=null;
             _instances.Clear();
+            _contacts.Clear();
+            if(_contactMaterial!=null) Object.Destroy(_contactMaterial);
+            if(_contactMesh!=null) Object.Destroy(_contactMesh);
+            _contactMaterial=null; _contactMesh=null;
             _art?.Dispose();
             _art=null;
             if (_fogTexture!=null) { Object.Destroy(_fogTexture); _fogTexture=null; }

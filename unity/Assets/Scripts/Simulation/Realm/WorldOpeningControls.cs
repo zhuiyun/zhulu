@@ -45,6 +45,18 @@ namespace Zhulu.Simulation
             return tasks!=null && (uint)worker<tasks.Length && tasks[worker]!=null ? tasks[worker].Resource : -1;
         }
 
+        public void GatherTarget(int worker,int resource,out float x,out float y)
+        {
+            var c=Cells[Local.Capital]; x=c.ResourceXY[resource*2]; y=c.ResourceXY[resource*2+1];
+            var p=Pawns?.Find(q=>q.Kind==WorldPawnKind.Farmer && q.Worker==worker);
+            if(p==null) return;
+            PawnPosition(p,Time,out float px,out float py);
+            double angle=Math.Atan2(py-y,px-x)+(worker-1.5)*.16;
+            float radius=Math.Max(2.4f,FoundRadius*.38f);
+            x=Math.Clamp(x+(float)Math.Cos(angle)*radius,0,1199.9f);
+            y=Math.Clamp(y+(float)Math.Sin(angle)*radius,0,799.9f);
+        }
+
         public string AssignWorker(int worker,int resource) => AssignWorkerFor(Player,worker,resource);
 
         string AssignWorkerFor(int side,int worker,int resource)
@@ -62,9 +74,21 @@ namespace Zhulu.Simulation
                 f.Gathering=new[]{new WorldWorker(),new WorldWorker(),new WorldWorker(),new WorldWorker()};
             var task=f.Gathering[worker]??(f.Gathering[worker]=new WorldWorker());
             // Repeated taps do not restart an in-progress collection.
-            if(task.Resource==resource) return "";
+            var pawn = DirectControl && side == Player ? Pawns.Find(p => p.Kind == WorldPawnKind.Farmer && p.Worker == worker) : null;
+            if(task.Resource==resource && (pawn == null || resource < 0 || pawn.Order == WorldPawnOrder.Gather)) return "";
+            if (pawn != null) CancelWorldConstruction(pawn.Id);
             task.Resource=resource;
             task.Due=resource<0 ? 0 : Time+WorkerSeconds;
+            if (pawn != null)
+            {
+                if (resource < 0) StopPawnMotion(pawn);
+                else
+                {
+                    GatherTarget(worker,resource,out float x,out float y);
+                    SendPawn(pawn,x,y,WorldPawnOrder.Gather);
+                    task.Due = pawn.Arrives + WorkerSeconds;
+                }
+            }
             return "";
         }
 
@@ -95,6 +119,11 @@ namespace Zhulu.Simulation
                     {
                         if(collected && side==Player) Note(GatherText(task.Resource).Substring(0,2)+"资源已采尽");
                         task.Resource=-1; task.Due=0;
+                        if (DirectControl && side == Player)
+                        {
+                            var pawn = Pawns.Find(p => p.Kind == WorldPawnKind.Farmer && p.Worker == i);
+                            if (pawn != null) StopPawnMotion(pawn);
+                        }
                     }
                     else task.Due=Time+WorkerSeconds;
                 }

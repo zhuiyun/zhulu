@@ -10,7 +10,10 @@ function Check($ok,$why) { if(!$ok) { throw $why } }
 function Save($r) { [JsonSerializer]::Serialize($r,[RealmState],$options) }
 function Load($s) { [JsonSerializer]::Deserialize($s,[RealmState],$options) }
 function NewWorld($map=2,$seed=0) {
-    [RealmState]::CreateWorld($seed,$map,0,0,1,[IO.File]::ReadAllBytes("$assets/Resources/ZhuluWorld/Map$map.bytes"))
+    $world=[RealmState]::CreateWorld($seed,$map,0,0,1,[IO.File]::ReadAllBytes("$assets/Resources/ZhuluWorld/Map$map.bytes"))
+    # Keep shortage/depletion fixtures independent of the new starting allowance.
+    foreach($f in $world.Powers) { $f.Food=0; $f.Wood=0; $f.Metal=0; $f.Coins=0; $f.Horses=0 }
+    return $world
 }
 foreach($name in '', ' ', '<b>名字</b>', "坏`n名字", '一二三四五六七八九') {
     Check ([RealmState]::NameProblem($name) -ne '') "accepted invalid name: $name"

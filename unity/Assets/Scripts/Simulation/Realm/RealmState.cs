@@ -178,6 +178,7 @@ namespace Zhulu.Simulation
         public void Observe()
         {
             foreach (var c in Cells) c.Visible = false;
+            RevealPawns();
             foreach (var job in Jobs)
                 if (job.Side == Player && job.Kind == "move")
                 {

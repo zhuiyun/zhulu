@@ -37,9 +37,10 @@ foreach ($i in 0..4) {
         foreach ($f in $r.Powers) {
             $seat=$r.Cells[$f.Capital]
             Assert-World (!$seat.Capital -and !$f.Founded -and $seat.Garrison -eq 0 -and
-                $f.Workers -eq 4 -and $f.Scouts -eq 1 -and ($f.Metal+$f.Food+$f.Wood) -eq 0 -and
+                $f.Workers -eq 4 -and $f.Scouts -eq 1 -and ($f.Food -eq 1200 -and $f.Wood -eq 900 -and $f.Metal -eq 400) -and
                 $seat.Links.Length -ge 2) "$id uneven starts"
         }
+        foreach($f in $r.Powers) { $f.Food=0; $f.Wood=0; $f.Metal=0; $f.Coins=0; $f.Horses=0 }
         Assert-World ($r.Found($c.X,$c.Y) -ne '' -and $r.Build($c.Id,'raise') -ne '' -and
             $r.Gather(-1) -ne '' -and $r.Gather(3) -ne '') "$id missing opening checks"
         $r.Pause($true)
@@ -95,6 +96,7 @@ Assert-World ($spots -eq 503) 'Missing clearing data'
 
 # A distant camp, approached from an established neighbouring outpost, followed by a second capture and off-site respawn.
 $r=[RealmState]::CreateWorld(0,2,0,0,1,(Read-Map 2))
+foreach($f in $r.Powers) { $f.Food=0; $f.Wood=0; $f.Metal=0; $f.Coins=0; $f.Horses=0 }
 $c=$r.Cells[$r.Local.Capital]
 foreach ($k in 0..2) { foreach ($j in 1..6) { $null=$r.Gather($k) } }
 Assert-World ($r.Found($c.X,$c.Y) -eq '') 'Reward setup failed'

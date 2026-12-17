@@ -236,6 +236,15 @@ namespace Zhulu.Presentation
                     long seconds=(long)(_accumulator+1e-9);
                     _accumulator=Math.Max(0,_accumulator-seconds);
                     _realm.Advance(seconds,StageSave);
+                    if (_realm.DirectControl && !_realm.InBattle)
+                    {
+                        var pawn = _realm.Pawns.Find(p => p.Order == WorldPawnOrder.Attack && p.Arrives <= _realm.Time);
+                        if (pawn != null)
+                        {
+                            _notice = _realm.OpenPawnBattle(pawn.Id, out var battle);
+                            if (_notice == "") StartMatch(battle, 0);
+                        }
+                    }
                 }
                 if(_catchingUp && _debt<=0) EndRecovery();
                 if(!IsNetworked && Active && Time.realtimeSinceStartup>=_autoAt) AutoSave();

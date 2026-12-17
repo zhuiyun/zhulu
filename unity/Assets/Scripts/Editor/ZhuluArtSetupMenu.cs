@@ -208,10 +208,8 @@ namespace Zhulu.Editor
             // Nature & landmarks
             catalog.StoneArchBridge = LoadModel("Assets/Art/Imported/east/stone-arch-bridge.glb");
             catalog.MountainPeak = LoadModel("Assets/Art/Imported/east/snowy-mountain-peak.glb");
-            catalog.Trees = LoadList(
-                "Assets/Art/Imported/east/fir-tree.glb",
-                "Assets/Art/Imported/east/cypress-tree.glb",
-                "Assets/Art/Imported/east/japanese-black-pine-tree.glb");
+            // Tree and ground-cover LODs resolve by resource ID only in the current view.
+            catalog.Trees = Array.Empty<GameObject>();
             catalog.Cliffs = LoadList(
                 "Assets/Art/Imported/east/granite-cliff-rock.glb",
                 "Assets/Art/Imported/east/basalt-column-rock.glb");
@@ -292,8 +290,8 @@ namespace Zhulu.Editor
             PlayerSettings.companyName = "zhuiyun";
             PlayerSettings.productName = "逐鹿";
             PlayerSettings.SetApplicationIdentifier(UnityEditor.Build.NamedBuildTarget.Android, "com.zhuiyun.zhulu");
-            PlayerSettings.bundleVersion = "0.8.6";
-            PlayerSettings.Android.bundleVersionCode = 17;
+            PlayerSettings.bundleVersion = "0.9.0";
+            PlayerSettings.Android.bundleVersionCode = 18;
             var crest = Brand("ZhuluIcon");
             PlayerSettings.SetIcons(UnityEditor.Build.NamedBuildTarget.Unknown, new[] { crest }, IconKind.Application);
             PlayerSettings.Android.minSdkVersion = AndroidSdkVersions.AndroidApiLevel24;

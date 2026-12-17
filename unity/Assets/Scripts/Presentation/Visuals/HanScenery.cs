@@ -203,6 +203,8 @@ namespace Zhulu.Presentation
             new List<(GameObject, Vector3)>();
         private readonly HashSet<int> _held = new HashSet<int>();
         private Camera _camera;
+        internal Material OwnedVegetationMaterial;
+        private void OnDestroy() { if(OwnedVegetationMaterial!=null) Destroy(OwnedVegetationMaterial); }
         private const int East = FordMapSim.Width-1, North = FordMapSim.Height-1;
 
         internal bool Occupied(int x,int y) => _held.Contains(y*FordMapSim.Width+x);
@@ -226,7 +228,16 @@ namespace Zhulu.Presentation
                         _held.Add(j*FordMapSim.Width+i);
                 }
 
-                plan.AddLandmark(item,at);
+                string species=HanVegetation.Landmark(item.Model);
+                if (species==null) plan.AddLandmark(item,at);
+                else
+                {
+                    // New plant roots are already seated; old landscape sinking
+                    // offsets would bury short reeds or the bottom of a tree.
+                    var position=TerrainMeshBuilder.SimToWorld(map,at,tick);
+                    if (item.Surface==TerrainType.Water) position.y=TerrainMeshBuilder.WaterY;
+                    plan.AddVegetation(species,position,item.Yaw,item.Size,species=="Reed");
+                }
             }
         }
 
