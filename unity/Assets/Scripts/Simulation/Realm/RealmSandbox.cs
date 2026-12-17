@@ -125,15 +125,16 @@ namespace Zhulu.Simulation
         }
 
         public string CanFound(int x,int y) => CanFound(Player,x,y);
-        string CanFound(int side,int x,int y)
+        string CanFound(int side,int x,int y,bool prepaid=false)
         {
             if(!Sandbox) return "仅全境开荒可以选址";
             if(Paused || (side==Player && InBattle)) return "请先回到运行中的全境";
             var f=Powers[side];
             var c=Cells[f.Capital];
             if(f.Founded || c.Capital) return "已选定首府";
+            if(!prepaid && side==Player && Buildings!=null && Buildings.Exists(b=>b.Kind=="base" && !b.Ready)) return "主城正在建设";
             if(!f.Active || c.Owner!=side || c.Site!=WorldSite.Clearing || c.Id==FrontTo) return "此地不能建城";
-            if(f.Food<FoundFood || f.Wood<FoundWood || f.Metal<FoundIron)
+            if(!prepaid && (f.Food<FoundFood || f.Wood<FoundWood || f.Metal<FoundIron))
                 return side==Player ? FoundShortage() : "建城需要 "+FoundCost;
             if((uint)x>=1200 || (uint)y>=800 || !IsBuildable(c.Id,x,y))
                 return "请在出生空地内选址，避开资源、水面与陡坡";
@@ -141,13 +142,13 @@ namespace Zhulu.Simulation
         }
 
         public string Found(int x,int y) => FoundFor(Player,x,y);
-        string FoundFor(int side,int x,int y)
+        string FoundFor(int side,int x,int y,bool prepaid=false)
         {
-            string problem=CanFound(side,x,y);
+            string problem=CanFound(side,x,y,prepaid);
             if(problem!="") return problem;
             var f=Powers[side];
             var c=Cells[f.Capital];
-            f.Food-=FoundFood; f.Wood-=FoundWood; f.Metal-=FoundIron;
+            if(!prepaid) { f.Food-=FoundFood; f.Wood-=FoundWood; f.Metal-=FoundIron; }
             f.Founded=true; f.FoundedAt=Time; f.HomeX=x; f.HomeY=y;
             c.Capital=true; c.Garrison=6; c.Loyalty=100;
             c.Name=CapitalTitle(f.Name);

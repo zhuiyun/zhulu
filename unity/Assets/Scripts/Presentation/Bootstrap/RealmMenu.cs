@@ -86,8 +86,8 @@ namespace Zhulu.Presentation
             {
                 _cellSize = Mathf.Clamp(_cellSize, WorldFit, MaxWorldScale);
                 float halfWidth=_worldViewport.width/(2*_cellSize), halfHeight=_worldViewport.height/(2*_cellSize);
-                _atlasCenter.x = Mathf.Clamp(_atlasCenter.x, 10+halfWidth, 1190-halfWidth);
-                _atlasCenter.y = Mathf.Clamp(_atlasCenter.y, 20+halfHeight, 740-halfHeight);
+                _atlasCenter.x = Mathf.Clamp(_atlasCenter.x, halfWidth, 1200-halfWidth);
+                _atlasCenter.y = Mathf.Clamp(_atlasCenter.y, halfHeight, 800-halfHeight);
                 return;
             }
             _atlasCenter.x = Mathf.Clamp(_atlasCenter.x, .5f, _realm.Width - .5f);

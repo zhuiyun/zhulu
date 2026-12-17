@@ -26,9 +26,13 @@ foreach($map in 0..4) { foreach($seed in 0..11) {
     $r.StopPawn($farmer.Id) | Out-Null
     $iron=$r.Local.Metal; $r.Advance(20)
     Check ($r.Local.Metal -eq $iron) 'stopped farmer still collecting'
-    Check ($r.FoundWithPawn($farmer.Id,$openingSite.X,$openingSite.Y) -eq '') 'cannot immediately afford main city'
-    $r.Advance($farmer.Arrives-$r.Time)
-    Check ($r.Local.Founded -and $openingSite.Garrison -eq 6 -and $r.Population -eq 11) 'city not completed on arrival'
+    Check ($r.PlaceWorldBuilding('base',$openingSite.X,$openingSite.Y) -eq '') 'automatic main city rejected'
+    Check ($r.CanBuildWorld('base',$openingSite.X,$openingSite.Y) -ne '') 'duplicate main city accepted'
+    Check ($farmer.Order -eq [WorldPawnOrder]::Idle) 'main city occupied a farmer'
+    $copy=Load (Save $r); Check ($copy.ValidWorld()) 'unfinished main city save invalid'
+    $costFood=$r.Local.Food; $r.Advance(30); $copy.Advance(30)
+    Check ((Save $r) -ceq (Save $copy) -and $r.Local.Food -eq $costFood) 'automatic main city replay or double charge'
+    Check ($r.Local.Founded -and $openingSite.Garrison -eq 6 -and $r.Population -eq 11) 'city not completed after timer'
     $guards=@($r.Pawns | Where-Object Kind -eq Army)
     Check ($guards.Count -eq 5) 'soldiers must be individually selectable'
     $scout=$r.Pawns.Find([Predicate[WorldPawn]]{param($p) $p.Kind -eq [WorldPawnKind]::Scout})
@@ -39,7 +43,7 @@ foreach($map in 0..4) { foreach($seed in 0..11) {
     $r.Advance(10)
     Check ($r.Pawns.Where({$_.Kind -eq [WorldPawnKind]::Army}).Count -eq 5) 'army respawned while marching'
     $copy=Load (Save $r); Check ($copy.ValidWorld()) 'moving army save invalid'
-    # Find an actual legal construction site, then interrupt and refund it.
+    # Farmers remain free while construction proceeds independently.
     $bx=-1; $by=-1
     for($x=$openingSite.X-$r.FoundRadius;$x -le $openingSite.X+$r.FoundRadius -and $bx -lt 0;$x++) {
         for($y=$openingSite.Y-$r.FoundRadius;$y -le $openingSite.Y+$r.FoundRadius;$y++) {
@@ -50,6 +54,8 @@ foreach($map in 0..4) { foreach($seed in 0..11) {
     $food=$r.Local.Food; $wood=$r.Local.Wood; $iron=$r.Local.Metal
     Check ($r.PlaceWorldBuilding($farmer.Id,'farm',$bx,$by) -eq '') 'farm order failed'
     $r.StopPawn($farmer.Id) | Out-Null
+    Check ($r.Buildings.Count -eq 1 -and $r.Buildings[0].Automatic -and $r.Buildings[0].Worker -eq -1) 'farmer stop cancelled independent construction'
+    Check ($r.CancelWorldBuilding($r.Buildings[0].Id) -eq '') 'explicit cancellation rejected'
     Check ($r.Buildings.Count -eq 0 -and $r.Local.Food -eq $food -and $r.Local.Wood -eq $wood -and $r.Local.Metal -eq $iron) 'cancelled construction lost resources'
     Check ($r.PlaceWorldBuilding($farmer.Id,'farm',$bx,$by) -eq '') 'farm retry failed'
     $building=$r.Buildings[0]; $r.Advance($building.Due-$r.Time)
@@ -75,11 +81,15 @@ $r=[RealmState]::CreateWorld(0,2,0,0,1,[IO.File]::ReadAllBytes("$assets/Resource
 $scout=@($r.Pawns|Where-Object Kind -eq Scout)[0]; $sx=$scout.X; $sy=$scout.Y
 Check ($r.MovePawn($scout.Id,$sx+10,$sy) -eq '') 'route fixture'
 Check ($r.SetPawnRoute($scout.Id,[single[]]@($sx,$sy,$sx,($sy+10),($sx+10),($sy+10),($sx+10),$sy)) -eq '') 'route rejected'
-Check ($scout.Arrives -eq 6) 'route duration ignored detour'
-$copy=Load (Save $r); $r.Advance(3); $copy.Advance(3)
+Check ($scout.Arrives -eq 6*$r.WorldDistanceScale) 'route duration ignored detour'
+$half=$scout.Arrives/2
+$copy=Load (Save $r); $r.Advance($half); $copy.Advance($half)
 Check ((Save $copy) -ceq (Save $r)) 'route lost on reload'
-[float]$x=0;[float]$y=0; $r.PawnPosition($scout,3,[ref]$x,[ref]$y)
+[float]$x=0;[float]$y=0; $r.PawnPosition($scout,$half,[ref]$x,[ref]$y)
 Check ([Math]::Abs($x-$sx-5) -lt .01 -and [Math]::Abs($y-$sy-10) -lt .01) 'route interpolation skipped corner'
 $copy.Pawns[4].Route[0]=[single]::NaN
 Check (!$copy.ValidWorld()) 'malformed route save accepted'
 Write-Host 'PASS terrain detours, blocked destination, corner preservation, route duration, interpolation and reload validation'
+
+$legacy=Load (Save $r); $legacy.WorldDistanceScale=0
+Check ($legacy.WorldUnit -eq 1 -and $legacy.ValidWorld()) 'legacy map metric rejected'

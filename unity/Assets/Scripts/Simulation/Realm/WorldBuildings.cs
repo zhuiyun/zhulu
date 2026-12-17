@@ -6,10 +6,10 @@ namespace Zhulu.Simulation
     [Serializable]
     public sealed class WorldBuilding
     {
-        public int Id, Worker, X, Y, Harvests;
+        public int Id, Worker=-1, X, Y, Harvests;
         public string Kind;
         public long Due;
-        public bool Ready;
+        public bool Ready, Automatic;
     }
 
     public sealed partial class RealmState
@@ -43,7 +43,7 @@ namespace Zhulu.Simulation
             if (!Local.Founded) return "请先建造主城";
             if (Cells[Local.Capital].Owner != Player) return "主城已经失守";
             if (!IsBuildable(Local.Capital, x, y)) return "请选择出生地的平坦空地，避开资源和水面";
-            float radius = Math.Max(1, FoundRadius * .22f);
+            float radius = Math.Max(.65f, FoundRadius * .22f * WorldUnit);
             if ((x-Local.HomeX)*(x-Local.HomeX)+(y-Local.HomeY)*(y-Local.HomeY) < radius*radius*4)
                 return "此处靠近主城，请留出通路";
             foreach (var b in Buildings)
@@ -54,20 +54,37 @@ namespace Zhulu.Simulation
             return "";
         }
 
-        public string PlaceWorldBuilding(int workerId, string kind, int x, int y)
+        public string PlaceWorldBuilding(int workerId, string kind, int x, int y) => PlaceWorldBuilding(kind,x,y);
+
+        public string PlaceWorldBuilding(string kind, int x, int y)
         {
-            if (kind == "base") return FoundWithPawn(workerId, x, y);
-            var p = Pawn(workerId);
-            if (p == null || p.Kind != WorldPawnKind.Farmer) return "请选择农民施工";
             string error = CanBuildWorld(kind, x, y);
             if (error != "") return error;
-            AssignWorker(p.Worker, -1);
-            CancelWorldConstruction(workerId);
-            var cost = FordEconomySim.Cost[kind];
-            Local.Food -= cost.FoodCost; Local.Wood -= WorldBuildWood(kind); Local.Metal -= cost.MetalCost;
-            SendPawn(p, x, y, WorldPawnOrder.Build);
-            Buildings.Add(new WorldBuilding { Id=NextBuildingId++, Worker=workerId, Kind=kind, X=x, Y=y,
-                Due=p.Arrives+cost.TrainSeconds });
+            if(kind=="base")
+            { Local.Food-=FoundFood; Local.Wood-=FoundWood; Local.Metal-=FoundIron; }
+            else
+            {
+                var cost=FordEconomySim.Cost[kind];
+                Local.Food-=cost.FoodCost; Local.Wood-=WorldBuildWood(kind); Local.Metal-=cost.MetalCost;
+            }
+            Buildings.Add(new WorldBuilding { Id=NextBuildingId++, Worker=-1, Automatic=true,Kind=kind, X=x, Y=y,
+                Due=Time+(kind=="base"?30:FordEconomySim.Cost[kind].TrainSeconds) });
+            return "";
+        }
+
+        void RefundWorldBuilding(WorldBuilding b)
+        {
+            if(b.Kind=="base") {Local.Food+=FoundFood;Local.Wood+=FoundWood;Local.Metal+=FoundIron;}
+            else {var cost=FordEconomySim.Cost[b.Kind]; Local.Food+=cost.FoodCost;Local.Wood+=WorldBuildWood(b.Kind);Local.Metal+=cost.MetalCost;}
+        }
+
+        public string CancelWorldBuilding(int id)
+        {
+            var b=Buildings.Find(q=>q.Id==id);
+            if(b==null || b.Ready) return "请选择未完成的建筑";
+            if(Paused || InBattle) return "请先继续游戏";
+            RefundWorldBuilding(b); Buildings.Remove(b);
+            var p=Pawn(b.Worker); if(p!=null && p.Order==WorldPawnOrder.Build) StopPawnMotion(p);
             return "";
         }
 
@@ -77,9 +94,8 @@ namespace Zhulu.Simulation
             for (int i=Buildings.Count-1; i>=0; i--)
             {
                 var b=Buildings[i];
-                if (b.Ready || b.Worker!=workerId) continue;
-                var cost=FordEconomySim.Cost[b.Kind];
-                Local.Food+=cost.FoodCost; Local.Wood+=WorldBuildWood(b.Kind); Local.Metal+=cost.MetalCost;
+                if (b.Ready || b.Automatic || b.Worker!=workerId) continue;
+                RefundWorldBuilding(b);
                 Buildings.RemoveAt(i);
             }
         }
@@ -95,9 +111,16 @@ namespace Zhulu.Simulation
         {
             if (!DirectControl) return false;
             bool changed=false;
-            foreach (var b in Buildings)
+            for(int i=Buildings.Count-1;i>=0;i--)
             {
+                var b=Buildings[i];
                 if (b.Ready || b.Due>Time) continue;
+                if(b.Kind=="base")
+                {
+                    string error=FoundFor(Player,b.X,b.Y,true);
+                    if(error!="") {RefundWorldBuilding(b);Note(error);}
+                    Buildings.RemoveAt(i); changed=true; continue;
+                }
                 b.Ready=true;
                 var p=Pawn(b.Worker);
                 if (p != null && p.Order==WorldPawnOrder.Build) StopPawnMotion(p);
@@ -131,8 +154,10 @@ namespace Zhulu.Simulation
             var ids=new HashSet<int>();
             foreach (var b in Buildings)
                 if (b==null || b.Id<0 || b.Id>=NextBuildingId || !ids.Add(b.Id) || b.Due<0 || b.Harvests<0 ||
-                    Array.IndexOf(WorldBuildKinds,b.Kind)<=0 || !IsBuildable(Local.Capital,b.X,b.Y) ||
-                    (!b.Ready && (Pawn(b.Worker)?.Order!=WorldPawnOrder.Build || b.Due<Time))) return false;
+                    Array.IndexOf(WorldBuildKinds,b.Kind)<0 || !IsBuildable(Local.Capital,b.X,b.Y) ||
+                    (b.Kind=="base" && (b.Ready || Local.Founded)) ||
+                    (!b.Ready && (b.Due<Time || (!b.Automatic && Pawn(b.Worker)?.Order!=WorldPawnOrder.Build)))) return false;
+            if(Buildings.FindAll(b=>b.Kind=="base").Count>1) return false;
             return true;
         }
     }

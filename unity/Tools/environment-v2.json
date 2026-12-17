@@ -561,7 +561,8 @@
     "PineGrove": 9934,
     "Maple": 4854,
     "Peach": 4854,
-    "Reeds": 3628
+    "Reeds": 3628,
+    "Wood": 14883
   },
   "worldSha256": {
     "City": "88e446618294a952abe468e98ac725a82550288f9346e744d730277dfff3302e",
@@ -577,6 +578,7 @@
     "PineGrove": "728ae19c4eee335c320dd78812a26152208c1fce123d1f4ebce8a4faa8f5f311",
     "Maple": "878db4462e42bb31e8f9cadd8379780cf36d518bfb64446156adb7b535795343",
     "Peach": "fb577d3fff681ca9600d954d95ef0fadeac09b879b52d8536be3c3e4663c3109",
-    "Reeds": "472634fc4697dd580c03d8fd8ce44fd71f9e3a9cc835c4f44bc77a7df2484a6d"
+    "Reeds": "472634fc4697dd580c03d8fd8ce44fd71f9e3a9cc835c4f44bc77a7df2484a6d",
+    "Wood": "6832c153d5e1dbc4d0806dc8bc0b05cf227464be2e42a177c1bdcbfc4aa625e2"
   }
 }

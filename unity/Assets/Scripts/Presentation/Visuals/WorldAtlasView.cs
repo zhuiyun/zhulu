@@ -58,6 +58,13 @@ namespace Zhulu.Presentation
         public WorldAtlasView(RealmState realm,ArtCatalog catalog)
         {
             _realm = realm;
+            if(catalog!=null && catalog.HanModelMaterial!=null)
+            {
+                _actorMaterial=new Material(catalog.HanModelMaterial){name="全境角色"};
+                // This isolated camera sits 1550 units above its ground. Its
+                // actors must not inherit the battlefield's 245-unit fog cutoff.
+                _actorMaterial.SetFloat("_FogStrength",0);
+            }
             _visibility = new byte[realm.Cells.Count];
             _detail = new bool[realm.Cells.Count];
             try
@@ -68,7 +75,7 @@ namespace Zhulu.Presentation
                 _root.transform.position = new Vector3(0,4096,0);
                 _fogTexture = new Texture2D(FogWidth,FogHeight,TextureFormat.RGBA32,false,true)
                 { name="全境探索", wrapMode=TextureWrapMode.Clamp, filterMode=FilterMode.Bilinear };
-                _art = new WorldArt(realm.WorldIndex,_root.transform,catalog,_fogTexture);
+                _art = new WorldArt(realm.WorldIndex,_root.transform,catalog,_fogTexture,realm.WorldUnit);
 
                 var go = new GameObject("全境相机") {layer=AtlasLayer};
                 go.transform.SetParent(_root.transform,false);
@@ -139,7 +146,7 @@ namespace Zhulu.Presentation
         private void UpdateFog()
         {
             Array.Clear(_fog,0,_fog.Length);
-            float radius = _art.Scale * 16;
+            float radius = _art.Scale / _realm.WorldUnit * 16;
             foreach (var cell in _discovered)
             {
                 int reveal = _visibility[cell.Id];
@@ -298,7 +305,7 @@ namespace Zhulu.Presentation
                 float size, yaw;
                 if (site==WorldSite.Clearing || (site==WorldSite.City && founding))
                 {
-                    model="City"; size=CapitalSize[_realm.WorldIndex]; yaw=0;
+                    model="City"; size=CapitalSize[_realm.WorldIndex]*_realm.WorldUnit; yaw=0;
                 }
                 else
                 {
@@ -322,6 +329,7 @@ namespace Zhulu.Presentation
                 }
             }
             DirectModels();
+            EndActors();
             for(int i=_used;i<_instances.Count;i++)
             {
                 _instances[i].gameObject.SetActive(false);
@@ -359,7 +367,7 @@ namespace Zhulu.Presentation
             _cityPreview.GetComponent<MeshFilter>().sharedMesh=model;
             _previewTint.SetColor("_BaseColor",_valid ? new Color(.56f,1f,.95f) : new Color(1f,.51f,.38f));
             _cityPreview.transform.localPosition=new Vector3(x,Height(x,y,c.Elevation),-y);
-            _cityPreview.transform.localScale=Vector3.one*(_blueprint=="base"?CapitalSize[_realm.WorldIndex]:_realm.FoundRadius*.045f);
+            _cityPreview.transform.localScale=Vector3.one*(_blueprint=="base"?CapitalSize[_realm.WorldIndex]:_realm.FoundRadius*.045f)*_realm.WorldUnit;
             _cityPreview.SetActive(true);
         }
 
@@ -440,7 +448,7 @@ namespace Zhulu.Presentation
             // A moving viewport invalidates stale work before another upload.
             // Labels and gestures remain live even on the low-detail backdrop.
             bool animate=_realm.DirectControl && Math.Abs(_clock-_paintClock)>.032 &&
-                (_realm.Pawns.Exists(p=>p.Arrives>_realm.Time) || _realm.Buildings.Exists(b=>!b.Ready));
+                (_actors.Count>0 || _realm.Pawns.Exists(p=>p.Arrives>_realm.Time) || _realm.Buildings.Exists(b=>!b.Ready));
             sig=unchecked(sig*31+_realm.Pawns.Count*13+_realm.Buildings.Count*7+(int)_realm.Time);
             if (changed || _signature!=sig || request!=_requested || _streamChanged || animate)
             {
@@ -640,12 +648,12 @@ namespace Zhulu.Presentation
                 if (_placing)
                 {
                     Vector2 a=ScreenPoint(Project(new Vector2(home.X,home.Y),home.Elevation));
-                    Vector2 b=ScreenPoint(Project(_candidate,home.Elevation));
+                    Vector2 b=ScreenPoint(Project(_candidate,Height(_candidate.x,_candidate.y,home.Elevation)));
                     Color tint=_valid?Jade:Hostile;
                     float radius=_realm.FoundRadius*_scale;
                     Circle(a,radius+1,Ink,4);
                     Circle(a,radius,Gold,2);
-                    float footprint=CapitalSize[_realm.WorldIndex]*5*_scale;
+                    float footprint=(_blueprint=="base"?CapitalSize[_realm.WorldIndex]*5:_realm.FoundRadius*.22f)*_realm.WorldUnit*_scale;
                     Circle(b,Mathf.Max(8,footprint),tint,2.5f);
                     Line(b-Vector2.right*7,b+Vector2.right*7,2,tint);
                     Line(b-Vector2.up*7,b+Vector2.up*7,2,tint);
@@ -660,6 +668,7 @@ namespace Zhulu.Presentation
                     Pin(cell,false);
             foreach(var job in _realm.Jobs)
             {
+                if(_realm.DirectControl) continue;
                 if (job.Side!=_realm.Player || job.Kind!="move" || !Exists(job.At) || !Exists(job.Next)) continue;
                 Vector2 src=ScreenPoint(SitePoint(_realm.Cells[job.At]));
                 Vector2 dest=ScreenPoint(SitePoint(_realm.Cells[job.Next]));
@@ -675,7 +684,7 @@ namespace Zhulu.Presentation
             if (_disposed || Event.current.type!=EventType.Repaint || viewport.width<1 || viewport.height<1) return;
             _middle=viewport.size*.5f;
             _center=center;
-            _scale=Mathf.Clamp(scale,.1f,48);
+            _scale=Mathf.Clamp(scale,.1f,120);
             _selected=selected;
             _origin=origin;
             _worker=-1; _pawnSelection=worker; _clock=clock; _blueprint=blueprint;
@@ -722,6 +731,11 @@ namespace Zhulu.Presentation
             if (_root!=null) { _root.SetActive(false); Object.Destroy(_root); _root=null; }
             _camera=null;
             _instances.Clear();
+            _actors.Clear();_routes.Clear();
+            if(_actorMaterial!=null) Object.Destroy(_actorMaterial);
+            _actorMaterial=null;
+            if(_routeMaterial!=null) Object.Destroy(_routeMaterial);
+            _routeMaterial=null;
             _contacts.Clear();
             if(_contactMaterial!=null) Object.Destroy(_contactMaterial);
             if(_contactMesh!=null) Object.Destroy(_contactMesh);

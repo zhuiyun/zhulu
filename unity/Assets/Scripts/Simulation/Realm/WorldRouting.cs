@@ -7,11 +7,12 @@ namespace Zhulu.Simulation
     {
         // Bounded A* over sampled ground. Only the search corridor is sampled;
         // it never loads a whole map or creates scene objects for navigation.
-        public static float[] Find(float sx,float sy,float tx,float ty,Func<float,float,bool> walkable)
+        public static float[] Find(float sx,float sy,float tx,float ty,Func<float,float,bool> walkable,float spacing=2)
         {
-            const int width=600,height=400;
-            int start=Math.Clamp((int)(sy/2),0,height-1)*width+Math.Clamp((int)(sx/2),0,width-1);
-            int end=Math.Clamp((int)(ty/2),0,height-1)*width+Math.Clamp((int)(tx/2),0,width-1);
+            spacing=Math.Clamp(spacing,.4f,2);
+            int width=(int)Math.Ceiling(1200/spacing),height=(int)Math.Ceiling(800/spacing);
+            int start=Math.Clamp((int)(sy/spacing),0,height-1)*width+Math.Clamp((int)(sx/spacing),0,width-1);
+            int end=Math.Clamp((int)(ty/spacing),0,height-1)*width+Math.Clamp((int)(tx/spacing),0,width-1);
             if (!walkable(tx,ty)) return null;
             if (start==end) return new[]{sx,sy,tx,ty};
             var open=new SortedSet<(double,int)>();
@@ -24,7 +25,7 @@ namespace Zhulu.Simulation
             {
                 if (id==start || id==end) return true;
                 if (valid.TryGetValue(id,out bool cached)) return cached;
-                return valid[id]=walkable(id%width*2+1,id/width*2+1);
+                return valid[id]=walkable((id%width+.5f)*spacing,(id/width+.5f)*spacing);
             }
             cost[start]=0; open.Add((H(start),start));
             int visits=0;
@@ -43,7 +44,7 @@ namespace Zhulu.Simulation
                     {
                         int last=cells[i-1],next=cells[i+1],current=cells[i];
                         if(current-last==next-current) continue;
-                        route.Add(current%width*2+1);route.Add(current/width*2+1);
+                        route.Add((current%width+.5f)*spacing);route.Add((current/width+.5f)*spacing);
                     }
                     route.Add(tx);route.Add(ty);
                     return route.Count<=2048?route.ToArray():null;
@@ -80,7 +81,7 @@ namespace Zhulu.Simulation
                 Math.Abs(route[route.Length-2]-p.ToX)>.1f || Math.Abs(route[route.Length-1]-p.ToY)>.1f) return "路线起终点已变化";
             long old=p.Arrives;
             p.Route=route;p.RouteLength=length;
-            p.Arrives=p.Started+Math.Max(1,(long)Math.Ceiling(length/(p.Kind==WorldPawnKind.Scout?5:p.Kind==WorldPawnKind.Farmer?3:2.5)));
+            p.Arrives=p.Started+Math.Max(1,(long)Math.Ceiling(length/PawnSpeed(p)));
             if(p.Order==WorldPawnOrder.Gather) Local.Gathering[p.Worker].Due=p.Arrives+WorkerSeconds;
             if(p.Order==WorldPawnOrder.Build) foreach(var b in Buildings) if(!b.Ready && b.Worker==id) b.Due+=p.Arrives-old;
             return "";

@@ -39,11 +39,27 @@ namespace Zhulu.Presentation
 
         internal static void Icon(Rect r, int index)
         {
-            if (_icons == null) _icons = Resources.Load<Texture2D>("UI/ChibiIcons");
+            if (_icons == null)
+            {
+                // Decode the original RGBA atlas once. Keep mobile texture import
+                // settings and GPU compression out of the HUD icon path.
+                var source=Resources.Load<TextAsset>("UI/ChibiIcons");
+                if(source!=null)
+                {
+                    var texture=new Texture2D(2,2,TextureFormat.RGBA32,false,false)
+                        {name="Q版界面图标",filterMode=FilterMode.Bilinear,wrapMode=TextureWrapMode.Clamp};
+                    if(ImageConversion.LoadImage(texture,source.bytes,true)) _icons=texture;
+                    else { Object.Destroy(texture); Debug.LogError("[Zhulu] HUD icon atlas could not be decoded"); }
+                    Resources.UnloadAsset(source);
+                }
+            }
             if (_icons == null || index < 0 || index > 11) return;
             // The generated transparent atlas has four columns and three rows.
+            var color=GUI.color;
+            GUI.color=Color.white;
             GUI.DrawTextureWithTexCoords(r, _icons,
-                new Rect((index % 4) * .25f, 1f-((index/4==0?120:index/4==1?460:830)+340)/1280f, .25f, 340f/1280));
+                new Rect((index % 4) * .25f, 1f-((index/4==0?120:index/4==1?460:830)+340)/1280f, .25f, 340f/1280),true);
+            GUI.color=color;
         }
     }
 }

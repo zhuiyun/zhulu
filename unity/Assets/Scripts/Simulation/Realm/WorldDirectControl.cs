@@ -48,8 +48,15 @@ namespace Zhulu.Simulation
             DirectControl = true;
             Pawns ??= new List<WorldPawn>();
             Buildings ??= new List<WorldBuilding>();
+            foreach(var b in Buildings)
+            {
+                if(b.Ready || b.Automatic) continue;
+                var builder=Pawn(b.Worker);
+                if(builder?.Order==WorldPawnOrder.Build) StopPawnMotion(builder);
+                b.Worker=-1; b.Automatic=true;
+            }
             var home = Cells[Local.Capital];
-            float s = FoundRadius / 8f;
+            float s = FoundRadius / 8f * WorldUnit;
             for (int i = 0; i < Math.Min(4, Local.Workers); i++)
             {
                 if (Pawns.Exists(p => p.Kind == WorldPawnKind.Farmer && p.Worker == i)) continue;
@@ -83,7 +90,7 @@ namespace Zhulu.Simulation
                 int wanted=c.Garrison-1;
                 var idle=Pawns.FindAll(p=>p.Kind==WorldPawnKind.Army && p.Site==c.Id && p.Soldiers==0);
                 for (int i=idle.Count-1;i>=wanted;i--) Pawns.Remove(idle[i]);
-                float x=c.Capital?Local.HomeX:c.X, y=c.Capital?Local.HomeY:c.Y, s=FoundRadius/8f;
+                float x=c.Capital?Local.HomeX:c.X, y=c.Capital?Local.HomeY:c.Y, s=FoundRadius/8f*WorldUnit;
                 for (int i=idle.Count;i<wanted;i++)
                     AddPawn(WorldPawnKind.Army,c.Id,x+(8+(i%4)*2.3f)*s,y+(8+(i/4)*2.5f)*s);
             }
@@ -123,11 +130,13 @@ namespace Zhulu.Simulation
             p.Route=null; p.RouteLength=0;
             p.FromX = p.X; p.FromY = p.Y; p.ToX = x; p.ToY = y;
             p.Started = Time;
-            double speed = p.Kind == WorldPawnKind.Scout ? 5 : p.Kind == WorldPawnKind.Farmer ? 3 : 2.5;
+            double speed = PawnSpeed(p);
             double dx = x - p.X, dy = y - p.Y;
             p.Arrives = Time + Math.Max(1, (long)Math.Ceiling(Math.Sqrt(dx * dx + dy * dy) / speed));
             p.Order = order; p.TargetSite = site;
         }
+
+        double PawnSpeed(WorldPawn p) => (p.Kind==WorldPawnKind.Scout?5:p.Kind==WorldPawnKind.Farmer?3:2.5)*WorldUnit;
 
         public string MovePawn(int id, float x, float y, int target = -1)
         {

@@ -205,12 +205,13 @@ def install(source):
         faces, colors = Glb(source/f'buildings-v2/LOD1/{asset}.glb').faces()
         world[key] = world_model(key, [faces], [colors], old_model(key), paint)
     for key, family, count in [('Pine','Pine',1), ('Willow','Willow',1), ('Bamboo','Bamboo',2),
-                                ('Forest','Broadleaf',3), ('PineGrove','Pine',3),
+                                ('Forest','Broadleaf',3), ('Wood','Broadleaf',3), ('PineGrove','Pine',3),
                                 ('Maple','Broadleaf',1), ('Peach','Broadleaf',1), ('Reeds','Reed',3)]:
         parts, colors = [], []
         for i in range(count):
             suffix = '' if i == 0 else f'_{i+1}'
-            vertices, rgb = Glb(gzip.decompress((RES/f'HanVegetation/{family}{suffix}_L2.han3d').read_bytes())).faces()
+            vertices, rgb = (Glb(source/f'vegetation-v2/LOD1/{family}{suffix}.glb') if key=='Wood' else
+                             Glb(gzip.decompress((RES/f'HanVegetation/{family}{suffix}_L2.han3d').read_bytes()))).faces()
             vertices = vertices*(1-.14*i)+[(-1 if i == 1 else 1 if i == 2 else 0)*1.7, 0, i*.65]
             if key in ('Maple','Peach'):
                 leaf = (rgb[:, 1] > rgb[:, 0]*1.12) & (rgb[:, 1] > rgb[:, 2]*1.1)

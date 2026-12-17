@@ -11,7 +11,7 @@ namespace Zhulu.Presentation
         private Vector2 _candidate;
         private WorldAtlasView _worldView;
         private Rect _worldViewport;
-        private const float MaxWorldScale = 40f;
+        private const float MaxWorldScale = 120f;
         private Texture2D[] _worldPreviews;
         private string _worldName;
 
@@ -162,7 +162,7 @@ namespace Zhulu.Presentation
             _cellSize = overview ? WorldFit : Mathf.Clamp(_cellSize * ratio, WorldFit, MaxWorldScale);
         }
 
-        private float WorldFit => Mathf.Max(_worldViewport.width / 1180, _worldViewport.height / 720);
+        private float WorldFit => Mathf.Max(_worldViewport.width / 1200, _worldViewport.height / 800);
 
         private Vector2 WorldPoint(Province c)
         {
@@ -188,7 +188,7 @@ namespace Zhulu.Presentation
             int home=_realm.Local.Capital;
             InspectLand(home);
             _atlasCenter=AtlasPos(home);
-            _cellSize=Mathf.Clamp(Mathf.Min(_worldViewport.width,_worldViewport.height)/(5*_realm.FoundRadius+10),WorldFit,MaxWorldScale);
+            _cellSize=Mathf.Clamp(Mathf.Min(_worldViewport.width,_worldViewport.height)/((5*_realm.FoundRadius+10)*_realm.WorldUnit),WorldFit,MaxWorldScale);
             ClampAtlas();
         }
 
@@ -229,6 +229,12 @@ namespace Zhulu.Presentation
                 return;
             }
             int site=_worldView?.PickSite(point) ?? -1;
+            if(site>=0 && _realm.Cells[site].Owner==_realm.Player)
+            {
+                InspectLand(site); _worldSelectedPawns.Clear(); _worldSelectedBuildings.Clear();
+                _worldPawn=_worldWorker=_worldBuilding=-1; _worldSiteSelected=true; _worldBuildOpen=false;
+                SelectCue(); return;
+            }
             if (pawn!=null)
             {
                 if (site>=0 && pawn.Kind==WorldPawnKind.Army)
@@ -240,8 +246,8 @@ namespace Zhulu.Presentation
                 {
                     for (int i=0;i<_worldSelectedPawns.Count;i++)
                     {
-                        float offset=_worldSelectedPawns.Count>1?(i%4-1.5f)*1.8f:0;
-                        MoveWorldPawn(_worldSelectedPawns[i],new Vector2(Mathf.Clamp(raw.x+offset,0,1199.9f),Mathf.Clamp(raw.y+i/4*1.8f,0,799.9f)));
+                        float offset=_worldSelectedPawns.Count>1?(i%4-1.5f)*1.8f*_realm.WorldUnit:0;
+                        MoveWorldPawn(_worldSelectedPawns[i],new Vector2(Mathf.Clamp(raw.x+offset,0,1199.9f),Mathf.Clamp(raw.y+i/4*1.8f*_realm.WorldUnit,0,799.9f)));
                     }
                 }
                 return;
@@ -365,15 +371,10 @@ namespace Zhulu.Presentation
 
         private void ConfirmSettlement()
         {
-            var pawn=_realm.Pawn(_worldPawn);
-            if (pawn==null) { _notice="请选择农民"; return; }
-            var route=_worldView?.Route(pawn,_candidate);
-            if (route==null) { _notice="农民无法到达此处，请重新选址"; return; }
-            string error=_realm.PlaceWorldBuilding(_worldPawn,_worldBlueprint,(int)_candidate.x,(int)_candidate.y);
-            if (error=="") error=_realm.SetPawnRoute(_worldPawn,route);
+            string error=_realm.PlaceWorldBuilding(_worldBlueprint,(int)_candidate.x,(int)_candidate.y);
             if (error!="") { _notice=error; return; }
             _placingCapital=false;
-            _notice="农民正在前往建造"+RealmState.WorldBuildName(_worldBlueprint);
+            _notice=RealmState.WorldBuildName(_worldBlueprint)+"已开始自动建设";
             AutoSave();
         }
 

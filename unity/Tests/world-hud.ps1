@@ -11,7 +11,7 @@ function Members($file,$names) {
 $controls=Members 'Bootstrap/WorldHud' @('WorldContext','WorldBuildPanel','AtlasAccepts','DoubleWorldTap','SelectWorldPawn')
 $controls+=Members 'Bootstrap/WorldMenu' @('WorldFit')
 $controls+=Members 'Bootstrap/RealmMenu' @('ClampAtlas')
-$pick=Members 'Visuals/WorldPawnView' @('Pick')
+$pick=Members 'Visuals/WorldPawnView' @('Pick','PickPawn')
 $source=@'
 using System;
 using System.Collections.Generic;
@@ -43,7 +43,7 @@ namespace Zhulu.Presentation {
         class View {public bool PawnVisible(int id)=>id!=3;}
         View _worldView=new View();
         float W=1090,H=550,_cellSize=8;
-        const float MaxWorldScale=40;
+        const float MaxWorldScale=120;
         Rect _worldViewport=new Rect(0,0,1090,550);
         Vector2 _atlasCenter;
         int _worldPawn=-1,_worldWorker=-1,_worldBuilding=-1,_lastWorldTap=-1,_lastWorldTapClass=-1;
@@ -52,7 +52,9 @@ namespace Zhulu.Presentation {
         string _notice;
         List<int> _worldSelectedPawns=new(),_worldSelectedBuildings=new();
         void SelectCue() {}
-        struct Hit {public int Id; public Rect Bounds;}
+        struct Hit {public int Id; public Rect Bounds,Body;}
+        bool _placing;
+        List<Hit> _pawnHits=new(),_buildingHits=new(),_siteHits=new(),_resourceHits=new();
         /* controls */
         /* pick */
         static void Check(bool ok,string why) {if(!ok) throw new Exception(why);}
@@ -73,7 +75,10 @@ namespace Zhulu.Presentation {
             Check(t._worldSelectedPawns.Count==1,"slow repeat treated as double click");
             Check(t.AtlasAccepts(t._worldViewport,new Vector2(1000,300)),"removed right panel still consumes touches");
             Check(!t.AtlasAccepts(t._worldViewport,new Vector2(100,30)),"top HUD leaks taps");
-            Check(!t.AtlasAccepts(t._worldViewport,t.WorldContext.center),"temporary actions leak taps");
+            Check(t.AtlasAccepts(t._worldViewport,t.WorldContext.center),"selected unit still blocks the removed bottom bar");
+            t._worldSiteSelected=true;
+            Check(!t.AtlasAccepts(t._worldViewport,t.WorldContext.center),"building actions leak taps");
+            t._worldSiteSelected=false;
             t._worldPawn=-1;
             Check(t.AtlasAccepts(t._worldViewport,t.WorldContext.center),"hidden actions still block map");
             t._worldBuildOpen=true;
@@ -81,13 +86,17 @@ namespace Zhulu.Presentation {
             var hits=new List<Hit>{new Hit{Id=1,Bounds=new Rect(10,10,42,70)},new Hit{Id=2,Bounds=new Rect(35,10,42,70)}};
             Check(Pick(hits,new Vector2(45,40))==2,"overlapping bodies choose wrong nearest center");
             Check(Pick(hits,new Vector2(11,11))==1 && Pick(hits,new Vector2(2,2))==-1,"body or empty hit mismatch");
+            t._pawnHits.Add(new Hit{Id=4,Body=new Rect(0,0,10,10),Bounds=new Rect(0,0,42,42)});
+            t._siteHits.Add(new Hit{Id=9,Body=new Rect(20,15,50,50),Bounds=new Rect(20,15,50,50)});
+            Check(t.PickPawn(new Vector2(25,25))==-1,"farmer padded hit steals a visible main city tap");
+            Check(t.PickPawn(new Vector2(4,4))==4,"actual farmer body is not selectable");
             foreach(var dim in new[]{new Vector2(1090,550),new Vector2(1400,550),new Vector2(700,520)})
-            foreach(float zoom in new[]{.1f,1f,8f,40f})
+            foreach(float zoom in new[]{.1f,1f,8f,40f,120f})
             foreach(var center in new[]{new Vector2(-500,-500),new Vector2(1700,1300)}) {
                 t._worldViewport=new Rect(0,0,dim.x,dim.y); t._cellSize=zoom; t._atlasCenter=center; t.ClampAtlas();
                 float hw=dim.x/(2*t._cellSize),hh=dim.y/(2*t._cellSize);
-                Check(t._atlasCenter.x-hw>=9.99 && t._atlasCenter.x+hw<=1190.01 &&
-                    t._atlasCenter.y-hh>=19.99 && t._atlasCenter.y+hh<=740.01,"map edge exposed exterior");
+                Check(t._atlasCenter.x-hw>=-.01 && t._atlasCenter.x+hw<=1200.01 &&
+                    t._atlasCenter.y-hh>=-.01 && t._atlasCenter.y+hh<=800.01,"map edge exposed exterior");
             }
         }
     }
@@ -104,4 +113,4 @@ $buffer=[IO.MemoryStream]::new(); $result=$compiler.Emit($buffer)
 if (!$result.Success) { $result.Diagnostics|Where-Object Severity -eq 'Error'|ForEach-Object {$_.ToString()}; throw 'world HUD compilation failed' }
 [void][Reflection.Assembly]::Load($buffer.ToArray()); $buffer.Dispose()
 [Zhulu.Presentation.WorldHudProbe]::Run([IO.File]::ReadAllBytes("$scripts/../Resources/ZhuluWorld/Map2.bytes"))
-Write-Host 'PASS model body picking, same-type double tap, transient panel hit regions and 24 viewport edge poses'
+Write-Host 'PASS model body picking, same-type double tap, transient panel hit regions and 30 viewport edge poses'

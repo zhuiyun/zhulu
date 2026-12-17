@@ -11,13 +11,15 @@ namespace Zhulu.Presentation
         {
             public int Id;
             public Rect Bounds;
+            public Rect Body;
             public Vector2 Foot;
         }
         readonly List<GameObject> _contacts=new List<GameObject>();
         Mesh _contactMesh;
         Material _contactMaterial;
         int _contactCount;
-        void Contact(MeshFilter model)
+        void Contact(MeshFilter model) => Contact(model.sharedMesh.bounds,model.transform);
+        void Contact(Bounds b,Transform t)
         {
             if (_contactMesh==null)
             {
@@ -39,11 +41,11 @@ namespace Zhulu.Presentation
                 renderer.shadowCastingMode=UnityEngine.Rendering.ShadowCastingMode.Off;
                 _contacts.Add(shadow);
             }
-            var go=_contacts[_contactCount++];var t=model.transform;var b=model.sharedMesh.bounds;
+            var go=_contacts[_contactCount++];
             var size=Vector3.Scale(b.size,t.localScale);
-            go.transform.localPosition=t.localPosition+new Vector3(0,.045f,0);
+            go.transform.localPosition=t.localPosition+new Vector3(0,b.min.y*t.localScale.y+.015f,0);
             go.transform.localRotation=t.localRotation;
-            go.transform.localScale=new Vector3(Mathf.Max(.7f,size.x*.7f),1,Mathf.Max(.6f,size.z*.65f));
+            go.transform.localScale=new Vector3(Mathf.Max(.7f*_realm.WorldUnit,size.x*.7f),1,Mathf.Max(.6f*_realm.WorldUnit,size.z*.65f));
             go.SetActive(true);
         }
 
@@ -56,44 +58,57 @@ namespace Zhulu.Presentation
         int _pawnSelection=-1;
         readonly HashSet<int> _selectedPawnIds=new HashSet<int>(), _selectedBuildingIds=new HashSet<int>();
         public void SetSelections(IReadOnlyList<int> pawns,IReadOnlyList<int> buildings)
-        { _selectedPawnIds.Clear(); _selectedBuildingIds.Clear(); foreach (int id in pawns) _selectedPawnIds.Add(id); foreach (int id in buildings) _selectedBuildingIds.Add(id); }
+        {
+            if(!_selectedPawnIds.SetEquals(pawns) || !_selectedBuildingIds.SetEquals(buildings)) _streamChanged=true;
+            _selectedPawnIds.Clear(); _selectedBuildingIds.Clear();
+            foreach (int id in pawns) _selectedPawnIds.Add(id);
+            foreach (int id in buildings) _selectedBuildingIds.Add(id);
+        }
         public bool PawnVisible(int id) => _pawnHits.Exists(h=>h.Id==id && OnScreen(ScreenPoint(h.Foot),0));
         public bool BuildingVisible(int id) => _buildingHits.Exists(h=>h.Id==id && OnScreen(ScreenPoint(h.Foot),0));
 
-        Hit ModelHit(int id,MeshFilter filter)
+        Hit ModelHit(int id,MeshFilter filter) => ModelHit(id,filter.sharedMesh.bounds,filter.transform);
+        Hit ModelHit(int id,Bounds b,Transform t)
         {
-            var b=filter.sharedMesh.bounds;
             Vector2 min=new Vector2(float.MaxValue,float.MaxValue), max=-min;
             for (int i=0;i<8;i++)
             {
                 var v=b.center+Vector3.Scale(b.extents,new Vector3((i&1)==0?-1:1,(i&2)==0?-1:1,(i&4)==0?-1:1));
-                var t=filter.transform;
                 var q=t.localPosition+t.localRotation*Vector3.Scale(v,t.localScale);
                 var p=Project(new Vector2(q.x,-q.z),q.y);
                 min=Vector2.Min(min,p); max=Vector2.Max(max,p);
             }
-            var at=filter.transform.localPosition;
+            var at=t.localPosition;
             float padding=4/_scale;
             var rect=Rect.MinMaxRect(min.x-padding,min.y-padding,max.x+padding,max.y+padding);
             float minTouch=42/_scale;
             var size=Vector2.Max(rect.size,new Vector2(minTouch,minTouch));
-            return new Hit {Id=id,Bounds=new Rect(rect.center-size*.5f,size),Foot=Project(new Vector2(at.x,-at.z),at.y)};
+            return new Hit {Id=id,Body=rect,Bounds=new Rect(rect.center-size*.5f,size),Foot=Project(new Vector2(at.x,-at.z),at.y)};
         }
 
-        static int Pick(List<Hit> hits,Vector2 point)
+        static int Pick(List<Hit> hits,Vector2 point,bool body=false)
         {
             float best=float.MaxValue;
             int found=-1;
             foreach (var h in hits)
             {
-                if (!h.Bounds.Contains(point)) continue;
+                if (!(body?h.Body:h.Bounds).Contains(point)) continue;
                 var delta=point-h.Bounds.center;
                 float distance=delta.sqrMagnitude;
                 if (distance<best) { best=distance; found=h.Id; }
             }
             return found;
         }
-        public int PickPawn(Vector2 point) => _placing?-1:Pick(_pawnHits,point);
+        public int PickPawn(Vector2 point)
+        {
+            if(_placing) return -1;
+            int body=Pick(_pawnHits,point,true);
+            if(body>=0) return body;
+            // A nearby unit's enlarged touch target must not steal a tap on a
+            // visibly drawn building or resource, especially the main city.
+            if(Pick(_buildingHits,point,true)>=0 || Pick(_siteHits,point,true)>=0 || Pick(_resourceHits,point,true)>=0) return -1;
+            return Pick(_pawnHits,point);
+        }
         public int PickBuilding(Vector2 point) => _placing?-1:Pick(_buildingHits,point);
         public int PickSite(Vector2 point) => _placing?-1:Pick(_siteHits,point);
         public int PickResource(Vector2 point) => _placing?-1:Pick(_resourceHits,point);
@@ -109,13 +124,13 @@ namespace Zhulu.Presentation
                 bool endpoint=(x-ex)*(x-ex)+(y-ey)*(y-ey)<9;
                 if (!endpoint)
                 {
-                    float radius=_realm.FoundRadius*.22f;
+                    float radius=_realm.FoundRadius*.22f*_realm.WorldUnit;
                     foreach (var b in _realm.Buildings)
                         if ((x-b.X)*(x-b.X)+(y-b.Y)*(y-b.Y)<radius*radius) return false;
                     if (_realm.Local.Founded && (x-_realm.Local.HomeX)*(x-_realm.Local.HomeX)+(y-_realm.Local.HomeY)*(y-_realm.Local.HomeY)<radius*radius*3) return false;
                 }
                 return true;
-            });
+            },Mathf.Max(.4f,2*_realm.WorldUnit));
         }
 
         public Vector2 GroundPoint(Vector2 point)
@@ -127,6 +142,7 @@ namespace Zhulu.Presentation
 
         void DirectModels()
         {
+            BeginActors();
             if (!_realm.DirectControl || !_art.Detailed) return;
             float s=_art.Scale;
             foreach (var b in _realm.Buildings)
@@ -134,7 +150,8 @@ namespace Zhulu.Presentation
                 var at=new Vector3(b.X,Height(b.X,b.Y,0),-b.Y);
                 if (!OnScreen(ScreenPoint(Project(new Vector2(b.X,b.Y),at.y)),80)) continue;
                 int first=_used;
-                Instance(RealmState.WorldBuildModel(b.Kind),at,_realm.FoundRadius*(b.Ready?.045f:.028f));
+                float size=b.Kind=="base"?CapitalSize[_realm.WorldIndex]:_realm.FoundRadius*.045f;
+                Instance(RealmState.WorldBuildModel(b.Kind),at,size*_realm.WorldUnit*(b.Ready?1:.78f));
                 if (_used>first) _buildingHits.Add(ModelHit(b.Id,_instances[_used-1]));
             }
             foreach (var p in _realm.Pawns)
@@ -142,16 +159,7 @@ namespace Zhulu.Presentation
                 _realm.PawnPosition(p,_clock,out float x,out float y);
                 float ground=Height(x,y,0);
                 if (!OnScreen(ScreenPoint(Project(new Vector2(x,y),ground)),80)) continue;
-                string model=p.Kind==WorldPawnKind.Farmer?"Farmer":p.Kind==WorldPawnKind.Scout?"Scout":"Guard";
-                int count=p.Kind==WorldPawnKind.Army?Math.Min(12,_realm.PawnSoldiers(p)):1;
-                float yaw=p.Arrives>_clock?Mathf.Atan2(p.ToX-p.FromX,-(p.ToY-p.FromY))*Mathf.Rad2Deg:24;
-                for (int i=0;i<count;i++)
-                {
-                    float dx=count>1?(i%4-1.5f)*2.3f*s:0, dy=count>1?(i/4)*2.5f*s:0;
-                    int first=_used;
-                    Instance(model,new Vector3(x+dx,Height(x+dx,y+dy,ground),-y-dy),s*2.05f,yaw);
-                    if (_used>first) _pawnHits.Add(ModelHit(p.Id,_instances[_used-1]));
-                }
+                DrawActor(p,x,y,ground);
             }
         }
 
@@ -164,12 +172,6 @@ namespace Zhulu.Presentation
                 if (p==null) continue;
                 var point=ScreenPoint(hit.Foot);
                 Circle(point,Mathf.Max(12,_scale*(_art?.Scale??1)*1.5f),Jade,2.5f);
-                if (p.Arrives>_clock)
-                {
-                    var end=ScreenPoint(Project(new Vector2(p.ToX,p.ToY),Height(p.ToX,p.ToY,0)));
-                    Line(point,end,1.5f,new Color32(160,242,192,160));
-                    Circle(end,6,Jade,2);
-                }
             }
             foreach (var hit in _buildingHits)
             {

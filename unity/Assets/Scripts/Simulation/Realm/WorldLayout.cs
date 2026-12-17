@@ -15,6 +15,10 @@ namespace Zhulu.Simulation
     {
         public bool Sandbox;
         public int WorldIndex, LayoutIndex, PowerLimit, FoundRadius;
+        // Normalized terrain coordinates remain compatible with streamed art.
+        // New worlds cover more playable ground per coordinate; old saves use 1.
+        public int WorldDistanceScale;
+        public float WorldUnit => 1f / Math.Max(1,WorldDistanceScale);
         public static readonly string[] WorldNames={"剑门群峰","河西走廊","九州逐鹿","云梦水国","万里山河"};
         public static readonly int[] Starts={8,16,24,48,72};
         public static readonly int[] Limits={12,24,36,72,108};
@@ -26,7 +30,7 @@ namespace Zhulu.Simulation
             if ((uint)world>=WorldNames.Length || (uint)player>=4 || bytes==null)
                 throw new ArgumentException("地图或主公无效");
             var r=new RealmState { Sandbox=true, WorldIndex=world, LayoutIndex=(int)(seed%12),
-                Width=1200, PowerLimit=Limits[world], Player=player, Era=era, Seed=seed, Difficulty=difficulty };
+                Width=1200, WorldDistanceScale=world<2?2:world+1, PowerLimit=Limits[world], Player=player, Era=era, Seed=seed, Difficulty=difficulty };
             using var input=new BinaryReader(new MemoryStream(bytes,false),Encoding.UTF8);
             if (input.ReadUInt32()!=0x31574c5a || input.ReadByte()!=world) throw new InvalidDataException("地图版本不匹配");
             r.FoundRadius=input.ReadByte();
@@ -134,7 +138,7 @@ namespace Zhulu.Simulation
         public bool ValidWorld()
         {
             if(!Sandbox || (uint)WorldIndex>=Starts.Length || (uint)LayoutIndex>=12 ||
-                FoundRadius!=Radii[WorldIndex] || PowerLimit!=Limits[WorldIndex] ||
+                FoundRadius!=Radii[WorldIndex] || PowerLimit!=Limits[WorldIndex] || WorldDistanceScale<0 || WorldDistanceScale>5 ||
                 Cells==null || Powers==null || Jobs==null || Pending==null || Pacts==null || News==null || History==null ||
                 Cells.Count!=7*Starts[WorldIndex]+Places[WorldIndex] || (uint)Topic>=Cells.Count ||
                 Powers.Count<Starts[WorldIndex] || (uint)Player>=Powers.Count || Time<0 || Width!=1200) return false;

@@ -38,7 +38,7 @@ namespace Zhulu.Presentation
             if (!_realm.Sandbox) return true;
             if (point.y<70) return false;
             if (_worldBuildOpen) return false;
-            return !((_worldPawn>=0 || _worldBuilding>=0 || _worldSiteSelected || _placingCapital) && WorldContext.Contains(point));
+            return !((_worldBuilding>=0 || _worldSiteSelected || _placingCapital) && WorldContext.Contains(point));
         }
 
         private void ClearWorldSelection()
@@ -116,12 +116,8 @@ namespace Zhulu.Presentation
 
         private void ChooseWorldBlueprint(string kind)
         {
-            var p=_realm.Pawn(_worldPawn);
-            if (p?.Kind!=WorldPawnKind.Farmer)
-                p=_realm.Pawns.Find(q=>q.Kind==WorldPawnKind.Farmer && q.Order==WorldPawnOrder.Idle)
-                    ?? _realm.Pawns.Find(q=>q.Kind==WorldPawnKind.Farmer);
-            if (p==null) { _notice="没有可用的农民"; return; }
-            SelectWorldPawn(p.Id);
+            _worldPawn=_worldWorker=_worldBuilding=-1;
+            _worldSelectedPawns.Clear(); _worldSelectedBuildings.Clear(); _worldSiteSelected=false;
             _worldBlueprint=kind; _worldBuildOpen=false; _placingCapital=true;
             var c=_realm.Cells[_realm.Local.Capital];
             _candidate=new Vector2(c.X,c.Y);
@@ -134,7 +130,7 @@ namespace Zhulu.Presentation
             var pane=WorldBuildPanel;
             ChibiTheme.Panel(pane);
             ChibiTheme.Icon(new Rect(pane.x+13,pane.y+8,38,38),10);
-            Txt(pane.x+57,pane.y+10,300,36,"建造 · 农民前往施工",20);
+            Txt(pane.x+57,pane.y+10,300,36,"建造 · 放置后自动建设",20);
             if (Btn(pane.xMax-72,pane.y+9,60,38,"关闭")) _worldBuildOpen=false;
             float width=(pane.width-32)/4;
             for (int i=0;i<RealmState.WorldBuildKinds.Length;i++)
@@ -157,7 +153,7 @@ namespace Zhulu.Presentation
             var pawn=_realm.Pawn(_worldPawn);
             if (_worldPawn>=0 && pawn==null) _worldPawn=_worldWorker=-1;
             var building=_realm.Buildings.Find(b=>b.Id==_worldBuilding);
-            if (!_placingCapital && pawn==null && building==null && !_worldSiteSelected) return;
+            if (!_placingCapital && building==null && !_worldSiteSelected) return;
             var pane=WorldContext;
             ChibiTheme.Panel(pane);
             if (_placingCapital)
@@ -167,18 +163,6 @@ namespace Zhulu.Presentation
                 Label(new Rect(pane.x+12,pane.y+30,pane.width-194,25),error==""?"位置可用 · 点击确认施工":error,12,ChibiTheme.Ink,TextAnchor.MiddleLeft);
                 if (Btn(pane.xMax-179,pane.y+10,105,44,"确认建造",error=="")) ConfirmSettlement();
                 if (Btn(pane.xMax-67,pane.y+10,56,44,"取消")) _placingCapital=false;
-                return;
-            }
-            if (pawn!=null)
-            {
-                string name=pawn.Kind==WorldPawnKind.Farmer ? "农民 "+(pawn.Worker+1) : pawn.Kind==WorldPawnKind.Scout ? "斥候" : "军队 · "+_realm.PawnSoldiers(pawn)+" 人";
-                if (_worldSelectedPawns.Count>1) name=(pawn.Kind==WorldPawnKind.Farmer?"农民":pawn.Kind==WorldPawnKind.Scout?"斥候":"军队")+" · 已选 "+_worldSelectedPawns.Count+" 人";
-                string hint=pawn.Kind==WorldPawnKind.Farmer ? "点资源采集 · 点地移动" : pawn.Kind==WorldPawnKind.Scout ? "点地移动并探索" : "点地移动 · 点敌人进攻";
-                Txt(pane.x+14,pane.y+3,250,29,name,17);
-                Txt(pane.x+14,pane.y+32,250,22,hint,12);
-                if (pawn.Kind==WorldPawnKind.Farmer && Btn(pane.xMax-221,pane.y+11,67,42,"建造")) OpenWorldBuild();
-                if (Btn(pane.xMax-147,pane.y+11,65,42,"停止")) { foreach (int id in _worldSelectedPawns) _realm.StopPawn(id); _notice="已停止所选单位"; }
-                if (Btn(pane.xMax-75,pane.y+11,65,42,"取消")) ClearWorldSelection();
                 return;
             }
             var site=_realm.Cells[_land];
@@ -209,7 +193,17 @@ namespace Zhulu.Presentation
             DrawAtlas(view);
             DrawWorldResources();
             float x=W-240;
-            if (WorldIconButton(x,6,"主城")) { ClearWorldSelection(); WorldHome(); }
+            if (WorldIconButton(x,6,"主城"))
+            {
+                ClearWorldSelection(); WorldHome();
+                if(_realm.Local.Founded) _worldSiteSelected=true;
+                else
+                {
+                    var home=_realm.Buildings.Find(b=>b.Kind=="base");
+                    if(home!=null) { _worldBuilding=home.Id;_worldSelectedBuildings.Add(home.Id); }
+                    else ChooseWorldBlueprint("base");
+                }
+            }
             if (WorldIconButton(x+59,10,_realm.InBattle?"前线":"建造",_worldBuildOpen))
             { if (_realm.InBattle) ViewFront(); else OpenWorldBuild(); }
             if (WorldIconButton(x+118,7,Paused?"继续":"暂停",Paused)) Paused=!Paused;

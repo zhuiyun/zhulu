@@ -290,8 +290,8 @@ namespace Zhulu.Editor
             PlayerSettings.companyName = "zhuiyun";
             PlayerSettings.productName = "逐鹿";
             PlayerSettings.SetApplicationIdentifier(UnityEditor.Build.NamedBuildTarget.Android, "com.zhuiyun.zhulu");
-            PlayerSettings.bundleVersion = "0.9.0";
-            PlayerSettings.Android.bundleVersionCode = 18;
+            PlayerSettings.bundleVersion = "0.9.1";
+            PlayerSettings.Android.bundleVersionCode = 19;
             var crest = Brand("ZhuluIcon");
             PlayerSettings.SetIcons(UnityEditor.Build.NamedBuildTarget.Unknown, new[] { crest }, IconKind.Application);
             PlayerSettings.Android.minSdkVersion = AndroidSdkVersions.AndroidApiLevel24;
@@ -338,7 +338,9 @@ namespace Zhulu.Editor
         /// </summary>
         public static void BuildAndroidCI()
         {
+            MobileModelTextures.Prepare();
             CreateBattlefieldScene();
+            MobileModelTextures.Validate();
             SaveRoundTrip.Check();
 
             // Keep one APK for arm64 handsets and native x86_64 Android emulators.
@@ -364,7 +366,7 @@ namespace Zhulu.Editor
                 throw new Exception($"[Zhulu] Android CI build failed: {report.summary.result} (errors: {report.summary.totalErrors})");
             }
 
-            Debug.Log($"[Zhulu] Android CI build succeeded: {outputPath} ({report.summary.totalSize} bytes)");
+            Debug.Log($"[Zhulu] Android CI build succeeded: {outputPath} (APK: {new FileInfo(outputPath).Length} bytes; build report total: {report.summary.totalSize} bytes)");
         }
 
         private static Texture2D Brand(string name)
