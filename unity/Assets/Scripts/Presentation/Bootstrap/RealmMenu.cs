@@ -59,13 +59,14 @@ namespace Zhulu.Presentation
         }
 
         private bool _atlasPinch;
+        private bool _atlasUiGesture;
         private int _atlasFinger = -1;
         private float _atlasDistance;
         private Vector2 _atlasMid;
 
         private void CancelAtlasInput()
         {
-            _grabbed = _moving = _atlasPinch = false;
+            _grabbed = _moving = _atlasPinch = _atlasUiGesture = false;
             _atlasFinger = -1;
             _atlasDistance = 0;
         }
@@ -121,12 +122,16 @@ namespace Zhulu.Presentation
             {
                 _atlasFinger = -1;
                 _atlasPinch = false;
+                _atlasUiGesture = false;
                 _atlasDistance = 0;
                 return false;
             }
             if (Event.current.type != EventType.Repaint) return true;
             _grabbed = false;
             Vector2 p = At(0);
+            if (phase == WorldPhase.Began && !AtlasAccepts(viewport,p)) _atlasUiGesture = true;
+            if (count >= 2 && (!AtlasAccepts(viewport,p) || !AtlasAccepts(viewport,At(1)))) _atlasUiGesture = true;
+            if (_atlasUiGesture) return true;
             if (count >= 2 || _atlasPinch)
             {
                 _atlasPinch = true;
@@ -134,7 +139,7 @@ namespace Zhulu.Presentation
                 Vector2 b = At(1);
                 float distance = Vector2.Distance(p, b);
                 var mid = (p + b) * .5f;
-                if (!viewport.Contains(p) || !viewport.Contains(b) || distance < 14)
+                if (!AtlasAccepts(viewport,p) || !AtlasAccepts(viewport,b) || distance < 14)
                 {
                     _atlasDistance = 0;
                     return true;
@@ -147,7 +152,7 @@ namespace Zhulu.Presentation
                 _atlasMid = mid;
                 _atlasDistance = distance;
             }
-            else if (phase == WorldPhase.Began && viewport.Contains(p))
+            else if (phase == WorldPhase.Began && AtlasAccepts(viewport,p))
             {
                 _pointerStart = p;
                 _initialCenter = _atlasCenter;
@@ -158,7 +163,7 @@ namespace Zhulu.Presentation
             {
                 if (Vector2.Distance(_pointerStart, p) > 7) _moving = true;
                 if (_moving) _atlasCenter = _initialCenter - (p - _pointerStart) / _cellSize;
-                else if (phase == WorldPhase.Ended && viewport.Contains(p)) SelectAtlasPosition(viewport, p);
+                else if (phase == WorldPhase.Ended && AtlasAccepts(viewport,p)) SelectAtlasPosition(viewport, p);
             }
             ClampAtlas();
             return true;
@@ -169,16 +174,16 @@ namespace Zhulu.Presentation
             var ev = Event.current;
             if (AtlasTouch(viewport))
             {
-                if (ev.isMouse && viewport.Contains(ev.mousePosition)) ev.Use();
+                if (ev.isMouse && AtlasAccepts(viewport,ev.mousePosition)) ev.Use();
                 return;
             }
             Vector2 p = ev.mousePosition;
-            if (ev.type == EventType.ScrollWheel && viewport.Contains(p))
+            if (ev.type == EventType.ScrollWheel && AtlasAccepts(viewport,p))
             {
                 ZoomAtlas(ev.delta.y > 0 ? .8f : 1.25f, p - viewport.center);
                 ev.Use();
             }
-            if (ev.type == EventType.MouseDown && ev.button == 0 && viewport.Contains(p))
+            if (ev.type == EventType.MouseDown && ev.button == 0 && AtlasAccepts(viewport,p))
             {
                 _pointerStart = p;
                 _initialCenter = _atlasCenter;
@@ -195,7 +200,7 @@ namespace Zhulu.Presentation
             else if (ev.type == EventType.MouseUp && _grabbed)
             {
                 _grabbed = false;
-                if (!_moving && viewport.Contains(p))
+                if (!_moving && AtlasAccepts(viewport,p))
                 {
                     SelectAtlasPosition(viewport, p);
                 }
@@ -220,7 +225,7 @@ namespace Zhulu.Presentation
             if (_realm.Sandbox)
             {
                 _worldView ??= new WorldAtlasView(_realm, Catalog);
-                _worldView.Draw(viewport, _atlasCenter, _cellSize, _land, _originLand, _placingCapital, _candidate);
+                _worldView.Draw(viewport, _atlasCenter, _cellSize, _land, _originLand, _placingCapital, _candidate, _worldWorker);
                 return;
             }
             GUI.BeginGroup(viewport);
@@ -526,6 +531,7 @@ namespace Zhulu.Presentation
         private void DrawRealm()
         {
             if (_realm == null) return;
+            if (_realm.Sandbox) { DrawWorldHud(); return; }
             float width = ScreenLayout.SidePanelWidth(W);
             float x = W - width - 14;
             var view = ScreenLayout.AtlasViewport(W, H);

@@ -45,6 +45,8 @@ namespace Zhulu.Presentation
         private int _previewHome = -1;
         private GUIStyle _style;
         private int _used, _signature, _selected, _origin;
+        private int _worker = -1;
+        private readonly bool[] _workersDrawn = new bool[4];
         private bool _disposed, _ready, _placing, _valid;
         private Vector2 _middle, _center, _candidate;
         private float _scale;
@@ -186,6 +188,39 @@ namespace Zhulu.Presentation
 
         private bool IsHome(Province c) => c.Visible && c.Owner==_realm.Player && _realm.Local.Capital==c.Id;
 
+        private Vector3 WorkerPosition(Province c,int worker)
+        {
+            var pos=WorldPos(c);
+            float s=_art?.Scale??1f;
+            float x=pos.x+(worker%2-.5f)*7f*s;
+            float y=-pos.z+((c.Capital ? 9f : 2f)+worker/2*5f)*s;
+            return new Vector3(x,Height(x,y,c.Elevation),-y);
+        }
+
+        private Vector2 WorkerPoint(Province c,int worker)
+        {
+            var pos=WorkerPosition(c,worker);
+            return Project(new Vector2(pos.x,-pos.z),pos.y);
+        }
+
+        public int PickWorker(Vector2 point,float scale)
+        {
+            if (_placing || _art==null || !Exists(_realm.Local.Capital)) return -1;
+            var home=_realm.Cells[_realm.Local.Capital];
+            if (!IsHome(home)) return -1;
+            int found=-1;
+            float best=float.MaxValue;
+            for(int i=0;i<Math.Min(4,_realm.Local.Workers);i++)
+            {
+                if (!_workersDrawn[i]) continue;
+                Vector2 delta=(point-WorkerPoint(home,i))*scale+Vector2.up*(_art.Scale*scale*2.5f);
+                float width=Mathf.Max(19f,_art.Scale*scale*2.5f), height=Mathf.Max(24f,_art.Scale*scale*4f);
+                float distance=delta.x*delta.x/(width*width)+delta.y*delta.y/(height*height);
+                if (distance<=1 && distance<best) { found=i; best=distance; }
+            }
+            return found;
+        }
+
         private void HomeDetails(Province c,Vector3 pos)
         {
             if (c.ResourceXY == null || c.ResourceXY.Length<6) return;
@@ -203,9 +238,11 @@ namespace Zhulu.Presentation
             {
                 bool scout=i==workers;
                 if (scout && _realm.Local.Scouts<=0) break;
-                float x=pos.x+(i-workers*.5f)*2.6f*s;
-                float y=-pos.z+(c.Capital ? 7.2f : 1.55f)*s+((i&1)*.66f*s);
-                Instance(scout?"Scout":"Farmer",new Vector3(x,Height(x,y,c.Elevation),-y),1.61f*s,24-i*13);
+                var at=WorkerPosition(c,i);
+                if(scout) at=WorkerPosition(c,1)+Vector3.right*7*s;
+                int before=_used;
+                Instance(scout?"Scout":"Farmer",at,1.61f*s,24-i*13);
+                if(!scout) _workersDrawn[i]=_used>before;
             }
         }
 
@@ -218,6 +255,7 @@ namespace Zhulu.Presentation
                     _window.Add(c);
             UpdatePreview();
             _used=0;
+            Array.Clear(_workersDrawn,0,_workersDrawn.Length);
             Array.Clear(_detail,0,_detail.Length);
             // Near the end of an epic game a full overview could expose 700+ models.
             // Prioritize the local view, then occupied/known places. Distant sites retain pins.
@@ -254,7 +292,7 @@ namespace Zhulu.Presentation
                 int before=_used;
                 Instance(model,pos,size,yaw);
                 _detail[c.Id]=_used>before;
-                if (_scale*size>5f && c.Visible && c.Owner>=0 && _used<144)
+                if (_scale*size>5f && c.Visible && c.Owner>=0 && _used<144 && !c.Capital)
                 {
                     float x=pos.x-4.6f*size, y=-pos.z+3.8f*size;
                     Instance(c.Owner==_realm.Player?"Claim":"Banners",
@@ -508,13 +546,34 @@ namespace Zhulu.Presentation
             bool isSeat=c.Visible && c.Capital;
             string title;
             if (!c.Visible) title="旧 · "+RealmState.SiteName(c.LastSite);
-            else if (isSeat && owner>=0) title=_realm.Powers[owner].Name+"城";
+            else if (isSeat && owner>=0) title=c.Name;
             else if (kind==WorldSite.Clearing) title=own ? "出生地" : c.Name;
             else title=c.Name;
             if (c.Id==_realm.FrontTo) title="交战 · "+title;
             else if (c.Id==_realm.Topic) title="议题 · "+title;
             if (_scale>=3f && c.Visible && c.Garrison>0) title+=" "+c.Garrison;
-            Label(p+Vector2.up*15f,HanStyle.Text(title),focus?Gold:color,focus);
+            if (isSeat && owner>=0 && _detail[c.Id] && _scale*(_art?.Scale??1)>=3f)
+                NameFlag(p+new Vector2(-Mathf.Clamp(_scale*(_art?.Scale??1)*7,24,80),-24),
+                    _realm.Powers[owner].CustomName ? _realm.Powers[owner].Name : HanStyle.Text(_realm.Powers[owner].Name),color);
+            Label(p+Vector2.up*15f,isSeat && owner>=0 && _realm.Powers[owner].CustomName ? title : HanStyle.Text(title),focus?Gold:color,focus);
+        }
+
+        // A projected name-bearing pennant shares the city's world anchor, remains
+        // readable at mobile resolution, and needs no per-faction texture or material.
+        private void NameFlag(Vector2 basePoint,string name,Color color)
+        {
+            float width=Mathf.Clamp(name.Length*12+18,48,126);
+            var cloth=new Rect(basePoint.x,basePoint.y-44,width,27);
+            Paint(new Rect(basePoint.x-2,basePoint.y-49,3,52),Gold);
+            Paint(cloth,Gold,2);
+            Paint(new Rect(cloth.x+1,cloth.y+1,width-2,25),new Color32(27,65,59,255),2);
+            _style??=new GUIStyle(GUI.skin.label) {font=GameSkin.Font,richText=false,wordWrap=false,
+                clipping=TextClipping.Clip,padding=new RectOffset(0,0,0,0)};
+            _style.alignment=TextAnchor.MiddleCenter;
+            _style.fontSize=12;
+            _style.normal.textColor=color;
+            GUI.Label(cloth,name,_style);
+            _captions.Add(cloth);
         }
 
         private void Overlay()
@@ -524,6 +583,19 @@ namespace Zhulu.Presentation
             if (!_placing) Connections();
             if (home!=null && IsHome(home) && home.ResourceXY!=null && home.ResourceXY.Length>=6)
             {
+                if (!_placing)
+                    for(int i=0;i<Math.Min(4,_realm.Local.Workers);i++)
+                    {
+                        if (!_workersDrawn[i]) continue;
+                        var at=ScreenPoint(WorkerPoint(home,i));
+                        if (!OnScreen(at,0)) continue;
+                        if (i==_worker)
+                        {
+                            Circle(at,Mathf.Max(10,_scale*(_art?.Scale??1)*2.2f),Gold,2);
+                            int task=_realm.WorkerResource(i);
+                            Label(at+Vector2.up*17,"农民 "+(i+1)+(task<0 ? " · 待命" : " · "+ResourceNames[task]),Gold,true);
+                        }
+                    }
                 if (_placing) HighlightArea(home);
                 if (_placing || _scale*(_art?.Scale??1)>=.75f)
                 {
@@ -531,8 +603,8 @@ namespace Zhulu.Presentation
                     {
                         var p=ScreenPoint(ResourcePoint(home,j));
                         if (!OnScreen(p,0)) continue;
-                        if (_realm.GatherLeftAt(home.Id,j)<=0) continue;
-                        Label(p,ResourceNames[j],ResourceColors[j],true);
+                        bool depleted=_realm.GatherLeftAt(home.Id,j)<=0;
+                        Label(p,ResourceNames[j]+(depleted?" · 已采尽":""),depleted?OldReport:ResourceColors[j],true);
                     }
                 }
                 if (_placing)
@@ -568,7 +640,7 @@ namespace Zhulu.Presentation
             }
         }
 
-        public void Draw(Rect viewport,Vector2 center,float scale,int selected,int origin,bool placing,Vector2 candidate)
+        public void Draw(Rect viewport,Vector2 center,float scale,int selected,int origin,bool placing,Vector2 candidate,int worker=-1)
         {
             if (_disposed || Event.current.type!=EventType.Repaint || viewport.width<1 || viewport.height<1) return;
             _middle=viewport.size*.5f;
@@ -576,6 +648,7 @@ namespace Zhulu.Presentation
             _scale=Mathf.Clamp(scale,.1f,48);
             _selected=selected;
             _origin=origin;
+            _worker=worker;
             _placing=placing;
             _candidate=candidate;
             _valid=placing && string.IsNullOrEmpty(_realm.CanFound((int)candidate.x,(int)candidate.y));

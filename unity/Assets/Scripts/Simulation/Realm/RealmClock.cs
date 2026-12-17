@@ -14,11 +14,12 @@ namespace Zhulu.Simulation
                 long next=Math.Min(end,Time-Time%300+300);
                 if(Sandbox && Time<180) next=Math.Min(next,Time-Time%15+15);
                 foreach(var job in Jobs) next=Math.Min(next,job.Due);
+                next=NextGathering(next);
                 if(next<Time) throw new InvalidOperationException("任务时间损坏");
                 int manager=Cells[Topic].Owner;
                 if(manager>=0 && Topic!=FrontTo) Powers[manager].Held+=(int)(next-Time);
                 Time=next;
-                bool changed=false;
+                bool changed=FinishGathering();
                 for(int i=0;i<Jobs.Count;)
                 {
                     var job=Jobs[i];

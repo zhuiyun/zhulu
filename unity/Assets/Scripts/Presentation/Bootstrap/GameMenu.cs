@@ -63,13 +63,13 @@ namespace Zhulu.Presentation
             GUI.color=old;
         }
 
-        private void Label(Rect rect,string label,int size,Color color,TextAnchor align)
+        private void Label(Rect rect,string label,int size,Color color,TextAnchor align,bool literal=false)
         {
             _label??=new GUIStyle(GUI.skin.label){font=GameSkin.Font,richText=false,wordWrap=false,clipping=TextClipping.Clip};
             _label.fontSize=size;
             _label.normal.textColor=color;
             _label.alignment=align;
-            GUI.Label(rect,HanStyle.Text(label),_label);
+            GUI.Label(rect,literal ? label : MenuText(label),_label);
         }
 
         private void Txt(float x,float y,float w,float h,string label,int size=16) =>
