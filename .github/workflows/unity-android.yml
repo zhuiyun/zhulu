@@ -2,6 +2,10 @@ name: Unity - Build Android APK
 
 on:
   workflow_dispatch: {}
+  pull_request:
+    paths:
+      - 'unity/**'
+      - '.github/workflows/unity-android.yml'
   push:
     branches: [ master, main ]
     paths:
@@ -11,6 +15,8 @@ on:
 jobs:
   build-android:
     name: Build Zhulu Unity Android APK
+    # Licensed Unity builds use repository secrets only for same-repository PRs.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -24,13 +30,18 @@ jobs:
       - name: Check Zhulu simulation, saves, assets and LAN loopback
         run: pwsh -NoProfile -File unity/Tests/run.ps1
 
+      - name: Verify and stage shared Android textures
+        run: |
+          python3 -m unittest discover -s unity/Tests -p 'test_android_textures.py' -v
+          python3 unity/Tools/prepare_android_textures.py --source unity --output build/AndroidProject
+
       - name: Cache Unity Library
         uses: actions/cache@v4
         with:
-          path: unity/Library
-          key: Library-Android-${{ hashFiles('unity/Packages/manifest.json', 'unity/Assets/Scripts/**', 'unity/Assets/Shaders/**') }}
+          path: build/AndroidProject/Library
+          key: Library-Android-Textures-v1-${{ hashFiles('unity/Packages/manifest.json', 'unity/Assets/Scripts/**', 'unity/Assets/Shaders/**', 'unity/Tools/prepare_android_textures.py') }}
           restore-keys: |
-            Library-Android-
+            Library-Android-Textures-v1-
 
       - name: Build Android APK with Unity 6
         uses: game-ci/unity-builder@v4
@@ -39,7 +50,7 @@ jobs:
           UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
           UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
         with:
-          projectPath: unity
+          projectPath: build/AndroidProject
           unityVersion: 6000.0.32f1
           targetPlatform: Android
           androidExportType: androidPackage
@@ -52,4 +63,13 @@ jobs:
           name: zhulu-unity-android-apk
           path: build/Android/*.apk
           if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload texture conversion audit
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: zhulu-android-texture-audit
+          path: build/AndroidProject/Assets/Art/MobileTextures/manifest.json
+          if-no-files-found: warn
           retention-days: 14
