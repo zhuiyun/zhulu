@@ -37,8 +37,54 @@ namespace Zhulu.Presentation
             return GeometryUtility.TestPlanesAABB(_viewPlanes, box);
         }
 
+#if UNITY_ANDROID && !UNITY_EDITOR
+        private UnityEngine.Rendering.Universal.UniversalRenderPipelineAsset _scaledPipeline;
+        private float _fullScale;
+        private int _fullSamples, _slowFrames, _smoothFrames;
+
+        private void RestoreFieldQuality()
+        {
+            if (_scaledPipeline != null)
+            {
+                _scaledPipeline.renderScale = _fullScale;
+                _scaledPipeline.msaaSampleCount = _fullSamples;
+                _scaledPipeline = null;
+            }
+            _slowFrames = _smoothFrames = 0;
+        }
+
+        private void AdaptFieldQuality()
+        {
+            // Change only the 3D render target. HUD text, input coordinates and
+            // simulation time stay at their native resolution and cadence.
+            if (Quality != 0) { RestoreFieldQuality(); return; }
+            if (Paused || !Application.isFocused) return;
+            float dt = Time.unscaledDeltaTime;
+            _slowFrames = dt > .085f ? _slowFrames + 1 : 0;
+            _smoothFrames = dt < .045f ? _smoothFrames + 1 : 0;
+            if (_scaledPipeline != null && _smoothFrames >= 300) { RestoreFieldQuality(); return; }
+            if (_slowFrames < 8) return;
+            _slowFrames = 0;
+            if (_scaledPipeline == null)
+            {
+                _scaledPipeline = UnityEngine.Rendering.GraphicsSettings.currentRenderPipeline as
+                    UnityEngine.Rendering.Universal.UniversalRenderPipelineAsset;
+                if (_scaledPipeline == null) return;
+                _fullScale = _scaledPipeline.renderScale;
+                _fullSamples = _scaledPipeline.msaaSampleCount;
+                _scaledPipeline.msaaSampleCount = 1;
+                _scaledPipeline.renderScale = Mathf.Min(.75f, _fullScale);
+            }
+            else if (_scaledPipeline.renderScale > .55f)
+                _scaledPipeline.renderScale = .55f;
+        }
+#endif
+
         private void ClearScene()
         {
+#if UNITY_ANDROID && !UNITY_EDITOR
+            RestoreFieldQuality();
+#endif
             ClearPreview();
             _damageEffects?.Dispose();
             _damageEffects = null;
@@ -145,6 +191,9 @@ namespace Zhulu.Presentation
         private void LateUpdate()
         {
             if(_scene==null || !_scene.activeInHierarchy || _ground==null || _terrainCamera==null) return;
+#if UNITY_ANDROID && !UNITY_EDITOR
+            AdaptFieldQuality();
+#endif
             var view=_terrainCamera.projectionMatrix*_terrainCamera.worldToCameraMatrix;
             bool moved=_newTerrain || _lastProjection!=view;
             if(moved)

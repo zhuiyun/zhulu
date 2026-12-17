@@ -31,7 +31,7 @@ $members += Get-HudMembers 'UI/BattleHud.cs' -methods @(
     'RefreshBudget','GuildReserve','PlanHint','DrawDock','DrawPanel','DrawSupplies','DrawSelection','DrawHeader','Stat','DrawMessages'
 )
 $members += Get-HudMembers 'Input/RtsGestures.cs' -state -methods @(
-    'Ui','ScreenPoint','Begin','Drag','Release','GrabSite','CancelPointer','InBox','Back','CanOpenSites','TouchFrame'
+    'Ui','ScreenPoint','Begin','Drag','Release','GrabSite','CancelPointer','InBox','Back','CanOpenSites','TouchFrame','MouseFrame'
 )
 
 $han = Get-HudMembers 'Visuals/HanStyle.cs' -state -methods 'Text'
@@ -157,7 +157,8 @@ namespace Zhulu.Presentation
         public void Focus(Vector3 p,float x=0) { Pivot=p; }
         public int ViewChanges;
         public void TransformView(Camera c,Vector2 a,Vector2 b,float x,float y) { ViewChanges++; }
-        public void ToggleOverview() {}
+        public int Overviews;
+        public void ToggleOverview() { Overviews++; }
     }
 
     public class BattleBootstrap
@@ -345,6 +346,63 @@ namespace Zhulu.Presentation
             Press("done");
             Check(State.PendingOrders.Single().Command.Kind=="palisade","advisory blocked construction");
             groundFollowsPointer=false;
+        }
+
+        void CheckTouchClock()
+        {
+            Host.CreateMatch(new MatchConfig { Mode=MatchMode.Base, AiMask=0, InitialArmy=2 });
+            ResetBattle();
+            Draw();
+            var mini=ScreenPoint(Mini.center);
+            const double epoch=123456.0;
+            void Touch(Phase phase,Vector2 at,double elapsed) =>
+                TouchFrame(1,new Contact(9,phase,at,epoch,epoch+elapsed),default);
+            int before=Rig.Overviews;
+            Time.unscaledTime=30;
+            Touch(Phase.Began,mini,0);
+            Time.unscaledTime=31;
+            Touch(Phase.Ended,mini,.419);
+            Check(Rig.Overviews==before && Math.Abs(Rig.Pivot.x-84)<.01,
+                "slow frame turned a minimap tap into overview");
+            Touch(Phase.Began,mini,0);
+            Time.unscaledTime+=.01f;
+            Touch(Phase.Ended,mini,.420);
+            Check(Rig.Overviews==before+1,"420 ms minimap hold did not toggle overview");
+
+            Bootstrap.DragToMarch=true;
+            var unit=State.Units.Find(u=>u.Side==0);
+            Project(unit.Pos,out var at);
+            var start=ScreenPoint(at);
+            var end=ScreenPoint(at+new Vector2(22,0));
+            foreach(double seconds in new[]{.179,.180})
+            {
+                Touch(Phase.Began,start,0);
+                Time.unscaledTime+=1;
+                Touch(Phase.Moved,end,seconds);
+                Check(_motion==(seconds<.180 ? Motion.Move : Motion.Box),"event-time box threshold");
+                Touch(Phase.Canceled,end,seconds);
+            }
+            Bootstrap.DragToMarch=false;
+            SelectAllArmy();
+            SetPlan(Plan.Advance);
+            Draw();
+            var dest=ScreenPoint(new Vector2(400,175));
+            Touch(Phase.Began,dest,0);
+            Time.unscaledTime+=1;
+            Touch(Phase.Ended,dest,.025);
+            Check(State.PendingOrders.Count==1 && State.PendingOrders[0].Command.Type==CommandType.Advance,
+                "slow frame cancelled attack-move tap");
+
+            // Mouse and legacy input have no EnhancedTouch event clock.
+            MouseFrame(mini,0,true,false,false,false,false);
+            Time.unscaledTime+=.5f;
+            MouseFrame(mini,0,false,false,false,true,false);
+            Check(Rig.Overviews==before+2,"mouse hold lost frame-clock fallback");
+            TouchFrame(1,new Contact {Id=7,State=Phase.Began,Pos=mini},default);
+            Time.unscaledTime+=.5f;
+            TouchFrame(1,new Contact {Id=7,State=Phase.Ended,Pos=mini},default);
+            Check(Rig.Overviews==before+3,"legacy hold lost frame-clock fallback");
+            Time.unscaledTime=20;
         }
 
         void CheckGestures()
@@ -892,6 +950,7 @@ namespace Zhulu.Presentation
                 if(mode==MatchMode.Quick)Check(rendered.Contains("15:00"),"no quick clock");
             }
             CheckFortControls(era);
+            CheckTouchClock();
             CheckGestures();
             CheckDenseSelection(era);
             CheckFleet(era);

@@ -6,8 +6,8 @@ using Zhulu.Simulation;
 
 namespace Zhulu.Presentation
 {
-    /// Each batch contains transforms of one imported Kenney mesh. Instances never
-    /// own vertex/index buffers. Land and water use the original author topology.
+    /// Each batch reuses the original tile topology. On GLES the transforms are
+    /// baked into a reusable mesh only when the set of visible chunks changes.
     public sealed class HanGround : MonoBehaviour
     {
         private sealed class Batch
@@ -15,6 +15,28 @@ namespace Zhulu.Presentation
             internal Mesh Model;
             internal Material Ink;
             internal readonly List<Matrix4x4> Poses = new List<Matrix4x4>(256);
+            internal Mesh Combined;
+            internal bool Baked;
+            private CombineInstance[] _items;
+
+            internal void Bake()
+            {
+                Baked = false;
+                if (!Model.isReadable || Poses.Count < 2) return;
+                if (Combined == null)
+                    Combined = new Mesh { name = "逐鹿地块", indexFormat = IndexFormat.UInt32 };
+                else Combined.Clear();
+                // A rock tile has two submeshes. Both already use the same
+                // terrain paint, so retain all faces in the combined draw.
+                int parts = Model.subMeshCount;
+                int count = Poses.Count * parts;
+                if (_items == null || _items.Length != count) _items = new CombineInstance[count];
+                for (int i = 0; i < Poses.Count; ++i)
+                    for (int sub = 0; sub < parts; ++sub)
+                        _items[i * parts + sub] = new CombineInstance { mesh = Model, subMeshIndex = sub, transform = Poses[i] };
+                Combined.CombineMeshes(_items, true, true);
+                Baked = true;
+            }
         }
 
         private readonly List<Batch> _batches = new List<Batch>();
@@ -49,7 +71,7 @@ namespace Zhulu.Presentation
         private FordMapSim _map;
         private MapKind _region;
         private long _tick;
-        private bool _arches;
+        private bool _arches, _instanced;
         private int _used;
 
         private static void Arrange(List<Tile> tiles,int piece,TerrainType type,Vector3 centre,Vector3 size,float yaw=0) =>
@@ -93,11 +115,15 @@ namespace Zhulu.Presentation
                 _pieces[i]=art.LandTiles[i]?.GetComponentInChildren<MeshFilter>(true)?.sharedMesh;
                 if(_pieces[i]==null) throw new InvalidOperationException("缺少原始地块 "+i);
             }
+            // GLES 3.0 drivers can advertise instancing with just 256 uniform
+            // vectors. Unity's transform arrays then fail at GLSL link time,
+            // before the first draw. A smaller C# list alone cannot fix that.
+            _instanced = SystemInfo.supportsInstancing && SystemInfo.graphicsDeviceType != GraphicsDeviceType.OpenGLES3;
             foreach(TerrainType type in Enum.GetValues(typeof(TerrainType)))
             {
                 bool water=type==TerrainType.Water;
                 var ink=new Material(water ? art.WaterMaterial : art.TerrainMaterial);
-                ink.enableInstancing=SystemInfo.supportsInstancing;
+                ink.enableInstancing=_instanced;
                 if(!water)
                 {
                     ink.SetColor("_BaseColor",TerrainMeshBuilder.ColorForTerrain(type,region));
@@ -160,6 +186,8 @@ namespace Zhulu.Presentation
                 }
                 foreach(var tile in chunk.Tiles) Submit(tile);
             }
+            if (!_instanced)
+                for (int i = 0; i < _used; ++i) _batches[i].Bake();
         }
 
         private void Build(Chunk chunk,FordMapSim map,long tick,MapKind region)
@@ -216,9 +244,14 @@ namespace Zhulu.Presentation
                 var batch=_batches[i];
                 var draw=new RenderParams(batch.Ink){ shadowCastingMode=ShadowCastingMode.Off,
                     receiveShadows=true, lightProbeUsage=LightProbeUsage.Off };
+                if (batch.Baked)
+                {
+                    Graphics.RenderMesh(draw, batch.Combined, 0, Matrix4x4.identity);
+                    continue;
+                }
                 for(int sub=0;sub<batch.Model.subMeshCount;sub++)
                 {
-                    if(SystemInfo.supportsInstancing)
+                    if(_instanced)
                         Graphics.RenderMeshInstanced(draw,batch.Model,sub,batch.Poses);
                     else
                         foreach(var pose in batch.Poses) Graphics.RenderMesh(draw,batch.Model,sub,pose);
@@ -228,6 +261,7 @@ namespace Zhulu.Presentation
 
         private void OnDestroy()
         {
+            foreach (var batch in _batches) if (batch.Combined != null) Destroy(batch.Combined);
             foreach(var mat in _inks.Values) Destroy(mat);
         }
     }

@@ -18,6 +18,7 @@ using System.Linq;
 using System.IO;
 using System.Text.Json;
 using UnityEngine;
+using UnityEngine.Rendering;
 using Zhulu.Simulation;
 using Zhulu.Presentation;
 using static Zhulu.Presentation.TerrainMeshBuilder;
@@ -25,6 +26,8 @@ using static Zhulu.Presentation.TerrainMeshBuilder;
 namespace UnityEngine.Rendering {
     public enum ShadowCastingMode { Off }
     public enum LightProbeUsage { Off }
+    public enum GraphicsDeviceType { Vulkan,OpenGLES3 }
+    public enum IndexFormat { UInt16,UInt32 }
 }
 namespace UnityEngine {
     public struct Vector3 {
@@ -74,6 +77,7 @@ namespace UnityEngine {
         public static Quaternion Euler(float x,float y,float z)=>new Quaternion{yaw=y};
     }
     public record struct Matrix4x4(Vector3 centre,Vector3 size) {
+        public static Matrix4x4 identity=>new(default,Vector3.one);
         public static Matrix4x4 TRS(Vector3 c,Quaternion q,Vector3 s)=>new(c,s);
     }
     public class Material {
@@ -86,13 +90,51 @@ namespace UnityEngine {
         public Rendering.ShadowCastingMode shadowCastingMode;
         public Rendering.LightProbeUsage lightProbeUsage;
         public bool receiveShadows;
-        public RenderParams(Material mat){}
+        public Material material;
+        public RenderParams(Material mat){material=mat;}
     }
-    public class Mesh { public int index,subMeshCount; }
+    public struct CombineInstance {
+        public Mesh mesh;
+        public int subMeshIndex;
+        public Matrix4x4 transform;
+    }
+    public class Mesh {
+        public int index=-1,subMeshCount;
+        public bool isReadable=true;
+        public string name;
+        public IndexFormat indexFormat;
+        public CombineInstance[] parts;
+        public static int combinations;
+        public void Clear(){parts=null;subMeshCount=0;}
+        public void CombineMeshes(CombineInstance[] combine,bool mergeSubMeshes=true,bool useMatrices=true){
+            if(!mergeSubMeshes || !useMatrices || indexFormat!=IndexFormat.UInt32 || combine.Length==0)
+                throw new Exception("Invalid combined terrain batch");
+            Mesh source=combine[0].mesh;
+            if(!source.isReadable || combine.Length>256*source.subMeshCount)
+                throw new Exception("Unreadable source or oversized batch");
+            var masks=new Dictionary<Matrix4x4,int>();
+            foreach(var part in combine){
+                if(part.mesh!=source || part.subMeshIndex<0 || part.subMeshIndex>=source.subMeshCount)
+                    throw new Exception("Invalid terrain submesh");
+                masks.TryGetValue(part.transform,out int mask);
+                int bit=1<<part.subMeshIndex;
+                if((mask&bit)!=0) throw new Exception("Duplicate terrain submesh");
+                masks[part.transform]=mask|bit;
+            }
+            if(masks.Values.Any(mask=>mask!=(1<<source.subMeshCount)-1))
+                throw new Exception("Missing combined terrain submesh");
+            // Unity copies the input geometry. Keep the submitted transforms even if
+            // the caller subsequently reuses the same CombineInstance array.
+            parts=combine.ToArray();
+            subMeshCount=1;
+            combinations++;
+        }
+    }
     public class MeshFilter { public Mesh sharedMesh; }
     public class MonoBehaviour {
         public Transform transform=new();
         protected static void Destroy(Material m){}
+        protected static void Destroy(Mesh m){m.Clear();}
         protected static GameObject Instantiate(GameObject item,Vector3 pos,Quaternion q,Transform parent)=>
             Object.Instantiate(item,pos,q,parent);
     }
@@ -131,13 +173,31 @@ namespace UnityEngine {
             return clone;
         }
     }
-    public static class SystemInfo { public static bool supportsInstancing; }
+    public static class SystemInfo {
+        public static bool supportsInstancing;
+        public static GraphicsDeviceType graphicsDeviceType;
+    }
     public static class Graphics {
+        public static int instanced,combined,direct;
         public static void RenderMeshInstanced(RenderParams r,Mesh m,int sub,List<Matrix4x4> poses){
-            if(poses.Count==0 || poses.Count>256)throw new Exception("Bad instance batch");
-            foreach(var pose in poses) RenderMesh(r,m,sub,pose);
+            if(!SystemInfo.supportsInstancing || SystemInfo.graphicsDeviceType==GraphicsDeviceType.OpenGLES3 ||
+               !r.material.enableInstancing || poses.Count==0 || poses.Count>256)
+                throw new Exception("Bad instance batch or unsupported instancing path");
+            instanced++;
+            foreach(var pose in poses) Replay(m,sub,pose);
         }
         public static void RenderMesh(RenderParams r,Mesh m,int sub,Matrix4x4 pose){
+            if(r.material.enableInstancing) throw new Exception("Fallback still enables instanced shader");
+            if(m.parts==null) direct++; else combined++;
+            Replay(m,sub,pose);
+        }
+        static void Replay(Mesh m,int sub,Matrix4x4 pose){
+            if(sub<0 || sub>=m.subMeshCount) throw new Exception("Missing terrain submesh");
+            if(m.parts!=null){
+                if(pose!=Matrix4x4.identity) throw new Exception("Combined terrain transformed twice");
+                foreach(var part in m.parts) Replay(part.mesh,part.subMeshIndex,part.transform);
+                return;
+            }
             if(sub==0) GroundProbe.Draw(m.index,pose);
         }
     }
@@ -427,6 +487,8 @@ public static class GroundProbe {
         countOnly=true;
         poses=0;ground.Draw();Require(poses==0,"Eager ground generation");
         int start=DrawView(view),whole=DrawView(full);
+        int built=Mesh.combinations;
+        Require(DrawView(full)==whole && Mesh.combinations==built,"Stationary camera rebuilt ground");
         Require(start>0&&start<whole&&DrawView(outside)==0&&DrawView(view)==start&&DrawView(full)==whole,
             "Chunks failed to release or return");
         int visible=DrawView(wide);
@@ -459,10 +521,15 @@ public static class GroundProbe {
                 Array.Clear(tiles);
                 UnityEngine.Object.Bridges.Clear();
                 SystemInfo.supportsInstancing=seed!=1;
+                SystemInfo.graphicsDeviceType=seed==2718 ? GraphicsDeviceType.OpenGLES3 : GraphicsDeviceType.Vulkan;
+                int instanced=Graphics.instanced,combined=Graphics.combined,direct=Graphics.direct;
                 var terrain=CreateTerrainObject(map,tick,art,region);
                 var ground=(HanGround)terrain.component;
                 ground.SetView(full);
                 ground.Draw();
+                if(seed==2718) Require(Graphics.combined>combined && Graphics.instanced==instanced,"GLES3 must combine readable ground");
+                else if(seed==1) Require(Graphics.instanced==instanced && (Graphics.direct>direct || Graphics.combined>combined),"Missing non-instanced ground");
+                else Require(Graphics.instanced>instanced && Graphics.combined==combined && Graphics.direct==direct,"Lost Vulkan instancing");
                 var props=new EnvironmentPropPlacer(map,art,seed,tick,region);
                 props.Refresh(all,vacant,full);
                 for(int i=0;i<6;i++) { Time.frameCount++;props.Pump(null,2); }
@@ -470,7 +537,17 @@ public static class GroundProbe {
                 CheckBridges(arch);
             }
         }
+        SystemInfo.graphicsDeviceType=GraphicsDeviceType.OpenGLES3;
         foreach(var region in maps) CheckStreaming(art,region);
+        var source=art.LandTiles[0].GetComponentInChildren<MeshFilter>(true).sharedMesh;
+        source.isReadable=false;
+        int previous=Graphics.direct;
+        countOnly=true;
+        var fallback=(HanGround)CreateTerrainObject(map,tick,art,maps[0]).component;
+        fallback.SetView(full);
+        fallback.Draw();
+        Require(Graphics.direct>previous,"Unreadable GLES3 mesh needs direct drawing");
+        Console.WriteLine($"PASS Vulkan instanced={Graphics.instanced}, combined={Graphics.combined}, direct={Graphics.direct}");
         Require(fordChanges>0 && Array.TrueForAll(coverage,n=>n>0),"Missing ford transitions or unused terrain pieces");
         return $"PASS {maps.Length} maps, {scenarios} tide/seed/era cases, {rays} vertical picks, {fordChanges} exposed ford cells, max arch deviation {maxBridgeError:F4}; 12 Lords starts: props full={planned}, near={opening}, near first={first}, 20:9={wideProps}, 20:9 first={wideFirst}, ground full={boardCount}, near={viewCount}, 20:9={wideGround}";
     }
