@@ -162,8 +162,8 @@ namespace Zhulu.Editor
             PlayerSettings.companyName = "zhuiyun";
             PlayerSettings.productName = "逐鹿";
             PlayerSettings.SetApplicationIdentifier(UnityEditor.Build.NamedBuildTarget.Android, "com.zhuiyun.zhulu");
-            PlayerSettings.bundleVersion = "0.7.0";
-            PlayerSettings.Android.bundleVersionCode = 9;
+            PlayerSettings.bundleVersion = "0.7.1";
+            PlayerSettings.Android.bundleVersionCode = 10;
             var crest = Brand("ZhuluIcon");
             PlayerSettings.SetIcons(UnityEditor.Build.NamedBuildTarget.Unknown, new[] { crest }, IconKind.Application);
             PlayerSettings.Android.minSdkVersion = AndroidSdkVersions.AndroidApiLevel24;
