@@ -166,7 +166,19 @@ if(($tiles -join ',') -cne ($expected -join ',') -or !(Test-Path "$root/Assets/A
 foreach($tile in $tiles){ $null=Read-HanGlb "Assets/Art/HanGround/$tile.glb" }
 foreach($file in 'HanGround.cs','TerrainMeshBuilder.cs','EnvironmentPropPlacer.cs'){
     $src=Get-Content "$visuals/$file" -Raw
-    # A new Mesh[7] is a reference array. Only disallow constructing geometry.
+    # GLES needs one empty destination per batch. It may only combine the
+    # imported GLB submeshes. ground-art.ps1 replays every source transform.
+    if($file -eq 'HanGround.cs'){
+        $batch='\bCombined\s*=\s*new\s+Mesh\s*\{\s*name\s*=\s*"[^"]+"\s*,\s*indexFormat\s*=\s*IndexFormat.UInt32\s*\};'
+        if([regex]::Matches($src,$batch).Count -ne 1 -or
+           $src -notmatch 'Combined\.CombineMeshes\(_items,\s*true,\s*true\)' -or
+           $src -notmatch 'new CombineInstance\s*\{\s*mesh\s*=\s*Model,\s*subMeshIndex\s*=\s*sub,\s*transform\s*=\s*Poses\[i\]' -or
+           $src -match '\.(vertices|triangles|normals|uv)\s*=|\.(SetVertices|SetIndices|SetTriangles|SetVertexBuffer\w*|SetIndexBuffer\w*)\s*\('){
+            throw 'Ground batches may only reuse imported tile geometry'
+        }
+        $src=$src -replace $batch,''
+    }
+    # Arrays of mesh references do not create geometry.
     if($src -match '\bnew\s+(?:UnityEngine\.)?Mesh\s*[({]|\bCreatePrimitive\s*\('){
         throw "Generated geometry in $file"
     }
