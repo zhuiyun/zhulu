@@ -13,7 +13,7 @@ namespace Zhulu.Simulation
         public int MilitaryGoal()
         {
             int available=0;
-            foreach(var c in Cells) if(!c.Capital) available++;
+            foreach(var c in Cells) if(!c.Capital && (!Sandbox || c.Site!=WorldSite.Clearing)) available++;
             return Math.Max(2,1+(available*2+2)/3);
         }
 
@@ -61,7 +61,8 @@ namespace Zhulu.Simulation
             var dest=Cells[Powers[to].Capital];
             if(origin.Owner!=from || dest.Owner!=to || origin.Garrison<6) return "首府至少需六队驻军才能调援";
             if(request && Local.Metal<15) return "请援需 15 金属";
-            int distance=Math.Abs(origin.Id%Width-dest.Id%Width)+Math.Abs(origin.Id/Width-dest.Id/Width);
+            int distance=Sandbox ? (Math.Abs(origin.X-dest.X)+Math.Abs(origin.Y-dest.Y))/50 :
+                Math.Abs(origin.Id%Width-dest.Id%Width)+Math.Abs(origin.Id/Width-dest.Id/Width);
             int seconds=90+distance*12;
             if(pact.Peace<=Time+seconds || pact.Transit<=Time+seconds) return "联合即将届满，请先续约";
             if(request) { Local.Metal-=15; Powers[other].Metal+=15; }
@@ -104,7 +105,7 @@ namespace Zhulu.Simulation
             for(int i=0;i<Powers.Count;i++)
             {
                 var power=Powers[i];
-                if(!power.Active || i==Player || i==Defender) continue;
+                if(!power.Active || (Sandbox && !power.Founded) || i==Player || i==Defender) continue;
                 power.IsolatedDays=districts[i]==1 ? power.IsolatedDays+1 : 0;
                 if(power.Minor && districts[i]>=4)
                 {
@@ -124,7 +125,7 @@ namespace Zhulu.Simulation
             for(int j=0;j<Cells.Count && remaining>0;j++)
             {
                 var c=Cells[(j+start)%Cells.Count];
-                if(c.Owner<0 || c.Id==FrontTo || c.CrisisUntil>Time || Jobs.Exists(x=>x.To==c.Id && x.Kind=="relief"))
+                if(c.Owner<0 || (Sandbox && !Powers[c.Owner].Founded) || c.Id==FrontTo || c.CrisisUntil>Time || Jobs.Exists(x=>x.To==c.Id && x.Kind=="relief"))
                     continue;
                 c.Crisis=1+Roll(c.Id,day+443,3);
                 c.CrisisUntil=Time+10800;
@@ -142,11 +143,11 @@ namespace Zhulu.Simulation
             {
                 var c=Cells[(j+start)%Cells.Count];
                 int a=c.Owner;
-                if(a<0 || a==Player || a==Defender || Powers[a].Metal<10) continue;
+                if(a<0 || (Sandbox && !Powers[a].Founded) || a==Player || a==Defender || Powers[a].Metal<10) continue;
                 foreach(int id in Neighbors(c.Id))
                 {
                     int b=Cells[id].Owner;
-                    if(b<0 || b==a || b==Player || b==Defender || Powers[b].Metal<10 || Relation(a,b)!=null) continue;
+                    if(b<0 || (Sandbox && !Powers[b].Founded) || b==a || b==Player || b==Defender || Powers[b].Metal<10 || Relation(a,b)!=null) continue;
                     long expiry=Time+86400;
                     Powers[a].Metal-=10;
                     Powers[b].Metal-=10;

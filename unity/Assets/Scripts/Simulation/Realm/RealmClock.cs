@@ -12,6 +12,7 @@ namespace Zhulu.Simulation
             while (Time<end)
             {
                 long next=Math.Min(end,Time-Time%300+300);
+                if(Sandbox && Time<180) next=Math.Min(next,Time-Time%15+15);
                 foreach(var job in Jobs) next=Math.Min(next,job.Due);
                 if(next<Time) throw new InvalidOperationException("任务时间损坏");
                 int manager=Cells[Topic].Owner;
@@ -26,9 +27,11 @@ namespace Zhulu.Simulation
                     Finish(job);
                     changed=true;
                 }
+                if(Sandbox && Time<=180 && Time%15==0) { WorldOpening(); changed=true; }
                 if(Time%300==0)
                 {
                     Economy();
+                    if(Sandbox) WorldPulse();
                     if(Time%Session==0) Council();
                     Pacts.RemoveAll(p=>p.Peace<=Time && p.Transit<=Time && p.Trade<=Time && p.War<=Time);
                     CheckMilestones();
@@ -56,9 +59,12 @@ namespace Zhulu.Simulation
             {
                 if(c.Owner<0 || c.Id==FrontTo) continue;
                 var f=Powers[c.Owner];
+                if(Sandbox && !f.Founded) continue;
                 if(c.CrisisUntil<=Time) { c.Crisis=0; c.CrisisUntil=0; }
                 int food=c.Capital ? 18 : 2+c.Level*2+(c.Good==0 ? 2 : 0);
                 int metal=c.Capital ? 8 : 1+c.Level+(c.Good==1 ? 2 : 0);
+                // Outlying world sites have their own finite stock and resource type.
+                if(Sandbox && !c.Capital) food=metal=0;
                 f.Food+=c.Crisis==1 ? food/2 : food;
                 f.Metal+=c.Crisis==3 ? metal/2 : metal;
                 f.RationCarry+=4*c.Garrison;
@@ -102,7 +108,7 @@ namespace Zhulu.Simulation
             for(int a=0; a<Powers.Count; a++)
             {
                 var f=Powers[a];
-                if(!f.Active) continue;
+                if(!f.Active || Sandbox && !f.Founded) continue;
                 if(a==Player)
                 {
                     if(f.DelegateUntil<=Time) { f.Policy=0; continue; }
@@ -121,6 +127,7 @@ namespace Zhulu.Simulation
                         var dest=Cells[id];
                         if(dest.Owner==a || Protected(a,dest) || dest.Garrison+1>=c.Garrison) continue;
                         int score=c.Garrison-dest.Garrison+Roll(id,(int)(Time/900)+a,6)
+                            +(Sandbox ? WorldPreference(a,c,dest) : 0)
                             +(id==Topic ? 25 : 0)+(dest.Owner<0 ? 4 : 0)
                             +(dest.Owner>=0 && Relation(a,dest.Owner)?.War>Time ? 28 : 0);
                         if(score>best) { best=score; source=c.Id; target=id; }
@@ -170,8 +177,9 @@ namespace Zhulu.Simulation
                 foreach(var f in Powers) f.Score=0;
             }
             if(Time%86400!=0) return;
-            Topic=Roll((int)(Time/86400),50,Cells.Count);
+            Topic=Roll((int)(Time/86400),50,Sandbox ? Starts[WorldIndex]*7 : Cells.Count);
             DailyChanges();
+            if(Sandbox) return; // WorldPulse is responsible for the capped population.
             // Border settlements can break away. Minor powers may rejoin a neighbouring state.
             int start=Roll((int)(Time/86400),90,Cells.Count);
             int frontier=0;

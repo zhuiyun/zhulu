@@ -9,9 +9,41 @@ namespace Zhulu.Editor
     // in the actual editor before a player is published by the build job.
     internal static class SaveRoundTrip
     {
+        private static void CheckWorldMaps()
+        {
+            const string path="ZhuluWorld/";
+            if (Resources.Load<Shader>(path+"WorldMap")==null ||
+                Resources.Load<TextAsset>(path+"Models0")==null || Resources.Load<TextAsset>(path+"Models1")==null)
+                throw new InvalidOperationException("缺少山河沙盘模型或着色器");
+            for(int map=0;map<RealmState.WorldNames.Length;map++)
+            {
+                var data=Resources.Load<TextAsset>(path+"Map"+map);
+                if(data==null || Resources.Load<TextAsset>(path+"Terrain"+map)==null ||
+                   Resources.Load<Texture2D>(path+"Preview"+map)==null)
+                    throw new InvalidOperationException("地图资源缺失 "+map);
+                var r=RealmState.CreateWorld((uint)(731+map),map,map%4,Era.Kingdom,1,data.bytes);
+                for(int i=0;i<6;i++) if(r.Gather(i%3)!="") throw new InvalidOperationException("无法采集");
+                r=JsonUtility.FromJson<RealmState>(JsonUtility.ToJson(r));
+                var home=r.Cells[r.Local.Capital];
+                if(!r.ValidWorld() || r.Found(home.X,home.Y)!="" || r.GatherLeft(2)!=4)
+                    throw new InvalidOperationException("选址或库存读档错误 "+map);
+                int target=Array.Find(home.Links,id=>r.Cells[id].Site!=WorldSite.Clearing);
+                if(r.TakeOver(home.Id,target,4,out var battle)!="")
+                    throw new InvalidOperationException("无法接管相邻据点 "+map);
+                var army=new FordGameHost();
+                army.CreateMatch(battle);
+                var front=JsonUtility.FromJson<RealmState>(JsonUtility.ToJson(r));
+                if(!front.ValidWorld() || !front.InBattle) throw new InvalidOperationException("前线读档错误 "+map);
+                front.ResolveFront(army.State,true);
+                if(front.InBattle || front.Cells[home.Id].Garrison!=6 || !front.ValidWorld())
+                    throw new InvalidOperationException("沙盘撤军错误 "+map);
+            }
+        }
+
         [MenuItem("逐鹿 (Zhulu)/3. 检查战局存档与访客快照")]
         internal static void Check()
         {
+            CheckWorldMaps();
             var world=RealmState.Create(731,36,0,Era.Industry,8);
             int from=world.Local.Capital;
             var target=world.Cells.Find(c=>c.Name=="南田");

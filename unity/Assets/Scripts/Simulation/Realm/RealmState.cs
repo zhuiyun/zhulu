@@ -14,6 +14,12 @@ namespace Zhulu.Simulation
         public int Crisis;
         public string Name;
         public MapKind Terrain;
+        public int X, Y, Harvest, Loyalty=100;
+        public float Elevation;
+        public WorldSite Site, LastSite;
+        public int[] Links, ResourceXY, BuildRows;
+        public bool Looted;
+        public long RespawnAt;
     }
 
     [Serializable]
@@ -24,6 +30,10 @@ namespace Zhulu.Simulation
         public int Capital, Metal = 110, Food = 260, Score, Held, RationCarry;
         public int Policy, Budget, IsolatedDays;
         public long DelegateUntil;
+        public int Workers=4, Scouts=1, Wood, Horses, Coins, Plans, Personality;
+        public int HomeX, HomeY;
+        public bool Founded;
+        public long FoundedAt;
     }
 
     [Serializable]
@@ -135,13 +145,20 @@ namespace Zhulu.Simulation
 
         public IEnumerable<int> Neighbors(int i)
         {
+            if(Sandbox)
+            {
+                foreach(int j in Cells[i].Links) yield return j;
+                yield break;
+            }
             if (i % Width > 0) yield return i-1;
             if (i % Width < Width-1) yield return i+1;
             if (i >= Width) yield return i-Width;
             if (i+Width < Cells.Count) yield return i+Width;
         }
 
-        public bool Adjacent(int a,int b) => Math.Abs(a%Width - b%Width) + Math.Abs(a/Width - b/Width) == 1;
+        public bool Adjacent(int a,int b) => Sandbox
+            ? (uint)a<Cells.Count && Array.IndexOf(Cells[a].Links,b)>=0
+            : Math.Abs(a%Width - b%Width) + Math.Abs(a/Width - b/Width) == 1;
 
         public void Observe()
         {
@@ -163,6 +180,7 @@ namespace Zhulu.Simulation
                 if (!c.Visible && c.LastOwner != Player) continue;
                 c.Known = true;
                 c.LastOwner = c.Owner;
+                c.LastSite = c.Site;
                 c.LastGarrison = c.Garrison;
                 c.LastLevel = c.Level;
                 c.LastRoad = c.Road;
@@ -182,6 +200,7 @@ namespace Zhulu.Simulation
             if(Paused) return Queue("pact",kind,other);
             if (other<0 || other>=Powers.Count || other==Player || !Powers[other].Active || other==Defender)
                 return "当前不能与该势力签约";
+            if(Sandbox && (!Local.Founded || !Powers[other].Founded)) return "双方建城后才可签约";
             var p=Relation(Player,other) ?? new Treaty{A=Player,B=other};
             if(kind=="war")
             {
@@ -218,6 +237,7 @@ namespace Zhulu.Simulation
         public string Delegate(int policy)
         {
             if(Paused) return Queue("delegate","",policy);
+            if(Sandbox && !Local.Founded) return "建城后才能委托管理";
             Local.Policy=policy;
             Local.Budget=policy==0 ? 0 : 180;
             Local.DelegateUntil=policy==0 ? 0 : Time+Session;

@@ -1,0 +1,607 @@
+using System;
+using System.Collections.Generic;
+using UnityEngine;
+using UnityEngine.Rendering;
+using Zhulu.Simulation;
+using Object = UnityEngine.Object;
+
+namespace Zhulu.Presentation
+{
+    /// <summary>Isolated 3D strategic map. All interaction uses the same design projection as the RT.</summary>
+    internal sealed class WorldAtlasView : IDisposable
+    {
+        private const int AtlasLayer = 30, FogWidth = 300, FogHeight = 200;
+        private const float Slope = .62f;
+        private const float CameraHeight = 1550;
+        private static readonly float Cosine = 1f / Mathf.Sqrt(1f + Slope * Slope);
+        private static readonly Color Gold = new Color32(255,212,117,255);
+        private static readonly Color Jade = new Color32(116,246,203,255);
+        private static readonly Color Hostile = new Color32(255,136,96,255);
+        private static readonly Color Neutral = new Color32(242,231,199,255);
+        private static readonly Color OldReport = new Color32(173,187,182,250);
+        private static readonly Color Ink = new Color32(19,38,36,225);
+        private static readonly string[] Resources3D = {"Food","Wood","Ore"};
+        private static readonly string[] ResourceNames = {"粮","木","铁"};
+        private static readonly Color[] ResourceColors = {Gold, Jade, new Color32(196,216,250,255)};
+        private static readonly float[] CapitalSize = {1.82f,1.25f,.97f,.67f,.57f};
+
+        private readonly RealmState _realm;
+        private readonly byte[] _visibility;
+        private readonly bool[] _detail;
+        private readonly List<MeshFilter> _instances = new List<MeshFilter>(64);
+        private readonly List<Rect> _captions = new List<Rect>(56);
+        private readonly Color32[] _fog = new Color32[FogWidth * FogHeight];
+        private GameObject _root;
+        private WorldArt _art;
+        private Camera _camera;
+        private RenderTexture _target;
+        private Texture2D _fogTexture, _buildArea;
+        private GameObject _cityPreview;
+        private Material _previewTint;
+        private int _previewHome = -1;
+        private GUIStyle _style;
+        private int _used, _signature, _selected, _origin;
+        private bool _disposed, _ready, _placing, _valid;
+        private Vector2 _middle, _center, _candidate;
+        private float _scale;
+        private Rect _drawn, _requested;
+
+        public bool HasArt => _art != null;
+
+        public WorldAtlasView(RealmState realm)
+        {
+            _realm = realm;
+            _visibility = new byte[realm.Cells.Count];
+            _detail = new bool[realm.Cells.Count];
+            try
+            {
+                // The tactical camera may still exist during a live front. Keep this entire
+                // scene outside its frustum and use a dedicated layer for the atlas camera.
+                _root = new GameObject("九州全境") {layer=AtlasLayer};
+                _root.transform.position = new Vector3(0,4096,0);
+                _art = new WorldArt(realm.WorldIndex,_root.transform);
+                _fogTexture = new Texture2D(FogWidth,FogHeight,TextureFormat.RGBA32,false,true)
+                { name="全境探索", wrapMode=TextureWrapMode.Clamp, filterMode=FilterMode.Bilinear };
+                var materials = new HashSet<Material> {_art.ModelMaterial};
+                foreach (var child in _root.GetComponentsInChildren<Renderer>(true))
+                    materials.Add(child.sharedMaterial);
+                foreach (var material in materials)
+                    if (material != null && material.HasProperty("_FogTex"))
+                        material.SetTexture("_FogTex",_fogTexture);
+
+                var go = new GameObject("全境相机") {layer=AtlasLayer};
+                go.transform.SetParent(_root.transform,false);
+                go.transform.localRotation = Quaternion.LookRotation(new Vector3(0,-1,Slope),Vector3.up);
+                _camera = go.AddComponent<Camera>();
+                _camera.enabled = false;
+                _camera.orthographic = true;
+                _camera.cullingMask = 1 << AtlasLayer;
+                _camera.nearClipPlane = 1f;
+                _camera.farClipPlane = 3600f;
+                _camera.clearFlags = CameraClearFlags.SolidColor;
+                _camera.backgroundColor = Ink;
+                _camera.allowHDR = _camera.allowMSAA = _camera.useOcclusionCulling = false;
+                RenderPipelineManager.endCameraRendering += OnRendered;
+            }
+            catch (Exception e) { Fallback(e); }
+        }
+
+        private void OnRendered(ScriptableRenderContext context, Camera camera)
+        {
+            if (camera != _camera) return;
+            _drawn = _requested;
+            _ready = true;
+            _camera.enabled = false;
+        }
+
+        public static Vector2 Project(Vector2 point,float elevation) =>
+            new Vector2(point.x,point.y - Slope * elevation);
+
+        private float Height(float x,float y,float fallback) => _art == null ? fallback : _art.Height(x,y);
+        private int Owner(Province c) => c.Visible ? c.Owner : c.LastOwner;
+        private static WorldSite Site(Province c) => c.Visible ? c.Site : c.LastSite;
+
+        private RealmPower Founder(Province c)
+        {
+            if (!c.Visible || !c.Capital || c.Owner < 0 || c.Owner >= _realm.Powers.Count) return null;
+            var f = _realm.Powers[c.Owner];
+            return f.Founded && f.Capital==c.Id && c.ResourceXY != null && c.ResourceXY.Length>=6 ? f : null;
+        }
+
+        private Vector3 WorldPos(Province c)
+        {
+            var f = Founder(c);
+            return f == null ? new Vector3(c.X,c.Elevation,-c.Y)
+                : new Vector3(f.HomeX,Height(f.HomeX,f.HomeY,c.Elevation),-f.HomeY);
+        }
+
+        public Vector2 SitePoint(Province c)
+        {
+            var pos = WorldPos(c);
+            return Project(new Vector2(pos.x,-pos.z),pos.y);
+        }
+
+        public Vector2 ResourcePoint(Province c,int resource)
+        {
+            int i = resource*2;
+            if (c.ResourceXY==null || i<0 || i+1>=c.ResourceXY.Length) return SitePoint(c);
+            int x=c.ResourceXY[i], y=c.ResourceXY[i+1];
+            return Project(new Vector2(x,y),Height(x,y,c.Elevation));
+        }
+
+        private Vector2 ScreenPoint(Vector2 design) => _middle + (design-_center)*_scale;
+        private bool OnScreen(Vector2 p,float padding) => p.x>=-padding && p.y>=-padding &&
+            p.x<=_middle.x*2+padding && p.y<=_middle.y*2+padding;
+        private bool Exists(int at) => (uint)at < (uint)_realm.Cells.Count;
+
+        private void UpdateFog()
+        {
+            Array.Clear(_fog,0,_fog.Length);
+            float radius = _art.Scale * 16;
+            foreach (var cell in _realm.Cells)
+            {
+                int reveal = _visibility[cell.Id];
+                if (reveal==0) continue;
+                float cx=cell.X*.25f-.5f, cy=cell.Y*.25f-.5f;
+                int x0=Mathf.Max(0,Mathf.FloorToInt(cx-radius)), x1=Mathf.Min(FogWidth-1,Mathf.CeilToInt(cx+radius));
+                int y0=Mathf.Max(0,Mathf.FloorToInt(cy-radius)), y1=Mathf.Min(FogHeight-1,Mathf.CeilToInt(cy+radius));
+                for (int y=y0;y<=y1;y++)
+                    for (int x=x0;x<=x1;x++)
+                    {
+                        int at = y*FogWidth+x;
+                        float d2=((x-cx)*(x-cx)+(y-cy)*(y-cy))/(radius*radius);
+                        byte value=(byte)(reveal*Mathf.Clamp01((1-d2)*1.5f));
+                        if (value > _fog[at].r) _fog[at]=new Color32(value,0,0,255);
+                    }
+            }
+            _fogTexture.SetPixels32(_fog);
+            _fogTexture.Apply(false,false);
+        }
+
+        // Only active, large-enough models acquire a renderer. Every instance shares a
+        // mesh and palette with the terrain decoration, never a cloned material.
+        private void Instance(string name,Vector3 point,float size,float yaw=0)
+        {
+            Mesh mesh = _art.MeshFor(name);
+            if (mesh==null) return;
+            MeshFilter slot;
+            if (_used == _instances.Count)
+            {
+                var go=new GameObject("全境模型") {layer=AtlasLayer};
+                go.transform.SetParent(_root.transform,false);
+                slot=go.AddComponent<MeshFilter>();
+                var renderer=go.AddComponent<MeshRenderer>();
+                renderer.sharedMaterial=_art.ModelMaterial;
+                renderer.shadowCastingMode=ShadowCastingMode.Off;
+                renderer.receiveShadows=false;
+                _instances.Add(slot);
+            }
+            else slot=_instances[_used];
+            _used++;
+            slot.sharedMesh=mesh;
+            slot.transform.localPosition=point;
+            slot.transform.localRotation=Quaternion.Euler(0,yaw,0);
+            slot.transform.localScale=Vector3.one*size;
+            if (!slot.gameObject.activeSelf) slot.gameObject.SetActive(true);
+        }
+
+        private bool IsHome(Province c) => c.Visible && c.Owner==_realm.Player && _realm.Local.Capital==c.Id;
+
+        private void HomeDetails(Province c,Vector3 pos)
+        {
+            if (c.ResourceXY == null || c.ResourceXY.Length<6) return;
+            float s = _art.Scale;
+            if (_scale*s < .75f) return;
+            for(int j=0;j<3;j++)
+            {
+                if (_realm.GatherLeftAt(c.Id,j)<=0) continue;
+                int x=c.ResourceXY[2*j],y=c.ResourceXY[2*j+1];
+                Instance(Resources3D[j],new Vector3(x,Height(x,y,c.Elevation),-y),s*(j==1?1.78f:1.93f));
+            }
+            if (_placing) return;
+            int workers=Mathf.Clamp(_realm.Local.Workers,0,4);
+            for (int i=0;i<=workers;i++)
+            {
+                bool scout=i==workers;
+                if (scout && _realm.Local.Scouts<=0) break;
+                float x=pos.x+(i-workers*.5f)*2.6f*s;
+                float y=-pos.z+(c.Capital ? 7.2f : 1.55f)*s+((i&1)*.66f*s);
+                Instance(scout?"Scout":"Farmer",new Vector3(x,Height(x,y,c.Elevation),-y),1.61f*s,24-i*13);
+            }
+        }
+
+        private void Rebuild()
+        {
+            _art.SetDetail(_scale);
+            UpdatePreview();
+            _used=0;
+            Array.Clear(_detail,0,_detail.Length);
+            // Near the end of an epic game a full overview could expose 700+ models.
+            // Prioritize the local view, then occupied/known places. Distant sites retain pins.
+            for(int pass=0;pass<2;pass++) foreach(var c in _realm.Cells)
+            {
+                if (!c.Known && !c.Visible) continue;
+                bool home=IsHome(c), priority=home||c.Id==_selected||c.Id==_origin;
+                if ((pass==0)!=priority) continue;
+                float sc=_art.Scale;
+                if (!priority && (_used>=140 || sc*_scale<.89f)) continue;
+                Vector2 pixel=ScreenPoint(SitePoint(c));
+                if (!OnScreen(pixel,sc*_scale*(home?36:23))) continue;
+                var pos=WorldPos(c);
+                if (home) HomeDetails(c,pos);
+                var site=Site(c);
+                bool founding=Founder(c)!=null;
+                if (site==WorldSite.Clearing && !founding) continue;
+                string model;
+                float size, yaw;
+                if (site==WorldSite.Clearing || (site==WorldSite.City && founding))
+                {
+                    model="City"; size=CapitalSize[_realm.WorldIndex]; yaw=0;
+                }
+                else
+                {
+                    model=site.ToString();
+                    string authored=_art.SiteModel(c.Id);
+                    if (site==WorldSite.Ferry && authored=="Harbor") model=authored;
+                    bool original=authored==model;
+                    size=original ? _art.SiteScale(c.Id) : sc*1.65f;
+                    yaw=original ? _art.SiteYaw(c.Id) : 0;
+                }
+                if (size<=0) continue;
+                int before=_used;
+                Instance(model,pos,size,yaw);
+                _detail[c.Id]=_used>before;
+                if (_scale*size>5f && c.Visible && c.Owner>=0 && _used<144)
+                {
+                    float x=pos.x-4.6f*size, y=-pos.z+3.8f*size;
+                    Instance(c.Owner==_realm.Player?"Claim":"Banners",
+                        new Vector3(x,Height(x,y,pos.y),-y),size*.97f,yaw);
+                }
+            }
+            for(int i=_used;i<_instances.Count;i++) _instances[i].gameObject.SetActive(false);
+        }
+
+        // Render the actual city footprint on the sampled relief. Grid feedback uses
+        // the saved legality mask, so a terrain edge cannot turn green accidentally.
+        private void UpdatePreview()
+        {
+            if (_cityPreview!=null) _cityPreview.SetActive(false);
+            if (!_placing || !Exists(_realm.Local.Capital)) return;
+            var c=_realm.Cells[_realm.Local.Capital];
+            int x=(int)_candidate.x, y=(int)_candidate.y;
+            if (!IsHome(c) || !_realm.IsBuildable(c.Id,x,y)) return;
+            if (_cityPreview==null)
+            {
+                _cityPreview=new GameObject("城址预览") {layer=AtlasLayer};
+                _cityPreview.transform.SetParent(_root.transform,false);
+                _cityPreview.AddComponent<MeshFilter>().sharedMesh=_art.MeshFor("City");
+                _previewTint=new Material(_art.ModelMaterial);
+                var renderer=_cityPreview.AddComponent<MeshRenderer>();
+                renderer.sharedMaterial=_previewTint;
+                renderer.shadowCastingMode=ShadowCastingMode.Off;
+            }
+            _previewTint.SetColor("_BaseColor",_valid ? new Color(.56f,1f,.95f) : new Color(1f,.51f,.38f));
+            _cityPreview.transform.localPosition=new Vector3(x,Height(x,y,c.Elevation),-y);
+            _cityPreview.transform.localScale=Vector3.one*CapitalSize[_realm.WorldIndex];
+            _cityPreview.SetActive(true);
+        }
+
+        private void HighlightArea(Province c)
+        {
+            int radius=_realm.FoundRadius, n=radius*2+1;
+            if (_buildArea==null || _previewHome!=c.Id)
+            {
+                if (_buildArea!=null) Object.Destroy(_buildArea);
+                _previewHome=c.Id;
+                _buildArea=new Texture2D(n,n,TextureFormat.RGBA32,false)
+                    {name="可建区域",filterMode=FilterMode.Point,wrapMode=TextureWrapMode.Clamp};
+                var mask=new Color32[n*n];
+                // Texture origin is lower left. Map coordinates grow southwards.
+                for (int j=-radius;j<=radius;j++)
+                    for (int i=-radius;i<=radius;i++)
+                        if (i*i+j*j<=radius*radius)
+                            mask[(radius-j)*n+radius+i]=_realm.IsBuildable(c.Id,c.X+i,c.Y+j)
+                                ? new Color32(93,248,184,41) : new Color32(217,61,39,73);
+                _buildArea.SetPixels32(mask);
+                _buildArea.Apply(false,true);
+            }
+            Vector2 pt=ScreenPoint(Project(new Vector2(c.X,c.Y),c.Elevation));
+            float side=_scale*n;
+            GUI.DrawTexture(new Rect(pt.x-side*.5f,pt.y-side*.5f,side,side),_buildArea);
+        }
+
+        private void PrepareTarget(Rect viewport)
+        {
+            float dpi = Mathf.Clamp(Mathf.Abs(GUI.matrix.m00),1,2.5f);
+            int width = Mathf.Clamp(Mathf.CeilToInt(viewport.width*dpi),64,1536);
+            int height = Mathf.Clamp(Mathf.CeilToInt(viewport.height*dpi),64,1024);
+            if (_target!=null && _target.width==width && _target.height==height && _target.IsCreated()) return;
+            ReleaseTarget();
+            _target = new RenderTexture(width,height,24,RenderTextureFormat.ARGB32)
+            {
+                name="全境画面", wrapMode=TextureWrapMode.Clamp, filterMode=FilterMode.Bilinear,
+                useMipMap=false, autoGenerateMips=false, antiAliasing=1
+            };
+            if (!_target.Create()) throw new InvalidOperationException("地图画面初始化失败");
+            _camera.targetTexture=_target;
+            _requested=default;
+        }
+
+        private void UpdateView(Rect viewport)
+        {
+            PrepareTarget(viewport);
+            bool changed=_requested.width<=0;
+            int sig=unchecked(_selected*739 + _origin*127 + (_placing?1:0));
+            if (_placing) sig=unchecked(sig*37+_candidate.GetHashCode()+(_valid?1:0));
+            foreach(var cell in _realm.Cells)
+            {
+                byte level=cell.Visible?(byte)255:cell.Known?(byte)116:(byte)0;
+                if (_visibility[cell.Id]!=level) changed=true;
+                _visibility[cell.Id]=level;
+                if (level==0) continue;
+                sig=unchecked(sig*31+(int)Site(cell)*191+Owner(cell));
+                if (cell.Visible && cell.Capital) sig=unchecked(sig*31+cell.Id);
+            }
+            if (Exists(_realm.Local.Capital))
+                for(int j=0;j<3;j++) sig=unchecked(sig*31+_realm.GatherLeft(j));
+            if (changed) UpdateFog();
+            // Reproject the last frame while the render pipeline prepares the next;
+            // a static position needs no continuous camera, buffers or scene traversal.
+            var size=viewport.size/_scale;
+            var request=new Rect(_center-size*.5f,size);
+            if (changed || _signature!=sig || request!=_requested)
+            {
+                _signature=sig;
+                _requested=request;
+                _camera.orthographicSize=size.y*.5f*Cosine;
+                _camera.aspect=size.x/(size.y*Cosine);
+                // A target texture can override the camera's automatic aspect. A fixed
+                // frustum ensures both screen axes use exactly the same design scale.
+                var halfWidth=size.x*.5f;
+                var halfHeight=_camera.orthographicSize;
+                _camera.projectionMatrix=Matrix4x4.Ortho(-halfWidth,halfWidth,-halfHeight,halfHeight,
+                    _camera.nearClipPlane,_camera.farClipPlane);
+                _camera.transform.localPosition=new Vector3(_center.x,CameraHeight,-_center.y-CameraHeight*Slope);
+                Rebuild();
+                _camera.enabled=true;
+            }
+            if (_ready)
+            {
+                var view=new Rect(ScreenPoint(_drawn.position),_drawn.size*_scale);
+                GUI.DrawTexture(view,_target,ScaleMode.StretchToFill,false);
+            }
+        }
+
+        private static void Paint(Rect rect,Color color,float rounded=0)
+        {
+            GUI.DrawTexture(rect,Texture2D.whiteTexture,ScaleMode.StretchToFill,true,0,color,0,rounded);
+        }
+
+        private static void Line(Vector2 p,Vector2 q,float thickness,Color color)
+        {
+            Vector2 dir=q-p;
+            float len=dir.magnitude;
+            if (len<.05f) return;
+            var old=GUI.matrix;
+            GUIUtility.RotateAroundPivot(Mathf.Atan2(dir.y,dir.x)*Mathf.Rad2Deg,p);
+            Paint(new Rect(p.x,p.y-thickness/2,len,thickness),color);
+            GUI.matrix=old;
+        }
+
+        private static void Circle(Vector2 center,float radius,Color color,float thickness)
+        {
+            var r=new Rect(center.x-radius,center.y-radius,2*radius,2*radius);
+            GUI.DrawTexture(r,Texture2D.whiteTexture,ScaleMode.StretchToFill,true,0,color,thickness,radius);
+        }
+
+        private void Label(Vector2 center,string name,Color color,bool necessary=false)
+        {
+            if (string.IsNullOrEmpty(name) || !OnScreen(center,0)) return;
+            int fontSize=necessary?14:13;
+            float width=fontSize*name.Length+13;
+            var rect=new Rect(center.x-width*.5f,center.y-10,width,20);
+            if (!necessary)
+            {
+                if (_captions.Count>55 || rect.x<0 || rect.xMax>_middle.x*2 || rect.y<0 || rect.yMax>_middle.y*2) return;
+                foreach (var other in _captions) if (other.Overlaps(rect)) return;
+            }
+            _captions.Add(rect);
+            Paint(rect,Ink,5);
+            _style??=new GUIStyle(GUI.skin.label)
+            {
+                alignment=TextAnchor.MiddleCenter, font=GameSkin.Font,
+                clipping=TextClipping.Clip, wordWrap=false, richText=false,
+                padding=new RectOffset(0,0,0,0)
+            };
+            _style.fontSize=fontSize;
+            _style.normal.textColor=color;
+            GUI.Label(rect,name,_style);
+        }
+
+        private void Connections()
+        {
+            foreach (var c in _realm.Cells)
+            {
+                if (!c.Visible || c.Links==null || c.Id!=_selected && c.Id!=_origin &&
+                    (c.Owner!=_realm.Player || c.ResourceXY==null || c.ResourceXY.Length<6)) continue;
+                Vector2 src=ScreenPoint(SitePoint(c));
+                if (!OnScreen(src,200)) continue;
+                foreach(int id in c.Links)
+                {
+                    if (!Exists(id)) continue;
+                    var other=_realm.Cells[id];
+                    if (!other.Known && !other.Visible) continue;
+                    Vector2 dest=ScreenPoint(SitePoint(other));
+                    Vector2 off=(dest-src).normalized*8;
+                    if ((dest-src).sqrMagnitude<324) continue;
+                    var line=c.Id==_selected ? new Color32(255,218,139,204) : new Color32(128,226,204,166);
+                    Line(src+off,dest-off,3,new Color32(27,42,33,157));
+                    Line(src+off,dest-off,1.25f,line);
+                }
+            }
+        }
+
+        private void Pin(Province c,bool priority)
+        {
+            Vector2 p=ScreenPoint(SitePoint(c));
+            if (!OnScreen(p,12)) return;
+            bool focus=c.Id==_selected;
+            if (!c.Known && !c.Visible)
+            {
+                if (focus) Label(p,"未探索",OldReport,true);
+                return;
+            }
+            int owner=Owner(c);
+            WorldSite kind=Site(c);
+            bool own=owner==_realm.Player;
+            if (kind==WorldSite.Clearing && owner<0 && !focus) return;
+            bool outlaws=kind==WorldSite.Mountain || kind==WorldSite.Bandits || kind==WorldSite.Stronghold ||
+                kind==WorldSite.Pirates;
+            Color color=!c.Visible ? OldReport : own ? Jade : (outlaws || owner>=0) ? Hostile : Neutral;
+            if (owner>=0 && !own && c.Visible && _realm.Allied(_realm.Player,owner))
+                color=new Color32(150,212,250,255);
+            if (c.Id==_realm.FrontTo) color=Hostile;
+            if (c.Id==_realm.Topic) Circle(p,8,Gold,1.25f);
+            if (focus || c.Id==_origin)
+            {
+                float rad=Mathf.Clamp(_scale*(_art?.Scale??1)*5.9f,10,40);
+                Circle(p,rad+1.5f,Ink,4);
+                Circle(p,rad,focus?Gold:Jade,2);
+            }
+            if (!_detail[c.Id] || !_ready)
+            {
+                Circle(p,5.8f,Ink,0);
+                Circle(p,3.9f,color,0);
+            }
+            if (!priority && _scale*(_art?.Scale??1)<1.55f) return;
+            if (IsHome(c) && !c.Capital && _scale*(_art?.Scale??1)<4f) return;
+            bool isSeat=c.Visible && c.Capital;
+            string title;
+            if (!c.Visible) title="旧 · "+RealmState.SiteName(c.LastSite);
+            else if (isSeat && owner>=0) title=_realm.Powers[owner].Name+"城";
+            else if (kind==WorldSite.Clearing) title=own ? "出生地" : c.Name;
+            else title=c.Name;
+            if (c.Id==_realm.FrontTo) title="交战 · "+title;
+            else if (c.Id==_realm.Topic) title="议题 · "+title;
+            if (_scale>=3f && c.Visible && c.Garrison>0) title+=" "+c.Garrison;
+            Label(p+Vector2.up*15f,HanStyle.Text(title),focus?Gold:color,focus);
+        }
+
+        private void Overlay()
+        {
+            _captions.Clear();
+            Province home=Exists(_realm.Local.Capital)?_realm.Cells[_realm.Local.Capital]:null;
+            if (!_placing) Connections();
+            if (home!=null && IsHome(home) && home.ResourceXY!=null && home.ResourceXY.Length>=6)
+            {
+                if (_placing) HighlightArea(home);
+                if (_placing || _scale*(_art?.Scale??1)>=.75f)
+                {
+                    for (int j=0;j<3;j++)
+                    {
+                        var p=ScreenPoint(ResourcePoint(home,j));
+                        if (!OnScreen(p,0)) continue;
+                        if (_realm.GatherLeftAt(home.Id,j)<=0) continue;
+                        Label(p,ResourceNames[j],ResourceColors[j],true);
+                    }
+                }
+                if (_placing)
+                {
+                    Vector2 a=ScreenPoint(Project(new Vector2(home.X,home.Y),home.Elevation));
+                    Vector2 b=ScreenPoint(Project(_candidate,home.Elevation));
+                    Color tint=_valid?Jade:Hostile;
+                    float radius=_realm.FoundRadius*_scale;
+                    Circle(a,radius+1,Ink,4);
+                    Circle(a,radius,Gold,2);
+                    float footprint=CapitalSize[_realm.WorldIndex]*5*_scale;
+                    Circle(b,Mathf.Max(8,footprint),tint,2.5f);
+                    Line(b-Vector2.right*7,b+Vector2.right*7,2,tint);
+                    Line(b-Vector2.up*7,b+Vector2.up*7,2,tint);
+                    Label(b+Vector2.up*Mathf.Clamp(footprint+14,22,83),_valid?"可建城":"不可建",tint,true);
+                    return;
+                }
+            }
+            if (Exists(_selected)) Pin(_realm.Cells[_selected],true);
+            if (_origin!=_selected && Exists(_origin)) Pin(_realm.Cells[_origin],true);
+            foreach(var cell in _realm.Cells)
+                if (cell.Id!=_selected && cell.Id!=_origin && (cell.Visible || cell.Known))
+                    Pin(cell,false);
+            foreach(var job in _realm.Jobs)
+            {
+                if (job.Side!=_realm.Player || job.Kind!="move" || !Exists(job.At) || !Exists(job.Next)) continue;
+                Vector2 src=ScreenPoint(SitePoint(_realm.Cells[job.At]));
+                Vector2 dest=ScreenPoint(SitePoint(_realm.Cells[job.Next]));
+                Line(src,dest,2,Jade);
+                var p=Vector2.Lerp(src,dest,.38f);
+                Circle(p,5,Gold,0);
+                Label(p+Vector2.down*15,"行军 "+job.Number,Gold);
+            }
+        }
+
+        public void Draw(Rect viewport,Vector2 center,float scale,int selected,int origin,bool placing,Vector2 candidate)
+        {
+            if (_disposed || Event.current.type!=EventType.Repaint || viewport.width<1 || viewport.height<1) return;
+            _middle=viewport.size*.5f;
+            _center=center;
+            _scale=Mathf.Clamp(scale,.1f,48);
+            _selected=selected;
+            _origin=origin;
+            _placing=placing;
+            _candidate=candidate;
+            _valid=placing && string.IsNullOrEmpty(_realm.CanFound((int)candidate.x,(int)candidate.y));
+            GUI.BeginGroup(viewport);
+            try
+            {
+                Paint(new Rect(Vector2.zero,viewport.size),Ink);
+                if (_art!=null)
+                {
+                    try { UpdateView(viewport); }
+                    catch(Exception e) { Fallback(e); }
+                }
+                Overlay();
+                if (_art==null) Label(new Vector2(_middle.x,13),"三维地图加载失败，已切换简图",Gold,true);
+            }
+            finally { GUI.EndGroup(); }
+        }
+
+        private void ReleaseTarget()
+        {
+            _ready=false;
+            if (_camera!=null) { _camera.enabled=false; _camera.targetTexture=null; }
+            if (_target!=null)
+            {
+                _target.Release();
+                Object.Destroy(_target);
+                _target=null;
+            }
+        }
+
+        private void Fallback(Exception e)
+        {
+            Debug.LogWarning("全境地图资源载入失败，切换简图。"+e);
+            ReleaseArt();
+        }
+
+        private void ReleaseArt()
+        {
+            RenderPipelineManager.endCameraRendering-=OnRendered;
+            ReleaseTarget();
+            if (_root!=null) { _root.SetActive(false); Object.Destroy(_root); _root=null; }
+            _camera=null;
+            _instances.Clear();
+            _art?.Dispose();
+            _art=null;
+            if (_fogTexture!=null) { Object.Destroy(_fogTexture); _fogTexture=null; }
+            if (_previewTint!=null) { Object.Destroy(_previewTint); _previewTint=null; }
+            if (_buildArea!=null) { Object.Destroy(_buildArea); _buildArea=null; }
+            _cityPreview=null;
+        }
+
+        public void Dispose()
+        {
+            if (_disposed) return;
+            _disposed=true;
+            ReleaseArt();
+        }
+    }
+}
