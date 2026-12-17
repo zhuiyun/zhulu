@@ -422,6 +422,7 @@ namespace Zhulu.Presentation
             paint.SetFloat("_LightAmount",light);
             paint.SetFloat("_GroundDetail",!palette && light>0 ? 1 : 0);
             paint.SetFloat("_Water",!palette && light==0 ? 1 : 0);
+            paint.SetFloat("_DetailScale",1/_worldUnit);
             if(_groundAtlas!=null) paint.SetTexture("_GroundAtlas",_groundAtlas);
             return paint;
         }

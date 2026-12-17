@@ -58,7 +58,12 @@ namespace Zhulu.Presentation
         int _pawnSelection=-1;
         readonly HashSet<int> _selectedPawnIds=new HashSet<int>(), _selectedBuildingIds=new HashSet<int>();
         public void SetSelections(IReadOnlyList<int> pawns,IReadOnlyList<int> buildings)
-        { _selectedPawnIds.Clear(); _selectedBuildingIds.Clear(); foreach (int id in pawns) _selectedPawnIds.Add(id); foreach (int id in buildings) _selectedBuildingIds.Add(id); }
+        {
+            if(!_selectedPawnIds.SetEquals(pawns) || !_selectedBuildingIds.SetEquals(buildings)) _streamChanged=true;
+            _selectedPawnIds.Clear(); _selectedBuildingIds.Clear();
+            foreach (int id in pawns) _selectedPawnIds.Add(id);
+            foreach (int id in buildings) _selectedBuildingIds.Add(id);
+        }
         public bool PawnVisible(int id) => _pawnHits.Exists(h=>h.Id==id && OnScreen(ScreenPoint(h.Foot),0));
         public bool BuildingVisible(int id) => _buildingHits.Exists(h=>h.Id==id && OnScreen(ScreenPoint(h.Foot),0));
 

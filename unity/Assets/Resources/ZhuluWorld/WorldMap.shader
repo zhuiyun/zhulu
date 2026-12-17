@@ -8,6 +8,7 @@ Shader "Zhulu/URP/WorldMap"
         _LightAmount("Relief", Range(0,1)) = 1
         _GroundDetail("Ground detail", Range(0,1)) = 0
         _GroundAtlas("Ground atlas", 2D) = "white" {}
+        _DetailScale("Ground scale", Float) = 1
         _Water("Water", Range(0,1)) = 0
     }
     SubShader
@@ -36,6 +37,7 @@ Shader "Zhulu/URP/WorldMap"
                 half4 _BaseColor;
                 half _LightAmount;
                 half _GroundDetail;
+                float _DetailScale;
                 half _Water;
             CBUFFER_END
 
@@ -89,7 +91,7 @@ Shader "Zhulu/URP/WorldMap"
                 {
                     // The same authored grass/earth/rock atlas used by the
                     // battlefield; mirror repetition avoids hard tile seams.
-                    float2 tile=(1-abs(frac(ground*.055)*2-1))*.482+.009;
+                    float2 tile=(1-abs(frac(ground*.055*_DetailScale)*2-1))*.482+.009;
                     half3 grass=SAMPLE_TEXTURE2D(_GroundAtlas,sampler_GroundAtlas,tile+float2(0,.5)).rgb;
                     half3 earth=SAMPLE_TEXTURE2D(_GroundAtlas,sampler_GroundAtlas,tile+float2(.5,.5)).rgb;
                     half3 rock=SAMPLE_TEXTURE2D(_GroundAtlas,sampler_GroundAtlas,tile).rgb;
