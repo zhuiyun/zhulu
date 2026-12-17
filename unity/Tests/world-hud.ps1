@@ -5,125 +5,103 @@ $scripts=Join-Path $PSScriptRoot '../Assets/Scripts'
 function Members($file,$names) {
     $tree=[CSharpSyntaxTree]::ParseText([IO.File]::ReadAllText("$scripts/Presentation/$file.cs"))
     foreach($node in $tree.GetRoot().DescendantNodes()) {
-        if(($node -is [MethodDeclarationSyntax] -or $node -is [PropertyDeclarationSyntax]) -and
-            $names -contains $node.Identifier.ValueText) { $node.ToString() }
+        if(($node -is [MethodDeclarationSyntax] -or $node -is [PropertyDeclarationSyntax]) -and $names -contains $node.Identifier.ValueText) { $node.ToString() }
     }
 }
-$view=Members 'Visuals/WorldAtlasView' @('Project','IsHome','Founder','WorldPos','SitePoint','ResourcePoint','WorkerPosition','WorkerPoint','PickWorker')
-$controls=Members 'Bootstrap/WorldMenu' @('WorldPoint','GatherPoint','WorldHome','BeginSettlement','SelectWorldPosition','GatherResource','ConfirmSettlement','AssignOpeningWorkers','WorldFit')
-$controls+=Members 'Bootstrap/RealmMenu' @('InspectLand','AtlasPos')
-$controls+=Members 'Bootstrap/WorldHud' @('WorldPanel','AtlasAccepts','SelectWorldWorker')
+$controls=Members 'Bootstrap/WorldHud' @('WorldContext','WorldBuildPanel','AtlasAccepts','DoubleWorldTap','SelectWorldPawn')
+$controls+=Members 'Bootstrap/WorldMenu' @('WorldFit')
+$controls+=Members 'Bootstrap/RealmMenu' @('ClampAtlas')
+$pick=Members 'Visuals/WorldPawnView' @('Pick')
 $source=@'
 using System;
+using System.Collections.Generic;
 using Zhulu.Simulation;
 namespace UnityEngine {
     public struct Vector2 {
         public float x,y;
-        public Vector2(float a,float b) { x=a;y=b; }
-        public float magnitude=>(float)Math.Sqrt(x*x+y*y);
-        public static Vector2 up=>new Vector2(0,1);
-        public static Vector2 zero=>default;
-        public static Vector2 operator +(Vector2 a,Vector2 b)=>new Vector2(a.x+b.x,a.y+b.y);
+        public Vector2(float a,float b) {x=a;y=b;}
+        public float sqrMagnitude=>x*x+y*y;
         public static Vector2 operator -(Vector2 a,Vector2 b)=>new Vector2(a.x-b.x,a.y-b.y);
-        public static Vector2 operator *(Vector2 a,float s)=>new Vector2(a.x*s,a.y*s);
-    }
-    public struct Vector3 {
-        public float x,y,z;
-        public Vector3(float a,float b,float c) { x=a;y=b;z=c; }
     }
     public struct Rect {
         public float x,y,width,height;
-        public Rect(float a,float b,float c,float d) { x=a;y=b;width=c;height=d; }
-        public bool Contains(Vector2 p)=>p.x>=x&&p.x<x+width&&p.y>=y&&p.y<y+height;
+        public Rect(float a,float b,float c,float d) {x=a;y=b;width=c;height=d;}
+        public Vector2 center=>new Vector2(x+width/2,y+height/2);
+        public bool Contains(Vector2 p)=>p.x>=x && p.x<x+width && p.y>=y && p.y<y+height;
     }
     public static class Mathf {
-        public static float Min(float a,float b)=>Math.Min(a,b);
         public static float Max(float a,float b)=>Math.Max(a,b);
-        public static float Abs(float a)=>Math.Abs(a);
+        public static float Min(float a,float b)=>Math.Min(a,b);
         public static float Clamp(float a,float b,float c)=>Math.Clamp(a,b,c);
-        public static float RoundToInt(float a)=>(int)Math.Round(a);
     }
+    public static class Time {public static double realtimeSinceStartupAsDouble;}
 }
 namespace Zhulu.Presentation {
     using UnityEngine;
-    internal class WorldAtlasView {
-        private const float Slope=.62f;
-        private RealmState _realm;
-        private bool _placing;
-        private readonly bool[] _workersDrawn={true,true,true,true};
-        private sealed class Art { public float Scale=1; }
-        private Art _art=new Art();
-        private float Height(float x,float y,float fallback)=>fallback;
-        private bool Exists(int i)=>(uint)i<_realm.Cells.Count;
-        public WorldAtlasView(RealmState realm) { _realm=realm; }
-        public Vector2 Body(int worker)=>WorkerPoint(_realm.Cells[_realm.Local.Capital],worker)-Vector2.up*2.5f;
-        public void HideWorkers(bool hidden) { for(int i=0;i<4;i++) _workersDrawn[i]=!hidden; }
-        /* view */
-    }
     public class WorldHudProbe {
-        private enum RealmTab { Land,Relations,Council,News }
-        private RealmTab _tab;
-        private RealmState _realm;
-        private WorldAtlasView _worldView;
-        private bool _placingCapital,_pickPower,_choosingTarget,_worldPanelOpen;
-        private int _land,_originLand,_troopCount,_otherSide,_worldWorker=-1,_saved;
-        private Vector2 _atlasCenter,_candidate;
-        private float _cellSize=8,W=1000,H=600;
-        private const float MaxWorldScale=40;
-        private Rect _worldViewport=new Rect(0,0,1000,600);
-        private string _notice;
-        private void SelectCue() {}
-        private void AutoSave() { _saved++; }
+        RealmState _realm;
+        class View {public bool PawnVisible(int id)=>id!=3;}
+        View _worldView=new View();
+        float W=1090,H=550,_cellSize=8;
+        const float MaxWorldScale=40;
+        Rect _worldViewport=new Rect(0,0,1090,550);
+        Vector2 _atlasCenter;
+        int _worldPawn=-1,_worldWorker=-1,_worldBuilding=-1,_lastWorldTap=-1,_lastWorldTapClass=-1;
+        double _lastWorldTapAt=-10;
+        bool _worldBuildOpen,_placingCapital,_worldSiteSelected;
+        string _notice;
+        List<int> _worldSelectedPawns=new(),_worldSelectedBuildings=new();
+        void SelectCue() {}
+        struct Hit {public int Id; public Rect Bounds;}
         /* controls */
-        static void Check(bool ok,string why) { if(!ok) throw new Exception(why); }
+        /* pick */
+        static void Check(bool ok,string why) {if(!ok) throw new Exception(why);}
         public static void Run(byte[] map) {
             var t=new WorldHudProbe();
-            t._realm=RealmState.CreateWorld(0,0,0,0,1,map);
-            t._worldView=new WorldAtlasView(t._realm);
-            t.WorldHome();
-            var seat=t._realm.Cells[t._realm.Local.Capital];
-            foreach(float zoom in new[]{4f,8f,16f,30f}) {
-                t._cellSize=zoom;
-                for(int worker=0;worker<4;worker++) {
-                    t.SelectWorldPosition(t._worldView.Body(worker));
-                    Check(t._worldWorker==worker&&t._worldPanelOpen,"farmer body could not be selected");
-                }
+            t._realm=RealmState.CreateWorld(0,2,0,0,1,map); t._realm.EnableDirectControl();
+            Time.realtimeSinceStartupAsDouble=10;
+            t.SelectWorldPawn(0);
+            Check(t._worldSelectedPawns.Count==1 && t._worldWorker==0,"single click selects one farmer");
+            Time.realtimeSinceStartupAsDouble=10.25;
+            t.SelectWorldPawn(0);
+            Check(t._worldSelectedPawns.Count==3 && !t._worldSelectedPawns.Contains(4) && !t._worldSelectedPawns.Contains(3),"double click includes wrong type or invisible unit");
+            Time.realtimeSinceStartupAsDouble=11;
+            t.SelectWorldPawn(4);
+            Check(t._worldSelectedPawns.Count==1 && t._worldWorker==-1,"scout not independently selectable");
+            Time.realtimeSinceStartupAsDouble=11.6;
+            t.SelectWorldPawn(4);
+            Check(t._worldSelectedPawns.Count==1,"slow repeat treated as double click");
+            Check(t.AtlasAccepts(t._worldViewport,new Vector2(1000,300)),"removed right panel still consumes touches");
+            Check(!t.AtlasAccepts(t._worldViewport,new Vector2(100,30)),"top HUD leaks taps");
+            Check(!t.AtlasAccepts(t._worldViewport,t.WorldContext.center),"temporary actions leak taps");
+            t._worldPawn=-1;
+            Check(t.AtlasAccepts(t._worldViewport,t.WorldContext.center),"hidden actions still block map");
+            t._worldBuildOpen=true;
+            Check(!t.AtlasAccepts(t._worldViewport,new Vector2(10,200)),"modal construction menu issues world orders");
+            var hits=new List<Hit>{new Hit{Id=1,Bounds=new Rect(10,10,42,70)},new Hit{Id=2,Bounds=new Rect(35,10,42,70)}};
+            Check(Pick(hits,new Vector2(45,40))==2,"overlapping bodies choose wrong nearest center");
+            Check(Pick(hits,new Vector2(11,11))==1 && Pick(hits,new Vector2(2,2))==-1,"body or empty hit mismatch");
+            foreach(var dim in new[]{new Vector2(1090,550),new Vector2(1400,550),new Vector2(700,520)})
+            foreach(float zoom in new[]{.1f,1f,8f,40f})
+            foreach(var center in new[]{new Vector2(-500,-500),new Vector2(1700,1300)}) {
+                t._worldViewport=new Rect(0,0,dim.x,dim.y); t._cellSize=zoom; t._atlasCenter=center; t.ClampAtlas();
+                float hw=dim.x/(2*t._cellSize),hh=dim.y/(2*t._cellSize);
+                Check(t._atlasCenter.x-hw>=9.99 && t._atlasCenter.x+hw<=1190.01 &&
+                    t._atlasCenter.y-hh>=19.99 && t._atlasCenter.y+hh<=740.01,"map edge exposed exterior");
             }
-            t._worldView.HideWorkers(true);
-            Check(t._worldView.PickWorker(t._worldView.Body(0),8)==-1,"hidden farmer steals taps");
-            t._worldView.HideWorkers(false);
-            t.BeginSettlement();
-            Check(t._placingCapital&&!t._realm.Local.Founded,"cannot preview city before gathering");
-            t.ConfirmSettlement();
-            Check(!t._realm.Local.Founded&&t._saved==0&&t._placingCapital,"unfunded city confirmed");
-            t.AssignOpeningWorkers();
-            t._realm.Advance(24);
-            t._candidate=new Vector2(seat.ResourceXY[0],seat.ResourceXY[1]);
-            t.ConfirmSettlement();
-            Check(!t._realm.Local.Founded&&t._realm.Local.Wood==60,"invalid site spent stock");
-            t._candidate=new Vector2(seat.X,seat.Y);
-            t.ConfirmSettlement();
-            Check(t._realm.Local.Founded&&t._saved==1&&!t._placingCapital,"valid city did not confirm and save");
-            t.SelectWorldWorker(1);
-            t.GatherResource(2);
-            Check(t._realm.WorkerResource(1)==2,"resource order missed selected farmer");
-            t._worldPanelOpen=true;
-            foreach(var p in new[]{new Vector2(15,20),new Vector2(20,570),new Vector2(900,200)})
-                Check(!t.AtlasAccepts(t._worldViewport,p),"HUD tap passed through to map");
-            Check(t.AtlasAccepts(t._worldViewport,new Vector2(200,200)),"map taps blocked");
-            t._worldPanelOpen=false;
-            Check(t.AtlasAccepts(t._worldViewport,new Vector2(900,200)),"collapsed panel still blocks map");
         }
     }
 }
 '@
-$source=$source.Replace('/* view */',($view -join "`n")).Replace('/* controls */',($controls -join "`n"))
-$sim=(Get-ChildItem "$scripts/Simulation" -Recurse -Filter '*.cs' | ForEach-Object { [CSharpSyntaxTree]::ParseText([IO.File]::ReadAllText($_)) })
-$tree=[CSharpSyntaxTree]::ParseText($source)
-$usings=@($tree.GetRoot().Usings | ForEach-Object ToString)
-$usings+=@($sim | ForEach-Object { $_.GetRoot().Usings | ForEach-Object ToString })
-$code=(($usings | Sort-Object -Unique) -join "`n")+"`n"
-$code+=(($sim | ForEach-Object { $_.GetRoot().Members.ToString() }) -join "`n")+"`n"+$tree.GetRoot().Members.ToString()
-Add-Type -TypeDefinition $code -IgnoreWarnings -WarningAction SilentlyContinue
-[Zhulu.Presentation.WorldHudProbe]::Run([IO.File]::ReadAllBytes("$scripts/../Resources/ZhuluWorld/Map0.bytes"))
-Write-Host 'World HUD PASS: production worker hit testing at 4 zooms, opening preview, invalid/valid confirmation, collection orders and floating-panel input exclusion (Unity stand-ins)'
+$source=$source.Replace('/* controls */',($controls -join "`n")).Replace('/* pick */',($pick -join "`n"))
+$files=@((Get-ChildItem "$scripts/Simulation" -Recurse -Filter '*.cs').FullName)
+$trees=@($files|ForEach-Object { [CSharpSyntaxTree]::ParseText([IO.File]::ReadAllText($_)) })
+$trees+=[CSharpSyntaxTree]::ParseText($source)
+$refs=@(Get-ChildItem "$PSHOME/ref" -Filter '*.dll' | ForEach-Object { [Microsoft.CodeAnalysis.MetadataReference]::CreateFromFile($_.FullName) })
+$options=[Microsoft.CodeAnalysis.CSharp.CSharpCompilationOptions]::new([Microsoft.CodeAnalysis.OutputKind]::DynamicallyLinkedLibrary)
+$compiler=[Microsoft.CodeAnalysis.CSharp.CSharpCompilation]::Create('WorldHudProbe',[Microsoft.CodeAnalysis.SyntaxTree[]]$trees,[Microsoft.CodeAnalysis.MetadataReference[]]$refs,$options)
+$buffer=[IO.MemoryStream]::new(); $result=$compiler.Emit($buffer)
+if (!$result.Success) { $result.Diagnostics|Where-Object Severity -eq 'Error'|ForEach-Object {$_.ToString()}; throw 'world HUD compilation failed' }
+[void][Reflection.Assembly]::Load($buffer.ToArray()); $buffer.Dispose()
+[Zhulu.Presentation.WorldHudProbe]::Run([IO.File]::ReadAllBytes("$scripts/../Resources/ZhuluWorld/Map2.bytes"))
+Write-Host 'PASS model body picking, same-type double tap, transient panel hit regions and 24 viewport edge poses'

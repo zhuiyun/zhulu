@@ -90,7 +90,7 @@ namespace Zhulu.Presentation
             ShowFieldCamera(battleVisible && !_background);
             if (focused && TouchingScreen()) _interactiveUntil=now+1.25;
             int target=MobilePowerPolicy.Target(focused,battleVisible && !Paused,
-                now<_interactiveUntil,_detail==1);
+                now<_interactiveUntil || (world && !Paused && _realm.Pawns.Exists(p=>p.Arrives>_realm.Time)),_detail==1);
             if (_currentRate==target) return;
             Application.targetFrameRate=_currentRate=target;
         }

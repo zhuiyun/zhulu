@@ -18,8 +18,7 @@ namespace Zhulu.Presentation
 
         private void Stamp(Rect r, string text, Color ink)
         {
-            Fill(r, ink, 6);
-            Border(new Rect(r.x + 3, r.y + 3, r.width - 6, r.height - 6), Scroll);
+            ChibiTheme.Surface(r,true);
             Text(r, text, 16, Paper);
         }
 
@@ -78,8 +77,7 @@ namespace Zhulu.Presentation
                 string required = SiteRequirement(card);
                 bool available = required == "";
                 bool down = _motion == Motion.Hud && _pressed == key && r.Contains(_at);
-                Fill(r, down ? Accent : available ? Scroll : Muted, 8);
-                Fill(new Rect(r.x + 7, r.yMax - 3, r.width - 14, 2), Stroke);
+                ChibiTheme.Surface(r, false, down, !available);
                 var icon = new Rect(r.x + 6, r.center.y - 20, 40, 40);
                 string title = SiteName(kind);
                 if ((kind != "camp" && kind != "tower" && kind != "mine" && kind != "workshop") || !Portrait(icon, kind))
@@ -166,7 +164,7 @@ namespace Zhulu.Presentation
         {
             _buttons.Add((r, item.Key));
             bool down = _motion == Motion.Hud && _pressed == item.Key && r.Contains(_at);
-            Fill(r, down ? Accent : item.Muted ? Slate : Scroll, 8);
+            ChibiTheme.Surface(r, false, down, item.Muted);
             bool dim = item.Muted && !down;
             var card = GetCard(State, item.Key.Substring("train/".Length));
             var tactic = RecruitAdvice(card, State.Config.Era).Tactic;

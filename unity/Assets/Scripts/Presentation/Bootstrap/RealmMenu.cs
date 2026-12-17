@@ -85,8 +85,9 @@ namespace Zhulu.Presentation
             if (_realm.Sandbox)
             {
                 _cellSize = Mathf.Clamp(_cellSize, WorldFit, MaxWorldScale);
-                _atlasCenter.x = Mathf.Clamp(_atlasCenter.x, 0, 1200);
-                _atlasCenter.y = Mathf.Clamp(_atlasCenter.y, -80, 800);
+                float halfWidth=_worldViewport.width/(2*_cellSize), halfHeight=_worldViewport.height/(2*_cellSize);
+                _atlasCenter.x = Mathf.Clamp(_atlasCenter.x, 10+halfWidth, 1190-halfWidth);
+                _atlasCenter.y = Mathf.Clamp(_atlasCenter.y, 20+halfHeight, 740-halfHeight);
                 return;
             }
             _atlasCenter.x = Mathf.Clamp(_atlasCenter.x, .5f, _realm.Width - .5f);
@@ -225,7 +226,8 @@ namespace Zhulu.Presentation
             if (_realm.Sandbox)
             {
                 _worldView ??= new WorldAtlasView(_realm, Catalog);
-                _worldView.Draw(viewport, _atlasCenter, _cellSize, _land, _originLand, _placingCapital, _candidate, _worldWorker);
+                _worldView.SetSelections(_worldSelectedPawns,_worldSelectedBuildings);
+                _worldView.Draw(viewport, _atlasCenter, _cellSize, _land, _originLand, _placingCapital, _candidate, _worldPawn, _realm.Time+(Paused ? 0 : _accumulator), _worldBlueprint);
                 return;
             }
             GUI.BeginGroup(viewport);
@@ -530,127 +532,7 @@ namespace Zhulu.Presentation
 
         private void DrawRealm()
         {
-            if (_realm == null) return;
-            if (_realm.Sandbox) { DrawWorldHud(); return; }
-            float width = ScreenLayout.SidePanelWidth(W);
-            float x = W - width - 14;
-            var view = ScreenLayout.AtlasViewport(W, H);
-            ResizeAtlas(view);
-            if (_viewingRealm != _realm)
-            {
-                ReleaseWorldView();
-                _viewingRealm = _realm;
-                _powerPage = 0;
-                _grabbed = _confirmRetreat = _historyTab = _choosingTarget = false;
-                _newsPage = _otherSide = 0;
-                _showGoals = false;
-                _declareAgainst = -1;
-                if (_realm.Sandbox) WorldHome();
-                else
-                {
-                    _cellSize = _realm.Cells.Count == 6 ? 135 : 85;
-                    InspectLand(_realm.Local.Capital);
-                    _atlasCenter = AtlasPos(_land);
-                }
-            }
-            if (_realm.Cells[_originLand].Owner != _realm.Player) _originLand = _realm.Local.Capital;
-            if (!_realm.InBattle) _confirmRetreat = false;
-            if (Btn(9, 8, 69, 45, "菜单")) { ShowMenu(); return; }
-            long time = _realm.Time;
-            var local = _realm.Local;
-            if (_realm.Sandbox) DrawWorldHeader(84, 8, W - 421);
-            else Txt(84, 8, W - 421, 45, $"{local.Name}    第 {time / 86400 + 1} 日  {time / 3600 % 24:00}:{time / 60 % 60:00}" +
-                $"    物资 {local.Food}    金属 {local.Metal}    军需 {_realm.Weight(_realm.Player)}", 16);
-            if (Btn(W - 84, 8, 75, 45, Paused ? "继续" : "暂停", Paused))
-            {
-                Paused = !Paused;
-                _notice = "";
-            }
-            if (_realm.InBattle)
-            {
-                TimeScale = 1;
-                if (Btn(W - 206, 8, 116, 45, "前线  ·  1×", true)) { ViewFront(); return; }
-                if (Btn(W - 327, 8, 115, 45, _confirmRetreat ? "确认撤军" : "撤军"))
-                {
-                    if (_confirmRetreat) { _confirmRetreat = false; WithdrawFront(); return; }
-                    _confirmRetreat = true;
-                }
-            }
-            else
-            {
-                if (Btn(W - 206, 8, 116, 45, $"速度  {TimeScale:0.#}×"))
-                    TimeScale = TimeScale < 2 ? 5 : TimeScale < 10 ? 30 : TimeScale < 60 ? 120 : 1;
-                if (Btn(W - 327, 8, 115, 45, "议题区"))
-                {
-                    _atlasCenter = AtlasPos(_realm.Topic);
-                    InspectLand(_realm.Topic);
-                }
-            }
-            DrawAtlas(view);
-            float y = view.yMax + 5;
-            if (Btn(10, y, 54, 44, "−")) ZoomAtlas(.8f, Vector2.zero);
-            if (Btn(69, y, 54, 44, "＋")) ZoomAtlas(1.25f, Vector2.zero);
-            if (Btn(128, y, 72, 44, _realm.Sandbox && !local.Founded ? "出生地" : "首府"))
-            {
-                if (_realm.Sandbox) WorldHome();
-                else
-                {
-                    _choosingTarget = false;
-                    InspectLand(local.Capital);
-                    _atlasCenter = AtlasPos(_land);
-                }
-            }
-            if (_confirmRetreat)
-            {
-                if (Btn(205, y, 118, 44, "取消撤军", true)) _confirmRetreat = false;
-            }
-            else if (Paused && _realm.Pending.Count>0)
-            {
-                if(Btn(207,y,210,44,"撤回末条    ·    待执行 "+_realm.Pending.Count))
-                {
-                    _realm.Pending.RemoveAt(_realm.Pending.Count-1);
-                    _notice="已撤回";
-                }
-            }
-            else if (_realm.Sandbox)
-            {
-                if (Btn(205, y, 76, 44, _placingCapital ? "回中心" : "全图"))
-                {
-                    if (_placingCapital) BeginSettlement();
-                    else
-                    {
-                        _atlasCenter = new Vector2(600, 400);
-                        _cellSize = WorldFit;
-                    }
-                }
-                if (Btn(286, y, 76, 44, "近看"))
-                {
-                    _atlasCenter = _placingCapital
-                        ? WorldAtlasView.Project(_candidate, _realm.Cells[local.Capital].Elevation) : AtlasPos(_land);
-                    _cellSize = Mathf.Max(_cellSize, _placingCapital ? 16 : 105f / _realm.FoundRadius);
-                }
-                Txt(370, y, view.width - 360, 44, "拖动平移 · 双指缩放", 13);
-            }
-            else Txt(207, y, view.width - 203, 44, "拖动地图 · 点选地区 · 金线标记议题区", 13);
-            Box(x - 6, 61, width + 12, H - 105, MapInk);
-            float step = (width + 4) / 4;
-            for (int i = 0; i < 4; i++)
-            {
-                string title = i == 0 ? "地区" : i == 1 ? "外交" : i == 2 ? "议会" : "战报";
-                if (Btn(x + i * step, 66, step - 4, 45, title, (int)_tab == i))
-                {
-                    _declareAgainst = -1;
-                    _tab = (RealmTab)i;
-                    _placingCapital = _pickPower = _choosingTarget = false;
-                }
-            }
-            switch (_tab)
-            {
-                case RealmTab.Land: DrawDistrict(x, 120, width); break;
-                case RealmTab.Relations: DrawRelations(x, 120, width); break;
-                case RealmTab.Council: DrawCouncil(x, 120, width); break;
-                case RealmTab.News: DrawReports(x, 120, width); break;
-            }
+            if (_realm?.Sandbox==true) DrawWorldHud();
         }
     }
 }

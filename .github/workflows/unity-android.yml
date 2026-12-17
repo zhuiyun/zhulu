@@ -13,6 +13,10 @@ on:
       - 'unity/**'
       - '.github/workflows/unity-android.yml'
 
+env:
+  POWERSHELL_TELEMETRY_OPTOUT: "1"
+  DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+
 jobs:
   build-android:
     name: Build Zhulu Unity Android APK
@@ -58,3 +62,146 @@ jobs:
           path: build/Android/*.apk
           if-no-files-found: error
           retention-days: 14
+
+      - name: Prepare verified APK delivery parts
+        shell: bash
+        run: |
+          set -euo pipefail
+          apk=$(find build/Android -maxdepth 1 -name '*.apk' -print -quit)
+          mkdir -p build/Android/delivery
+          sha256sum "$apk" > build/Android/delivery/SHA256.txt
+          split --bytes=64M --numeric-suffixes=1 --suffix-length=2 --additional-suffix=.part "$apk" build/Android/delivery/Zhulu-0.9.0.apk.
+      - name: Upload APK checksum
+        uses: actions/upload-artifact@v4
+        with:
+          name: zhulu-apk-checksum
+          path: build/Android/delivery/SHA256.txt
+          retention-days: 3
+      - name: Upload APK delivery part 01
+        uses: actions/upload-artifact@v4
+        with:
+          name: zhulu-apk-part-01
+          path: build/Android/delivery/Zhulu-0.9.0.apk.01.part
+          if-no-files-found: ignore
+          compression-level: 0
+          retention-days: 3
+      - name: Upload APK delivery part 02
+        uses: actions/upload-artifact@v4
+        with:
+          name: zhulu-apk-part-02
+          path: build/Android/delivery/Zhulu-0.9.0.apk.02.part
+          if-no-files-found: ignore
+          compression-level: 0
+          retention-days: 3
+      - name: Upload APK delivery part 03
+        uses: actions/upload-artifact@v4
+        with:
+          name: zhulu-apk-part-03
+          path: build/Android/delivery/Zhulu-0.9.0.apk.03.part
+          if-no-files-found: ignore
+          compression-level: 0
+          retention-days: 3
+      - name: Upload APK delivery part 04
+        uses: actions/upload-artifact@v4
+        with:
+          name: zhulu-apk-part-04
+          path: build/Android/delivery/Zhulu-0.9.0.apk.04.part
+          if-no-files-found: ignore
+          compression-level: 0
+          retention-days: 3
+      - name: Upload APK delivery part 05
+        uses: actions/upload-artifact@v4
+        with:
+          name: zhulu-apk-part-05
+          path: build/Android/delivery/Zhulu-0.9.0.apk.05.part
+          if-no-files-found: ignore
+          compression-level: 0
+          retention-days: 3
+      - name: Upload APK delivery part 06
+        uses: actions/upload-artifact@v4
+        with:
+          name: zhulu-apk-part-06
+          path: build/Android/delivery/Zhulu-0.9.0.apk.06.part
+          if-no-files-found: ignore
+          compression-level: 0
+          retention-days: 3
+      - name: Upload APK delivery part 07
+        uses: actions/upload-artifact@v4
+        with:
+          name: zhulu-apk-part-07
+          path: build/Android/delivery/Zhulu-0.9.0.apk.07.part
+          if-no-files-found: ignore
+          compression-level: 0
+          retention-days: 3
+      - name: Upload APK delivery part 08
+        uses: actions/upload-artifact@v4
+        with:
+          name: zhulu-apk-part-08
+          path: build/Android/delivery/Zhulu-0.9.0.apk.08.part
+          if-no-files-found: ignore
+          compression-level: 0
+          retention-days: 3
+      - name: Upload APK delivery part 09
+        uses: actions/upload-artifact@v4
+        with:
+          name: zhulu-apk-part-09
+          path: build/Android/delivery/Zhulu-0.9.0.apk.09.part
+          if-no-files-found: ignore
+          compression-level: 0
+          retention-days: 3
+      - name: Upload APK delivery part 10
+        uses: actions/upload-artifact@v4
+        with:
+          name: zhulu-apk-part-10
+          path: build/Android/delivery/Zhulu-0.9.0.apk.10.part
+          if-no-files-found: ignore
+          compression-level: 0
+          retention-days: 3
+      - name: Upload APK delivery part 11
+        uses: actions/upload-artifact@v4
+        with:
+          name: zhulu-apk-part-11
+          path: build/Android/delivery/Zhulu-0.9.0.apk.11.part
+          if-no-files-found: ignore
+          compression-level: 0
+          retention-days: 3
+      - name: Upload APK delivery part 12
+        uses: actions/upload-artifact@v4
+        with:
+          name: zhulu-apk-part-12
+          path: build/Android/delivery/Zhulu-0.9.0.apk.12.part
+          if-no-files-found: ignore
+          compression-level: 0
+          retention-days: 3
+      - name: Upload APK delivery part 13
+        uses: actions/upload-artifact@v4
+        with:
+          name: zhulu-apk-part-13
+          path: build/Android/delivery/Zhulu-0.9.0.apk.13.part
+          if-no-files-found: ignore
+          compression-level: 0
+          retention-days: 3
+      - name: Upload APK delivery part 14
+        uses: actions/upload-artifact@v4
+        with:
+          name: zhulu-apk-part-14
+          path: build/Android/delivery/Zhulu-0.9.0.apk.14.part
+          if-no-files-found: ignore
+          compression-level: 0
+          retention-days: 3
+      - name: Upload APK delivery part 15
+        uses: actions/upload-artifact@v4
+        with:
+          name: zhulu-apk-part-15
+          path: build/Android/delivery/Zhulu-0.9.0.apk.15.part
+          if-no-files-found: ignore
+          compression-level: 0
+          retention-days: 3
+      - name: Upload APK delivery part 16
+        uses: actions/upload-artifact@v4
+        with:
+          name: zhulu-apk-part-16
+          path: build/Android/delivery/Zhulu-0.9.0.apk.16.part
+          if-no-files-found: ignore
+          compression-level: 0
+          retention-days: 3

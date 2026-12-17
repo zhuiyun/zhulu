@@ -65,6 +65,7 @@ namespace Zhulu.Presentation
             public readonly List<Object> Assets=new List<Object>(6);
             public readonly short[] Heights=new short[Stride*(Rows+3)];
             public Decoration[] Props;
+            public readonly List<Decoration> Bridges=new List<Decoration>();
             public void Release()
             {
                 if (Root!=null) { Root.SetActive(false); Object.Destroy(Root); }
@@ -161,6 +162,19 @@ namespace Zhulu.Presentation
         // Fine terrain reproduces the same triangle diagonal as the buildability mask.
         public float Height(float x,float y,float fallback)
         {
+            foreach(var tile in _tiles)
+            {
+                if(tile==null) continue;
+                foreach(var bridge in tile.Bridges)
+                {
+                    if(!_models.TryGetValue(bridge.Id,out var model)) continue;
+                    var relative=Quaternion.Euler(0,-bridge.Yaw,0)*(new Vector3(x,0,-y)-new Vector3(bridge.Position.x,0,bridge.Position.z));
+                    var bounds=model.Mesh.bounds;
+                    if(Mathf.Abs(relative.x-bounds.center.x*bridge.Scale.x)<bounds.extents.x*bridge.Scale.x*.85f &&
+                        Mathf.Abs(relative.z-bounds.center.z*bridge.Scale.z)<bounds.extents.z*bridge.Scale.z*.85f)
+                        return Mathf.Max(.25f,bridge.Position.y+(bounds.center.y+bounds.extents.y*.45f)*bridge.Scale.y);
+                }
+            }
             if (ReadyAt(x,y))
             {
                 int id=Cell(x,y);
@@ -175,7 +189,11 @@ namespace Zhulu.Presentation
                     : h[a+Stride+1]*(u+v-1)+h[a+1]*(1-v)+h[a+Stride]*(1-u));
             }
             if (x==(int)x && y==(int)y && _samples.TryGetValue((int)y*1200+(int)x,out float sample)) return sample;
-            return fallback;
+            float gx=Mathf.Clamp(x/20,0,60), gy=Mathf.Clamp(y/20,0,40);
+            int ix=Mathf.Min((int)gx,59), iy=Mathf.Min((int)gy,39);
+            float tx=gx-ix, ty=gy-iy;
+            return HeightUnit*Mathf.Lerp(Mathf.Lerp(_low[iy*61+ix],_low[iy*61+ix+1],tx),
+                Mathf.Lerp(_low[(iy+1)*61+ix],_low[(iy+1)*61+ix+1],tx),ty);
         }
 
         // Order the 4 x 4 grid by distance to the actual viewport. The top edge
@@ -252,7 +270,7 @@ namespace Zhulu.Presentation
                 if ((_desired & (1<<i))==0 || _tiles[i]==null) continue;
                 foreach (var prop in _tiles[i].Props)
                 {
-                    if (_used>=64) break;
+                    if (_used>=128) break;
                     float size=Mathf.Max(prop.Scale.x,prop.Scale.z);
                     float span=size*12;
                     bool bridge=prop.Id=="Bridge" || prop.Id=="ArchBridge";
@@ -404,6 +422,8 @@ namespace Zhulu.Presentation
             paint.SetTexture("_BaseMap",tex);
             paint.SetTexture("_FogTex",_fog);
             paint.SetFloat("_LightAmount",light);
+            paint.SetFloat("_GroundDetail",!palette && light>0 ? 1 : 0);
+            paint.SetFloat("_Water",!palette && light==0 ? 1 : 0);
             return paint;
         }
 
@@ -517,6 +537,7 @@ namespace Zhulu.Presentation
                         Scale=new Vector3(input.ReadSingle(),input.ReadSingle(),input.ReadSingle())
                     };
                 }
+                foreach(var prop in tile.Props) if(prop.Id=="Bridge" || prop.Id=="ArchBridge") tile.Bridges.Add(prop);
                 var land=Paint(input,"山川与驿道",.29f,tile.Assets);
                 var sea=Paint(input,"江海",0,tile.Assets);
                 tile.Root=Place(_root,Ground(id,tile.Heights,tile.Assets),land);

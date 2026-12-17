@@ -76,6 +76,7 @@ namespace Zhulu.Presentation
                     double.IsNaN(data.Remainder) || double.IsInfinity(data.Remainder) || data.Remainder<0)
                     throw new InvalidDataException("存档时间无效");
                 RealmState realm=data.World ? data.Realm : null;
+                if (realm != null && !realm.Sandbox) throw new InvalidDataException("该存档属于已移除的格子分区模式，原存档已保留，请从三维地图开始新局");
                 if(data.World && (realm?.Cells==null || realm.Powers==null || (realm.Sandbox ? !realm.ValidWorld() : Array.IndexOf(RealmState.Sizes,realm.Cells.Count)<0) ||
                     realm.InBattle!=data.Front || realm.Player<0 || realm.Player>=realm.Powers.Count))
                     throw new InvalidDataException("缺少全境数据");
@@ -110,11 +111,12 @@ namespace Zhulu.Presentation
                 }
                 Leave();
                 _realm=realm;
+                if (_realm != null) _realm.EnableDirectControl();
                 if(host!=null) OpenBattle(host,data.Side);
                 if(data.World && (host==null || data.ShowWorld)) _page=Page.World;
                 if(host?.State.Winner>=-1 && !data.World) _page=Page.Result;
                 Paused=data.Halted;
-                TimeScale=data.Front ? 1 : Mathf.Max(1,data.Rate);
+                TimeScale=1;
                 _autoAt=Time.realtimeSinceStartup+90;
                 // Older day snapshots could capture the remainder of an entire replay slice.
                 bool daily=DailySlot(key);

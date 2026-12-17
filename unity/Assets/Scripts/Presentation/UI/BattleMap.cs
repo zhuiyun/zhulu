@@ -102,6 +102,7 @@ namespace Zhulu.Presentation
 
         private void DrawMini()
         {
+            if (_selected.Count==0 && _panel==Panel.None) return;
             PaintMap();
             var mini = Mini;
             Plate(new Rect(mini.x - 4, mini.y - 4, mini.width + 8, mini.height + 8));
@@ -320,7 +321,7 @@ namespace Zhulu.Presentation
             foreach (var b in State.Buildings)
             {
                 if (b.Hp <= 0 || (b.Side != PlayerSide && !Visible(b.Pos))) continue;
-                string name = SiteName(b.Kind);
+                string name = (_selectedFacilities.Contains(b.Id)?"✓ ":"")+SiteName(b.Kind);
                 if (b.Side == PlayerSide && detailed)
                 {
                     if (!b.Ready) name += b.Paused ? " · 停工" : " " + TimeLeft(b.LeftSeconds);
