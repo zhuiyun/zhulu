@@ -13,7 +13,8 @@ namespace UnityEngine
     public class MonoBehaviour
     {
         public Transform transform = new Transform();
-        public T GetComponent<T>() where T:Camera,new() => new T { transform = transform };
+        private Camera lens;
+        public T GetComponent<T>() where T:Camera,new() => (T)(lens ??= new T { transform = transform });
     }
     public class Transform
     {
@@ -80,8 +81,18 @@ namespace UnityEngine
             return distance>0;
         }
     }
+    public enum CameraClearFlags { Skybox, SolidColor }
+    public enum ColorSpace { Gamma, Linear }
+    public static class QualitySettings { public static ColorSpace activeColorSpace; }
+    public record struct Color(float r,float g,float b,float a=1)
+    {
+        static float Encode(float x) => x<=.0031308f ? 12.92f*x : 1.055f*MathF.Pow(x,1/2.4f)-.055f;
+        public Color gamma => new(Encode(r),Encode(g),Encode(b),a);
+    }
     public class Camera
     {
+        public CameraClearFlags clearFlags;
+        public Color backgroundColor;
         public Transform transform;
         public float farClipPlane=500;
         public Ray ScreenPointToRay(Vector2 p)
@@ -113,6 +124,20 @@ namespace Zhulu.Presentation
         {
             var rig=new RtsCameraController();
             var camera=rig.GetComponent<Camera>();
+            var enable=typeof(RtsCameraController).GetMethod("OnEnable",
+                System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+            var fog=new Color(.006f,.012f,.018f);
+            foreach(var space in new[]{ColorSpace.Gamma,ColorSpace.Linear})
+            {
+                // The mobile menu restores the saved clear flags before re-enabling the rig.
+                QualitySettings.activeColorSpace=space;
+                camera.clearFlags=CameraClearFlags.Skybox;
+                camera.backgroundColor=default;
+                enable?.Invoke(rig,null);
+                if (camera.clearFlags!=CameraClearFlags.SolidColor ||
+                    camera.backgroundColor!=(space==ColorSpace.Linear ? fog.gamma : fog))
+                    throw new Exception($"Map exterior must match unexplored terrain in {space}");
+            }
             Screen.width=2480;
             Screen.height=1800;
             var middle=new Vector2(1240,900);
@@ -148,7 +173,7 @@ namespace Zhulu.Presentation
                     }
                 }
             }
-            Console.WriteLine($"PASS camera focus, picking, pinch and rotation across {cases} poses (perspective stand-in)");
+            Console.WriteLine($"PASS map exterior, camera focus, picking, pinch and rotation across {cases} poses (perspective stand-in)");
         }
     }
 }

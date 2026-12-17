@@ -25,7 +25,7 @@ function Get-HudMembers([string]$path, [string[]]$methods, [switch]$state) {
 }
 $members = Get-HudMembers 'Input/RtsInputController.cs' -state -methods @(
     'ResetBattle','ShowReport','Notice','Friendly','Visible','Find','HasWorker','Choose','EndPlan','SetPlan','Send','SelectedCue',
-    'Direct','Pin','FinishPins','Line','UseGroup','SelectAllArmy','RefreshSelection','Nearest','WaterHit','SelectedBoats','ForceSize','IndexSelection'
+    'Direct','Pin','FinishPins','Line','UseGroup','SelectAllArmy','RefreshSelection','BuildingLabelHeight','Nearest','WaterHit','SelectedBoats','ForceSize','IndexSelection'
 )
 $members += Get-HudMembers 'UI/BattleHud.cs' -methods @(
     'RefreshBudget','GuildReserve','PlanHint','DrawDock','DrawPanel','DrawSupplies','DrawSelection','DrawHeader','Stat','DrawMessages'

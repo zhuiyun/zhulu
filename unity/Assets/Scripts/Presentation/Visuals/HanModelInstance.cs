@@ -37,6 +37,7 @@ namespace Zhulu.Presentation
         private readonly HanModelAsset _asset;
         private readonly Transform[] _bones;
         private readonly SkinnedMeshRenderer _renderer;
+        private bool _crowd;
         private MeshFilter _upgrade;
         private MeshRenderer _upgradeRenderer;
         private HanModelAsset.Clip _active;
@@ -82,6 +83,17 @@ namespace Zhulu.Presentation
             // Provide space around the rest pose for wheels, oars and raised arms.
             var bounds = RestBounds;
             bounds.Expand(Mathf.Max(bounds.size.x, Mathf.Max(bounds.size.y, bounds.size.z)) * 1.60f);
+            _renderer.localBounds = bounds;
+        }
+
+        internal void SetCrowd(bool reduced)
+        {
+            if (_crowd == reduced || _asset.Crowd == null) return;
+            _crowd = reduced;
+            // Only the mesh changes. Keep the live pose, attachments, faction
+            // property block and the conservative animation bounds.
+            var bounds = _renderer.localBounds;
+            _renderer.sharedMesh = reduced ? _asset.Crowd : _asset.Geometry;
             _renderer.localBounds = bounds;
         }
 

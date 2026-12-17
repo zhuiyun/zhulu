@@ -202,20 +202,24 @@ namespace Zhulu.Presentation
         private void DrawArmy(bool detailed)
         {
             IndexSelection();
+            // Large selections already have ground rings and portrait bars.
+            // Keep wounded units visible without covering them in full bars.
+            bool smallGroup = _overlaySelection.Count <= 8;
             _clusters.Clear();
             foreach (var u in State.Units)
             {
                 if (!DisplayUnit(u)) continue;
                 bool selected = _overlaySelection.Contains(u.Id);
                 bool hurt = u.Hp < u.MaxHp;
-                if (detailed && !hurt && !selected && !Bootstrap.ColorAssist) continue;
+                bool showBar = hurt || (selected && smallGroup);
+                if (detailed && !showBar && !Bootstrap.ColorAssist) continue;
                 if (!Project(u.Pos, out var p, u.Role == UnitRole.Boat ? 3.1f : 2.3f)) continue;
                 if (!detailed)
                 {
                     GroupMarker(p, 40, u, selected);
                     continue;
                 }
-                if (hurt || selected) DrawHealth(p.x, p.y - 7, selected ? 30 : 23, u.Hp, u.MaxHp, u.Side);
+                if (showBar) DrawHealth(p.x, p.y - 7, selected && smallGroup ? 30 : 23, u.Hp, u.MaxHp, u.Side);
                 if (Bootstrap.ColorAssist)
                 {
                     var mark = new Rect(p.x - 4, p.y - 17, 8, 8);
@@ -326,10 +330,11 @@ namespace Zhulu.Presentation
                 }
                 if (detailed || b.Kind == "base")
                 {
-                    Marker(b.Pos, name, Team(b.Side), 21);
+                    float lift = BuildingLabelHeight(b);
+                    Marker(b.Pos, name, Team(b.Side), lift);
                     if (Project(b.Pos, out var bp))
                     {
-                        if (b.Hp < b.MaxHp) DrawHealth(bp.x, bp.y - 37, 52, b.Hp, b.MaxHp, b.Side);
+                        if (b.Hp < b.MaxHp) DrawHealth(bp.x, bp.y - lift - 16, 52, b.Hp, b.MaxHp, b.Side);
                         if (b.Side == PlayerSide && b.Ready && b.Queue.Count > 0)
                             Progress(new Rect(bp.x - 26, bp.y - 11, 52, 3), b.Queue[0]);
                         else if (b.Side == PlayerSide && !b.Ready)
