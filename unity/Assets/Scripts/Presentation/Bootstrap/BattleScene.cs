@@ -37,7 +37,6 @@ namespace Zhulu.Presentation
             return GeometryUtility.TestPlanesAABB(_viewPlanes, box);
         }
 
-#if UNITY_ANDROID && !UNITY_EDITOR
         private UnityEngine.Rendering.Universal.UniversalRenderPipelineAsset _scaledPipeline;
         private float _fullScale;
         private int _fullSamples, _slowFrames, _smoothFrames;
@@ -78,7 +77,6 @@ namespace Zhulu.Presentation
             else if (_scaledPipeline.renderScale > .55f)
                 _scaledPipeline.renderScale = .55f;
         }
-#endif
 
         private void ClearScene()
         {
