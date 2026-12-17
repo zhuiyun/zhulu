@@ -25,9 +25,13 @@ jobs:
           sudo chmod 666 /dev/kvm
           export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$PATH"
           sdkmanager 'system-images;android-33;google_apis;x86_64' 'emulator' > android.log || { tail -c 1600 android.log; exit 1; }
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/avds"
+          mkdir -p "$ANDROID_AVD_HOME" "$HOME/.android/avd"
           echo no | avdmanager create avd --name qa --path "$RUNNER_TEMP/qa.avd" -k 'system-images;android-33;google_apis;x86_64' --force
           echo 'disk.dataPartition.size=6000M' >> "$RUNNER_TEMP/qa.avd/config.ini"
           avdmanager list avd
+          printf 'avd.ini.encoding=UTF-8\npath=%s\ntarget=android-33\n' "$RUNNER_TEMP/qa.avd" > "$ANDROID_AVD_HOME/qa.ini"
+          "$ANDROID_HOME/emulator/emulator" -list-avds
           adb start-server
           "$ANDROID_HOME/emulator/emulator" -avd qa -no-window -no-boot-anim -no-snapshot -no-audio -camera-back none -gpu swiftshader_indirect -feature -Vulkan -memory 4096 -cores 4 -skin 1280x720 -partition-size 6000 >emulator.log 2>&1 &
           emupid=$!
