@@ -88,6 +88,7 @@ namespace Zhulu.Presentation
             _input.ResetBattle();
             _sound.ResetMatch();
             CameraController.ResetView(side);
+            CameraController.Focus(TerrainMeshBuilder.SimToWorld(host.Map,host.Home(side),host.State.Tick));
             TimeScale=1;
             _page=Page.Battle;
             _notice="";

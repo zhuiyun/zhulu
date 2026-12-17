@@ -12,6 +12,10 @@ namespace Zhulu.Presentation
         public Camera MainCamera;
         public int PlayerSide;
         public IReadOnlyList<int> SelectedIds => _selected;
+        public bool HasBuildPreview => Active && _plan == Plan.Build && _hasPlot;
+        public string PreviewKind => _blueprint;
+        public Vec2 PreviewPosition => _plot;
+        public bool PreviewValid => HasBuildPreview && string.IsNullOrEmpty(_siteError);
         private FordGameHost Host => Bootstrap.Host;
         private SimState State => Host.State;
         private PlayerState Local => State.Players[PlayerSide];
@@ -25,6 +29,10 @@ namespace Zhulu.Presentation
         private Panel _panel;
         private SimBuilding _building;
         private string _blueprint;
+        private string _siteError;
+        private int[] _builders;
+        private long _validatedTick = -1;
+        private int _batch = 1;
         private readonly List<int> _selected = new List<int>();
         private readonly HashSet<int> _living = new HashSet<int>();
         private readonly List<int>[] _groups = { new List<int>(), new List<int>(), new List<int>() };
@@ -123,6 +131,8 @@ namespace Zhulu.Presentation
                 _building = State.Buildings.Find(b => b.Id == _building.Id && b.Side == PlayerSide && b.Hp > 0);
             if (_building == null && (_panel == Panel.Facility || _panel == Panel.Queue || _panel == Panel.Science || _plan == Plan.Rally))
                 EndPlan();
+            if (_plan == Plan.Build && _hasPlot && State.Tick != _validatedTick)
+                ValidateSite();
             if (_selected.Count == 0 && (_panel == Panel.Orders ||
                 (_plan != Plan.Direct && _plan != Plan.Build && _plan != Plan.Rally))) EndPlan();
             if (_follow >= 0)
@@ -262,6 +272,10 @@ namespace Zhulu.Presentation
             _page = 0;
             _pins.Clear();
             _hasPlot = false;
+            _builders = null;
+            _blueprint = null;
+            _siteError = null;
+            _validatedTick = -1;
             _siteHint = null;
             _follow = -1;
         }
@@ -323,9 +337,7 @@ namespace Zhulu.Presentation
                 if (Friendly(hit.Unit)) { Choose(hit.Unit, additive, true); return; }
                 if (hit.Building?.Side == PlayerSide && !State.Config.Front)
                 {
-                    EndPlan();
-                    _building = hit.Building;
-                    _panel = Panel.Facility;
+                    InspectBuilding(hit.Building);
                     Bootstrap.SelectCue();
                     return;
                 }
@@ -336,7 +348,7 @@ namespace Zhulu.Presentation
                 if (hit.Empty || _plan == Plan.Build || _plan == Plan.Rally) { Notice("请在地图内下令"); return; }
                 point = hit.Position;
             }
-            if (_plan == Plan.Build) { Build(_blueprint, point); return; }
+            if (_plan == Plan.Build) { PositionSite(point); return; }
             if (_plan == Plan.Rally && _building != null)
             {
                 if (Send(new SimCommand { Type = CommandType.Rally, BuildingId = _building.Id, Points = new[] { point } }, "已设集结点")) EndPlan();
@@ -380,7 +392,7 @@ namespace Zhulu.Presentation
             }
             else if (hit.Resource != null)
             {
-                if (!HasWorker()) { Notice("请先选择平民"); return; }
+                if (!HasWorker()) { Notice("请先选择农民"); return; }
                 var workers = new List<int>();
                 foreach (var u in State.Units)
                     if (Friendly(u) && Worker(u) && _selected.Contains(u.Id)) workers.Add(u.Id);

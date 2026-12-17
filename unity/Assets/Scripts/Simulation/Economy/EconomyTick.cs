@@ -24,7 +24,7 @@ namespace Zhulu.Simulation
                     if (b.Side != p.Side || b.Hp <= 0 || b.Ready) continue;
                     // A hidden enemy site is not queried when previewing a build.
                     // Refund the later order if that site is subsequently revealed.
-                    if (GatheringMode && RevealedConflict(b, index))
+                    if (RevealedConflict(b, index))
                     {
                         Refund(p, Cost[b.Kind].FoodCost, b.PaidMetal, false);
                         FinishSite(b);
@@ -58,7 +58,7 @@ namespace Zhulu.Simulation
             for (int i = 0; i < index; i++)
             {
                 var b = State.Buildings[i];
-                if (b.Side != site.Side && b.Hp > 0 && Vec2.Distance(b.Pos, site.Pos) < 4 && IsVisible(site.Side, b.Pos))
+                if (b.Side != site.Side && b.Hp > 0 && Overlap(site.Pos, site.Kind, b) && IsVisible(site.Side, b.Pos))
                     return true;
             }
             return false;
@@ -159,8 +159,8 @@ namespace Zhulu.Simulation
 
         void Construct(SimBuilding b)
         {
-            if (GatheringMode && !SiteWorking(b)) return;
-            var helper = GatheringMode ? null : FindHelper(b);
+            if ((GatheringMode || b.WorkerId != 0) && !SiteWorking(b)) return;
+            var helper = GatheringMode ? null : b.WorkerId == 0 ? FindHelper(b) : State.Units.Find(u => u.Id == b.WorkerId);
             double rate = helper == null ? 1 : helper.Kind == "mason" && State.Config.Era == Era.Kingdom ? 1.4 : 1.25;
             var c = Cost[b.Kind];
             b.LeftSeconds -= StepSeconds * rate;
@@ -249,21 +249,29 @@ namespace Zhulu.Simulation
             }
         }
 
-        bool ProductionExit(Vec2 origin, int side, UnitRole role, out Vec2 pos)
+        bool ProductionExit(Vec2 origin, int side, UnitRole role, out Vec2 pos, double start = 2.5)
         {
-            for (int i = 0; i < 5; i++)
+            // Spread consecutive recruits around the building rather than
+            // indefinitely blocking the sixth one when no rally is selected.
+            // Check the whole approach so a recruit cannot appear beyond a river.
+            for (double r = start; r <= 7.5; r += 1.25)
             {
-                double dx = i < 3 ? (side == 0 ? 2.5 : -2.5) : 0;
-                double dy = i == 0 ? 0 : i == 1 ? -1.5 : i == 2 ? 1.5 : i == 3 ? -2.5 : 2.5;
-                var point = new Vec2(origin.X + dx, origin.Y + dy);
-                if (!FordMapSim.IsValid(point) || !Map.CanWalk(point.X, point.Y, role, State.Tick)) continue;
-                bool free = true;
-                foreach (var u in State.Units)
-                    if (u.Hp > 0 && Vec2.Distance(point, u.Pos) <= 1.1) { free = false; break; }
-                if (!free) continue;
-                foreach (var b in State.Buildings)
-                    if (b.Hp > 0 && Vec2.Distance(point, b.Pos) <= 1.5) { free = false; break; }
-                if (free) { pos = point; return true; }
+                int slots = (int)(Math.PI * 2 * r / 1.25);
+                for (int i = 0; i < slots; i++)
+                {
+                    int step = (i + 1) / 2 * (i % 2 == 0 ? 1 : -1);
+                    double angle = Math.PI * 2 * step / slots;
+                    var point = new Vec2(origin.X + (side == 0 ? 1 : -1) * r * Math.Cos(angle),
+                        origin.Y + r * Math.Sin(angle));
+                    if (!Map.WalkSegment(origin, point, role, State.Tick)) continue;
+                    bool free = true;
+                    foreach (var u in State.Units)
+                        if (u.Hp > 0 && Vec2.Distance(point, u.Pos) <= 1.1) { free = false; break; }
+                    if (!free) continue;
+                    foreach (var b in State.Buildings)
+                        if (b.Hp > 0 && Vec2.Distance(point, b.Pos) <= BuildRadius(b.Kind) + .4) { free = false; break; }
+                    if (free) { pos = point; return true; }
+                }
             }
             pos = default;
             return false;
@@ -284,7 +292,7 @@ namespace Zhulu.Simulation
                 site = q.Site;
             else if (OpenStation(b.Side, q.Backup) && ProductionExit(State.Points[q.Backup].Pos, b.Side, role, out exit))
                 site = q.Backup;
-            if (site < 0 && !ProductionExit(b.Pos, b.Side, role, out exit))
+            if (site < 0 && !ProductionExit(b.Pos, b.Side, role, out exit, Math.Max(2.5, BuildRadius(b.Kind) + .7)))
             {
                 if (!q.Blocked) Emit(b.Side, "blocked", "出口受阻，等待空位", b.Pos);
                 q.Blocked = true;

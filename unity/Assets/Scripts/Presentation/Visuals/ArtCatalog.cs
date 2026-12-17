@@ -4,8 +4,7 @@ using Zhulu.Simulation;
 namespace Zhulu.Presentation
 {
     /// <summary>
-    /// Central ScriptableObject mapping every era, culture, building, unit and biome prop
-    /// to realistic 3D GLB prefabs. Swap in newly sculpted Blender/AI GLBs directly here.
+    /// Prefabs, authored clips and shared materials used by the battlefield.
     /// </summary>
     [CreateAssetMenu(fileName = "ArtCatalog", menuName = "Zhulu/Art Catalog")]
     public sealed class ArtCatalog : ScriptableObject
@@ -15,8 +14,10 @@ namespace Zhulu.Presentation
         public Material WaterMaterial;
         public Material Markers;
         public Material Dust;
+        public Material UnitInk;
+        [System.NonSerialized] private UnitWardrobe _wardrobe;
 
-        [Header("Kingdom · Eastern Architecture (Tang/Song)")]
+        [Header("Han architecture · both eras")]
         public GameObject EastBase;
         public GameObject EastCamp;
         public GameObject EastMine;
@@ -24,29 +25,13 @@ namespace Zhulu.Presentation
         public GameObject EastTower;
         public GameObject EastDecorHouse;
 
-        [Header("Kingdom · Western Architecture (Medieval Stone)")]
-        public GameObject WestBase;
-        public GameObject WestCamp;
-        public GameObject WestMine;
-        public GameObject WestWorkshop;
-        public GameObject WestTower;
-        public GameObject WestDecorHouse;
-
-        [Header("Industry Architecture")]
-        public GameObject IndustryBase;
-        public GameObject IndustryCamp;
-        public GameObject IndustryWorkshop;
-        public GameObject IndustryChimney;
-
-        [Header("Realistic Units (Swap with sculpted Blender GLBs)")]
-        public GameObject WestGuard;
+        [Header("Rigged units")]
         public GameObject EastGuard;
         public GameObject Pikeman;
         public GameObject Bowman;
         public GameObject Worker;
         public GameObject Warhorse;
         public GameObject Trebuchet;
-        public GameObject IndustrialSoldier;
         public GameObject MeleeReference;
 
         [System.Serializable]
@@ -72,40 +57,35 @@ namespace Zhulu.Presentation
         public GameObject[] Boulders;
         public GameObject MountainPeak;
 
-        public static bool IsEastern(int side, string faction) => string.IsNullOrEmpty(faction)
-            ? side == 1 : faction == "长原" || faction == "雾港" || faction == "临川";
+        internal void Dress(GameObject model, Color color)
+        {
+            if (UnitInk == null || model == null) return;
+            _wardrobe ??= new UnitWardrobe(UnitInk);
+            _wardrobe.Apply(model, color);
+        }
+
+        private void OnDisable()
+        {
+            _wardrobe?.Release();
+            _wardrobe = null;
+        }
 
         public GameObject GetBuildingPrefab(Era era, int side, string kind, string faction = null)
         {
-            if (era == Era.Industry)
-            {
-                return kind switch
-                {
-                    "base" => IndustryBase != null ? IndustryBase : WestBase,
-                    "workshop" => IndustryWorkshop != null ? IndustryWorkshop : IndustryBase,
-                    "tower" => IndustryChimney != null ? IndustryChimney : WestTower,
-                    _ => IndustryCamp != null ? IndustryCamp : IndustryBase
-                };
-            }
-
-            bool east = IsEastern(side, faction);
+            // The machinery ruleset uses the same Han towns as the base game.
             return kind switch
             {
-                "base" => east ? EastBase : WestBase,
-                "camp" => east ? EastCamp : WestCamp,
-                "mine" => east ? EastMine : WestMine,
-                "workshop" => east ? EastWorkshop : WestWorkshop,
-                "tower" => east ? EastTower : WestTower,
-                _ => east ? EastDecorHouse : WestDecorHouse
+                "base" => EastBase,
+                "camp" => EastCamp,
+                "mine" => EastMine,
+                "workshop" => EastWorkshop,
+                "tower" => EastTower,
+                _ => EastDecorHouse
             };
         }
 
         public GameObject GetUnitPrefab(Era era, int side, SimUnit unit, string faction = null)
         {
-            bool east = IsEastern(side, faction);
-            if (era == Era.Industry)
-                return IndustrialSoldier != null ? IndustrialSoldier : (east ? EastGuard : WestGuard);
-
             if (unit.Kind == "breaker")
                 return Trebuchet;
             if (unit.Role == UnitRole.Cavalry || unit.Role == UnitRole.Cart)
@@ -117,7 +97,12 @@ namespace Zhulu.Presentation
             if (unit.Role == UnitRole.Builder)
                 return Worker;
 
-            return east ? EastGuard : WestGuard;
+            return EastGuard;
         }
+
+        // In the machinery ruleset these kinds use vehicle movement/costs.
+        // Keep their mounted silhouette distinct from unmanned pack horses.
+        internal static bool HasRider(SimUnit unit) => unit.Role == UnitRole.Cavalry ||
+            (unit.Role == UnitRole.Cart && unit.Kind is "cavalry" or "courier" or "relay");
     }
 }

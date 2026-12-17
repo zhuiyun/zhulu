@@ -4,7 +4,7 @@ using Zhulu.Simulation;
 namespace Zhulu.Presentation
 {
     /// <summary>
-    /// Renders realistic Eastern/Western/Industrial buildings with visible city growth
+    /// Three Kingdoms settlements with visible city growth
     /// (Level 1 -> 2 -> 3 decorative outskirts), construction progress rise, and damage smoke.
     /// </summary>
     public sealed class CityGrowthVisuals : MonoBehaviour
@@ -20,6 +20,15 @@ namespace Zhulu.Presentation
         private ParticleSystem _damageSmoke;
         private int _appliedLevel = -1;
 
+        public static void PlaceModel(GameObject inst,string kind,int side)
+        {
+            inst.transform.localPosition=Vector3.zero;
+            inst.transform.localRotation=Quaternion.Euler(0f,side==0 ? 90f : -90f,0f);
+            float size=(float)FordEconomySim.BuildRadius(kind)*TerrainMeshBuilder.CellScale*1.93f;
+            inst.transform.localScale=Vector3.Scale(inst.transform.localScale,new Vector3(1.09f,kind=="tower" ? .94f : .84f,1.09f));
+            EnvironmentPropPlacer.NormalizeScale(inst,size);
+        }
+
         public void Initialize(SimBuilding b, Era era, ArtCatalog catalog, int townLevel, string faction = null)
         {
             BuildingId = b.Id;
@@ -27,14 +36,11 @@ namespace Zhulu.Presentation
             Kind = b.Kind;
 
             GameObject prefab = catalog != null ? catalog.GetBuildingPrefab(era, b.Side, b.Kind, faction) : null;
-            float targetSize = b.Kind == "base" ? 10.5f : b.Kind == "workshop" ? 7.2f : 6.4f;
 
             if (prefab != null)
             {
                 var inst = Instantiate(prefab, transform);
-                inst.transform.localPosition = Vector3.zero;
-                inst.transform.localRotation = Quaternion.Euler(0f, b.Side == 0 ? 90f : -90f, 0f);
-                EnvironmentPropPlacer.NormalizeScale(inst, targetSize);
+                PlaceModel(inst,b.Kind,b.Side);
                 _modelRoot = inst.transform;
                 _finishedScale = _modelRoot.localScale;
                 _finishedOffset = _modelRoot.localPosition;
@@ -46,8 +52,7 @@ namespace Zhulu.Presentation
 
             if (b.Kind == "base" && catalog != null)
             {
-                GameObject housePrefab = era == Era.Industry ? catalog.IndustryCamp :
-                    ArtCatalog.IsEastern(b.Side, faction) ? catalog.EastDecorHouse : catalog.WestDecorHouse;
+                GameObject housePrefab = catalog.EastDecorHouse;
                 if (housePrefab != null)
                 {
                     _level2Decor = BuildOutskirtRing("TownOutskirts_Lv2", housePrefab, new[]

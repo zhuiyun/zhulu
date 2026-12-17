@@ -29,6 +29,19 @@ foreach ($relative in $models) {
     $gltf = [Text.Encoding]::UTF8.GetString($bytes,20,[BitConverter]::ToInt32($bytes,12)) |
         ConvertFrom-Json -Depth 100 -AsHashtable
     if (-not $gltf.meshes) { throw "Missing mesh in $path" }
+    if ($relative -like 'Assets/Art/Imported/east/*' -and $gltf.images[0].uri -like '*-paint.jpg' -and
+        (Test-Path (Join-Path $root '../preview/assets/east/chinese-palace-hall.glb'))) {
+        $original = Join-Path $root ('../preview/assets/east/' + [IO.Path]::GetFileName($path))
+        $sourceBytes = [IO.File]::ReadAllBytes($original)
+        $after = 20 + [BitConverter]::ToInt32($bytes,12)
+        $before = 20 + [BitConverter]::ToInt32($sourceBytes,12)
+        $hash = [Security.Cryptography.SHA256]::Create()
+        try {
+            $in = $hash.ComputeHash($sourceBytes,$before,$sourceBytes.Length-$before)
+            $out = $hash.ComputeHash($bytes,$after,$bytes.Length-$after)
+            if ([Convert]::ToBase64String($in) -ne [Convert]::ToBase64String($out)) { throw "Mesh payload changed $path" }
+        } finally { $hash.Dispose() }
+    }
     foreach ($animation in $gltf.animations) {
         foreach ($sampler in $animation.samplers) {
             foreach ($index in $sampler.input, $sampler.output) {
@@ -58,4 +71,15 @@ $source = (Get-Content (Join-Path $root 'Assets/Shaders/*.shader') -Raw) -join '
 foreach ($item in [regex]::Matches($editor, '"(Zhulu/URP/[^"]+)"')) {
     if (-not $source.Contains('Shader ' + $item.Value)) { throw "Missing shader $($item.Value)" }
 }
-Write-Host "PASS art: $($models.Count) catalog GLBs, textures, animation clips and shader paths"
+foreach ($name in 'ZhuluIcon','ZhuluTitle','PeachValley','Orders','Provinces') {
+    $png = [IO.File]::ReadAllBytes((Join-Path $root "Assets/Art/Brand/$name.png"))
+    if ($png[0] -ne 137 -or $png[1] -ne 80 -or !$editor.Contains('Brand("' + $name + '")')) { throw "Missing artwork $name" }
+    $w = 256 * [int]$png[18] + $png[19]
+    $h = 256 * [int]$png[22] + $png[23]
+    if ($name -eq 'ZhuluIcon' -and ($w -ne $h -or $w -lt 512 -or !$editor.Contains('PlayerSettings.SetIcons('))) {
+        throw 'Launcher artwork must be square and assigned by the build'
+    }
+    if (($name -eq 'Provinces' -and [Math]::Abs($w/$h-2) -gt .02) -or
+        ($name -eq 'Orders' -and [Math]::Abs($w/$h-4/3) -gt .02)) { throw "Invalid atlas $name" }
+}
+Write-Host "PASS art: $($models.Count) GLBs, original scenery payloads, textures, animations, shader paths and 5 brand assets"

@@ -35,7 +35,19 @@ namespace Zhulu.Editor
             var guest=JsonUtility.FromJson<SimState>(JsonUtility.ToJson(restored.GuestView()));
             if(guest.Groups.Count!=0 || guest.Units.Exists(u=>u.Side==0 && !restored.IsVisible(1,u.Pos)))
                 throw new InvalidOperationException("访客视角异常");
-            Debug.Log("[Zhulu] Unity JSON save, pending order, front reconciliation and guest view passed.");
+            host.CreateMatch(new MatchConfig {Mode=MatchMode.Lords,Seed=7041,AiMask=0});
+            host.State.Players[0].Food=500;
+            var hall=host.State.Buildings.Find(b=>b.Kind=="base" && b.Side==0);
+            var recruit=new SimCommand{Type=CommandType.Train,BuildingId=hall.Id,Kind="builder",Count=4};
+            if(host.Submit(0,recruit)!="") throw new InvalidOperationException("农民批量招募异常");
+            restored.Restore(JsonUtility.FromJson<SimState>(JsonUtility.ToJson(host.State)));
+            restored.Step();
+            host.Restore(JsonUtility.FromJson<SimState>(JsonUtility.ToJson(restored.State)));
+            var saved=host.State.Buildings.Find(b=>b.Id==hall.Id);
+            if(saved.Queue.Count!=4 || saved.Queue[0].Id==saved.Queue[3].Id ||
+                saved.Pos.X!=host.Home(0).X || saved.Pos.Y!=host.Home(0).Y)
+                throw new InvalidOperationException("出生点或招募队列读档异常");
+            Debug.Log("[Zhulu] Unity JSON, seeded homes, recruitment queues, front reconciliation and guest view passed.");
         }
     }
 }

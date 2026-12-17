@@ -1,6 +1,7 @@
 # Sync existing GLB / texture assets from preview/assets into Unity's Assets/Art/Imported
 # Unity imports .glb natively once com.unity.cloud.gltfast is resolved via manifest.json.
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'sync-scenery.ps1')
 
 $sourceRoot = Resolve-Path (Join-Path $PSScriptRoot '../preview/assets')
 $targetRoot = Join-Path $PSScriptRoot 'Assets/Art/Imported'
@@ -40,7 +41,11 @@ foreach ($folder in $folders) {
         $_.Extension -in '.png', '.jpg', '.obj', '.mtl' -or
             ($_.Extension -eq '.glb' -and "$folder/$($_.Name)" -cin $models)
     } | ForEach-Object {
-        Copy-Item -LiteralPath $_.FullName -Destination (Join-Path $dst $_.Name) -Force
+        if ($folder -eq 'east' -and $_.Extension -eq '.glb') {
+            Export-ZhuluScenery $_.FullName (Join-Path $dst $_.Name)
+        } else {
+            Copy-Item -LiteralPath $_.FullName -Destination (Join-Path $dst $_.Name) -Force
+        }
         $copied++
     }
 }

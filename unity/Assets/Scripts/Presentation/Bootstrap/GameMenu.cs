@@ -20,26 +20,27 @@ namespace Zhulu.Presentation
 
     public sealed partial class BattleBootstrap
     {
-        private static readonly string[] Maps={"长河谷地","断岭山口","九曲河网","赤岩高原","沙海绿洲","湖心群岛","林海峡谷","内湾列港"};
-        private static readonly string[] Eras={"王国时代","工业时代"};
-        private static readonly string[] Modes={"开疆立国","商路争夺","据点争夺","基地决胜"};
+        public Texture2D TitleArt, ValleyArt, Crest, MapArt, OrdersArt;
+        private static readonly string[] Maps={"涿郡桃溪","剑阁雄关","荆襄水网","汉中台地","凉州绿洲","洞庭群岛","夷陵深林","赤壁江湾"};
+        private static readonly string[] Eras={"三国 · 冷兵器","三国 · 机关火器"};
+        private static readonly string[] Modes={"开疆立国","护送商队","三津争夺","破城决胜"};
         private static readonly string[] Objectives={
-            "四名工人起步，采集、建造、训练，摧毁敌方主基地。30 分钟结算。",
+            "从四名农民起家，采集资源、建兵营、招募军士，攻破敌方主城。30 分钟结算。",
             "护送商队回到己方，集齐 8 张商票或摧毁对方主基地。20 分钟结算。",
             "开战 3 分钟后，控制至少两处据点开始计分。先到 420 分获胜。",
             "两岸正面对决，保护主基地并摧毁对手的主基地。20 分钟结算。"};
         private static readonly string[] Levels={"初试","标准","强敌"};
         private static readonly int[] Army={2,6,12,36};
         private static readonly string[] Origins={
-            "河冠守着旧王朝的渡口和粮仓，宫门卫仍遵循古老的誓约。",
-            "赤岩的矿城以工匠立国，每一条新路都能改变山口的归属。",
-            "雾港控制外海航路，贸易和护航维系着列港之间的同盟。",
-            "长原各部沿驿路集结，骑队驰过草海，争夺通向中原的关隘。"};
-        private static readonly Color PanelColor=new Color32(28,51,58,255);
-        private static readonly Color Gold=new Color32(218,183,116,255);
-        private static readonly Color Ink=new Color32(11,26,32,255);
-        private static readonly Color Paper=new Color32(232,230,213,255);
-        private static readonly Color Teal=new Color32(49,84,87,255);
+            "曹魏据守中原，虎贲卫披坚执锐，军鼓一响，众军齐进。",
+            "蜀汉凭险据守，工匠修筑蜀道，斥候穿越山林，伏兵直出险关。",
+            "东吴经营江东水路，弓手掩护商队，联络沿江城镇。",
+            "群雄逐鹿中原，西凉铁骑与白马义从沿驿道疾驰，争夺关隘。"};
+        private static readonly Color PanelColor=new Color32(48,70,65,255);
+        private static readonly Color Gold=new Color32(255,204,112,255);
+        private static readonly Color Ink=new Color32(36,29,32,255);
+        private static readonly Color Paper=new Color32(255,243,210,255);
+        private static readonly Color Teal=new Color32(44,125,108,255);
         private GUIStyle _label,_field;
         private int _west,_east=3,_difficulty=1,_side,_armyIndex=2,_sizeIndex=1,_powers=6;
         private string _seedField;
@@ -62,18 +63,23 @@ namespace Zhulu.Presentation
             _label.fontSize=size;
             _label.normal.textColor=color;
             _label.alignment=align;
-            GUI.Label(rect,label,_label);
+            GUI.Label(rect,HanStyle.Text(label),_label);
         }
 
         private void Txt(float x,float y,float w,float h,string label,int size=16) =>
             Label(new Rect(x,y,w,h),label,size,Paper,TextAnchor.MiddleLeft);
 
+        private static void Plaque(Rect r,Color color,float radius=8) =>
+            GUI.DrawTexture(r,Texture2D.whiteTexture,ScaleMode.StretchToFill,true,0,color,0,radius);
+
+        private static Rect Inset(Rect r, float d) => new Rect(r.x+d,r.y+d,r.width-2*d,r.height-2*d);
+
         private bool Btn(float x,float y,float w,float h,string label,bool active=false)
         {
             var r=new Rect(x,y,w,h);
             bool pressed=GUI.Button(r,GUIContent.none,GUIStyle.none);
-            Box(x,y,w,h,active ? Gold : r.Contains(Event.current.mousePosition) ? Teal : PanelColor);
-            if(!active) Box(x,y+h-1,w,1,Teal);
+            Plaque(r,active ? new Color32(255,237,158,255) : new Color32(146,121,81,255));
+            Plaque(Inset(r,1.5f),active ? Gold : r.Contains(Event.current.mousePosition) ? Teal : PanelColor,7);
             Label(r,label,Mathf.Min(17,Mathf.Max(12,Mathf.FloorToInt((w-6)/Mathf.Max(1,label.Length)))),
                 active ? Ink : Paper,TextAnchor.MiddleCenter);
             if(pressed) SelectCue();
@@ -98,11 +104,16 @@ namespace Zhulu.Presentation
             W=safe.width/scale;
             H=safe.height/scale;
             Matrix4x4 old=GUI.matrix;
-            if(_page!=Page.Battle) Box(0,0,Screen.width,Screen.height,Ink);
+            if(_page!=Page.Battle)
+            {
+                if(ValleyArt==null) Box(0,0,Screen.width,Screen.height,Ink);
+                else GUI.DrawTexture(new Rect(0,0,Screen.width,Screen.height),ValleyArt,ScaleMode.ScaleAndCrop,false);
+                if(_page!=Page.Home) Box(0,0,Screen.width,Screen.height,new Color32(28,25,28,233));
+            }
             GUI.matrix=Matrix4x4.TRS(new Vector3(safe.x,Screen.height-safe.yMax,0),Quaternion.identity,new Vector3(scale,scale,1));
             try
             {
-                if(_page!=Page.World && _page!=Page.Battle)
+                if(_page!=Page.Home && _page!=Page.World && _page!=Page.Battle)
                 {
                     Box(30,5,W-60,2,Gold);
                     Box(30,H-11,W-60,1,Teal);
@@ -130,37 +141,107 @@ namespace Zhulu.Presentation
                         break;
                 }
                 if(!string.IsNullOrEmpty(_notice))
-                    Label(new Rect(28,H-42,W-56,31),_notice,15,Gold,TextAnchor.MiddleCenter);
+                {
+                    var note=new Rect(W/2-205,H-38,410,32);
+                    if(_page==Page.Home) Plaque(note,Ink);
+                    else note=new Rect(28,H-36,W-56,30);
+                    Label(note,_notice,15,Gold,TextAnchor.MiddleCenter);
+                }
             }
             finally { GUI.matrix=old; }
         }
 
+        private bool HomeAction(Rect r,string label,bool primary=false)
+        {
+            bool pressed=GUI.Button(r,GUIContent.none,GUIStyle.none);
+            bool over=r.Contains(Event.current.mousePosition);
+            Plaque(new Rect(r.x,r.y+4,r.width,r.height),new Color32(75,35,27,205),17);
+            Plaque(r,new Color32(104,54,32,255),16);
+            Plaque(Inset(r,1.5f),primary ? new Color32(255,220,110,255) : new Color32(243,200,132,255),15);
+            Plaque(Inset(r,3.5f),primary ? (over ? new Color32(234,84,32,255) : new Color32(192,54,28,255)) :
+                (over ? Teal : new Color32(28,81,79,255)),12);
+            Plaque(new Rect(r.x+13,r.y+5,r.width-26,1),new Color32(255,242,168,112),1);
+            if(primary)
+            {
+                Label(new Rect(r.x+9,r.y,38,r.height),"◆",15,Gold,TextAnchor.MiddleCenter);
+                Label(new Rect(r.xMax-47,r.y,38,r.height),"◆",15,Gold,TextAnchor.MiddleCenter);
+            }
+            Label(new Rect(r.x,r.y+2,r.width,r.height),label,primary?25:19,Ink,TextAnchor.MiddleCenter);
+            Label(r,label,primary?25:19,Paper,TextAnchor.MiddleCenter);
+            if(pressed) SelectCue();
+            return pressed;
+        }
+
         private void DrawHome()
         {
-            float x=W/2-418, y=H/2-194;
-            Label(new Rect(x,y+15,420,38),"V Y I N G    F O R    S U P R E M A C Y",15,Gold,TextAnchor.MiddleLeft);
-            Txt(x,y+51,435,115,"逐  鹿",88);
-            Box(x+6,y+179,60,3,Gold);
-            Txt(x,y+208,436,36,"千川旧盟已散，东西两岸争夺最后的渡口。",19);
-            Txt(x,y+245,430,32,"屯田筑城，结盟通商，亲自接管前线。",17);
-            if(Btn(x,y+314,150,48,"操作与鸣谢")) { _previous=Page.Home; _page=Page.Help; }
-            if(Btn(x+158,y+314,130,48,"声音设置")) { _previous=Page.Home; _page=Page.Sound; }
-            float r=x+472;
-            if(Btn(r,y+16,360,62,"单机遭遇战",true)) { _hosting=false; _page=Page.Setup; _notice=""; }
-            if(Btn(r,y+88,360,60,"千川全境    /    长局")) { _page=Page.WorldSetup; _notice=""; }
-            if(Btn(r,y+158,360,60,"局域网对战")) { _page=Page.Network; _pin=""; _notice=""; }
-            if(Btn(r,y+228,360,60,"继续上次战局"))
+            float width=Mathf.Clamp(W*.32f,302,388), x=W*.79f-width/2, y=(H-458)/2;
+            var title=new Rect(x-15,y-5,width+30,155);
+            if(TitleArt!=null) GUI.DrawTexture(title,TitleArt,ScaleMode.ScaleToFit,true);
+            else Label(title,"逐  鹿",76,Ink,TextAnchor.MiddleCenter);
+            var subtitle=new Rect(x+width/2-111,y+142,222,24);
+            Plaque(subtitle,new Color32(73,38,25,213),12);
+            Label(subtitle,"V Y I N G   F O R   S U P R E M A C Y",12,Paper,TextAnchor.MiddleCenter);
+            if(HomeAction(new Rect(x-6,y+180,width+12,60),"单机遭遇战",true))
+            {
+                Reroll(); _hosting=false; _page=Page.Setup; _notice="";
+            }
+            if(HomeAction(new Rect(x,y+251,width,51),"九州全境  ·  长局"))
+            {
+                Reroll(); _page=Page.WorldSetup; _notice="";
+            }
+            if(HomeAction(new Rect(x,y+312,width,51),"局域网对战")) { _page=Page.Network; _pin=""; _notice=""; }
+            float half=(width-10)/2;
+            if(HomeAction(new Rect(x,y+375,half,48),"继续战局"))
             {
                 string key=PlayerPrefs.GetString(LatestKey,"");
                 if(key=="") _notice="还没有自动存档";
                 else LoadSlot(key,true);
             }
-            if(Btn(r,y+298,360,60,"存档与历史进度")) Slots();
+            if(HomeAction(new Rect(x+half+10,y+375,half,48),"我的存档")) Slots();
+            if(Btn(22,H-70,127,48,"战场手册")) { _previous=Page.Home; _page=Page.Help; _notice=""; }
+            if(Btn(157,H-70,116,48,"声音设置")) { _previous=Page.Home; _page=Page.Sound; _notice=""; }
+            if(Crest!=null)
+            {
+                Plaque(new Rect(22,21,51,51),Gold);
+                GUI.DrawTexture(new Rect(24,23,47,47),Crest);
+                Plaque(new Rect(77,33,84,27),new Color32(61,45,39,202));
+                Label(new Rect(77,33,84,27),"v"+Application.version,14,Paper,TextAnchor.MiddleCenter);
+            }
+        }
+
+        private void Landscape(Rect rect,int index)
+        {
+            if(MapArt==null) return;
+            GUI.DrawTextureWithTexCoords(rect,MapArt,new Rect((index%4)*.25f+.006f,index<4?.512f:.012f,.238f,.476f));
+        }
+
+        private bool MapChoice(float x,float y,int index)
+        {
+            bool chosen=(int)Map==index;
+            var r=new Rect(x,y,204,46);
+            bool clicked=GUI.Button(r,GUIContent.none,GUIStyle.none);
+            Plaque(r,chosen ? Gold : new Color32(132,109,77,255));
+            Plaque(Inset(r,2),chosen ? new Color32(142,54,28,255) : PanelColor);
+            Landscape(new Rect(x+5,y+3,40,40),index);
+            Label(new Rect(x+52,y,133,46),Maps[index],18,Paper,TextAnchor.MiddleCenter);
+            if(chosen) Label(new Rect(x+174,y,25,46),"◆",12,Gold,TextAnchor.MiddleCenter);
+            if(clicked) SelectCue();
+            return clicked;
         }
 
         private void Reroll()
         {
-            _seedField=UnityEngine.Random.Range(1,int.MaxValue).ToString();
+            var previous=FordGameHost.RollWestHome(new MatchConfig{Seed=Seed,Map=Map});
+            if(!uint.TryParse(_seedField,out uint current)) current=Seed;
+            var oldChoice=FordGameHost.RollWestHome(new MatchConfig{Seed=current,Map=Map});
+            var next=new MatchConfig{Map=Map};
+            Vec2 home;
+            do
+            {
+                next.Seed=(uint)UnityEngine.Random.Range(1,int.MaxValue);
+                home=FordGameHost.RollWestHome(next);
+            } while(home.Equals(previous) || home.Equals(oldChoice));
+            _seedField=next.Seed.ToString();
         }
 
         private MatchConfig Config(int mask) => new MatchConfig {
@@ -211,14 +292,14 @@ namespace Zhulu.Presentation
                     if(Btn(x+i*210,y,204,46,Modes[i],(int)Mode==i)) Mode=(MatchMode)i;
                 y+=55;
                 for(int i=0;i<8;i++)
-                    if(Btn(x+i%4*210,y+i/4*51,204,45,Maps[i],(int)Map==i)) Map=(MapKind)i;
+                    if(MapChoice(x+i%4*210,y+i/4*51,i)) Map=(MapKind)i;
                 y+=110;
                 if(Btn(x,y,177,45,"西岸    "+RealmState.Nations[_west],_hosting || _side==0))
                     do { _west=(_west+1)%4; } while(_west==_east);
                 if(Btn(x+185,y,177,45,"东岸    "+RealmState.Nations[_east],!_hosting && _side==1))
                     do { _east=(_east+1)%4; } while(_west==_east);
                 if(!_hosting && Btn(x+370,y,137,45,"交换出生岸")) _side=1-_side;
-                if(Mode==MatchMode.Lords) Txt(x+550,y,280,45,"双方各 4 名工人开局");
+                if(Mode==MatchMode.Lords) Txt(x+550,y,280,45,"随机出生 · 双方各 4 名农民");
                 else if(Btn(x+519,y,313,45,"开局兵力    "+Army[_armyIndex]+" 人 / 方")) _armyIndex=(_armyIndex+1)%Army.Length;
                 y+=55;
                 Txt(x,y,842,44,Objectives[(int)Mode]);
@@ -226,7 +307,7 @@ namespace Zhulu.Presentation
             y+=58;
             Txt(x,y,88,46,"种子");
             _seedField=Field(x+67,y,193,_seedField,10);
-            if(Btn(x+269,y,154,46,"重抽山河")) Reroll();
+            if(Btn(x+269,y,154,46,"重抽出生点")) Reroll();
             if(Btn(x+456,y,379,48,world ? "进入全境" : _hosting ? "创建房间" : "进入战场",true))
             {
                 if(!uint.TryParse(_seedField,out Seed)) { _notice="请填写有效种子"; return; }
@@ -286,12 +367,12 @@ namespace Zhulu.Presentation
             string[] guide={
                 "点己方角色单选，双点选同兵种，按住再拖框选一群。点地移动，点敌人交战。",
                 "拖空地平移，双指缩放和旋转，点小地图跳转。长按选中部队使用巡逻、护送和队形。",
-                "工人点资源采集，长按平地建造。点建筑训练或研究。部队按兵种持续消耗军需。",
+                "点农民选建造，选建筑后点地或拖动，再确认。点主城或兵营选数量，点兵种排队。",
                 "全境从己方地区调兵，邻区可接管前线。贸易补给，停战加通行可联合。",
                 "单机切后台按原速补算，手动读档和保存退出不补算。局域网断线时双方等待。",
                 "War Horse · Plate Armour Knight · Samurai Warrior   /   vinish.dev   /   CC BY 4.0",
                 "vinish.dev/free-3d-models/  horses · knights · samurai-and-ninja",
-                "creativecommons.org/licenses/by/4.0/     已调整面数、材质、UV、配色和骑乘姿态。",
+                "creativecommons.org/licenses/by/4.0/     已调整面数、材质、UV、头身比例、配色和骑乘姿态。",
                 "其他角色与攻城美术    System G6 (Qoma) · mujtaba-io · Mint   /   CC0"
             };
             for(int i=0;i<guide.Length;i++) Txt(x,y+65+i*39,836,37,guide[i],i<5 ? 17 : 15);

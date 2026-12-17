@@ -1,4 +1,3 @@
-using System;
 using UnityEngine;
 using Zhulu.Simulation;
 
@@ -21,6 +20,9 @@ namespace Zhulu.Presentation
         private bool _armoured, _strategic, _fighting;
         private float _distance, _elapsed, _swingTime;
         private long _lastAttack = -1;
+        private static readonly Plane[] ViewPlanes = new Plane[6];
+        private static int _viewFrame = -1;
+        private static bool _hasCamera;
 
         public void Initialize(SimUnit unit, Era era, ArtCatalog catalog, string faction = null)
         {
@@ -28,6 +30,7 @@ namespace Zhulu.Presentation
             Side = unit.Side;
             _catalog = catalog;
             _elapsed = UnitId * 0.137f;
+            Color tint = HanStyle.FactionColor(faction, unit.Side);
             GameObject prefab = catalog != null ? catalog.GetUnitPrefab(era, unit.Side, unit, faction) : null;
             if (prefab != null)
             {
@@ -37,22 +40,22 @@ namespace Zhulu.Presentation
                 bool horse = prefab == catalog.Warhorse;
                 bool siege = prefab == catalog.Trebuchet;
                 if (prefab == catalog.Pikeman) _modelRoot.transform.localRotation = Quaternion.Euler(0,180,0);
-                _motion = new SoldierMotion(_modelRoot, catalog.ClipsFor(prefab), horse, prefab == catalog.IndustrialSoldier);
+                _motion = new SoldierMotion(_modelRoot, catalog.ClipsFor(prefab), horse);
                 _motion.Sample(false, false, false, _elapsed, 0, 0);
                 if (siege) EnvironmentPropPlacer.NormalizeScale(_modelRoot, 4.8f);
                 else EnvironmentPropPlacer.NormalizeHeight(_modelRoot, horse ? 2.36f : 1.88f);
-                _armoured = prefab == catalog.EastGuard || prefab == catalog.WestGuard;
-                if (horse && unit.Role == UnitRole.Cavalry)
-                {
-                    GameObject soldier = ArtCatalog.IsEastern(unit.Side, faction) ? catalog.EastGuard : catalog.WestGuard;
-                    if (soldier != null) _mount = new MountedRig(_modelRoot, soldier, catalog.ClipsFor(soldier));
-                }
+                if (!siege) _motion.SetProportions(_modelRoot, prefab, catalog);
+                _armoured = prefab == catalog.EastGuard;
+                if (_armoured && prefab != catalog.MeleeReference)
+                    SoldierMotion.EquipGuard(_modelRoot, catalog.MeleeReference, false);
+                catalog.Dress(_modelRoot, tint);
+                if (horse && ArtCatalog.HasRider(unit) && catalog.EastGuard != null)
+                    _mount = new MountedRig(_modelRoot, catalog, tint);
             }
             else Debug.LogWarning("[Zhulu] Missing unit art: " + unit.Kind);
             transform.rotation = Heading(unit.Facing);
             if (catalog == null) return;
 
-            Color tint = SideColor(unit.Side);
             _ring = MakeOutline("Selection", tint, 0.08f, 28);
             float radius = unit.Role == UnitRole.Cavalry || unit.Role == UnitRole.Cart ? 1.28f : 0.86f;
             for (int i = 0; i < 28; i++)
@@ -87,14 +90,7 @@ namespace Zhulu.Presentation
                 if (_mount != null) _mount.Rider.SetActive(!strategicZoom);
             }
             _fighting = state?.Engaged == true;
-            bool walking = moving && !_fighting && !strategicZoom && delta.sqrMagnitude > 0.00001f;
-            if (walking && _dust == null && _catalog.Dust != null) _dust = CreateMarchDust();
-            if (_dust != null)
-            {
-                if (walking && !_dust.isPlaying) _dust.Play();
-                else if (!walking && _dust.isPlaying) _dust.Stop();
-            }
-            if (strategicZoom) return;
+            bool walking = moving && !_fighting && delta.sqrMagnitude > 0.00001f;
             _elapsed += Time.deltaTime;
             if (walking) _distance += delta.magnitude * Mathf.Clamp01(lerpFactor);
             if (_fighting && _lastAttack != state.NextAttackTick)
@@ -103,6 +99,19 @@ namespace Zhulu.Presentation
                 _swingTime = 0;
             }
             _swingTime += Time.deltaTime;
+            // Keep the gait and combat phase even off screen. Skip sampling
+            // and particles until the unit approaches the edge of the view.
+            if (strategicZoom || !InView(transform.position))
+            {
+                if (_dust != null && _dust.isPlaying) _dust.Stop();
+                return;
+            }
+            if (walking && _dust == null && _catalog.Dust != null) _dust = CreateMarchDust();
+            if (_dust != null)
+            {
+                if (walking && !_dust.isPlaying) _dust.Play();
+                else if (!walking && _dust.isPlaying) _dust.Stop();
+            }
             _motion.Sample(walking, _fighting, !string.IsNullOrEmpty(state?.Work), _elapsed, _distance, _swingTime);
             _mount?.Sync();
             if (_fighting && (_armoured || _mount != null) && _catalog.MeleeReference != null)
@@ -112,6 +121,20 @@ namespace Zhulu.Presentation
                         _catalog.ClipsFor(_catalog.MeleeReference));
                 _arms.Sample(_swingTime);
             }
+        }
+
+        private static bool InView(Vector3 position)
+        {
+            if (_viewFrame != Time.frameCount)
+            {
+                _viewFrame = Time.frameCount;
+                Camera camera = Camera.main;
+                _hasCamera = camera != null;
+                if (_hasCamera) GeometryUtility.CalculateFrustumPlanes(camera, ViewPlanes);
+            }
+            // Include the rider, raised weapons and a small pre-roll margin.
+            return !_hasCamera || GeometryUtility.TestPlanesAABB(ViewPlanes,
+                new Bounds(position + Vector3.up * 1.5f, new Vector3(7f, 6f, 7f)));
         }
 
         private static Quaternion Heading(double radians) =>
@@ -152,8 +175,5 @@ namespace Zhulu.Presentation
             emission.rateOverTime = 7f;
             return ps;
         }
-
-        private static Color SideColor(int side) => side == 0 ? new Color(0.24f, 0.76f, 1f)
-            : side == 1 ? new Color(1f, 0.35f, 0.25f) : new Color(0.95f, 0.76f, 0.35f);
     }
 }

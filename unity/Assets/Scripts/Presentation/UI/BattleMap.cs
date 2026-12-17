@@ -21,15 +21,15 @@ namespace Zhulu.Presentation
 
         private static Color GroundTint(TerrainType t) => t switch
         {
-            TerrainType.Water => new Color32(51, 100, 130, 255),
-            TerrainType.Ford => new Color32(97, 156, 163, 255),
-            TerrainType.Forest => new Color32(45, 84, 66, 255),
-            TerrainType.Cliff => new Color32(73, 74, 79, 255),
-            TerrainType.Mud => new Color32(114, 100, 70, 255),
-            TerrainType.Slope => new Color32(143, 141, 104, 255),
-            TerrainType.Bridge => new Color32(228, 204, 148, 255),
-            TerrainType.Road => new Color32(177, 154, 104, 255),
-            _ => new Color32(108, 125, 88, 255)
+            TerrainType.Water => new Color32(50, 130, 167, 255),
+            TerrainType.Ford => new Color32(111, 185, 188, 255),
+            TerrainType.Forest => new Color32(39, 103, 77, 255),
+            TerrainType.Cliff => new Color32(100, 80, 75, 255),
+            TerrainType.Mud => new Color32(136, 95, 69, 255),
+            TerrainType.Slope => new Color32(160, 139, 95, 255),
+            TerrainType.Bridge => new Color32(238, 206, 148, 255),
+            TerrainType.Road => new Color32(205, 164, 104, 255),
+            _ => new Color32(130, 147, 83, 255)
         };
 
         private void PaintMap()
@@ -81,6 +81,11 @@ namespace Zhulu.Presentation
                 if (u.Hp > 0 && (u.Side == PlayerSide || Visible(u.Pos))) Dot(u.Pos, Team(u.Side), 1.5f);
             foreach (var c in State.Carts)
                 if (Visible(c.Pos)) Dot(c.Pos, Accent, 2.5f);
+            if (HasBuildPreview)
+            {
+                Dot(_plot, Ink, 4);
+                Dot(_plot, PreviewValid ? Jade : Danger, 3);
+            }
             var center = MapPoint(new Vec2(Rig.Pivot.x / 2f, Rig.Pivot.z / 2f));
             float radius = Mathf.Clamp(Rig.Distance * .24f, 3f, 31f);
             Border(Rect.MinMaxRect(Mathf.Max(mini.x, center.x - radius * 1.45f), Mathf.Max(mini.y, center.y - radius),
@@ -106,6 +111,19 @@ namespace Zhulu.Presentation
             GUI.matrix = old * Matrix4x4.TRS(a, Quaternion.Euler(0, 0, Mathf.Atan2(delta.y, delta.x) * Mathf.Rad2Deg), Vector3.one);
             Fill(new Rect(0, -1, delta.magnitude, 2), color);
             GUI.matrix = old;
+        }
+
+        private void DrawMineSites()
+        {
+            // The model and footprint are already drawn in 3D by SitePreview.
+            var deposits = Host.Plots(PlayerSide, true);
+            for (int i = 0; i < deposits.Length; ++i)
+            {
+                Vec2 pos = deposits[i];
+                if (!Visible(pos) || (HasBuildPreview && _plot.Equals(pos))) continue;
+                if (!State.Buildings.Exists(b => b.Hp > 0 && Vec2.Distance(b.Pos, pos) < 2))
+                    Marker(pos, i == 0 ? "矿位" : "矿位 · 需驻军", Accent, 0);
+            }
         }
 
         private void DrawWorld()
@@ -135,14 +153,7 @@ namespace Zhulu.Presentation
                 if (b.HasRally && b.Side == PlayerSide && b == _building && _panel == Panel.Facility)
                     Marker(b.Rally, "集结", Jade);
             }
-            if (_plan == Plan.Build)
-            {
-                if (!Lords)
-                    foreach (var plot in FordEconomySim.Plots(PlayerSide, _blueprint == "mine"))
-                        if (!State.Buildings.Exists(b => b.Hp > 0 && Vec2.Distance(b.Pos, plot) < 2))
-                            Marker(plot, "可建", Jade, 0);
-                if (_hasPlot) Marker(_plot, SiteName(_blueprint), Accent);
-            }
+            if (_plan == Plan.Build && RequiresMine) DrawMineSites();
             if (_motion == Motion.Box)
             {
                 Fill(Box, new Color(.15f, .85f, .63f, .15f));

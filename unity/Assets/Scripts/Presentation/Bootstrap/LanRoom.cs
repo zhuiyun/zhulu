@@ -73,7 +73,7 @@ namespace Zhulu.Presentation
                     }
                     if(!_link.Server && raw[0]=='M') _room=JsonUtility.FromJson<MatchConfig>(raw.Substring(1));
                     if(!_link.Server && raw[0]=='E' && Host!=null)
-                        Host.Emit(1,"rejected",raw.Substring(1),new Vec2(78,25));
+                        Host.Emit(1,"rejected",raw.Substring(1),Host.Home(1));
                 }
                 catch(ArgumentException) { _notice="忽略无效消息"; }
             }
@@ -119,6 +119,7 @@ namespace Zhulu.Presentation
                 if(Btn(x,134,600,56,"在本机开房    ·    选择战场",true))
                 {
                     _hosting=true;
+                    Reroll();
                     _page=Page.Setup;
                     _notice="";
                 }

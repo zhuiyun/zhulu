@@ -10,21 +10,24 @@ namespace Zhulu.Simulation
             if (State.Config.Front || !GatheringMode) return;
             for (int side = 0; side < 2; side++)
             {
-                void Node(string kind, double x, double y, int amount)
+                var home = Home(0);
+                int inward = home.Y < 25 ? 1 : -1;
+                void Node(string kind, double dx, double dy, int amount)
                 {
-                    var pos = new Vec2(side == 0 ? x : 84 - x, y);
+                    var pos = new Vec2(home.X + dx, home.Y + dy * inward);
+                    while (Map.TerrainAt(pos.X, pos.Y, 0) == TerrainType.Road) pos.Y += inward;
                     State.Resources.Add(new SimResource {
-                        Kind = kind, Pos = Map.SnapToLand(pos, UnitRole.Builder, 0),
+                        Kind = kind, Pos = Mirror(side, Map.SnapToLand(pos, UnitRole.Builder, 0)),
                         Left = amount, Id = State.Resources.Count + 1
                     });
                 }
                 int first = State.Resources.Count;
-                Node("wood", 3, 21, 1280);
-                Node("ore", 3, 29, 640);
-                Node("wood", 10, 14, 1800);
-                Node("ore", 9, 12, 720);
-                Node("wood", 17, 9, 2600);
-                Node("ore", 15, 5, 1000);
+                Node("wood", -4, -3, 1280);
+                Node("ore", -4, 3, 640);
+                Node("wood", 4, 10, 1800);
+                Node("ore", 2, 12, 720);
+                Node("wood", 7, 16, 2600);
+                Node("ore", 5, 20, 1000);
                 int worker = 0;
                 foreach (var u in State.Units)
                     if (u.Side == side && Laborer(u)) StartHarvest(u, State.Resources[first + (worker++ < 3 ? 0 : 1)]);
@@ -87,7 +90,7 @@ namespace Zhulu.Simulation
         {
             SimUnit best = null;
             double nearest = double.MaxValue;
-            var path = new List<Vec2>();
+            List<Vec2> path = null;
             foreach (var u in State.Units)
             {
                 if (u.Side != side || !Laborer(u) || u.Hp <= 0 || WorkInterrupted(u) || u.Work == "build") continue;
@@ -103,7 +106,9 @@ namespace Zhulu.Simulation
                     }
                     else if (!idle && u.Work != "gather") continue;
                 }
-                if (distance >= nearest || (distance > 2 && !Map.PlanRoute(path, u.Pos, pos, u.Role, State.Tick))) continue;
+                if (distance >= nearest) continue;
+                if (distance > 2 && !Map.WalkSegment(u.Pos, pos, u.Role, State.Tick) &&
+                    !Map.PlanRoute(path ??= new List<Vec2>(), u.Pos, pos, u.Role, State.Tick)) continue;
                 best = u;
                 nearest = distance;
             }
@@ -112,14 +117,14 @@ namespace Zhulu.Simulation
 
         void ReleaseWorker(SimUnit u)
         {
-            if (!GatheringMode || !Laborer(u)) return;
+            if (!Laborer(u)) return;
             if (u.Work == "build")
             {
                 foreach (var b in State.Buildings)
                 {
                     if (b.Id != u.BuildSite || b.WorkerId != u.Id) continue;
                     b.WorkerId = 0;
-                    b.Paused = true;
+                    b.Paused = GatheringMode;
                     b.ReleasedId = u.Id;
                     b.ReleasedAt = u.Pos;
                     b.WorkerMoved = false;
@@ -169,6 +174,13 @@ namespace Zhulu.Simulation
             site.Paused = true;
             if (worker == null)
             {
+                if (!GatheringMode)
+                {
+                    // These modes also permit construction with no assigned worker.
+                    site.WorkerId = 0;
+                    site.Paused = false;
+                    return true;
+                }
                 worker = BuilderFor(site.Side, site.Pos, null, site);
                 if (worker == null) return false;
                 AssignWorker(worker, site);
@@ -186,7 +198,7 @@ namespace Zhulu.Simulation
         string GatherCommand(int side, SimCommand cmd, bool apply)
         {
             if (!GatheringMode) return "仅开疆立国可以采集";
-            if (cmd.UnitIds == null || cmd.UnitIds.Length == 0 || cmd.UnitIds.Length > State.Units.Count) return "请选择己方平民";
+            if (cmd.UnitIds == null || cmd.UnitIds.Length == 0 || cmd.UnitIds.Length > State.Units.Count) return "请选择己方农民";
             var node = State.Resources.Find(r => r.Id == cmd.TargetId);
             if (node == null || node.Left <= 0) return "资源已耗尽";
             var team = new List<SimUnit>();
@@ -196,7 +208,7 @@ namespace Zhulu.Simulation
                 if (u == null || u.Side != side || u.Hp <= 0 || team.Contains(u)) return "请选择己方队伍";
                 if (Laborer(u)) team.Add(u);
             }
-            if (team.Count == 0) return "请选择平民采集";
+            if (team.Count == 0) return "请选择农民采集";
             if (apply)
                 foreach (var u in team)
                     if (u.Work != "gather" || u.ResourceId != node.Id) StartHarvest(u, node);

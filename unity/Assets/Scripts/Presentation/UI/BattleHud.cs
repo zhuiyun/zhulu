@@ -9,14 +9,17 @@ namespace Zhulu.Presentation
     public sealed partial class RtsInputController
     {
         // Repaint-only IMGUI. Input and hit targets share the same safe-area transform.
-        private static readonly Color Ink = new Color32(14, 27, 32, 239);
-        private static readonly Color Slate = new Color32(38, 60, 63, 246);
-        private static readonly Color Accent = new Color32(232, 192, 111, 255);
-        private static readonly Color Paper = new Color32(240, 239, 221, 255);
-        private static readonly Color Muted = new Color32(171, 195, 192, 255);
-        private static readonly Color Jade = new Color32(107, 238, 193, 255);
-        private static readonly Color Danger = new Color32(255, 129, 99, 255);
-        private static readonly Color Stroke = new Color32(123, 158, 153, 154);
+        private static readonly Color Ink = new Color32(49, 27, 23, 247);
+        private static readonly Color Slate = new Color32(97, 54, 37, 250);
+        private static readonly Color Accent = new Color32(255, 204, 100, 255);
+        private static readonly Color Paper = new Color32(255, 242, 209, 255);
+        private static readonly Color Muted = new Color32(221, 192, 155, 255);
+        private static readonly Color Jade = new Color32(109, 237, 181, 255);
+        private static readonly Color Danger = new Color32(255, 137, 109, 255);
+        private static readonly Color Stroke = new Color32(229, 161, 78, 174);
+        private static readonly Color Seal = new Color32(173, 48, 35, 255);
+        private static readonly Color Scroll = new Color32(255, 227, 171, 255);
+        private static readonly Color Pine = new Color32(30, 105, 80, 255);
         private GUIStyle _textStyle;
         private readonly List<(Rect Rect, string Key)> _buttons = new List<(Rect, string)>(48);
 
@@ -45,21 +48,24 @@ namespace Zhulu.Presentation
             _textStyle.alignment = anchor;
             _textStyle.fontSize = size;
             _textStyle.normal.textColor = color;
-            GUI.Label(r, text, _textStyle);
+            GUI.Label(r, HanStyle.Text(text), _textStyle);
         }
 
         private void Plate(Rect r)
         {
             _buttons.Add((r, "-"));
-            Fill(r, Ink, 6);
-            Fill(new Rect(r.x + 5, r.y, r.width - 10, 1), Stroke);
+            Fill(r, Ink, 8);
+            Fill(new Rect(r.x + 6, r.y, r.width - 12, 2), Stroke);
+            Fill(new Rect(r.x + 6, r.yMax - 1, r.width - 12, 1), Stroke);
         }
 
         private void Button(Rect r, string key, string title, bool selected = false, string hint = null, bool muted = false)
         {
             _buttons.Add((r, key));
             bool down = _motion == Motion.Hud && _pressed == key && r.Contains(_at);
-            Fill(r, down ? Jade : selected ? Accent : muted ? Ink : Slate, 5f);
+            Color bg = down ? Jade : selected ? Accent : muted ? Ink : key == "menu" ? Seal : Slate;
+            Fill(r, bg, 7f);
+            Fill(new Rect(r.x + 5, r.y + 1, r.width - 10, 1), Stroke);
             bool light = down || selected;
             var primary = light ? Ink : muted ? Muted : Paper;
             if (hint == null) Text(r, title, 14, primary);
@@ -128,7 +134,7 @@ namespace Zhulu.Presentation
             float x = 67;
             if (!State.Config.Front)
             {
-                Button(new Rect(x, 8, 62, 42), "home", $"基地 {Local.Level}");
+                Button(new Rect(x, 8, 62, 42), "home", $"主城 {Local.Level}");
                 x += 66;
                 float unit = (end - x) / 4;
                 Stat(x, unit, "物资", Math.Floor(Local.Food).ToString(), Paper);
@@ -157,7 +163,6 @@ namespace Zhulu.Presentation
                 Plan.Station => "点可见据点 · 进驻",
                 Plan.Focus => "点可见敌军 · 集火",
                 Plan.Face => "点地面指定朝向",
-                Plan.Build => SiteName(_blueprint) + (_hasPlot ? " · 确认或改址" : Lords ? " · 点空地选址" : " · 点标记选址"),
                 Plan.Rally => "点地面设置集结点",
                 _ => ""
             };
@@ -168,14 +173,15 @@ namespace Zhulu.Presentation
             float y = _height - 54;
             float left = 164;
             float right = _width - 7;
+            if (_plan == Plan.Build) { DrawBuildDock(left, right, y); return; }
             if (_plan != Plan.Direct)
             {
                 Plate(new Rect(left, y - 3, right - left, 51));
                 Button(new Rect(right - 66, y, 63, 45), "close", "取消");
                 right -= 69;
-                if (_plan == Plan.Patrol || _plan == Plan.Path || _plan == Plan.Build)
+                if (_plan == Plan.Patrol || _plan == Plan.Path)
                 {
-                    Button(new Rect(right - 72, y, 68, 45), "done", _plan == Plan.Build ? "建造" : "出发", true);
+                    Button(new Rect(right - 72, y, 68, 45), "done", "出发", true);
                     Button(new Rect(right - 144, y, 68, 45), "back", "退一步");
                     right -= 148;
                 }
@@ -183,12 +189,14 @@ namespace Zhulu.Presentation
                 return;
             }
             bool selected = _selected.Count > 0;
-            if (!State.Config.Front)
+            bool labor = selected && HasWorker() && !State.Config.Front;
+            if (labor || (!State.Config.Front && !Lords && !selected))
             {
-                Button(new Rect(right - 62, y, 62, 45), "sites", "建造");
-                right -= 66;
+                float width = labor ? 88 : 66;
+                Button(new Rect(right - width, y, width, 45), "sites", "建造", labor);
+                right -= width + 5;
             }
-            Button(new Rect(right - 64, y, 64, 45), selected ? "orders" : "troops", selected ? "军令" : "全选", true);
+            Button(new Rect(right - 64, y, 64, 45), selected ? "orders" : "troops", selected ? "军令" : "全选", !labor);
             right -= 68;
             if (selected)
             {
@@ -214,27 +222,32 @@ namespace Zhulu.Presentation
             if (u == null) return;
             string title = _selected.Count == 1 ? $"{u.Name}   {Math.Ceiling(u.Hp)}/{Math.Ceiling(u.MaxHp)}" : $"已选 {_selected.Count} 人   ·   {FormationName}";
             string detail = _follow >= 0 ? "跟随中 · 拖地解除" : "点地下令 · 长按数字编队";
-            if (Lords && Worker(u))
+            if (labor && _selected.Count > 1)
+                detail = "含农民 · 可选址建造";
+            else if (Lords && Worker(u))
                 detail = u.Work == "gather" ? "采集 · " + (u.LoadKind == "ore" ? "矿石 " : "木材 ") + u.Load :
                     u.Work == "build" ? "施工中" : "点林地或矿脉采集";
             else if (_selected.Count == 1)
                 detail = $"军需 {GetCard(State, u.Kind)?.Upkeep(State.Config.Era) ?? 0}/分   ·   双击同兵种";
-            Text(new Rect(left, y, box.width, 23), title, 13, Jade);
-            Text(new Rect(left, y + 21, box.width, 22), detail, 11, Muted);
+            if (Portrait(new Rect(left + 4, y + 3, 39, 39), u.Kind)) left += 44;
+            Text(new Rect(left, y, right - left, 23), title, 13, Jade);
+            Text(new Rect(left, y + 21, right - left, 22), detail, 11, Muted);
         }
 
         private void DrawPanel()
         {
+            if (_panel == Panel.Site) { DrawSites(); return; }
+            if (_panel == Panel.Queue && _building != null) { DrawQueue(_building); return; }
             string title = ListOptions();
-            const int size = 9;
+            bool recruits = _panel == Panel.Facility && Production(_building);
+            int size = recruits ? 6 : 9;
             int pages = Math.Max(1, (_options.Count + size - 1) / size);
             _page = Mathf.Clamp(_page, 0, pages - 1);
             int first = _page * size;
             int count = Math.Min(size, _options.Count - first);
-            float w = Mathf.Min(485, _width - 189);
-            float row = Mathf.Min(66f, (_height - 216f) / 3);
-            float h = 57 + (count + 2) / 3 * row;
-            var pane = new Rect(_width - w - 7, _height - 65 - h, w, h);
+            float row = RowHeight;
+            float h = 57 + ((count + 2) / 3 + (recruits ? 1 : 0)) * row;
+            var pane = PaneRect(h);
             Plate(pane);
             float right = pane.xMax - 6;
             Button(new Rect(right - 56, pane.y + 5, 56, 42), "close", "关闭");
@@ -246,13 +259,25 @@ namespace Zhulu.Presentation
                 if (_page > 0) Button(new Rect(right - 143, pane.y + 5, 49, 42), "prev", "上页");
                 right -= 148;
             }
-            Text(new Rect(pane.x + 13, pane.y + 5, right - pane.x - 14, 42), title, 15, Accent, TextAnchor.MiddleLeft);
+            if (recruits)
+            {
+                right -= 136;
+                QueueButton(_building, new Rect(right, pane.y + 5, 131, 42));
+                BatchSelector(pane, row);
+            }
+            float titleX = pane.x + 13;
+            if (_panel == Panel.Facility && _building != null &&
+                Portrait(new Rect(pane.x + 8, pane.y + 7, 38, 38), _building.Kind))
+                titleX = pane.x + 53;
+            Text(new Rect(titleX, pane.y + 5, right - titleX - 2, 42), title, right - titleX < 125 ? 13 : 15,
+                Accent, TextAnchor.MiddleLeft);
             float cell = (pane.width - 10) / 3;
             for (int i = 0; i < count; i++)
             {
                 var item = _options[first + i];
-                var rect = new Rect(pane.x + 7 + i % 3 * cell, pane.y + 53 + i / 3 * row, cell - 4, row - 5);
-                Button(rect, item.Key, item.Title, false, item.Hint, item.Muted);
+                var rect = new Rect(pane.x + 7 + i % 3 * cell, pane.y + 53 + (i / 3 + (recruits ? 1 : 0)) * row, cell - 4, row - 5);
+                if (item.Key.StartsWith("train/", StringComparison.Ordinal)) RecruitButton(item, rect);
+                else Button(rect, item.Key, item.Title, false, item.Hint, item.Muted);
             }
         }
 
@@ -262,7 +287,7 @@ namespace Zhulu.Presentation
             int waiting = 0;
             if (Bootstrap.Paused)
                 foreach (var order in State.PendingOrders) if (order.Side == PlayerSide) waiting++;
-            if (_panel == Panel.None && (waiting != 0 || State.Tick <= _undoThrough))
+            if (_panel == Panel.None && _plan != Plan.Build && (waiting != 0 || State.Tick <= _undoThrough))
                 Button(new Rect(_width - 73, 59, 66, 43), "undo", "撤销");
             string msg = t < _noticeUntil ? _notice : null;
             if (string.IsNullOrEmpty(msg) && Bootstrap.Paused) msg = $"已暂停 · {waiting} 条待执行";

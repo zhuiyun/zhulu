@@ -4,12 +4,76 @@ using Zhulu.Simulation;
 namespace Zhulu.Presentation
 {
     /// <summary>
-    /// Configures realistic sun lighting, soft shadows, hemispheric ambient
-    /// and aerial fog tailored to each of the 6 continental biome types.
+    /// The daylight and weather depend only on the match clock and map seed.
+    /// Rain is cosmetic. Visibility in the simulation always wins.
     /// </summary>
     public sealed class ZhuluAtmosphereRig : MonoBehaviour
     {
         public Light SunLight;
+        private Vector3 _sunAngle;
+        private Color _sunDay, _fogDay;
+        private float _lightDay;
+        private bool _dry;
+        private long _lastTick;
+        private ParticleSystem _rain;
+
+        public void WeatherLayer(Transform parent,Material mist)
+        {
+            _rain=null;
+            if(mist==null || _dry) return;
+            var go=new GameObject("江南细雨");
+            go.transform.SetParent(parent,false);
+            go.transform.rotation=Quaternion.Euler(90,0,0);
+            _rain=go.AddComponent<ParticleSystem>();
+            _rain.Stop(true,ParticleSystemStopBehavior.StopEmittingAndClear);
+            var main=_rain.main;
+            main.playOnAwake=false;
+            main.startLifetime=.86f;
+            main.startSpeed=23;
+            main.startSize=.085f;
+            main.maxParticles=420;
+            main.startColor=new Color(.76f,.91f,1,.46f);
+            main.simulationSpace=ParticleSystemSimulationSpace.World;
+            var area=_rain.shape;
+            area.shapeType=ParticleSystemShapeType.Box;
+            area.scale=new Vector3(58,54,.05f);
+            var renderer=go.GetComponent<ParticleSystemRenderer>();
+            renderer.sharedMaterial=mist;
+            renderer.renderMode=ParticleSystemRenderMode.Stretch;
+            renderer.velocityScale=.027f;
+        }
+
+        public void FollowClock(long tick,uint seed,Vector3 center)
+        {
+            if(_rain!=null) _rain.transform.position=center+Vector3.up*18;
+            if(tick==_lastTick || SunLight==null) return;
+            _lastTick=tick;
+            float phase=(tick%7200)*(2*Mathf.PI/7200f);
+            float altitude=Mathf.Cos(phase);
+            float day=Mathf.SmoothStep(0,1,Mathf.InverseLerp(-.48f,.47f,altitude));
+            float dusk=1-Mathf.SmoothStep(0,1,Mathf.Abs(altitude)*2.8f);
+            uint period=(uint)(tick/1200);
+            uint coin=unchecked((period+seed)*2654435761u);
+            float age=tick%1200;
+            float rain=!_dry && period>0 && (coin>>29)<3 ? Mathf.SmoothStep(0,1,Mathf.Min(age,1200-age)/110f) : 0;
+            Color light=Color.Lerp(new Color(.42f,.63f,1),_sunDay,day);
+            light=Color.Lerp(light,new Color(1,.59f,.32f),dusk);
+            SunLight.color=Color.Lerp(light,new Color(.61f,.79f,1),.42f*rain);
+            SunLight.intensity=Mathf.Lerp(.79f,_lightDay,day)*(1-.15f*rain);
+            SunLight.shadowStrength=(.28f+.3f*day)*(1-.58f*rain);
+            SunLight.transform.rotation=Quaternion.Euler(_sunAngle.x*(.72f+.28f*Mathf.Abs(altitude)),_sunAngle.y+Mathf.Sin(phase)*38,0);
+            RenderSettings.fogColor=Color.Lerp(Color.Lerp(new Color(.14f,.22f,.36f),_fogDay,day),new Color(.83f,.53f,.35f),dusk*.6f);
+            RenderSettings.fogStartDistance=75-32*rain;
+            if(_rain==null) return;
+            if(rain<=0)
+            {
+                if(_rain.isPlaying) _rain.Stop();
+                return;
+            }
+            var emission=_rain.emission;
+            emission.rateOverTime=440*rain;
+            if(!_rain.isPlaying) _rain.Play();
+        }
 
         public void ApplyBiome(MapKind map, Era era)
         {
@@ -87,6 +151,12 @@ namespace Zhulu.Presentation
             SunLight.color = sunColor;
             SunLight.intensity = era == Era.Industry ? 1.15f : 1.32f;
             SunLight.transform.rotation = Quaternion.Euler(euler);
+            _sunAngle=euler;
+            _sunDay=sunColor;
+            _lightDay=SunLight.intensity;
+            _fogDay=fogColor;
+            _dry=map==MapKind.Oasis;
+            _lastTick=-1;
 
             RenderSettings.ambientMode = UnityEngine.Rendering.AmbientMode.Trilight;
             RenderSettings.ambientSkyColor = skyAmb;

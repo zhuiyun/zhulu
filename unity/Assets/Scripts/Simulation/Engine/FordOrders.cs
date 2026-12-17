@@ -45,6 +45,7 @@ namespace Zhulu.Simulation
     public sealed class SimContact
     {
         public int Side, Id;
+        public string Kind;
         public Vec2 Pos;
         public long Tick;
     }

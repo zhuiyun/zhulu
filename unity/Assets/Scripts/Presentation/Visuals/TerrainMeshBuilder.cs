@@ -22,7 +22,8 @@ namespace Zhulu.Presentation
         public static Vec2 WorldToSim(Vector3 worldPos) =>
             new Vec2(worldPos.x / CellScale, worldPos.z / CellScale);
 
-        public static GameObject CreateTerrainObject(FordMapSim map, long tick, Material terrainMat = null, Material waterMat = null)
+        public static GameObject CreateTerrainObject(FordMapSim map, long tick, Material terrainMat = null, Material waterMat = null,
+            MapKind region = MapKind.Valley)
         {
             var root = new GameObject("BattlefieldTerrain");
 
@@ -41,7 +42,7 @@ namespace Zhulu.Presentation
                     float elev = (float)map.SampleHeight(x, y, tick) * HeightScale;
                     vertices[i] = new Vector3(x * CellScale, elev, y * CellScale);
                     uvs[i] = new Vector2(x / (float)(w - 1), y / (float)(h - 1));
-                    colors[i] = ColorForTerrain(map.TerrainAt(x, y, tick));
+                    colors[i] = ColorForTerrain(map.TerrainAt(x, y, tick),region);
                 }
             }
 
@@ -85,17 +86,26 @@ namespace Zhulu.Presentation
             return root;
         }
 
-        private static Color ColorForTerrain(TerrainType type) => type switch
+        private static Color ColorForTerrain(TerrainType type,MapKind region) => type switch
         {
-            TerrainType.Road => new Color(0.76f, 0.66f, 0.47f),
-            TerrainType.Bridge => new Color(0.86f, 0.79f, 0.62f),
-            TerrainType.Slope => new Color(0.45f, 0.46f, 0.31f),
-            TerrainType.Forest => new Color(0.25f, 0.35f, 0.21f),
-            TerrainType.Mud => new Color(0.52f, 0.45f, 0.29f),
-            TerrainType.Ford => new Color(0.51f, 0.67f, 0.65f),
-            TerrainType.Water => new Color(0.16f, 0.36f, 0.44f),
-            TerrainType.Cliff => new Color(0.39f, 0.25f, 0.19f),
-            _ => new Color(0.54f, 0.57f, 0.36f)
+            TerrainType.Road => new Color(.94f,.71f,.39f),
+            TerrainType.Bridge => new Color(.85f,.69f,.52f),
+            TerrainType.Slope => region==MapKind.Oasis ? new Color(.92f,.58f,.26f) : new Color(.54f,.57f,.29f),
+            TerrainType.Forest => region==MapKind.Plateau ? new Color(.79f,.32f,.08f) : new Color(.13f,.40f,.19f),
+            TerrainType.Mud => new Color(.52f,.33f,.18f),
+            TerrainType.Ford => new Color(.41f,.86f,.72f),
+            TerrainType.Water => new Color(.08f,.48f,.6f),
+            TerrainType.Cliff => region==MapKind.Bay ? new Color(.73f,.29f,.16f) : new Color(.42f,.36f,.34f),
+            _ => region switch {
+                MapKind.Ridge => new Color(.44f,.59f,.36f),
+                MapKind.River => new Color(.56f,.74f,.19f),
+                MapKind.Plateau => new Color(.85f,.56f,.21f),
+                MapKind.Oasis => new Color(.97f,.75f,.37f),
+                MapKind.Islands => new Color(.28f,.68f,.36f),
+                MapKind.Forest => new Color(.26f,.55f,.25f),
+                MapKind.Bay => new Color(.62f,.65f,.21f),
+                _ => new Color(.48f,.73f,.24f)
+            }
         };
 
         private static Material CreateDefaultMaterial(Color tint)

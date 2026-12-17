@@ -23,7 +23,7 @@ namespace Zhulu.Presentation
         public void Suspend(bool suspended)
         {
             _suspended=suspended;
-            if(suspended) { Online=false; _socket?.Close(); }
+            if(suspended) { Online=false; _socket?.Client?.Close(); }
         }
         private volatile TcpClient _socket;
         private volatile TcpListener _listener;
@@ -108,6 +108,11 @@ namespace Zhulu.Presentation
 
         private void Exchange(TcpClient socket)
         {
+            // The Unity thread can interrupt a blocking read during pause.
+            // Keep a stable Socket reference and let the worker alone dispose
+            // the TcpClient wrapper, whose Client property is cleared on Close.
+            var peer=socket.Client;
+            if(peer==null || _quit || _suspended) return;
             socket.NoDelay=true;
             socket.ReceiveTimeout=4000;
             socket.SendTimeout=4000;
@@ -115,7 +120,7 @@ namespace Zhulu.Presentation
             string header="ZL06 "+_code+" ";
             if(Server)
             {
-                if (!Local(((IPEndPoint)socket.Client.RemoteEndPoint).Address)) return;
+                if (!(peer.RemoteEndPoint is IPEndPoint endpoint) || !Local(endpoint.Address)) return;
                 string hello=ReadFrame(stream,64);
                 if(!hello.StartsWith(header,StringComparison.Ordinal) || hello.Length!=header.Length+32 ||
                     (_ticket!="" && hello!=header+_ticket)) { Write(stream,"拒绝"); return; }
@@ -127,6 +132,7 @@ namespace Zhulu.Presentation
                 Write(stream,header+_ticket);
                 if(ReadFrame(stream,64)!="ZL06 OK") { Status="房间码错误或房间已满"; _quit=true; return; }
             }
+            if(_quit || _suspended) return;
             while(_outgoing.TryDequeue(out _)) {}
             while(_incoming.TryDequeue(out _)) {}
             Latest();
@@ -135,13 +141,13 @@ namespace Zhulu.Presentation
             Status="已连接";
             var clock=System.Diagnostics.Stopwatch.StartNew();
             long last=0, ping=0;
-            while(!_quit)
+            while(!_quit && !_suspended)
             {
                 if (_outgoing.TryDequeue(out string msg)) Write(stream,msg);
                 string state=Interlocked.Exchange(ref _snapshot,null);
                 if(Server && state!=null) Write(stream,"S"+state);
                 if(clock.ElapsedMilliseconds-ping>=1000) { Write(stream,"."); ping=clock.ElapsedMilliseconds; }
-                if(socket.Client.Poll(10000,SelectMode.SelectRead))
+                if(peer.Poll(10000,SelectMode.SelectRead))
                 {
                     string data=ReadFrame(stream,Server ? 65536 : 16777216);
                     last=clock.ElapsedMilliseconds;
@@ -194,7 +200,7 @@ namespace Zhulu.Presentation
         {
             _quit=true;
             Online=false;
-            _socket?.Close();
+            _socket?.Client?.Close();
             _listener?.Stop();
         }
     }

@@ -27,6 +27,8 @@ namespace Zhulu.Simulation
 
     public static class FordEconomySim
     {
+        // Bound the work triggered by one network message, not queue length or population.
+        public const int BatchSize = 99;
         public static readonly Dictionary<string, UnitCard> Catalog = new Dictionary<string, UnitCard>();
         public static readonly Dictionary<string, UnitCard> Cost = new Dictionary<string, UnitCard>();
         static readonly UnitCard Civilian, IndustryWind;
@@ -61,7 +63,7 @@ namespace Zhulu.Simulation
             Catalog["wind"].IndustryRole = UnitRole.Scout;
             IndustryWind = Specialty(Catalog["scout"], "wind", "逐风骑卫", "驿路勘测队", "长原", 7, 3);
             Civilian = new UnitCard {
-                Kind = "builder", BaseKind = "builder", KingdomName = "平民", IndustryName = "平民",
+                Kind = "builder", BaseKind = "builder", KingdomName = "农民", IndustryName = "农民",
                 Building = "base", KingdomRole = UnitRole.Builder, IndustryRole = UnitRole.Builder,
                 FoodCost = 50, TrainSeconds = 10, RequiredLevel = 1, MaxHp = 90
             };
@@ -124,6 +126,21 @@ namespace Zhulu.Simulation
         static readonly Vec2[][] Land = { Sites(0, false), Sites(1, false) };
         static readonly Vec2[][] Mines = { Sites(0, true), Sites(1, true) };
         public static Vec2[] Plots(int side, bool mines) => (mines ? Mines : Land)[side];
+
+        public static Vec2 SnapSite(Vec2 pos)
+        {
+            if (!FordMapSim.IsValid(pos)) return pos;
+            int cell = FordMapSim.Index(pos);
+            return new Vec2(cell % FordMapSim.Width, cell / FordMapSim.Width);
+        }
+
+        public static double BuildRadius(string kind) => kind switch
+        {
+            "base" => 2.65,
+            "workshop" => 1.85,
+            "tower" => 1.25,
+            _ => 1.65
+        };
 
         static Vec2[] Sites(int side, bool mines)
         {

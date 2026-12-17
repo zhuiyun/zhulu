@@ -17,6 +17,60 @@ function Send-Order([string]$type, [int[]]$ids, [Vec2[]]$points = @(), [hashtabl
 function Step-Match([int]$ticks) { for($tick=0; $tick -lt $ticks; $tick++) { $game.Step() } }
 
 $game = [FordGameHost]::new()
+$starts = [Collections.Generic.HashSet[int]]::new()
+foreach ($map in [Enum]::GetValues([MapKind])) {
+    foreach ($seed in 0..15) {
+        foreach ($mode in 'Lords','Base') {
+            $scenario = [MatchConfig]@{ Map=$map; Seed=$seed; Mode=$mode; AiMask=0; InitialArmy=12 }
+            $game.CreateMatch($scenario)
+            $left = $game.Home(0)
+            $right = $game.Home(1)
+            $null = $starts.Add([FordMapSim]::Index($left))
+            $tag = "$map/$seed/$mode"
+            Assert-Match ($left.Equals([FordGameHost]::RollWestHome($scenario)) -and
+                $left.X+$right.X -eq 84 -and $left.Y -eq $right.Y) "$tag base symmetry"
+            Assert-Match ($game.Map.TerrainAt($left.X,$left.Y,0) -eq 'Plain') "$tag bad starting terrain"
+            $west = $game.State.Units.Where({$_.Side -eq 0})
+            $east = $game.State.Units.Where({$_.Side -eq 1})
+            for ($i=0; $i -lt $west.Count; $i++) {
+                $a = $west[$i].Pos
+                $b = $east[$i].Pos
+                Assert-Match ([Math]::Abs($a.X+$b.X-84) -lt .001 -and $a.Y -eq $b.Y -and
+                    $game.Map.WalkSegment($a,$left,$west[$i].Role,0)) "$tag unbalanced or stranded unit $i"
+            }
+            if ($mode -eq 'Lords') {
+                $lordsStart = $left
+                for ($i=0; $i -lt 6; $i++) {
+                    $a = $game.State.Resources[$i]
+                    $b = $game.State.Resources[$i+6]
+                    Assert-Match ($a.Left -eq $b.Left -and $a.Kind -eq $b.Kind -and
+                        $a.Pos.X+$b.Pos.X -eq 84 -and $a.Pos.Y -eq $b.Pos.Y -and
+                        $game.Map.WalkSegment($a.Pos,$left,'Builder',0)) "$tag resource $i"
+                }
+                foreach ($side in 0,1) {
+                    $reason = $game.Submit($side,[SimCommand]@{Type='Build';Kind='camp'})
+                    Assert-Match ($reason -eq '') "$tag cannot open with a military camp: $reason"
+                }
+            } else {
+                Assert-Match ($left.Equals($lordsStart)) "$tag seed not reproducible"
+                foreach ($side in 0,1) {
+                    $reason = $game.PreviewBuild($side,'mine',$game.Plots($side,$true)[0])
+                    Assert-Match ($reason -eq '') "$tag inaccessible first mine: $reason"
+                }
+            }
+        }
+    }
+}
+Assert-Match ($starts.Count -ge 40) 'insufficient starting location variation'
+Write-Host "Verified $($starts.Count) distinct mirrored starts across 8 maps, 16 seeds and 2 modes"
+
+# The base in a legacy save is authoritative, including in a fog-filtered guest snapshot.
+$game.State.Buildings[0].Pos = [Vec2]::new(6,25)
+$game.State.Buildings[2].Pos = [Vec2]::new(78,25)
+$game.Restore($game.GuestView())
+Assert-Match ($game.Home(1).Equals([Vec2]::new(78,25)) -and
+    $game.Plots(1,$true)[0].Equals([Vec2]::new(78,15))) 'legacy settlement migrated to a random location'
+
 $config = [MatchConfig]::new()
 $config.AiMask = 0
 $config.InitialArmy = 12
@@ -66,9 +120,11 @@ Assert-Match ($game.State.Points[1].Active -eq 0 -and $game.IsVisible(0,$mid)) '
 Send-Order Return $u.Id
 Step-Match 350
 Assert-Match ($game.IsExplored(0,$mid) -and -not $game.IsVisible(0,$mid)) 'explored persists'
-Send-Order Patrol $u.Id @([Vec2]::new(9,25),[Vec2]::new(12,25))
+$origin = $game.Home(0)
+Assert-Match ([Vec2]::Distance($origin,$u.Pos) -lt 1) 'return to randomized base'
+Send-Order Patrol $u.Id @([Vec2]::new($origin.X+3,$origin.Y),[Vec2]::new($origin.X+6,$origin.Y))
 Step-Match 70
-Assert-Match ($u.Order -eq 'Patrol' -and $u.Pos.X -lt 11 -and $u.Pos.X -gt 7) 'patrol return'
+Assert-Match ($u.Order -eq 'Patrol' -and $u.Pos.X -lt $origin.X+5 -and $u.Pos.X -gt $origin.X+1) 'patrol return'
 Send-Order Guard $u.Id
 Send-Order Face $u.Id @() @{HasFacing=$true;Facing=1.2}
 Step-Match 5
@@ -79,7 +135,7 @@ Step-Match 400
 Assert-Match ([Vec2]::Distance($u.Pos,$ally.Pos) -lt 2.2) 'follow'
 Send-Order Group @($u.Id,$ally.Id) @() @{Slot=2}
 Send-Order Station $u.Id @() @{Slot=0}
-Step-Match 220
+Step-Match 420
 Assert-Match ($game.State.Groups[0].Ids.Length -eq 2 -and $game.State.Points[0].Owner -eq 0) 'station group'
 $enemy.Pos = [Vec2]::new(43,7)
 $game.RefreshVision()

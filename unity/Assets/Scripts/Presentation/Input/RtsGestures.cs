@@ -14,7 +14,7 @@ namespace Zhulu.Presentation
 {
     public sealed partial class RtsInputController
     {
-        private enum Motion { Idle, Pending, Pan, Move, Box, Line, Hud, Mini }
+        private enum Motion { Idle, Pending, Pan, Move, Box, Line, Hud, Mini, Place }
         private Motion _motion;
         private Vector2 _start, _at, _sample;
         private float _pressedAt;
@@ -24,6 +24,8 @@ namespace Zhulu.Presentation
         private int _finger = -1;
         private bool _multi, _pinching;
         private Vector2 _center, _span;
+        private Vec2 _siteOffset;
+        private bool _draggingSite;
         private readonly List<Vec2> _trace = new List<Vec2>(5);
         private Rect _safe;
         private float _scale, _width, _height;
@@ -69,9 +71,29 @@ namespace Zhulu.Presentation
         private void Back()
         {
             if (_motion != Motion.Idle || _multi) { CancelPointer(); return; }
+            if (_panel == Panel.Queue || _panel == Panel.Science) { Open(Panel.Facility); return; }
             if (_hasPlot || _pins.Count > 0) { RemovePin(); return; }
             if (_plan != Plan.Direct || _panel != Panel.None) { EndPlan(); return; }
             Bootstrap.ShowMenu();
+        }
+
+        private bool GrabSite(Vector2 at)
+        {
+            if (!Ground(at, out var here)) return false;
+            if (Vec2.Distance(here, _plot) > FordEconomySim.BuildRadius(_blueprint))
+            {
+                // The roof can project well above the footprint at close zoom.
+                if (!Project(_plot, out var marker)) return false;
+                if (Project(_plot, out var roof, 3.5f))
+                {
+                    var axis = roof - marker;
+                    marker += axis * Mathf.Clamp01(Vector2.Dot(at - marker, axis) / Mathf.Max(.001f, axis.sqrMagnitude));
+                }
+                if (Vector2.Distance(marker, at) > 24f) return false;
+            }
+            _siteOffset = new Vec2(_plot.X - here.X, _plot.Y - here.Y);
+            _draggingSite = false;
+            return true;
         }
 
         private void Begin(Vector2 screen, bool touch, bool right = false, bool middle = false, bool additive = false)
@@ -96,6 +118,11 @@ namespace Zhulu.Presentation
                 return;
             }
             _motion = middle ? Motion.Pan : Motion.Pending;
+            if (!middle && !right && HasBuildPreview && GrabSite(_start))
+            {
+                _motion = Motion.Place;
+                return;
+            }
             if (!right && !middle && _plan == Plan.Direct)
             {
                 var unit = Nearest(_start, false).Unit;
@@ -121,6 +148,12 @@ namespace Zhulu.Presentation
                 prior = _start;
             }
             if (_motion == Motion.Mini && delta > 5f) FocusMini(_at);
+            if (_motion == Motion.Place && (_draggingSite || delta > (_touch ? 6f : 2f)) && _safe.Contains(screen) &&
+                HudHit(_at) == null && Ground(_at, out var site))
+            {
+                _draggingSite = true;
+                PositionSite(new Vec2(site.X + _siteOffset.X, site.Y + _siteOffset.Y));
+            }
             if (_motion == Motion.Pan && prior != _at)
             {
                 _follow = -1;
@@ -163,11 +196,19 @@ namespace Zhulu.Presentation
                 EndPlan();
                 _noticeUntil = 0;
             }
-            else if (_motion != Motion.Pan && hit == null && _safe.Contains(screen))
+            else if (_motion != Motion.Pan && !(_motion == Motion.Place && _draggingSite) &&
+                     hit == null && _safe.Contains(screen))
             {
                 if (_motion == Motion.Line) Line(_start, _at);
                 else if (_motion == Motion.Move && Vector2.Distance(_start, _at) < 12f)
                     Notice("已取消拖动");
+                else if (_plan == Plan.Build)
+                {
+                    // Tapping or dragging the preview can only change the site.
+                    // Confirmation requires a new press on the dock button.
+                    if (Ground(_at, out var site)) PositionSite(site);
+                    else Notice("请在战场范围内选址");
+                }
                 else if (held && _motion == Motion.Pending && !_right && _plan != Plan.Direct)
                 {
                     EndPlan();
@@ -176,8 +217,7 @@ namespace Zhulu.Presentation
                 else if (held && _motion == Motion.Pending && !_right && Lords && _origin < 0 &&
                     (HasWorker() || _selected.Count == 0) && Nearest(_at, false).Empty && Ground(_at, out var ground))
                 {
-                    Open(Panel.Site);
-                    _siteHint = ground;
+                    OpenSites(ground);
                 }
                 else if (held && _motion == Motion.Pending && !_right && _plan == Plan.Direct &&
                     (_origin >= 0 || _selected.Count != 0))
@@ -331,7 +371,7 @@ namespace Zhulu.Presentation
         private bool OrderKeys(bool advance, bool stop, bool patrol, bool follow)
         {
             if (_selected.Count == 0) return false;
-            if (_motion != Motion.Idle || _panel != Panel.None) return true;
+            if (_motion != Motion.Idle || _panel != Panel.None || _plan == Plan.Build) return true;
             if (advance) SetPlan(Plan.Advance);
             else if (stop) OnButton("stop", false);
             else if (patrol) SetPlan(Plan.Patrol);

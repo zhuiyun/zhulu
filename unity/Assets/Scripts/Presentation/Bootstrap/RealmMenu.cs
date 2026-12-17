@@ -20,9 +20,9 @@ namespace Zhulu.Presentation
         private Vector2 _atlasCenter, _pointerStart, _initialCenter;
         private bool _grabbed, _moving;
         private float _cellSize = 85f;
-        private static readonly Color MapInk = new Color32(12, 27, 31, 252);
+        private static readonly Color MapInk = new Color32(68, 44, 34, 252);
         private static readonly Color MapEdge = new Color32(219, 185, 118, 255);
-        private static readonly Color Unknown = new Color32(24, 42, 48, 255);
+        private static readonly Color Unknown = new Color32(42, 65, 69, 255);
         private static readonly string[] Landforms = { "河谷", "山脊", "河网", "高原", "绿洲", "群岛", "林地", "海湾" };
         private static readonly Color[] RegionPalette =
         {
@@ -209,6 +209,13 @@ namespace Zhulu.Presentation
                         owner == _realm.Player ? new Color32(30, 102, 92, 255) : RegionPalette[owner % RegionPalette.Length];
                     if (!c.Visible) tint = c.Known ? Color.Lerp(tint, Unknown, .56f) : Unknown;
                     Box(r.x, r.y, r.width, r.height, tint);
+                    if (c.Known && s>=45 && MapArt!=null)
+                    {
+                        Landscape(Inset(r,2),(int)c.Terrain);
+                        Box(r.x+2,r.y+2,s-4,s-4,new Color(tint.r,tint.g,tint.b,c.Visible ? .16f : .8f));
+                        float footer = s>=91 ? 41 : s>=64 ? 34 : 20;
+                        Box(r.x+2,r.yMax-footer-2,s-4,footer,new Color(tint.r*.63f,tint.g*.63f,tint.b*.63f,.94f));
+                    }
                     if (c.Id == _land) MapFrame(r, MapEdge, 2);
                     else if (c.Id == _originLand) MapFrame(r, new Color32(101, 222, 179, 255), 1);
                     if (c.Id == _realm.Topic) Box(r.x + 3, r.y + 3, s - 6, 3, MapEdge);
@@ -221,11 +228,13 @@ namespace Zhulu.Presentation
                     if (s >= 64)
                     {
                         string name = c.Name.Length * 12 > s - 4 ? c.Name.Substring(0, 3) : c.Name;
-                        Txt(r.x + 2, at.y - 24, s - 4, 24, name, 13);
-                        Txt(r.x + 2, at.y - 2, s - 4, 24, (c.Visible ? "" : "旧 ") + c.LastGarrison + " 队", 13);
-                        if (s >= 91) Txt(r.x, at.y + 19, s, 22, RealmState.Goods[c.Good] + (c.LastRoad ? " · 路" : ""), 12);
+                        float top=r.yMax-(s>=91 ? 43 : 36);
+                        Label(new Rect(r.x+2,top,s-4,18),name,13,Paper,TextAnchor.MiddleCenter);
+                        string army=(c.Visible ? "" : "旧 ") + c.LastGarrison + " 队";
+                        if(s>=91) army+=" "+RealmState.Goods[c.Good]+(c.LastRoad ? "·路" : "");
+                        Label(new Rect(r.x+2,top+17,s-4,s>=91 ? 22:17),army,12,Gold,TextAnchor.MiddleCenter);
                     }
-                    else Txt(r.x, at.y - 10, s, 20, c.LastGarrison.ToString(), 12);
+                    else Label(new Rect(r.x,r.yMax-22,s,20),c.LastGarrison.ToString(),12,Paper,TextAnchor.MiddleCenter);
                 }
                 foreach (var job in _realm.Jobs)
                 {

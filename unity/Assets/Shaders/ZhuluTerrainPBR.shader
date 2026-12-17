@@ -92,39 +92,19 @@ Shader "Zhulu/URP/TerrainPBR"
             half4 frag(Varyings IN) : SV_Target
             {
                 float3 N = normalize(IN.normalWS);
-                float3 V = normalize(GetCameraPositionWS() - IN.positionWS);
-
-                // Multi-octave micro-grain to break flat vertex color shading
-                float grain = valueNoise(IN.positionWS.xz * 0.55) * 0.65 + valueNoise(IN.positionWS.xz * 1.9) * 0.35;
-                float3 albedo = IN.color.rgb * _BaseColor.rgb * lerp(0.88, 1.12, grain);
-
-                // Slope-driven rock exposure on steep ridges and riverbanks
-                float steepness = saturate((0.86 - N.y) * 3.8);
-                albedo = lerp(albedo, _RockColor.rgb * lerp(0.82, 1.16, grain), steepness);
-
-                // Wet darkening near water level
-                float wet = saturate((0.15 - IN.positionWS.y) * 1.8);
-                albedo *= lerp(1.0, 0.76, wet);
-                float smoothness = saturate(_Smoothness + wet * 0.42);
-
-                Light mainLight = GetMainLight(IN.shadowCoord);
-                float NdotL = saturate(dot(N, mainLight.direction));
-                float shadow = mainLight.shadowAttenuation;
-
-                // Hemispheric sky/ground ambient + main directional PBR diffuse/specular
-                float3 skyAmb = float3(0.46, 0.56, 0.64);
-                float3 groundAmb = float3(0.24, 0.22, 0.18);
-                float3 ambient = lerp(groundAmb, skyAmb, N.y * 0.5 + 0.5) * 0.55;
-
-                float3 H = normalize(mainLight.direction + V);
-                float spec = pow(saturate(dot(N, H)), lerp(12.0, 64.0, smoothness)) * smoothness * 0.35;
-
-                float3 lit = albedo * (ambient + mainLight.color * NdotL * shadow) + mainLight.color * spec * shadow;
-
-                // Subtle aerial perspective fog for grand battlefield depth
+                // Broad stepped brush tones keep roads, grass and ridges distinct when zoomed out.
+                float grain = valueNoise(IN.positionWS.xz * .25);
+                float3 albedo = IN.color.rgb * _BaseColor.rgb * (.91 + .10*smoothstep(.32,.36,grain) + .08*smoothstep(.66,.70,grain));
+                float steepness = saturate((.86 - N.y) * 3.8);
+                albedo = lerp(albedo, _RockColor.rgb * lerp(.87,1.19,grain), steepness*.77);
+                albedo *= lerp(1,.8,saturate((.15-IN.positionWS.y)*1.8));
+                Light sun = GetMainLight(IN.shadowCoord);
+                float direct = saturate(dot(N, sun.direction))*sun.shadowAttenuation;
+                float shade = .56+.20*smoothstep(.12,.21,direct)+.24*smoothstep(.48,.59,direct);
+                float3 lit = albedo * (.35+.52*sun.color) * shade;
                 float camDist = distance(GetCameraPositionWS(), IN.positionWS);
                 float fogFactor = saturate((camDist - _FogStart) / max(1.0, _FogEnd - _FogStart));
-                lit = lerp(lit, _FogColor.rgb, fogFactor * 0.55);
+                lit = lerp(lit, unity_FogColor.rgb, fogFactor * 0.50);
 
                 float2 gridUV = (IN.positionWS.xz * 0.5 + 0.5) / float2(85, 51);
                 half vision = SAMPLE_TEXTURE2D(_ZhuluVision, sampler_ZhuluVision, gridUV).r;

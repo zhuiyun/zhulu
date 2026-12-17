@@ -2,8 +2,8 @@ Shader "Zhulu/URP/RiverWater"
 {
     Properties
     {
-        _ShallowColor ("Shallow Color", Color) = (0.28, 0.58, 0.56, 0.78)
-        _DeepColor ("Deep Color", Color) = (0.09, 0.24, 0.31, 0.94)
+        _ShallowColor ("Shallow Color", Color) = (0.19, 0.83, 0.76, 0.82)
+        _DeepColor ("Deep Color", Color) = (0.05, 0.36, 0.53, 0.95)
         _SkyReflect ("Sky Reflection", Color) = (0.68, 0.80, 0.86, 1)
         _WaveSpeed ("Wave Speed", Float) = 0.35
         _WaveScale ("Wave Scale", Float) = 0.42
@@ -77,7 +77,9 @@ Shader "Zhulu/URP/RiverWater"
                 float sunSpec = pow(saturate(dot(N, H)), 140.0) * 1.35;
 
                 float4 waterCol = lerp(_ShallowColor, _DeepColor, saturate(0.45 + w1 * 0.15));
-                float3 col = lerp(waterCol.rgb, _SkyReflect.rgb, fresnel * 0.55) + mainLight.color * sunSpec;
+                float glint = smoothstep(.91,.95,w1 + .12*w2);
+                float3 col = lerp(waterCol.rgb, _SkyReflect.rgb, fresnel * 0.55) * (.38+.52*mainLight.color);
+                col += mainLight.color * (.33*glint + min(.56,sunSpec));
 
                 float2 gridUV = (IN.positionWS.xz * 0.5 + 0.5) / float2(85, 51);
                 half vision = SAMPLE_TEXTURE2D(_ZhuluVision, sampler_ZhuluVision, gridUV).r;

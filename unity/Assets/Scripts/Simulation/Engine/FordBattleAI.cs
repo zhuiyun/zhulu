@@ -17,12 +17,28 @@ namespace Zhulu.Simulation
 
         // Only shared goals and contacts seen through this side's fog are known.
         // Scouts report the last position. No hidden target object is retained.
+        private void ObserveContacts(int side)
+        {
+            int difficulty = Math.Clamp(State.Config.Difficulty, 0, 2);
+            var memory = State.AiMemory;
+            memory.RemoveAll(c => c.Side == side && State.Tick - c.Tick > 50 + difficulty * 50);
+            foreach (var u in State.Units)
+            {
+                if (u.Side == side || u.Side >= 2 || !IsVisible(side, u.Pos)) continue;
+                var contact = memory.Find(c => c.Side == side && c.Id == u.Id);
+                if (contact == null) { contact = new SimContact { Side = side, Id = u.Id }; memory.Add(contact); }
+                contact.Kind = u.Kind;
+                contact.Pos = u.Pos;
+                contact.Tick = State.Tick;
+            }
+        }
+
         private void ThinkBattle(int side)
         {
             var cfg = State.Config;
             int difficulty = Math.Clamp(cfg.Difficulty, 0, 2);
+            if ((State.Tick-10) % (90-difficulty*30) != 0) return;
             var memory = State.AiMemory;
-            memory.RemoveAll(c => c.Side == side && State.Tick - c.Tick > 50 + difficulty * 50);
             var force = new List<SimUnit>();
             foreach (var u in State.Units)
             {
@@ -31,15 +47,8 @@ namespace Zhulu.Simulation
                     if (string.IsNullOrEmpty(u.Work) && (cfg.Front || u.Kind != "builder" && u.Kind != "mason"))
                         force.Add(u);
                 }
-                else if (u.Side < 2 && IsVisible(side, u.Pos))
-                {
-                    var contact = memory.Find(c => c.Side == side && c.Id == u.Id);
-                    if (contact == null) { contact = new SimContact { Side = side, Id = u.Id }; memory.Add(contact); }
-                    contact.Pos = u.Pos;
-                    contact.Tick = State.Tick;
-                }
             }
-            if (force.Count == 0 || (State.Tick-10) % (90-difficulty*30) != 0) return;
+            if (force.Count == 0) return;
             var home = Home(side);
             int danger = 0;
             Vec2 threat = home;
@@ -92,7 +101,10 @@ namespace Zhulu.Simulation
                 }
                 if (!conquest)
                 {
-                    if (cfg.Mode == MatchMode.Lords && force.Count < 4 && State.Tick < 1800) continue;
+                    // After losses, mass the next assault near home instead of
+                    // feeding single recruits into the opposing tower.
+                    int wave = cfg.Mode == MatchMode.Lords ? 4 : 3;
+                    if (force.Count < wave && Vec2.Distance(u.Pos, home) < 12) continue;
                     if (u.Waypoints.Count == 0 || Vec2.Distance(u.Waypoints[u.Waypoints.Count-1], Home(1-side)) > 10)
                         reserves.Add(u.Id);
                     continue;

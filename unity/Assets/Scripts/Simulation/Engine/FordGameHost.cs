@@ -16,6 +16,7 @@ namespace Zhulu.Simulation
             config ??= new MatchConfig();
             State = new SimState { Config = config };
             Map.Configure(config.Map, config.Seed, config.Era);
+            SetHomes(RollWestHome(config));
             _views.Clear();
             string[] names = { "北渡", "中枢", "南渡" };
             for (int i = 0; i < 3; i++)
@@ -32,7 +33,7 @@ namespace Zhulu.Simulation
                 };
 
                 CreateStronghold(side, "base", Home(side), 1800);
-                if (!lords && !config.Front) CreateStronghold(side, "camp", new Vec2(side == 0 ? 11 : 73, 20), 500);
+                if (!lords && !config.Front) CreateStronghold(side, "camp", Plots(side, false)[0], 500);
                 int count = config.Front ? (side == 0 ? config.FrontAttack : config.FrontDefense) : lords ? 4 : config.InitialArmy;
                 SpawnArmy(side, count, lords);
             }
@@ -46,6 +47,18 @@ namespace Zhulu.Simulation
                 throw new ArgumentException("无效战局");
             MatchConfig previous = State?.Config;
             State = state;
+            // Bases in the snapshot are authoritative, even on older fixed-start
+            // saves. A LAN guest sees its own base while the other is in fog.
+            foreach (var b in state.Buildings)
+                if (b.Kind == "base") { SetHomes(Mirror(b.Side, b.Pos)); break; }
+            // Older saves predate stable order IDs. Keep their FIFO positions
+            // for pending legacy commands and give new UI actions stable IDs.
+            foreach (var b in State.Buildings)
+            {
+                if (b.NextProductionId > 1) continue;
+                b.NextProductionId = 1;
+                foreach (var q in b.Queue) q.Id = b.NextProductionId++;
+            }
             if (previous == null || previous.Seed != state.Config.Seed || previous.Map != state.Config.Map || previous.Era != state.Config.Era)
             {
                 Map.Configure(state.Config.Map, state.Config.Seed, state.Config.Era);
@@ -54,25 +67,76 @@ namespace Zhulu.Simulation
             RefreshVision();
         }
 
-        private static Vec2 Home(int side) => new Vec2(side == 0 ? 6 : 78, 25);
+        readonly Vec2[] _homes = new Vec2[2];
+        readonly Vec2[][] _deposits = new Vec2[2][], _pads = new Vec2[2][];
+
+        static Vec2 Mirror(int side, Vec2 west) =>
+            side == 0 ? west : new Vec2(FordMapSim.Width - 1 - west.X, west.Y);
+
+        // The outer 18 columns are dry on every map. Keep the whole castle
+        // footprint off the three road bands and mirror both approaches.
+        public static Vec2 RollWestHome(MatchConfig config)
+        {
+            int slot = (int)(SquadRoll(config.Seed, 7829 + (int)config.Map) % 72);
+            int y = 12 + slot % 9;
+            return new Vec2(6 + slot / 18, slot % 18 < 9 ? y : 50 - y);
+        }
+
+        void SetHomes(Vec2 west)
+        {
+            if (_pads[0] != null && _homes[0].Equals(west)) return;
+            int inward = west.Y < 25 ? 1 : -1;
+            int row = Math.Abs(west.Y - 25) <= 7 ? -5 * inward : 5 * inward;
+            for (int side = 0; side < 2; side++)
+            {
+                _homes[side] = Mirror(side, west);
+                if (west.Equals(new Vec2(6,25)))
+                {
+                    _pads[side] = FordEconomySim.Plots(side, false);
+                    _deposits[side] = FordEconomySim.Plots(side, true);
+                    continue;
+                }
+                Vec2 Offset(int dx, int dy) => Mirror(side, new Vec2(west.X + dx, west.Y + dy));
+                _pads[side] = new[] { Offset(5,row), Offset(0,row), Offset(8,0),
+                    Offset(0,-row), Offset(5,-row), Offset(8,-row) };
+                _deposits[side] = new[] { Offset(-2,9*inward), Offset(6,17*inward) };
+            }
+        }
+
+        public Vec2 Home(int side) => _homes[side];
+        public Vec2[] Plots(int side, bool mines) => (mines ? _deposits : _pads)[side];
 
         private void SpawnArmy(int side, int count, bool lords)
         {
             string[] roster = { "guard", "bow", "pike", "cavalry", "guard", "scout", "bow", "pike", "cavalry", "builder", "guard", "breaker" };
             var occupied = new HashSet<int>();
+            // Resolve collisions in the same left-bank coordinates for both
+            // armies. Otherwise tie-breaking in SnapToLand favors one flank.
+            foreach (var b in State.Buildings)
+            {
+                if (b.Side != side) continue;
+                Vec2 center = Mirror(side, b.Pos);
+                for (int dx = -3; dx <= 3; dx++)
+                for (int dy = -3; dy <= 3; dy++)
+                {
+                    Vec2 point = new Vec2(center.X + dx, center.Y + dy);
+                    if (Vec2.Distance(point, center) < FordEconomySim.BuildRadius(b.Kind) + .6)
+                        occupied.Add(FordMapSim.Index(point));
+                }
+            }
             int width = lords ? 4 : Math.Min(29, Math.Max(4, (int)Math.Ceiling(Math.Sqrt(2.0 * count))));
             for (int i = 0; i < count; i++)
             {
                 int row = i / width;
                 int n = Math.Min(count - row * width, width);
-                double x = lords ? 9 : 15 - (row % 10) * 1.42;
-                double y = 25 + ((i % width) - (n - 1) * 0.5) * 1.5;
+                double x = Home(0).X + (lords ? 3.5 : 8 - (row % 10) * 1.42);
+                double y = Home(0).Y + ((i % width) - (n - 1) * 0.5) * 1.5;
                 string kind = lords ? "builder" : roster[i % roster.Length];
                 if (State.Config.Front && kind == "builder") kind = "guard";
-                Vec2 pos = new Vec2(side == 0 ? x : 84 - x, y);
-                var unit = SpawnUnit(side, kind, pos);
-                unit.Pos = Map.SnapToLand(pos, unit.Role, State.Tick, occupied);
-                occupied.Add(FordMapSim.Index(unit.Pos));
+                UnitRole role = FordEconomySim.GetCard(State, kind).Role(State.Config.Era);
+                Vec2 pos = Map.SnapToLand(new Vec2(x,y), role, State.Tick, occupied);
+                occupied.Add(FordMapSim.Index(pos));
+                SpawnUnit(side, kind, Mirror(side, pos));
             }
         }
 
@@ -149,6 +213,7 @@ namespace Zhulu.Simulation
             for (int side = 0; side < 2; side++)
             {
                 if ((State.Config.AiMask & (1 << side)) == 0) continue;
+                ObserveContacts(side);
                 if (!State.Config.Front) ThinkEconomy(side);
                 ThinkBattle(side);
             }

@@ -81,6 +81,7 @@ namespace Zhulu.Editor
 
             catalog.TerrainMaterial = terrainMat;
             catalog.WaterMaterial = waterMat;
+            catalog.UnitInk = CreateOrLoadMaterial("Assets/Art/Materials/ZhuluUnitInk.mat", "Zhulu/URP/UnitInk");
             catalog.Markers = CreateOrLoadMaterial("Assets/Art/Materials/ZhuluMarkers.mat", "Zhulu/URP/Markers");
             catalog.Dust = CreateOrLoadMaterial("Assets/Art/Materials/ZhuluDust.mat", "Zhulu/URP/Markers");
             catalog.Dust.SetFloat("_Feather", 1);
@@ -94,33 +95,32 @@ namespace Zhulu.Editor
             catalog.EastTower = LoadModel("Assets/Art/Imported/east/chinese-pagoda.glb");
             catalog.EastDecorHouse = LoadModel("Assets/Art/Imported/east/ancient-chinese-house.glb");
 
-            // Kingdom West (Medieval stone architecture)
-            catalog.WestBase = LoadModel("Assets/Art/Imported/east/medieval-stone-castle.glb");
-            catalog.WestCamp = LoadModel("Assets/Art/Imported/east/medieval-house.glb");
-            catalog.WestMine = LoadModel("Assets/Art/Imported/east/medieval-windmill.glb");
-            catalog.WestWorkshop = LoadModel("Assets/Art/Imported/east/medieval-blacksmith-forge.glb");
-            catalog.WestTower = LoadModel("Assets/Art/Imported/east/medieval-stone-watchtower.glb");
-            catalog.WestDecorHouse = LoadModel("Assets/Art/Imported/east/medieval-house.glb");
-
-            // Industry architecture
-            catalog.IndustryBase = LoadModel("Assets/Art/Imported/buildings/factory_a.glb");
-            catalog.IndustryCamp = LoadModel("Assets/Art/Imported/buildings/factory_h.glb");
-            catalog.IndustryWorkshop = LoadModel("Assets/Art/Imported/buildings/factory_h.glb");
-            catalog.IndustryChimney = LoadModel("Assets/Art/Imported/buildings/chimney.glb");
+            // Archived rigs and buildings stay available to the editor and source
+            // validation, but no catalog, scene or player references them.
+            foreach (string path in new [] {
+                "Assets/Art/Imported/east/medieval-stone-castle.glb",
+                "Assets/Art/Imported/east/medieval-house.glb",
+                "Assets/Art/Imported/east/medieval-windmill.glb",
+                "Assets/Art/Imported/east/medieval-blacksmith-forge.glb",
+                "Assets/Art/Imported/east/medieval-stone-watchtower.glb",
+                "Assets/Art/Imported/buildings/factory_a.glb",
+                "Assets/Art/Imported/buildings/factory_h.glb",
+                "Assets/Art/Imported/buildings/chimney.glb",
+                "Assets/Art/Imported/recruits/plate.glb",
+                "Assets/Art/Imported/units/industrial.glb" })
+                if (!File.Exists(path)) Debug.LogWarning("[Zhulu] Optional reference missing " + path);
 
             // Units
-            catalog.WestGuard = LoadModel("Assets/Art/Imported/recruits/plate.glb") ?? LoadModel("Assets/Art/Imported/recruits/guard.glb");
             catalog.EastGuard = LoadModel("Assets/Art/Imported/recruits/lamellar.glb") ?? LoadModel("Assets/Art/Imported/recruits/guard.glb");
             catalog.Pikeman = LoadModel("Assets/Art/Imported/recruits/pikeman.glb");
             catalog.Bowman = LoadModel("Assets/Art/Imported/recruits/bowman.glb");
             catalog.Worker = LoadModel("Assets/Art/Imported/recruits/worker.glb");
             catalog.Warhorse = LoadModel("Assets/Art/Imported/recruits/warhorse.glb") ?? LoadModel("Assets/Art/Imported/units/horse.glb");
             catalog.Trebuchet = LoadModel("Assets/Art/Imported/recruits/trebuchet.glb");
-            catalog.IndustrialSoldier = LoadModel("Assets/Art/Imported/units/industrial.glb");
             catalog.MeleeReference = LoadModel("Assets/Art/Imported/recruits/guard.glb");
             var motions = new List<ArtCatalog.MotionSet>();
-            foreach (var model in new[] { catalog.WestGuard, catalog.EastGuard, catalog.Pikeman, catalog.Bowman,
-                catalog.Worker, catalog.Warhorse, catalog.IndustrialSoldier, catalog.MeleeReference })
+            foreach (var model in new[] { catalog.EastGuard, catalog.Pikeman, catalog.Bowman,
+                catalog.Worker, catalog.Warhorse, catalog.MeleeReference })
             {
                 if (model == null) throw new InvalidOperationException("Missing animated GLB. Run unity/sync-assets before importing.");
                 var clips = new List<AnimationClip>();
@@ -145,8 +145,7 @@ namespace Zhulu.Editor
             catalog.Boulders = LoadList("Assets/Art/Imported/east/mossy-boulder.glb");
 
             foreach (var model in new[] { catalog.EastBase, catalog.EastCamp, catalog.EastMine, catalog.EastWorkshop, catalog.EastTower,
-                catalog.WestBase, catalog.WestCamp, catalog.WestMine, catalog.WestWorkshop, catalog.WestTower, catalog.IndustryBase,
-                catalog.IndustryCamp, catalog.IndustryChimney, catalog.Trebuchet, catalog.StoneArchBridge, catalog.MountainPeak })
+                catalog.EastDecorHouse, catalog.Trebuchet, catalog.StoneArchBridge, catalog.MountainPeak })
                 if (model == null) throw new InvalidOperationException("Missing GLB in Assets/Art/Imported. Run unity/sync-assets.");
 
             EditorUtility.SetDirty(catalog);
@@ -163,9 +162,10 @@ namespace Zhulu.Editor
             PlayerSettings.companyName = "zhuiyun";
             PlayerSettings.productName = "逐鹿";
             PlayerSettings.SetApplicationIdentifier(UnityEditor.Build.NamedBuildTarget.Android, "com.zhuiyun.zhulu");
-            // The previous Android client shipped 0.5.2 with versionCode 7.
-            PlayerSettings.bundleVersion = "0.6.0";
-            PlayerSettings.Android.bundleVersionCode = 8;
+            PlayerSettings.bundleVersion = "0.7.0";
+            PlayerSettings.Android.bundleVersionCode = 9;
+            var crest = Brand("ZhuluIcon");
+            PlayerSettings.SetIcons(UnityEditor.Build.NamedBuildTarget.Unknown, new[] { crest }, IconKind.Application);
             PlayerSettings.Android.minSdkVersion = AndroidSdkVersions.AndroidApiLevel24;
             ArtCatalog catalog = BuildArtCatalog();
             EnsureFolder("Assets/Scenes");
@@ -186,6 +186,13 @@ namespace Zhulu.Editor
 
             var bootstrap = hostGo.AddComponent<BattleBootstrap>();
             bootstrap.Catalog = catalog;
+            bootstrap.TitleArt = Brand("ZhuluTitle");
+            bootstrap.ValleyArt = Brand("PeachValley");
+            bootstrap.MapArt = Brand("Provinces");
+            bootstrap.OrdersArt = Brand("Orders");
+            bootstrap.Crest = crest;
+            bootstrap.PaintedScenery = CreateOrLoadMaterial("Assets/Art/Materials/ZhuluPainted.mat", "Zhulu/URP/Painted");
+            bootstrap.Blueprint = CreateOrLoadMaterial("Assets/Art/Materials/ZhuluBlueprint.mat", "Zhulu/URP/Blueprint");
             bootstrap.CameraController = camCtrl;
             bootstrap.AtmosphereRig = rig;
             bootstrap.InitialArmy = 12;
@@ -222,6 +229,13 @@ namespace Zhulu.Editor
             }
 
             Debug.Log($"[Zhulu] Android CI build succeeded: {outputPath} ({report.summary.totalSize} bytes)");
+        }
+
+        private static Texture2D Brand(string name)
+        {
+            var tex = AssetDatabase.LoadAssetAtPath<Texture2D>("Assets/Art/Brand/" + name + ".png");
+            if (tex == null) throw new InvalidOperationException("Missing brand texture " + name);
+            return tex;
         }
 
         private static string GetArg(string name)

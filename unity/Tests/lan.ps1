@@ -85,8 +85,8 @@ try {
     $s.Players[0].Food = 8765
     $s.Players[0].Techs.Add('craft')
     $s.Players[1].Food = 456
-    $game.Emit(0,'private','仅房主',[Vec2]::new(6,25))
-    $game.Emit(1,'private','仅访客',[Vec2]::new(78,25))
+    $game.Emit(0,'private','仅房主',$game.Home(0))
+    $game.Emit(1,'private','仅访客',$game.Home(1))
     $game.Emit(-1,'trade','公开商路',[Vec2]::new(42,25))
     $seen = $game.SpawnUnit(0,'guard',$worker.Pos)
     $seen.Route.Add([Vec2]::new(3,14))
@@ -139,6 +139,17 @@ try {
     $resumed = ConvertFrom-Json (Receive-Frame $guest -Snapshot)
     Assert-Lan ($resumed.Tick -eq $game.State.Tick -and $resumed.Tick -gt $view.Tick) 'fresh state after reconnect'
     Assert-Lan ($guest.Send('R') -and (Receive-Frame $server) -eq 'R') 'commands after reconnect'
+    # Interrupt both ends while the network worker is polling or reading.
+    # Closing the TcpClient wrapper on this thread used to kill the worker.
+    foreach ($endpoint in $guest,$server,$guest) {
+        $epoch = $guest.Epoch
+        $server.Publish((ConvertTo-Json $game.GuestView() -Compress -Depth 24))
+        $endpoint.Suspend($true)
+        Wait-Lan { -not $server.Online -and -not $guest.Online } 'pause during transfer'
+        $endpoint.Suspend($false)
+        Wait-Lan { $server.Online -and $guest.Online -and $guest.Epoch -gt $epoch } 'resume during transfer'
+        Assert-Lan ($guest.Send('R') -and (Receive-Frame $server) -eq 'R') 'fresh command after repeated pause'
+    }
     Write-Output 'PASS LAN: loopback TCP room checks, bidirectional frames, guest fog and orders, disconnect and reconnect'
 }
 finally {

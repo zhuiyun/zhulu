@@ -36,47 +36,13 @@ namespace Zhulu.Presentation
             else if (_pins.Count > 0) _pins.RemoveAt(_pins.Count - 1);
         }
 
-        private void Build(string kind, Vec2 at)
-        {
-            if (!Lords)
-            {
-                double best = 4.01;
-                var snapped = at;
-                foreach (var p in Plots(PlayerSide, kind == "mine"))
-                {
-                    double dist = Vec2.Distance(at, p);
-                    if (dist >= best) continue;
-                    best = dist;
-                    snapped = p;
-                }
-                if (best > 4) { Notice("点选带标记的地块"); return; }
-                at = snapped;
-            }
-            else at = new Vec2(Math.Floor(at.X + .5), Math.Floor(at.Y + .5));
-            if (_hasPlot && Vec2.Distance(at, _plot) < .5) { ConfirmBuild(); return; }
-            _plot = at;
-            _hasPlot = true;
-        }
-
-        private void ConfirmBuild()
-        {
-            if (!_hasPlot) { Notice("请先选址"); return; }
-            var workers = new List<int>();
-            foreach (var u in State.Units)
-                if (Friendly(u) && Worker(u) && _selected.Contains(u.Id)) workers.Add(u.Id);
-            var command = new SimCommand { Type = CommandType.Build, Kind = _blueprint, Points = new[] { _plot },
-                UnitIds = workers.ToArray() };
-            if (Send(command, "开始建造" + SiteName(_blueprint))) EndPlan();
-        }
-
         private void Home()
         {
             foreach (var b in State.Buildings)
                 if (b.Kind == "base" && b.Hp > 0 && b.Side == PlayerSide)
                 {
-                    _building = b;
                     Rig.Focus(World(b.Pos), 46f);
-                    Open(Panel.Facility);
+                    InspectBuilding(b);
                     return;
                 }
             Notice("基地已失守");
@@ -108,10 +74,17 @@ namespace Zhulu.Presentation
                 case "next": _page++; return;
                 case "prev": _page = Math.Max(0, _page - 1); return;
                 case "orders": Open(Panel.Orders); return;
-                case "sites": Open(Panel.Site); return;
+                case "sites": OpenSites(); return;
+                case "reselect": OpenSites(_hasPlot ? _plot : (Vec2?)null); return;
                 case "science": Open(Panel.Science); return;
                 case "facility": Open(Panel.Facility); return;
                 case "queue": Open(Panel.Queue); return;
+                case "less": ChangeBatch(_batch - (held ? 5 : 1)); return;
+                case "more": ChangeBatch(_batch + (held ? 5 : 1)); return;
+                case "once": ChangeBatch(1); return;
+                case "five": ChangeBatch(5); return;
+                case "ten": ChangeBatch(10); return;
+                case "bulk": ChangeBatch(_batch + 10); return;
                 case "troops": SelectAllArmy(); _noticeUntil = 0; return;
                 case "g1": case "g2": case "g3": UseGroup(key[1] - '1', held); return;
                 case "line": SetPlan(Plan.Line); return;
@@ -141,37 +114,35 @@ namespace Zhulu.Presentation
             if (split < 0) return;
             string arg = key.Substring(split + 1);
             string verb = key.Substring(0, split);
-            if (verb == "build")
-            {
-                _blueprint = arg;
-                var hint = _siteHint;
-                SetPlan(Plan.Build);
-                if (hint.HasValue) Build(arg, hint.Value);
-                else if (!Lords) Rig.ResetView(PlayerSide);
-                return;
-            }
+            if (verb == "build") { StartSite(arg); return; }
             if (_building == null) return;
+            if (verb == "train") { Recruit(arg); return; }
             var cmd = new SimCommand { BuildingId = _building.Id, Kind = arg };
             string label;
             switch (verb)
             {
-                case "train": cmd.Type = CommandType.Train; label = "已排队 · " + NameOf(arg); break;
                 case "tech": cmd.Type = CommandType.Research; label = "开始研究" + TechName(arg); break;
                 case "charter": cmd.Type = CommandType.Charter; label = "已签订合约"; break;
                 case "upgrade": cmd.Type = CommandType.Upgrade; label = "正在升级基地"; break;
                 case "north":
                 case "south":
-                    if (!int.TryParse(arg, out int dispatch)) return;
-                    cmd.Slot = dispatch;
-                    cmd.TargetId = verb == "north" ? 0 : 2;
-                    cmd.Type = CommandType.Dispatch;
-                    label = "已提交调度";
-                    break;
                 case "cancel":
-                    if (!int.TryParse(arg, out int slot)) return;
-                    cmd.Type = CommandType.Cancel;
-                    cmd.Slot = slot;
-                    label = "已提交取消";
+                    // A queue may advance between finger-down and the host tick.
+                    string[] token = arg.Split('/');
+                    if (!int.TryParse(token[0], out cmd.Slot)) return;
+                    if (token.Length > 1 && !int.TryParse(token[1], out cmd.OrderId)) return;
+                    cmd.Kind = null;
+                    if (verb == "cancel")
+                    {
+                        cmd.Type = CommandType.Cancel;
+                        label = "已提交取消";
+                    }
+                    else
+                    {
+                        cmd.TargetId = verb == "north" ? 0 : 2;
+                        cmd.Type = CommandType.Dispatch;
+                        label = "已提交调度";
+                    }
                     break;
                 default: return;
             }
@@ -194,11 +165,22 @@ namespace Zhulu.Presentation
         private void Item(string key, string title, string hint = null, bool muted = false)
             => _options.Add(new Option(key, title, hint, muted));
 
-        private void PriceItem(string key, string name, UnitCard c, bool unit = false)
+        private void PriceItem(string key, string name, UnitCard c)
+            => Item(key, name, PriceText(c), Local.Food < c.FoodCost || Local.Metal < c.MetalCost);
+
+        private void OfferRecruits(SimBuilding building)
         {
-            bool locked = Local.Level < c.RequiredLevel;
-            string suffix = locked ? $"  {c.RequiredLevel}级" : unit ? $"  耗{c.Upkeep(State.Config.Era)}" : "";
-            Item(key, name + suffix, PriceText(c), locked || Local.Food < c.FoodCost || Local.Metal < c.MetalCost);
+            foreach (var pair in Catalog)
+            {
+                var card = GetCard(State, pair.Key);
+                if (!Available(State, PlayerSide, card) || card.Building != building.Kind) continue;
+                string label = card.Name(State.Config.Era) + "×" + _batch + " 耗" + card.Upkeep(State.Config.Era);
+                string info = $"物{card.FoodCost * _batch} 金{card.MetalCost * _batch}";
+                bool locked = Local.Level < card.RequiredLevel;
+                info += locked ? $" 需{card.RequiredLevel}级" : " " + TimeLeft(Host.TrainingSeconds(building, card)) + "/人";
+                Item("train/" + card.Kind, label, info,
+                    locked || Local.Food < card.FoodCost * _batch || Local.Metal < card.MetalCost * _batch);
+            }
         }
 
         // Rebuild from authoritative state, including the era/faction overrides and changing queue.
@@ -222,14 +204,8 @@ namespace Zhulu.Presentation
                 Item("follow", "镜头跟随");
                 Item("troops", "全选部队");
                 Item("clear", "取消选择");
-                if (!State.Config.Front) Item("sites", "建造");
+                if (!State.Config.Front && (!Lords || HasWorker())) Item("sites", "建造");
                 return $"军令  ·  {_selected.Count} 人";
-            }
-            if (_panel == Panel.Site)
-            {
-                foreach (string key in SiteKeys) PriceItem("build/" + key, SiteName(key), Cost[key]);
-                Item("home", "主基地", "升级与管理");
-                return Lords ? "建造  ·  由平民施工" : "建造  ·  选择地块";
             }
             if (_building == null) return "建筑已失守";
             var b = _building;
@@ -244,32 +220,16 @@ namespace Zhulu.Presentation
                 Item("facility", "返回");
                 return $"研究  ·  {Local.Techs.Count}/{Local.Level}  图纸 {Local.Plans}";
             }
-            if (_panel == Panel.Queue)
-            {
-                for (int i = 0; i < b.Queue.Count; i++)
-                {
-                    var q = b.Queue[i];
-                    Item("cancel/" + i, NameOf(q.Kind), q.Blocked ? "出口受阻 · 取消" : TimeLeft(q.LeftSeconds) + (i == 0 ? " · 退半价" : " · 退全价"));
-                    if (b.Kind == "camp" && State.Config.Era == Era.Industry)
-                    {
-                        string wait = Local.Level < 2 ? "二级基地解锁" : State.Tick < 3600 ? "六分钟后通车"
-                            : Local.DispatchReady > State.Tick ? "冷却 " + TimeLeft((Local.DispatchReady - State.Tick) / 10.0) : "需控制车站";
-                        Item("north/" + i, "调至北站", q.Site == 0 ? "已调度" : wait, q.Site == 0);
-                        Item("south/" + i, "调至南站", q.Site == 2 ? "已调度" : wait, q.Site == 2);
-                    }
-                }
-                Item("facility", "返回");
-                return "队列  ·  点选取消训练";
-            }
             string title = SiteName(b.Kind) + $"  ·  {Math.Ceiling(b.Hp)}/{Math.Ceiling(b.MaxHp)}";
             if (!b.Ready)
             {
                 Item("cancel/0", "取消施工", "返还一半物资");
                 return SiteName(b.Kind) + (b.Paused ? "  ·  停工" : "  ·  剩余 " + TimeLeft(b.LeftSeconds));
             }
+            if (Production(b)) OfferRecruits(b);
             if (b.Kind == "base")
             {
-                title = "基地 " + Local.Level + " 级" + (Local.Branch == "expand" ? " · 开拓" : Local.Branch == "drill" ? " · 整备" : "");
+                title = "主城 " + Local.Level + " 级" + (Local.Branch == "expand" ? " · 开拓" : Local.Branch == "drill" ? " · 整备" : "");
                 Item("sites", "建造");
                 if (Lords) Item("science", "研究", Local.ResearchSeconds > 0
                     ? TechName(Local.ResearchKind) + " " + TimeLeft(Local.ResearchSeconds) : $"已掌握 {Local.Techs.Count}/{Local.Level}");
@@ -287,18 +247,10 @@ namespace Zhulu.Presentation
                 }
             }
             if (Lords && b.Kind == "workshop") Item("science", "研究");
-            if (b.Kind == "camp" || b.Kind == "workshop" || (b.Kind == "base" && Lords))
+            if (Production(b))
             {
-                Item("queue", $"队列  {b.Queue.Count}/3", b.Queue.Count == 0 ? "空闲" :
-                    NameOf(b.Queue[0].Kind) + " " + (b.Queue[0].Blocked ? "受阻" : TimeLeft(b.Queue[0].LeftSeconds)));
                 Item("rally", "设集结点");
                 if (b.HasRally) Item("clearRally", "清除集结点");
-                foreach (var pair in Catalog)
-                {
-                    var c = GetCard(State, pair.Key);
-                    if (Available(State, PlayerSide, c) && c.Building == b.Kind)
-                        PriceItem("train/" + c.Kind, c.Name(State.Config.Era), c, true);
-                }
             }
             if (_options.Count == 0) { Item("sites", "建造"); Item("home", "主基地"); }
             return title;

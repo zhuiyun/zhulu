@@ -15,11 +15,13 @@ namespace Zhulu.Presentation
         private readonly HashSet<string> _standing=new HashSet<string>();
         private readonly List<int> _removeUnits=new List<int>();
         private readonly List<string> _removeTowns=new List<string>();
+        private readonly HashSet<int> _occupiedGround=new HashSet<int>();
         private long _visualTick=-1;
         private bool _lowTide;
 
         private void ClearScene()
         {
+            ClearPreview();
             if(_terrain!=null) Destroy(_terrain.GetComponent<MeshFilter>().sharedMesh);
             if(_scene!=null) { _scene.SetActive(false); Destroy(_scene); }
             if(_fog!=null) Destroy(_fog);
@@ -35,6 +37,7 @@ namespace Zhulu.Presentation
             var config=Host.State.Config;
             AtmosphereRig.ApplyBiome(config.Map,config.Era);
             _scene=new GameObject("逐鹿 · "+config.Map);
+            AtmosphereRig.WeatherLayer(_scene.transform,Catalog!=null ? Catalog.Dust : null);
             _fog=new Texture2D(FordMapSim.Width,FordMapSim.Height,TextureFormat.RGBA32,false,true)
                 {filterMode=FilterMode.Bilinear,wrapMode=TextureWrapMode.Clamp};
             Shader.SetGlobalTexture("_ZhuluVision",_fog);
@@ -55,8 +58,9 @@ namespace Zhulu.Presentation
             long tick=Host.State.Tick;
             _lowTide=tick>=FordMapSim.LowTideTick;
             _terrain=TerrainMeshBuilder.CreateTerrainObject(Host.Map,tick,Catalog!=null ? Catalog.TerrainMaterial : null,
-                Catalog!=null ? Catalog.WaterMaterial : null);
+                Catalog!=null ? Catalog.WaterMaterial : null,Host.State.Config.Map);
             _props=EnvironmentPropPlacer.Populate(Host.Map,Catalog,Host.State.Config.Seed,tick);
+            HanStyle.Paint(_props,PaintedScenery,Color.white,false);
             _terrain.transform.SetParent(_scene.transform,false);
             _props.transform.SetParent(_scene.transform,false);
         }
@@ -71,10 +75,23 @@ namespace Zhulu.Presentation
             }
             _fog.SetPixels32(_mask);
             _fog.Apply(false);
+            // Suppress decorative trees and rocks inside known foundations only.
+            // Removing a tree under an unseen enemy building would leak its position.
+            _occupiedGround.Clear();
+            foreach(var b in Host.State.Buildings)
+            {
+                if(b.Hp<=0 || (b.Side!=PlayerSide && !Host.IsVisible(PlayerSide,b.Pos))) continue;
+                double d=FordEconomySim.BuildRadius(b.Kind)+.65;
+                for(int y=(int)(b.Pos.Y-d);y<=b.Pos.Y+d;y++)
+                    for(int x=(int)(b.Pos.X-d);x<=b.Pos.X+d;x++)
+                        if(x>=0 && x<FordMapSim.Width && y>=0 && y<FordMapSim.Height)
+                            _occupiedGround.Add(y*FordMapSim.Width+x);
+            }
             foreach(Transform prop in _props.transform)
             {
                 var p=TerrainMeshBuilder.WorldToSim(prop.position);
-                bool visible=!FordMapSim.IsValid(p) || Host.IsExplored(PlayerSide,p);
+                int cell=(int)System.Math.Round(p.Y)*FordMapSim.Width+(int)System.Math.Round(p.X);
+                bool visible=!FordMapSim.IsValid(p) || (Host.IsExplored(PlayerSide,p) && !_occupiedGround.Contains(cell));
                 if(prop.gameObject.activeSelf!=visible) prop.gameObject.SetActive(visible);
             }
         }
@@ -82,6 +99,8 @@ namespace Zhulu.Presentation
         private void SyncScene()
         {
             var s=Host.State;
+            PreviewSite();
+            AtmosphereRig.FollowClock(s.Tick,s.Config.Seed,CameraController.Pivot);
             bool changed=_visualTick!=s.Tick;
             if(changed)
             {
@@ -100,6 +119,7 @@ namespace Zhulu.Presentation
                         go.transform.position=TerrainMeshBuilder.SimToWorld(Host.Map,b.Pos,s.Tick);
                         item=go.AddComponent<CityGrowthVisuals>();
                         item.Initialize(b,s.Config.Era,Catalog,level,b.Side>=0 && b.Side<2 ? s.Players[b.Side].Faction : null);
+                        HanStyle.Paint(go,PaintedScenery,HanStyle.FactionColor(b.Side>=0 && b.Side<2 ? s.Players[b.Side].Faction : null,b.Side),true);
                         _towns.Add(b.Id,item);
                     }
                     else item.SyncState(b,level);
