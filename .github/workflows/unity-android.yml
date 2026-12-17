@@ -2,6 +2,11 @@ name: Unity - Build Android APK
 
 on:
   workflow_dispatch: {}
+  pull_request:
+    branches: [ master, main ]
+    paths:
+      - 'unity/**'
+      - '.github/workflows/unity-android.yml'
   push:
     branches: [ master, main ]
     paths:

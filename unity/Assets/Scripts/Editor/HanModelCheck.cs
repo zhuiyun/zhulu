@@ -140,6 +140,26 @@ namespace Zhulu.Editor
             Debug.Log("[Zhulu] Validated " + (ruins + upgrades) + " fracture meshes and " + ruins + " rubble meshes.");
             Debug.Log("[Zhulu] Validated " + upgrades + " building upgrade meshes.");
             Debug.Log("[Zhulu] Validated " + seen.Count + " animated Han3D models.");
+            string[] families={"Pine","Willow","Bamboo","Broadleaf","GrassShort","GrassTall","Shrub","Fern","Reed","Meadow"};
+            int plants=0;
+            foreach(string family in families)
+            for(int variant=1;variant<=3;variant++)
+            {
+                long previous=long.MaxValue;
+                for(int lod=0;lod<3;lod++)
+                {
+                    string id=family+(variant==1 ? "" : "_"+variant)+"_L"+lod;
+                    var model=AssetDatabase.LoadAssetAtPath<HanModelAsset>("Assets/Resources/HanVegetation/"+id+".han3d");
+                    if(model==null || model.Geometry==null || model.Geometry.vertexCount<3 ||
+                        model.Geometry.subMeshCount!=1 || model.Find("Wind")==null || model.Ruins!=null)
+                        throw new InvalidOperationException("Invalid vegetation LOD " + id);
+                    long triangles=model.Geometry.GetIndexCount(0)/3;
+                    if(triangles>previous) throw new InvalidOperationException("Increasing plant LOD cost " + id);
+                    previous=triangles;
+                    plants++;
+                }
+            }
+            Debug.Log("[Zhulu] Validated " + plants + " imported vegetation LODs.");
         }
     }
 }

@@ -208,10 +208,8 @@ namespace Zhulu.Editor
             // Nature & landmarks
             catalog.StoneArchBridge = LoadModel("Assets/Art/Imported/east/stone-arch-bridge.glb");
             catalog.MountainPeak = LoadModel("Assets/Art/Imported/east/snowy-mountain-peak.glb");
-            catalog.Trees = LoadList(
-                "Assets/Art/Imported/east/fir-tree.glb",
-                "Assets/Art/Imported/east/cypress-tree.glb",
-                "Assets/Art/Imported/east/japanese-black-pine-tree.glb");
+            // Tree and ground-cover LODs resolve by resource ID only in the current view.
+            catalog.Trees = Array.Empty<GameObject>();
             catalog.Cliffs = LoadList(
                 "Assets/Art/Imported/east/granite-cliff-rock.glb",
                 "Assets/Art/Imported/east/basalt-column-rock.glb");
