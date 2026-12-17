@@ -18,6 +18,7 @@ namespace Zhulu.Presentation
         private Motion _motion;
         private Vector2 _start, _at, _sample;
         private float _pressedAt;
+        private const float BoxDelay = .18f;
         private bool _touch, _right, _add;
         private int _origin = -1;
         private string _pressed;
@@ -33,7 +34,7 @@ namespace Zhulu.Presentation
         private Vector2 Ui(Vector2 p) => new Vector2(p.x - _safe.xMin, _safe.yMax - p.y) / _scale;
         private Vector2 ScreenPoint(Vector2 p) => new Vector2(_safe.xMin + p.x * _scale, _safe.yMax - p.y * _scale);
         private float Held => Time.unscaledTime - _pressedAt;
-        private bool BoxArmed => _touch && Held >= .18f && _plan == Plan.Direct;
+        private bool BoxArmed => _touch && Held >= BoxDelay && _plan == Plan.Direct;
         private Rect Box
         {
             get
@@ -154,7 +155,7 @@ namespace Zhulu.Presentation
             }
         }
 
-        private void Drag(Vector2 screen)
+        private void Drag(Vector2 screen, float? duration = null)
         {
             Vector2 prior = _at;
             _at = Ui(screen);
@@ -162,7 +163,7 @@ namespace Zhulu.Presentation
             if (_motion == Motion.Pending && delta > (_touch ? 9f : 5f))
             {
                 if (_plan == Plan.Line || (_right && _plan == Plan.Direct && _selected.Count != 0)) _motion = Motion.Line;
-                else if (_plan == Plan.Direct && !_right && (!_touch || !Bootstrap.DragToMarch || BoxArmed))
+                else if (_plan == Plan.Direct && !_right && (!_touch || !Bootstrap.DragToMarch || (duration ?? Held) >= BoxDelay))
                     _motion = Motion.Box;
                 // Keep the original selection until release. Another finger can still take over.
                 else if (_origin >= 0 && Find(_origin) != null) _motion = Motion.Move;
@@ -203,13 +204,13 @@ namespace Zhulu.Presentation
                 HudHit(_at) == null && Nearest(_at, false).Empty && Ground(_at, out position);
         }
 
-        private void Release(Vector2 screen)
+        private void Release(Vector2 screen, float? duration = null)
         {
             if (_motion == Motion.Idle) return;
-            Drag(screen);
+            Drag(screen, duration);
             string hit = HudHit(_at);
             // A quick tap after the box indicator appears is still a tap, not a command menu.
-            bool held = Held >= .42f;
+            bool held = (duration ?? Held) >= .42f;
             if (_motion == Motion.Mini)
             {
                 if (held && Vector2.Distance(_at, _start) < 6f) { _follow = -1; Rig.ToggleOverview(); }
@@ -284,7 +285,17 @@ namespace Zhulu.Presentation
             public int Id;
             public Phase State;
             public Vector2 Pos;
+            public float? Duration;
             public bool Up => State == Phase.Ended || State == Phase.Canceled;
+
+            public Contact(int id, Phase state, Vector2 pos, double startTime, double eventTime)
+            {
+                Id = id;
+                State = state;
+                Pos = pos;
+                double elapsed = eventTime - startTime;
+                Duration = elapsed >= 0 && elapsed <= float.MaxValue ? (float?)elapsed : null;
+            }
         }
 
         private bool TouchFrame(int count, Contact a, Contact b)
@@ -327,9 +338,11 @@ namespace Zhulu.Presentation
             }
             else if (a.Id == _finger)
             {
+                // EnhancedTouch may split a short tap over two very slow frames.
+                // Use event duration for decisions, the frame clock for live hints.
                 if (a.State == Phase.Canceled || !_safe.Contains(a.Pos)) CancelPointer();
-                else if (a.State == Phase.Ended) Release(a.Pos);
-                else if (_motion != Motion.Idle) Drag(a.Pos);
+                else if (a.State == Phase.Ended) Release(a.Pos, a.Duration);
+                else if (_motion != Motion.Idle) Drag(a.Pos, a.Duration);
             }
             return true;
         }
@@ -369,8 +382,12 @@ namespace Zhulu.Presentation
             var keyboard = Keyboard.current;
             if (keyboard != null && keyboard.escapeKey.wasPressedThisFrame) { Back(); return; }
             var touches = FingerTouch.activeTouches;
-            Contact Get(int i) => i >= touches.Count ? default :
-                new Contact { Pos = touches[i].screenPosition, State = touches[i].phase, Id = touches[i].touchId };
+            Contact Get(int i)
+            {
+                if (i >= touches.Count) return default;
+                var t = touches[i];
+                return new Contact(t.touchId, t.phase, t.screenPosition, t.startTime, t.time);
+            }
             if (TouchFrame(touches.Count, Get(0), Get(1))) return;
             if (keyboard != null)
             {

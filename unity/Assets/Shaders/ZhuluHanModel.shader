@@ -26,12 +26,8 @@ Shader "Zhulu/URP/HanModel"
             return v * c + cross(axis, v) * s + axis * (dot(axis, v) * (1.0 - c));
         }
 
-        half Fracture(inout float3 positionOS, inout float3 normalOS, float4 pivot, float4 landing)
+        half FallPart(inout float3 positionOS, inout float3 normalOS, float4 pivot, float4 landing, float stage)
         {
-            // The shared material also draws troops, vehicles and intact buildings.
-            float stage = _StructuralDamage.x;
-            UNITY_BRANCH if (stage <= 0.0) return 0.0h;
-
             // Release in waves inside each interval. All pieces have landed at
             // the stable damage levels, even if the simulation pauses indefinitely.
             float q = pivot.w;
@@ -66,6 +62,15 @@ Shader "Zhulu/URP/HanModel"
                 normalOS.xy = c * normalOS.xy + s * float2(-normalOS.y, normalOS.x);
             }
             return saturate(.68 * fall + .24 * stage);
+        }
+
+        half Fracture(inout float3 positionOS, inout float3 normalOS, float4 pivot, float4 landing)
+        {
+            // Troops, vehicles and intact buildings share the same material.
+            half scorch = 0.0h;
+            UNITY_BRANCH if (_StructuralDamage.x > 0.0)
+                scorch = FallPart(positionOS, normalOS, pivot, landing, _StructuralDamage.x);
+            return scorch;
         }
         ENDHLSL
 
