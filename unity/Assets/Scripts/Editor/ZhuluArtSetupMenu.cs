@@ -24,9 +24,8 @@ namespace Zhulu.Editor
         private const string PipelinePath = "Assets/Art/Settings/ZhuluMobile.asset";
         private const string RendererPath = "Assets/Art/Settings/ZhuluRenderer.asset";
 
-        // Use the exact import path once. The scene and the editor round-trip then
-        // dereference the same objects without an extensionless Resources lookup.
-        private static T WorldAsset<T>(string file) where T : UnityEngine.Object
+        // Check each imported source by its full project path during editor builds.
+        internal static T WorldAsset<T>(string file) where T : UnityEngine.Object
         {
             string path = "Assets/Resources/ZhuluWorld/" + file;
             var item = AssetDatabase.LoadAssetAtPath<T>(path);
@@ -39,47 +38,10 @@ namespace Zhulu.Editor
             return item;
         }
 
-        private static Texture2D LoadWorldPreview(int index)
-        {
-            string name = $"Preview{index}";
-            string source = $"Assets/Resources/ZhuluWorld/{name}.jpg";
-            var imported = AssetDatabase.LoadAssetAtPath<Texture2D>(source);
-            if (imported != null && imported.width > 0 && imported.height > 0) return imported;
-
-            // A headless import can report a valid JPEG artifact but return no
-            // Texture2D. Decode the original pixels and persist the reference so
-            // the scene still works after the catalog is serialized and reloaded.
-            EnsureFolder("Assets/Art/Settings");
-            string path = $"Assets/Art/Settings/World{name}.asset";
-            var texture = AssetDatabase.LoadAssetAtPath<Texture2D>(path);
-            bool create = texture == null;
-            if (create) texture = new Texture2D(2, 2, TextureFormat.RGB24, false);
-            if (!ImageConversion.LoadImage(texture, File.ReadAllBytes(source), false))
-                throw new InvalidDataException("无法解码沙盘预览 " + source);
-            texture.name = name;
-            texture.wrapMode = TextureWrapMode.Clamp;
-            texture.filterMode = FilterMode.Bilinear;
-            if (create) AssetDatabase.CreateAsset(texture, path);
-            else EditorUtility.SetDirty(texture);
-            Debug.Log($"[Zhulu] Decoded {source} as {texture.width}x{texture.height}.");
-            return texture;
-        }
-
         private static void BindWorldAssets(ArtCatalog catalog)
         {
-            int count = Zhulu.Simulation.RealmState.WorldNames.Length;
+            // Rules, card images, models and tiles stay out of the scene dependency graph.
             catalog.WorldShader = WorldAsset<Shader>("WorldMap.shader");
-            catalog.WorldModels = new[] { WorldAsset<TextAsset>("Models0.bytes"), WorldAsset<TextAsset>("Models1.bytes") };
-            catalog.WorldMaps = new TextAsset[count];
-            catalog.WorldTerrain = new TextAsset[count];
-            catalog.WorldPreviews = new Texture2D[count];
-            for (int i = 0; i < count; i++)
-            {
-                catalog.WorldMaps[i] = WorldAsset<TextAsset>($"Map{i}.bytes");
-                catalog.WorldTerrain[i] = WorldAsset<TextAsset>($"Terrain{i}.bytes");
-                catalog.WorldPreviews[i] = LoadWorldPreview(i);
-            }
-            Debug.Log($"[Zhulu] Bound {count} world maps with terrain, previews and shared models.");
         }
 
         private static void ActivatePipeline()

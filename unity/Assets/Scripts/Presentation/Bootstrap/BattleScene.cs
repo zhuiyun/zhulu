@@ -6,7 +6,13 @@ namespace Zhulu.Presentation
 {
     public sealed partial class BattleBootstrap
     {
-        private GameObject _scene, _terrain, _props;
+        private GameObject _scene, _terrain;
+        private HanGround _ground;
+        private Camera _terrainCamera;
+        private EnvironmentPropPlacer _props;
+        private readonly Plane[] _viewPlanes=new Plane[6];
+        private Matrix4x4 _lastProjection;
+        private bool _newTerrain, _refreshProps;
         private Texture2D _fog;
         private readonly Color32[] _mask=new Color32[FordMapSim.CellCount];
         private readonly Dictionary<int,UnitVisualActor> _actors=new Dictionary<int,UnitVisualActor>();
@@ -33,7 +39,10 @@ namespace Zhulu.Presentation
             if(_scene!=null) { _scene.SetActive(false); Destroy(_scene); }
             if(_fog!=null) Destroy(_fog);
             _fog=null;
-            _scene=_terrain=_props=null;
+            _scene=_terrain=null;
+            _ground=null;
+            _terrainCamera=null;
+            _props=null;
             _falling.Clear();
             _flights.Clear();
             _actors.Clear();
@@ -64,17 +73,19 @@ namespace Zhulu.Presentation
             if(_terrain!=null)
             {
                 _terrain.SetActive(false);
-                _props.SetActive(false);
+                _props.Root.SetActive(false);
                 Destroy(_terrain);
-                Destroy(_props);
+                Destroy(_props.Root);
             }
             long tick=Host.State.Tick;
             _lowTide=tick>=FordMapSim.LowTideTick;
             _terrain=TerrainMeshBuilder.CreateTerrainObject(Host.Map,tick,Catalog,Host.State.Config.Map);
-            _props=EnvironmentPropPlacer.Populate(Host.Map,Catalog,Host.State.Config.Seed,tick,Host.State.Config.Map);
-            HanStyle.Paint(_props,PaintedScenery,Color.white,false);
+            _ground=_terrain.GetComponent<HanGround>();
+            _terrainCamera=CameraController.GetComponent<Camera>() ?? Camera.main;
+            _props=new EnvironmentPropPlacer(Host.Map,Catalog,Host.State.Config.Seed,tick,Host.State.Config.Map);
+            _newTerrain=true;
             _terrain.transform.SetParent(_scene.transform,false);
-            _props.transform.SetParent(_scene.transform,false);
+            _props.Root.transform.SetParent(_scene.transform,false);
         }
 
         private void UpdateVision()
@@ -105,13 +116,30 @@ namespace Zhulu.Presentation
                         if(x>=0 && x<FordMapSim.Width && y>=0 && y<FordMapSim.Height)
                             _occupiedGround.Add(y*FordMapSim.Width+x);
             }
-            foreach(Transform prop in _props.transform)
+            _refreshProps=true;
+        }
+
+        // Wait until input has moved the camera. A fast pan can invalidate
+        // an entire queue before any of its prefabs need to be instantiated.
+        private void LateUpdate()
+        {
+            if(_scene==null || !_scene.activeInHierarchy || _ground==null || _terrainCamera==null) return;
+            var view=_terrainCamera.projectionMatrix*_terrainCamera.worldToCameraMatrix;
+            bool moved=_newTerrain || _lastProjection!=view;
+            if(moved)
             {
-                var p=TerrainMeshBuilder.WorldToSim(prop.position);
-                int cell=(int)System.Math.Round(p.Y)*FordMapSim.Width+(int)System.Math.Round(p.X);
-                bool visible=!FordMapSim.IsValid(p) || (Host.IsExplored(PlayerSide,p) && !_occupiedGround.Contains(cell));
-                if(prop.gameObject.activeSelf!=visible) prop.gameObject.SetActive(visible);
+                GeometryUtility.CalculateFrustumPlanes(view,_viewPlanes);
+                _lastProjection=view;
+                _newTerrain=false;
+                _ground.SetView(_viewPlanes);
             }
+            if(moved || _refreshProps)
+            {
+                _props.Refresh(_mask,_occupiedGround,_viewPlanes);
+                _refreshProps=false;
+            }
+            _props.Pump(PaintedScenery,_detail==1 ? 2 : 4);
+            _ground.Draw();
         }
 
         private void SyncScene()

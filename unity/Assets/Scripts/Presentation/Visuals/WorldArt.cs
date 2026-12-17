@@ -10,275 +10,607 @@ using Object = UnityEngine.Object;
 namespace Zhulu.Presentation
 {
     /// <summary>
-    /// The world map's render assets. The camera owner owns the scene objects.
-    /// A world keeps only its own terrain and one shared mesh per prop type.
+    /// A permanent lightweight overview, plus a bounded cache of independently
+    /// compressed terrain patches and models. All Unity object work is main-thread.
+    /// Only the current view can request content. Panning discards stale queue entries.
     /// </summary>
     internal sealed class WorldArt : IDisposable
     {
-        private const string Path = "ZhuluWorld/";
-        private const int Width = 481, HeightRows = 321;
-        private const float Step = 2.5f;
-        private readonly Dictionary<string,Mesh> _models = new Dictionary<string,Mesh>();
-        private readonly List<Object> _owned = new List<Object>();
-        private readonly float[] _height = new float[Width * HeightRows];
+        private const string Folder = "ZhuluWorld/Stream/";
+        private const int TileCount=16, TileLimit=6, ModelLimit=24, RequestLimit=2;
+        private const int Columns=120, Rows=80, Stride=Columns+3;
+        private const float Step=2.5f, Width=Columns*Step, Depth=Rows*Step;
+        private const float HeightUnit=1f/256;
+        private readonly Transform _root;
         private readonly Shader _shader;
+        private readonly int _world;
+        private readonly Texture2D _fog;
+        private readonly Tile[] _tiles=new Tile[TileCount];
+        private readonly GameObject[] _backdrop=new GameObject[TileCount];
+        private readonly List<Object> _permanent=new List<Object>();
+        private readonly Dictionary<int,float> _samples=new Dictionary<int,float>();
+        private readonly Dictionary<string,Model> _models=new Dictionary<string,Model>();
+        private readonly HashSet<string> _wanted=new HashSet<string>();
+        private readonly HashSet<string> _missing=new HashSet<string>();
+        private readonly List<MeshFilter> _props=new List<MeshFilter>();
+        private readonly List<Load> _pending=new List<Load>(RequestLimit);
+        private readonly List<Job> _queue=new List<Job>(TileLimit+ModelLimit);
+        private readonly int[] _ordered=new int[TileCount];
+        private readonly float[] _distance=new float[TileCount];
+        private readonly short[] _low=new short[61*41];
+        private Material _land;
         private Site[] _sites;
-        private Decoration[] _decor;
-        private float _lastScale = -1;
-
-        private struct Decoration
-        {
-            public MeshRenderer Renderer;
-            public float MinimumScale;
-        }
+        private Rect _view;
+        private float _scale;
+        private int _clock, _visible, _desired, _resident, _used;
+        private int _lastTick=-1;
 
         private struct Site
         {
             public string Id;
-            public float Yaw, Size;
+            public float Yaw,Size;
+        }
+
+        private struct Decoration
+        {
+            public string Id;
+            public Vector3 Position,Scale;
+            public float Yaw;
+        }
+
+        private sealed class Tile
+        {
+            public int Stamp;
+            public GameObject Root;
+            public readonly List<Object> Assets=new List<Object>(6);
+            public readonly short[] Heights=new short[Stride*(Rows+3)];
+            public Decoration[] Props;
+            public void Release()
+            {
+                if (Root!=null) { Root.SetActive(false); Object.Destroy(Root); }
+                Free(Assets);
+            }
+        }
+
+        private sealed class Model
+        {
+            public Mesh Mesh;
+            public int Stamp;
+        }
+
+        private readonly struct Job
+        {
+            public readonly string Key,ModelId;
+            public readonly int TileId;
+            public Job(int world,int tile)
+            {
+                TileId=tile; ModelId=null; Key=Folder+"Tile"+world+"_"+tile;
+            }
+            public Job(string id)
+            {
+                TileId=-1; ModelId=id; Key=Folder+"Model_"+id;
+            }
+        }
+
+        // A completed request never retains a scene or a TextAsset. Closing the
+        // atlas during IO is safe, including immediately reopening the same map.
+        private sealed class Load
+        {
+            private static readonly Dictionary<string,Load> Active=new Dictionary<string,Load>();
+            public readonly Job Job;
+            public byte[] Bytes;
+            public bool Ready;
+
+            private Load(Job job) { Job=job; }
+
+            public static Load Start(Job job)
+            {
+                if (Active.TryGetValue(job.Key,out var load)) return load;
+                if (Active.Count>=RequestLimit) return null;
+                load=new Load(job);
+                Active.Add(job.Key,load);
+                try { Resources.LoadAsync<TextAsset>(job.Key).completed+=load.Complete; }
+                catch { Active.Remove(job.Key); throw; }
+                return load;
+            }
+
+            private void Complete(AsyncOperation operation)
+            {
+                var source=((ResourceRequest)operation).asset as TextAsset;
+                try { if (source!=null) Bytes=source.bytes; }
+                finally
+                {
+                    Active.Remove(Job.Key);
+                    Ready=true;
+                    if (source!=null) Resources.UnloadAsset(source);
+                }
+            }
         }
 
         public float Scale { get; private set; }
         public Material ModelMaterial { get; private set; }
+        public bool Detailed => _desired!=0;
 
-        public WorldArt(int world,Transform root,ArtCatalog catalog)
+        public WorldArt(int world,Transform root,ArtCatalog catalog,Texture2D fog)
         {
-            _shader = catalog != null && catalog.WorldShader != null ? catalog.WorldShader : Resources.Load<Shader>(Path + "WorldMap");
-            if (_shader == null || !_shader.isSupported)
+            _world=world;
+            _root=root;
+            _fog=fog;
+            _shader=catalog!=null && catalog.WorldShader!=null
+                ? catalog.WorldShader : Resources.Load<Shader>("ZhuluWorld/WorldMap");
+            if (_shader==null || !_shader.isSupported)
                 throw new InvalidOperationException("全境材质不可用");
-            try
+            try { ReadOverview(); }
+            catch { Dispose(); throw; }
+        }
+
+        public string SiteModel(int id) => (uint)id<_sites.Length ? _sites[id].Id : null;
+        public float SiteYaw(int id) => (uint)id<_sites.Length ? _sites[id].Yaw : 0f;
+        public float SiteScale(int id) => (uint)id<_sites.Length ? _sites[id].Size : Scale;
+
+        private static int Cell(float x,float y) =>
+            Mathf.Clamp((int)(x/Width),0,3)+4*Mathf.Clamp((int)(y/Depth),0,3);
+
+        public bool ReadyAt(float x,float y)
+        {
+            int id=Cell(x,y);
+            return (_desired & (1<<id))!=0 && _tiles[id]!=null && _tiles[id].Root.activeSelf;
+        }
+
+        // Exact gather points are available even before their visible terrain arrives.
+        // Fine terrain reproduces the same triangle diagonal as the buildability mask.
+        public float Height(float x,float y,float fallback)
+        {
+            if (ReadyAt(x,y))
             {
-                for(int i=0;i<2;i++)
-                    ReadModels(i,catalog != null && catalog.WorldModels?.Length > i ? catalog.WorldModels[i] : null);
-                ReadTerrain(world,root,catalog != null && catalog.WorldTerrain?.Length > world ? catalog.WorldTerrain[world] : null);
+                int id=Cell(x,y);
+                float s=Mathf.Clamp((x-(id%4)*Width)/Step,0,Columns);
+                float t=Mathf.Clamp((y-(id/4)*Depth)/Step,0,Rows);
+                int i=Mathf.Min((int)s,Columns-1), j=Mathf.Min((int)t,Rows-1);
+                int a=(j+1)*Stride+i+1;
+                float u=s-i, v=t-j;
+                var h=_tiles[id].Heights;
+                return HeightUnit*(u+v<=1
+                    ? h[a]*(1-u-v)+h[a+1]*u+h[a+Stride]*v
+                    : h[a+Stride+1]*(u+v-1)+h[a+1]*(1-v)+h[a+Stride]*(1-u));
             }
-            catch
+            if (x==(int)x && y==(int)y && _samples.TryGetValue((int)y*1200+(int)x,out float sample)) return sample;
+            return fallback;
+        }
+
+        // Order the 4 x 4 grid by distance to the actual viewport. The top edge
+        // of a relief tile can project up to 38 units north of its footprint.
+        public void BeginView(Rect view,float pixelsPerUnit)
+        {
+            _queue.Clear();
+            _wanted.Clear();
+            _clock++;
+            _view=view;
+            _scale=pixelsPerUnit;
+            _visible=_desired=_used=0;
+            int count=0;
+            for(int i=0;i<TileCount;i++)
             {
-                Dispose();
-                throw;
+                float x=(i%4)*Width, y=(i/4)*Depth;
+                if (!view.Overlaps(new Rect(x,y-40,Width,Depth+42))) continue;
+                _visible|=1<<i;
+                _distance[i]=(view.center-new Vector2(x+Width*.5f,y+Depth*.5f)).sqrMagnitude;
+                int at=count++;
+                while (at>0 && _distance[_ordered[at-1]]>_distance[i])
+                {
+                    _ordered[at]=_ordered[at-1];
+                    at--;
+                }
+                _ordered[at]=i;
             }
-        }
-
-        public Mesh MeshFor(string id) => id != null && _models.TryGetValue(id,out var mesh) ? mesh : null;
-        public string SiteModel(int cell) => (uint)cell < (uint)_sites.Length ? _sites[cell].Id : null;
-        public float SiteYaw(int cell) => (uint)cell < (uint)_sites.Length ? _sites[cell].Yaw : 0f;
-        public float SiteScale(int cell) => (uint)cell < (uint)_sites.Length ? _sites[cell].Size : Scale;
-
-        // Small props are already represented in the hand-painted ground.
-        // Avoid submitting their full-detail meshes at overview scale. Unity
-        // frustum-culls the remaining scenery using the board camera.
-        public void SetDetail(float pixelsPerUnit)
-        {
-            if (Mathf.Approximately(_lastScale,pixelsPerUnit)) return;
-            _lastScale = pixelsPerUnit;
-            foreach (var prop in _decor)
+            if (pixelsPerUnit>=1.20f && view.width<=650 && view.height<=430)
             {
-                bool show = pixelsPerUnit >= prop.MinimumScale;
-                if (prop.Renderer.enabled != show) prop.Renderer.enabled = show;
+                for (int j=0;j<Mathf.Min(TileLimit,count);j++)
+                {
+                    int id=_ordered[j];
+                    _desired|=1<<id;
+                    if (_tiles[id]==null) Enqueue(new Job(_world,id));
+                    else _tiles[id].Stamp=_clock;
+                }
+            }
+            for (int i=0;i<TileCount;i++)
+            {
+                bool fine=(_desired & (1<<i))!=0 && _tiles[i]!=null;
+                if (_tiles[i]!=null) _tiles[i].Root.SetActive(fine);
+                bool low=!fine && (_visible & (1<<i))!=0;
+                if (low && _backdrop[i]==null)
+                    _backdrop[i]=Place(_root,Ground(i,null,_permanent),_land);
+                if (_backdrop[i]!=null) _backdrop[i].SetActive(low);
             }
         }
 
-        // Same diagonal and triangle interpolation as the foundation mask in
-        // pack_world_rules.py. x,y are board coordinates before camera projection.
-        public float Height(float x,float y)
+        // Player, candidate and strategic sites get first claim on the model budget.
+        public Mesh MeshFor(string id)
         {
-            float s = Mathf.Clamp(x/Step,0,Width-1);
-            float t = Mathf.Clamp(y/Step,0,HeightRows-1);
-            int i = Mathf.Min((int)s,Width-2);
-            int j = Mathf.Min((int)t,HeightRows-2);
-            int a = j*Width+i;
-            float u = s-i, v = t-j;
-            return u+v <= 1
-                ? _height[a]*(1-u-v)+_height[a+1]*u+_height[a+Width]*v
-                : _height[a+Width+1]*(u+v-1)+_height[a+1]*(1-v)+_height[a+Width]*(1-u);
+            if (!Detailed || string.IsNullOrEmpty(id)) return null;
+            bool first=!_wanted.Contains(id);
+            if (first)
+            {
+                if (_wanted.Count>=ModelLimit) return null;
+                _wanted.Add(id);
+            }
+            if (_models.TryGetValue(id,out var model))
+            {
+                model.Stamp=_clock;
+                return model.Mesh;
+            }
+            if (first) Enqueue(new Job(id));
+            return null;
         }
 
-        private T Own<T>(T value) where T : Object
+        public void EndView()
         {
-            _owned.Add(value);
-            return value;
+            // Scene props share a small reusable pool. No object is created for
+            // a hidden decoration, and inactive filters don't pin evicted meshes.
+            for (int i=0;i<TileCount;i++)
+            {
+                if ((_desired & (1<<i))==0 || _tiles[i]==null) continue;
+                foreach (var prop in _tiles[i].Props)
+                {
+                    if (_used>=64) break;
+                    float size=Mathf.Max(prop.Scale.x,prop.Scale.z);
+                    float span=size*12;
+                    bool bridge=prop.Id=="Bridge" || prop.Id=="ArchBridge";
+                    if (!bridge && span*_scale<11) continue;
+                    var point=WorldAtlasView.Project(new Vector2(prop.Position.x,-prop.Position.z),prop.Position.y);
+                    if (!_view.Overlaps(new Rect(point.x-span,point.y-span,span*2,span*2))) continue;
+                    var mesh=MeshFor(prop.Id);
+                    if (mesh==null) continue;
+                    var extent=mesh.bounds.size;
+                    if (!bridge && Mathf.Max(extent.x*prop.Scale.x,extent.z*prop.Scale.z)*_scale<11) continue;
+                    if (_used==_props.Count)
+                        _props.Add(Place(_root,mesh,ModelMaterial).GetComponent<MeshFilter>());
+                    var slot=_props[_used++];
+                    slot.sharedMesh=mesh;
+                    var t=slot.transform;
+                    t.localPosition=prop.Position;
+                    t.localRotation=Quaternion.Euler(0,prop.Yaw,0);
+                    t.localScale=prop.Scale;
+                    slot.gameObject.SetActive(true);
+                }
+            }
+            for (int i=_used;i<_props.Count;i++)
+            {
+                _props[i].gameObject.SetActive(false);
+                _props[i].sharedMesh=null;
+            }
+            if (!Detailed && (_resident>0 || _models.Count>0)) TrimInactive();
         }
 
-        private static BinaryReader Open(TextAsset source,string id,string signature)
+        private void Enqueue(Job job)
         {
-            bool temporary = source == null;
-            if (temporary) source = Resources.Load<TextAsset>(Path + id);
-            if (source == null) throw new FileNotFoundException(Path+id);
-            var bytes = source.bytes;
-            if (temporary) Resources.UnloadAsset(source);
-            // Inflate once. Face decoding then uses memory reads instead of
-            // crossing into the decompressor for each vertex component.
-            using var packed = new MemoryStream(bytes,false);
-            using var gzip = new GZipStream(packed,CompressionMode.Decompress);
-            var data = new MemoryStream(2 * 1024 * 1024);
+            // A missing pack should not keep an otherwise idle view polling.
+            if (!_missing.Contains(job.Key)) _queue.Add(job);
+        }
+
+        private void Schedule()
+        {
+            foreach (var job in _queue)
+            {
+                if (_pending.Count>=RequestLimit) break;
+                bool loading=false;
+                foreach (var request in _pending)
+                    if (request.Job.Key==job.Key) { loading=true; break; }
+                if (loading) continue;
+                var next=Load.Start(job);
+                if (next==null) break;
+                _pending.Add(next);
+            }
+        }
+
+        // Repaint calls this even for a stationary map. At most one finished
+        // terrain or mesh is inflated and uploaded per frame. No idle redraws.
+        public bool Pump()
+        {
+            if (_lastTick==Time.frameCount || (_pending.Count==0 && _queue.Count==0)) return false;
+            _lastTick=Time.frameCount;
+            for (int i=0;i<_pending.Count;i++)
+            {
+                var load=_pending[i];
+                if (!load.Ready) continue;
+                _pending.RemoveAt(i--);
+                Job job=load.Job;
+                if (job.TileId>=0 ? (_desired & (1<<job.TileId))==0 : !_wanted.Contains(job.ModelId))
+                    continue;
+                try
+                {
+                    if (load.Bytes==null) throw new FileNotFoundException(job.Key);
+                    if (job.TileId>=0) ReadTile(job.TileId,load.Bytes);
+                    else ReadModel(job.ModelId,load.Bytes);
+                    return true;
+                }
+                catch(Exception error)
+                {
+                    _missing.Add(job.Key);
+                    _queue.RemoveAll(item=>item.Key==job.Key);
+                    Debug.LogWarning("已保留全境缩略图 "+job.Key+" · "+error.Message);
+                    break;
+                }
+            }
+            Schedule();
+            return false;
+        }
+
+        private void DropTile(int id)
+        {
+            _tiles[id].Release();
+            _tiles[id]=null;
+            _resident--;
+        }
+
+        private bool DropOldestModel()
+        {
+            string remove=null;
+            int oldest=int.MaxValue;
+            foreach (var pair in _models)
+                if (!_wanted.Contains(pair.Key) && pair.Value.Stamp<oldest)
+                {
+                    oldest=pair.Value.Stamp;
+                    remove=pair.Key;
+                }
+            if (remove==null) return false;
+            Object.Destroy(_models[remove].Mesh);
+            _models.Remove(remove);
+            return true;
+        }
+
+        private void TrimInactive()
+        {
+            for(int i=0;i<TileCount;i++)
+                if (_tiles[i]!=null && (_desired & (1<<i))==0) DropTile(i);
+            while (DropOldestModel()) { }
+        }
+
+        private static void Free(List<Object> assets)
+        {
+            for(int i=assets.Count-1;i>=0;i--)
+                if (assets[i]!=null) Object.Destroy(assets[i]);
+            assets.Clear();
+        }
+
+        private static BinaryReader Open(byte[] bytes,string signature)
+        {
+            using var packed=new MemoryStream(bytes,false);
+            using var gzip=new GZipStream(packed,CompressionMode.Decompress);
+            var data=new MemoryStream(160*1024);
             gzip.CopyTo(data);
-            data.Position = 0;
-            var reader = new BinaryReader(data,Encoding.ASCII);
-            if (Encoding.ASCII.GetString(reader.ReadBytes(4)) == signature) return reader;
-            reader.Dispose();
-            throw new InvalidDataException(id);
+            data.Position=0;
+            var input=new BinaryReader(data,Encoding.ASCII);
+            if (Encoding.ASCII.GetString(input.ReadBytes(4))==signature) return input;
+            input.Dispose();
+            throw new InvalidDataException(signature);
         }
 
         private static string ReadName(BinaryReader input) =>
             Encoding.ASCII.GetString(input.ReadBytes(input.ReadByte()));
 
-        private Material Paint(BinaryReader input,string name,float light,bool palette=false)
+        private Material Paint(BinaryReader input,string name,float light,List<Object> assets,bool palette=false)
         {
-            int length = input.ReadInt32();
-            if (length <= 0 || length > 1_000_000) throw new InvalidDataException(name);
-            var tex = Own(new Texture2D(2,2,TextureFormat.RGB24,!palette,false) {name=name});
+            int length=input.ReadInt32();
+            if (length<=0 || length>1_000_000) throw new InvalidDataException(name);
+            var tex=new Texture2D(2,2,TextureFormat.RGB24,!palette,false) {name=name};
+            assets.Add(tex);
             if (!ImageConversion.LoadImage(tex,input.ReadBytes(length),true))
                 throw new InvalidDataException(name);
-            tex.filterMode = palette ? FilterMode.Point : FilterMode.Trilinear;
-            tex.wrapMode = TextureWrapMode.Clamp;
-            var paint = Own(new Material(_shader) {name=name,enableInstancing=palette});
+            tex.filterMode=palette ? FilterMode.Point : FilterMode.Trilinear;
+            tex.wrapMode=TextureWrapMode.Clamp;
+            var paint=new Material(_shader) {name=name,enableInstancing=palette};
+            assets.Add(paint);
             paint.SetTexture("_BaseMap",tex);
+            paint.SetTexture("_FogTex",_fog);
             paint.SetFloat("_LightAmount",light);
             return paint;
         }
 
-        private Mesh Build(string name,Vector3[] vertices,Vector3[] normals,Vector2[] uv,int[] triangles)
+        private void ReadOverview()
         {
-            var mesh = Own(new Mesh {name=name});
-            mesh.vertices = vertices;
-            mesh.normals = normals;
-            mesh.uv = uv;
-            mesh.triangles = triangles;
+            var id=Folder+"Overview"+_world;
+            var source=Resources.Load<TextAsset>(id);
+            if (source==null) throw new FileNotFoundException(id);
+            byte[] bytes;
+            try { bytes=source.bytes; }
+            finally { Resources.UnloadAsset(source); }
+            using var input=Open(bytes,"ZWO2");
+            if (input.ReadByte()!=_world) throw new InvalidDataException(id);
+            Scale=input.ReadSingle();
+            _sites=new Site[input.ReadUInt16()];
+            for(int i=0;i<_sites.Length;i++)
+                _sites[i]=new Site {Id=ReadName(input),Yaw=input.ReadSingle(),Size=input.ReadSingle()};
+            for(int i=0;i<_low.Length;i++) _low[i]=input.ReadInt16();
+            _land=Paint(input,"全境略图",.25f,_permanent);
+            ModelMaterial=Paint(input,"全境设色",1f,_permanent,true);
+            int count=input.ReadUInt16();
+            for(int i=0;i<count;i++)
+            {
+                int x=input.ReadUInt16(),y=input.ReadUInt16();
+                _samples[y*1200+x]=input.ReadInt16()*HeightUnit;
+            }
+        }
+
+        private static Mesh Build(string name,Vector3[] positions,Vector3[] normals,Vector2[] uv,int[] faces,List<Object> owner)
+        {
+            var mesh=new Mesh {name=name};
+            owner?.Add(mesh);
+            mesh.vertices=positions;
+            mesh.normals=normals;
+            mesh.uv=uv;
+            mesh.triangles=faces;
             mesh.UploadMeshData(true);
             return mesh;
         }
 
-        private void ReadModels(int part,TextAsset packed)
+        private void ReadModel(string id,byte[] bytes)
         {
-            using var input = Open(packed,"Models"+part,"ZWM1");
-            int units = input.ReadUInt16();
-            int count = input.ReadUInt16();
-            if (part == 0) ModelMaterial = Paint(input,"全境设色",1f,true);
-            for (int i=0;i<count;i++)
+            if (_models.ContainsKey(id)) return;
+            if (_models.Count>=ModelLimit && !DropOldestModel()) return;
+            using var input=Open(bytes,"ZWM2");
+            int units=input.ReadUInt16();
+            if (units<=0 || ReadName(input)!=id) throw new InvalidDataException(id);
+            int count=input.ReadUInt16(),corners=input.ReadUInt16()*3;
+            if (corners>65535 || corners==0) throw new InvalidDataException(id);
+            var points=new Vector3[count];
+            for(int i=0;i<count;i++)
+                points[i]=new Vector3(input.ReadInt16(),input.ReadInt16(),input.ReadInt16())/units;
+            var vertices=new Vector3[corners];
+            var normals=new Vector3[corners];
+            var uv=new Vector2[corners];
+            var triangles=new int[corners];
+            for(int j=0;j<corners;j+=3)
             {
-                string name = ReadName(input);
-                int points = input.ReadUInt16(), faces = input.ReadUInt16();
-                var positions = new Vector3[points];
-                for (int j=0;j<points;j++)
-                    positions[j] = new Vector3(input.ReadInt16(),input.ReadInt16(),input.ReadInt16()) / units;
-                // Only the compact source shares vertices across color or normal
-                // seams. Split them for the GPU so timber, roofs and cliff faces
-                // retain their flat illumination and exact palette samples.
-                int corners = faces*3;
-                var vertices = new Vector3[corners];
-                var normals = new Vector3[corners];
-                var uv = new Vector2[corners];
-                var triangles = new int[corners];
-                for (int j=0;j<corners;j+=3)
-                {
-                    var a = vertices[j] = positions[input.ReadUInt16()];
-                    var b = vertices[j+1] = positions[input.ReadUInt16()];
-                    var c = vertices[j+2] = positions[input.ReadUInt16()];
-                    int tile = input.ReadUInt16();
-                    var normal = Vector3.Cross(b-a,c-a);
-                    float magnitude = normal.magnitude;
-                    if (magnitude > 0) normal /= magnitude;
-                    normals[j] = normals[j+1] = normals[j+2] = normal;
-                    uv[j] = uv[j+1] = uv[j+2] = new Vector2((tile%64+.5f)/64,(tile/64+.5f)/64);
-                    triangles[j] = j;
-                    triangles[j+1] = j+1;
-                    triangles[j+2] = j+2;
-                }
-                _models.Add(name,Build(name,vertices,normals,uv,triangles));
+                var a=vertices[j]=points[input.ReadUInt16()];
+                var b=vertices[j+1]=points[input.ReadUInt16()];
+                var c=vertices[j+2]=points[input.ReadUInt16()];
+                int tile=input.ReadUInt16();
+                var normal=Vector3.Cross(b-a,c-a);
+                float magnitude=normal.magnitude;
+                if (magnitude>0) normal/=magnitude;
+                normals[j]=normals[j+1]=normals[j+2]=normal;
+                uv[j]=uv[j+1]=uv[j+2]=new Vector2((tile%64+.5f)/64,(tile/64+.5f)/64);
+                triangles[j]=j;
+                triangles[j+1]=j+1;
+                triangles[j+2]=j+2;
             }
+            _models.Add(id,new Model {Mesh=Build(id,vertices,normals,uv,triangles,null), Stamp=_clock});
         }
 
-        private static GameObject Place(Transform parent,Mesh mesh,Material paint)
+        private static GameObject Place(Transform root,Mesh mesh,Material material)
         {
-            if (mesh == null) throw new InvalidDataException("全境模型缺失");
-            var go = new GameObject(mesh.name) {layer=parent.gameObject.layer};
-            go.transform.SetParent(parent,false);
-            go.AddComponent<MeshFilter>().sharedMesh = mesh;
-            var renderer = go.AddComponent<MeshRenderer>();
-            renderer.sharedMaterial = paint;
-            renderer.shadowCastingMode = ShadowCastingMode.Off;
-            renderer.receiveShadows = false;
+            var go=new GameObject(mesh.name) {layer=root.gameObject.layer};
+            go.transform.SetParent(root,false);
+            go.AddComponent<MeshFilter>().sharedMesh=mesh;
+            var renderer=go.AddComponent<MeshRenderer>();
+            renderer.sharedMaterial=material;
+            renderer.shadowCastingMode=ShadowCastingMode.Off;
+            renderer.receiveShadows=false;
             return go;
         }
 
-        private void ReadTerrain(int world,Transform root,TextAsset packed)
+        private void ReadTile(int id,byte[] bytes)
         {
-            using var input = Open(packed,"Terrain"+world,"ZWT1");
-            if (input.ReadByte() != world) throw new InvalidDataException("全境地形序号不符");
-            Scale = input.ReadSingle();
-            _sites = new Site[input.ReadUInt16()];
-            int props = input.ReadUInt16();
-            for (int i=0;i<_height.Length;i++) _height[i] = input.ReadInt16()/256f;
-            for (int i=0;i<_sites.Length;i++)
-                _sites[i] = new Site {Id=ReadName(input),Yaw=input.ReadSingle(),Size=input.ReadSingle()};
-
-            _decor = new Decoration[props];
-            for (int i=0;i<props;i++)
+            if (_tiles[id]!=null) return;
+            if (_resident>=TileLimit)
             {
-                var mesh = MeshFor(ReadName(input));
-                var item = Place(root,mesh,ModelMaterial).transform;
-                item.localPosition = new Vector3(input.ReadSingle(),input.ReadSingle(),input.ReadSingle());
-                item.localRotation = Quaternion.Euler(0,input.ReadSingle(),0);
-                item.localScale = new Vector3(input.ReadSingle(),input.ReadSingle(),input.ReadSingle());
-                var size = mesh.bounds.size;
-                float extent = Mathf.Max(size.x*item.localScale.x,size.z*item.localScale.z);
-                // Bridges must remain legible even when the valleys disappear.
-                bool bridge = mesh.name=="Bridge" || mesh.name=="ArchBridge";
-                _decor[i] = new Decoration {
-                    Renderer=item.GetComponent<MeshRenderer>(),
-                    MinimumScale=bridge ? 0 : 11f/Mathf.Max(extent,.01f)
-                };
+                int victim=-1;
+                for(int i=0;i<TileCount;i++)
+                    if (_tiles[i]!=null && (_desired & (1<<i))==0 &&
+                        (victim<0 || _tiles[i].Stamp<_tiles[victim].Stamp)) victim=i;
+                if (victim<0) return;
+                DropTile(victim);
             }
-
-            var earth = Paint(input,"山川与驿道",.29f);
-            var sea = Paint(input,"江海",0f);
-            // Four strips keep every mesh below the 16-bit index limit. Heights
-            // and lighting at the common rows are computed from the same grid.
-            for (int first=0;first<HeightRows-1;first+=80)
-                Place(root,GroundStrip(first),earth);
-            var points = new[] {Vector3.zero,new Vector3(1200,0,0),new Vector3(0,0,-800),new Vector3(1200,0,-800)};
-            var up = Vector3.up;
-            var water = Build("水面",points,new[] {up,up,up,up},
-                new[] {Vector2.up,Vector2.one,Vector2.zero,Vector2.right},new[] {0,1,2,2,1,3});
-            Place(root,water,sea);
+            using var input=Open(bytes,"ZWT2");
+            if (input.ReadByte()!=_world || input.ReadByte()!=id) throw new InvalidDataException("地形块序号错误");
+            var tile=new Tile {Stamp=_clock,Props=new Decoration[input.ReadUInt16()]};
+            try
+            {
+                for(int i=0;i<tile.Heights.Length;i++) tile.Heights[i]=input.ReadInt16();
+                for(int i=0;i<tile.Props.Length;i++)
+                {
+                    tile.Props[i]=new Decoration {
+                        Id=ReadName(input),
+                        Position=new Vector3(input.ReadSingle(),input.ReadSingle(),input.ReadSingle()),
+                        Yaw=input.ReadSingle(),
+                        Scale=new Vector3(input.ReadSingle(),input.ReadSingle(),input.ReadSingle())
+                    };
+                }
+                var land=Paint(input,"山川与驿道",.29f,tile.Assets);
+                var sea=Paint(input,"江海",0,tile.Assets);
+                tile.Root=Place(_root,Ground(id,tile.Heights,tile.Assets),land);
+                // Swap the backdrop and detail together at the next BeginView.
+                tile.Root.SetActive(false);
+                float x=id%4*Width,z=-id/4*Depth;
+                var points=new[] {new Vector3(x,0,z),new Vector3(x+Width,0,z),
+                    new Vector3(x,0,z-Depth),new Vector3(x+Width,0,z-Depth)};
+                const float u=16f/416f,v=16f/288f;
+                var uv=new[] {new Vector2(u,1-v),new Vector2(1-u,1-v),new Vector2(u,v),new Vector2(1-u,v)};
+                var up=Vector3.up;
+                var water=Build("水面 "+id,points,new[] {up,up,up,up},uv,new[] {0,1,2,2,1,3},tile.Assets);
+                Place(tile.Root.transform,water,sea);
+                _tiles[id]=tile;
+                _resident++;
+            }
+            catch { tile.Release(); throw; }
         }
 
-        private Mesh GroundStrip(int first)
+        private Mesh Ground(int id,short[] heights,List<Object> assets)
         {
-            const int rows = 80;
-            var vertices = new Vector3[(rows+1)*Width];
-            var uv = new Vector2[vertices.Length];
-            var normals = new Vector3[vertices.Length];
-            var triangles = new int[rows*(Width-1)*6];
-            int triangle = 0;
-            for (int y=first;y<=first+rows;y++)
-            for (int x=0;x<Width;x++)
+            bool fine=heights!=null;
+            int nx=fine?Columns:Columns/8, ny=fine?Rows:Rows/8;
+            int x0=id%4*nx,y0=id/4*ny;
+            int row=nx+1,total=row*(ny+1),perimeter=2*(nx+ny);
+            float spacing=fine?Step:Step*8;
+            var pts=new Vector3[total+perimeter];
+            var normals=new Vector3[pts.Length];
+            var uv=new Vector2[pts.Length];
+            var indices=new int[6*(nx*ny+perimeter)];
+            int k=0;
+            for(int y=0;y<=ny;y++)
+            for(int x=0;x<=nx;x++)
             {
-                int index = y*Width+x;
-                int v = index-first*Width;
-                vertices[v] = new Vector3(x*Step,_height[index],-y*Step);
-                uv[v] = new Vector2((float)x/(Width-1),1f-(float)y/(HeightRows-1));
-                float dx = _height[x==0 ? index : index-1]-_height[x==Width-1 ? index : index+1];
-                float dz = _height[y==HeightRows-1 ? index : index+Width]-_height[y==0 ? index : index-Width];
-                normals[v] = new Vector3(dx,Step*2,dz).normalized;
-                if (x==Width-1 || y==first+rows) continue;
-                triangles[triangle++] = v;
-                triangles[triangle++] = v+1;
-                triangles[triangle++] = v+Width;
-                triangles[triangle++] = v+Width;
-                triangles[triangle++] = v+1;
-                triangles[triangle++] = v+Width+1;
+                int v=y*row+x;
+                float h;
+                if (fine)
+                {
+                    // The one-sample apron gives identical normals across tile boundaries.
+                    int a=(y+1)*Stride+x+1;
+                    h=heights[a]*HeightUnit;
+                    float dx=(heights[a-1]-heights[a+1])*HeightUnit;
+                    float dz=(heights[a+Stride]-heights[a-Stride])*HeightUnit;
+                    normals[v]=new Vector3(dx,Step*2,dz).normalized;
+                    uv[v]=new Vector2((16+4*x)/512f,1-(16+4*y)/352f);
+                }
+                else
+                {
+                    h=_low[(y0+y)*61+x0+x]*HeightUnit;
+                    uv[v]=new Vector2((x0+x)/60f,1-(y0+y)/40f);
+                    normals[v]=Vector3.up;
+                }
+                pts[v]=new Vector3((x0+x)*spacing,h,-(y0+y)*spacing);
+                if (x==nx || y==ny) continue;
+                indices[k++]=v;
+                indices[k++]=v+1;
+                indices[k++]=v+row;
+                indices[k++]=v+row;
+                indices[k++]=v+1;
+                indices[k++]=v+row+1;
             }
-            return Build("地形 "+first,vertices,normals,uv,triangles);
+            // Thin edge skirts cover differences between coarse and fine tessellation.
+            int Edge(int t)
+            {
+                if (t<nx) return t;
+                t-=nx;
+                if (t<ny) return t*row+nx;
+                t-=ny;
+                if (t<nx) return ny*row+nx-t;
+                return (ny-(t-nx))*row;
+            }
+            for(int i=0;i<perimeter;i++)
+            {
+                int j=(i+1)%perimeter, a=Edge(i),b=Edge(j);
+                int c=total+i,d=total+j;
+                pts[c]=new Vector3(pts[a].x,-3,pts[a].z);
+                uv[c]=uv[a];
+                normals[c]=normals[a];
+                indices[k++]=a;indices[k++]=b;indices[k++]=c;
+                indices[k++]=c;indices[k++]=b;indices[k++]=d;
+            }
+            return Build((fine?"地形 ":"略图 ")+id,pts,normals,uv,indices,assets);
         }
 
         public void Dispose()
         {
-            for (int i=_owned.Count-1;i>=0;i--)
-                if (_owned[i] != null) Object.Destroy(_owned[i]);
-            _owned.Clear();
-            _models.Clear();
-            ModelMaterial = null;
+            _pending.Clear();
+            _queue.Clear();
+            _desired=0;
+            _wanted.Clear();
+            TrimInactive();
+            Free(_permanent);
+            _props.Clear();
+            ModelMaterial=null;
         }
     }
 }

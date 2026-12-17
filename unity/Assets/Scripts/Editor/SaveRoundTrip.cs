@@ -10,8 +10,10 @@ namespace Zhulu.Editor
     // in the actual editor before a player is published by the build job.
     internal static class SaveRoundTrip
     {
-        private static void VerifyWorldArchive(TextAsset source,string magic)
+        // Editor only. These objects must never become dependencies of the scene.
+        private static void VerifyWorldArchive(string id,string magic)
         {
+            var source=ZhuluArtSetupMenu.WorldAsset<TextAsset>("Stream/"+id+".bytes");
             if(source==null) throw new InvalidOperationException("未绑定地形或模型资源 "+magic);
             using var bytes=new System.IO.MemoryStream(source.bytes,false);
             using var gzip=new System.IO.Compression.GZipStream(bytes,System.IO.Compression.CompressionMode.Decompress);
@@ -23,21 +25,25 @@ namespace Zhulu.Editor
         private static void CheckWorldMaps()
         {
             var catalog=AssetDatabase.LoadAssetAtPath<ArtCatalog>(ZhuluArtSetupMenu.CatalogPath);
-            int count=RealmState.WorldNames.Length;
-            if(catalog==null || catalog.WorldShader==null || catalog.WorldModels?.Length!=2 ||
-               catalog.WorldMaps?.Length!=count || catalog.WorldTerrain?.Length!=count ||
-               catalog.WorldPreviews?.Length!=count)
+            if(catalog==null || catalog.WorldShader==null)
                 throw new InvalidOperationException("请先生成山河沙盘资源目录");
-            foreach(var model in catalog.WorldModels)
-                VerifyWorldArchive(model,"ZWM1");
+            var models=System.IO.Directory.GetFiles(System.IO.Path.Combine(Application.dataPath,"Resources/ZhuluWorld/Stream"),"Model_*.bytes");
+            if(models.Length!=62) throw new InvalidOperationException("沙盘模型数量异常 "+models.Length);
+            foreach(string model in models)
+                VerifyWorldArchive(System.IO.Path.GetFileNameWithoutExtension(model),"ZWM2");
             for(int map=0;map<RealmState.WorldNames.Length;map++)
             {
-                var data=catalog.WorldMaps[map];
-                if(data==null) throw new InvalidOperationException($"Missing Map{map}.bytes");
-                var preview=catalog.WorldPreviews[map];
-                if(preview==null || preview.width<2 || preview.height<2 || !AssetDatabase.Contains(preview))
-                    throw new InvalidOperationException($"Missing Preview{map}.jpg");
-                VerifyWorldArchive(catalog.WorldTerrain[map],"ZWT1");
+                var data=ZhuluArtSetupMenu.WorldAsset<TextAsset>($"Map{map}.bytes");
+                var card=ZhuluArtSetupMenu.WorldAsset<TextAsset>($"Card{map}.bytes");
+                var image=new Texture2D(2,2,TextureFormat.RGB24,false);
+                try
+                {
+                    if(!ImageConversion.LoadImage(image,card.bytes,true) || image.width<160 || image.height<80)
+                        throw new InvalidOperationException($"地图预览解码失败 Card{map}.bytes");
+                }
+                finally { UnityEngine.Object.DestroyImmediate(image); }
+                VerifyWorldArchive($"Overview{map}","ZWO2");
+                for(int tile=0;tile<16;tile++) VerifyWorldArchive($"Tile{map}_{tile}","ZWT2");
                 var r=RealmState.CreateWorld((uint)(731+map),map,map%4,Era.Kingdom,1,data.bytes);
                 for(int i=0;i<6;i++) if(r.Gather(i%3)!="") throw new InvalidOperationException("无法采集");
                 r=JsonUtility.FromJson<RealmState>(JsonUtility.ToJson(r));

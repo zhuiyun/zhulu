@@ -30,6 +30,10 @@ namespace Zhulu.Presentation
         private readonly bool[] _detail;
         private readonly List<MeshFilter> _instances = new List<MeshFilter>(64);
         private readonly List<Rect> _captions = new List<Rect>(56);
+        private readonly List<Province> _discovered = new List<Province>(64);
+        private readonly List<Province> _window = new List<Province>(48);
+        private int _observed = -1, _siteSignature;
+        private bool _streamChanged;
         private readonly Color32[] _fog = new Color32[FogWidth * FogHeight];
         private GameObject _root;
         private WorldArt _art;
@@ -59,15 +63,9 @@ namespace Zhulu.Presentation
                 // scene outside its frustum and use a dedicated layer for the atlas camera.
                 _root = new GameObject("九州全境") {layer=AtlasLayer};
                 _root.transform.position = new Vector3(0,4096,0);
-                _art = new WorldArt(realm.WorldIndex,_root.transform,catalog);
                 _fogTexture = new Texture2D(FogWidth,FogHeight,TextureFormat.RGBA32,false,true)
                 { name="全境探索", wrapMode=TextureWrapMode.Clamp, filterMode=FilterMode.Bilinear };
-                var materials = new HashSet<Material> {_art.ModelMaterial};
-                foreach (var child in _root.GetComponentsInChildren<Renderer>(true))
-                    materials.Add(child.sharedMaterial);
-                foreach (var material in materials)
-                    if (material != null && material.HasProperty("_FogTex"))
-                        material.SetTexture("_FogTex",_fogTexture);
+                _art = new WorldArt(realm.WorldIndex,_root.transform,catalog,_fogTexture);
 
                 var go = new GameObject("全境相机") {layer=AtlasLayer};
                 go.transform.SetParent(_root.transform,false);
@@ -97,7 +95,7 @@ namespace Zhulu.Presentation
         public static Vector2 Project(Vector2 point,float elevation) =>
             new Vector2(point.x,point.y - Slope * elevation);
 
-        private float Height(float x,float y,float fallback) => _art == null ? fallback : _art.Height(x,y);
+        private float Height(float x,float y,float fallback) => _art == null ? fallback : _art.Height(x,y,fallback);
         private int Owner(Province c) => c.Visible ? c.Owner : c.LastOwner;
         private static WorldSite Site(Province c) => c.Visible ? c.Site : c.LastSite;
 
@@ -138,7 +136,7 @@ namespace Zhulu.Presentation
         {
             Array.Clear(_fog,0,_fog.Length);
             float radius = _art.Scale * 16;
-            foreach (var cell in _realm.Cells)
+            foreach (var cell in _discovered)
             {
                 int reveal = _visibility[cell.Id];
                 if (reveal==0) continue;
@@ -162,6 +160,7 @@ namespace Zhulu.Presentation
         // mesh and palette with the terrain decoration, never a cloned material.
         private void Instance(string name,Vector3 point,float size,float yaw=0)
         {
+            if (!_art.ReadyAt(point.x,-point.z)) return;
             Mesh mesh = _art.MeshFor(name);
             if (mesh==null) return;
             MeshFilter slot;
@@ -212,13 +211,17 @@ namespace Zhulu.Presentation
 
         private void Rebuild()
         {
-            _art.SetDetail(_scale);
+            _art.BeginView(_requested,_scale);
+            _window.Clear();
+            foreach(var c in _discovered)
+                if (OnScreen(ScreenPoint(SitePoint(c)),Mathf.Max(24,36*_art.Scale*_scale)))
+                    _window.Add(c);
             UpdatePreview();
             _used=0;
             Array.Clear(_detail,0,_detail.Length);
             // Near the end of an epic game a full overview could expose 700+ models.
             // Prioritize the local view, then occupied/known places. Distant sites retain pins.
-            for(int pass=0;pass<2;pass++) foreach(var c in _realm.Cells)
+            for(int pass=0;_art.Detailed && pass<2;pass++) foreach(var c in _window)
             {
                 if (!c.Known && !c.Visible) continue;
                 bool home=IsHome(c), priority=home||c.Id==_selected||c.Id==_origin;
@@ -258,28 +261,40 @@ namespace Zhulu.Presentation
                         new Vector3(x,Height(x,y,pos.y),-y),size*.97f,yaw);
                 }
             }
-            for(int i=_used;i<_instances.Count;i++) _instances[i].gameObject.SetActive(false);
+            for(int i=_used;i<_instances.Count;i++)
+            {
+                _instances[i].gameObject.SetActive(false);
+                _instances[i].sharedMesh=null;
+            }
+            _art.EndView();
         }
 
         // Render the actual city footprint on the sampled relief. Grid feedback uses
         // the saved legality mask, so a terrain edge cannot turn green accidentally.
         private void UpdatePreview()
         {
-            if (_cityPreview!=null) _cityPreview.SetActive(false);
+            if (_cityPreview!=null)
+            {
+                _cityPreview.SetActive(false);
+                _cityPreview.GetComponent<MeshFilter>().sharedMesh=null;
+            }
             if (!_placing || !Exists(_realm.Local.Capital)) return;
             var c=_realm.Cells[_realm.Local.Capital];
             int x=(int)_candidate.x, y=(int)_candidate.y;
-            if (!IsHome(c) || !_realm.IsBuildable(c.Id,x,y)) return;
+            if (!IsHome(c) || !_realm.IsBuildable(c.Id,x,y) || !_art.ReadyAt(x,y)) return;
+            var model=_art.MeshFor("City");
+            if (model==null) return;
             if (_cityPreview==null)
             {
                 _cityPreview=new GameObject("城址预览") {layer=AtlasLayer};
                 _cityPreview.transform.SetParent(_root.transform,false);
-                _cityPreview.AddComponent<MeshFilter>().sharedMesh=_art.MeshFor("City");
+                _cityPreview.AddComponent<MeshFilter>();
                 _previewTint=new Material(_art.ModelMaterial);
                 var renderer=_cityPreview.AddComponent<MeshRenderer>();
                 renderer.sharedMaterial=_previewTint;
                 renderer.shadowCastingMode=ShadowCastingMode.Off;
             }
+            _cityPreview.GetComponent<MeshFilter>().sharedMesh=model;
             _previewTint.SetColor("_BaseColor",_valid ? new Color(.56f,1f,.95f) : new Color(1f,.51f,.38f));
             _cityPreview.transform.localPosition=new Vector3(x,Height(x,y,c.Elevation),-y);
             _cityPreview.transform.localScale=Vector3.one*CapitalSize[_realm.WorldIndex];
@@ -312,9 +327,9 @@ namespace Zhulu.Presentation
 
         private void PrepareTarget(Rect viewport)
         {
-            float dpi = Mathf.Clamp(Mathf.Abs(GUI.matrix.m00),1,2.5f);
-            int width = Mathf.Clamp(Mathf.CeilToInt(viewport.width*dpi),64,1536);
-            int height = Mathf.Clamp(Mathf.CeilToInt(viewport.height*dpi),64,1024);
+            float dpi = Mathf.Clamp(Mathf.Abs(GUI.matrix.m00),1,2f);
+            int width = Mathf.Clamp(Mathf.CeilToInt(viewport.width*dpi),64,1280);
+            int height = Mathf.Clamp(Mathf.CeilToInt(viewport.height*dpi),64,768);
             if (_target!=null && _target.width==width && _target.height==height && _target.IsCreated()) return;
             ReleaseTarget();
             _target = new RenderTexture(width,height,24,RenderTextureFormat.ARGB32)
@@ -331,17 +346,27 @@ namespace Zhulu.Presentation
         {
             PrepareTarget(viewport);
             bool changed=_requested.width<=0;
-            int sig=unchecked(_selected*739 + _origin*127 + (_placing?1:0));
-            if (_placing) sig=unchecked(sig*37+_candidate.GetHashCode()+(_valid?1:0));
-            foreach(var cell in _realm.Cells)
+            // Observe is the only producer of visibility snapshots. Reuse the
+            // discovered list until a new one arrives instead of polling the
+            // entire world from every GUI repaint.
+            if (changed || _observed!=_realm.ObservationVersion)
             {
-                byte level=cell.Visible?(byte)255:cell.Known?(byte)116:(byte)0;
-                if (_visibility[cell.Id]!=level) changed=true;
-                _visibility[cell.Id]=level;
-                if (level==0) continue;
-                sig=unchecked(sig*31+(int)Site(cell)*191+Owner(cell));
-                if (cell.Visible && cell.Capital) sig=unchecked(sig*31+cell.Id);
+                _observed=_realm.ObservationVersion;
+                _siteSignature=0;
+                _discovered.Clear();
+                foreach(var cell in _realm.Cells)
+                {
+                    byte level=cell.Visible?(byte)255:cell.Known?(byte)116:(byte)0;
+                    if (_visibility[cell.Id]!=level) changed=true;
+                    _visibility[cell.Id]=level;
+                    if (level==0) continue;
+                    _discovered.Add(cell);
+                    _siteSignature=unchecked(_siteSignature*31+(int)Site(cell)*191+Owner(cell));
+                    if (cell.Visible && cell.Capital) _siteSignature=unchecked(_siteSignature*31+cell.Id);
+                }
             }
+            int sig=unchecked(_siteSignature*37+_selected*739+_origin*127+(_placing?1:0));
+            if (_placing) sig=unchecked(sig*37+_candidate.GetHashCode()+(_valid?1:0));
             if (Exists(_realm.Local.Capital))
                 for(int j=0;j<3;j++) sig=unchecked(sig*31+_realm.GatherLeft(j));
             if (changed) UpdateFog();
@@ -349,7 +374,9 @@ namespace Zhulu.Presentation
             // a static position needs no continuous camera, buffers or scene traversal.
             var size=viewport.size/_scale;
             var request=new Rect(_center-size*.5f,size);
-            if (changed || _signature!=sig || request!=_requested)
+            // A moving viewport invalidates stale work before another upload.
+            // Labels and gestures remain live even on the low-detail backdrop.
+            if (changed || _signature!=sig || request!=_requested || _streamChanged)
             {
                 _signature=sig;
                 _requested=request;
@@ -365,6 +392,9 @@ namespace Zhulu.Presentation
                 Rebuild();
                 _camera.enabled=true;
             }
+            // Advance after registering the latest viewport even during a long
+            // drag. Newly prepared assets are swapped in on the next repaint.
+            _streamChanged=_art.Pump();
             if (_ready)
             {
                 var view=new Rect(ScreenPoint(_drawn.position),_drawn.size*_scale);
@@ -420,7 +450,7 @@ namespace Zhulu.Presentation
 
         private void Connections()
         {
-            foreach (var c in _realm.Cells)
+            foreach (var c in _art==null ? _realm.Cells : _window)
             {
                 if (!c.Visible || c.Links==null || c.Id!=_selected && c.Id!=_origin &&
                     (c.Owner!=_realm.Player || c.ResourceXY==null || c.ResourceXY.Length<6)) continue;
@@ -523,7 +553,7 @@ namespace Zhulu.Presentation
             }
             if (Exists(_selected)) Pin(_realm.Cells[_selected],true);
             if (_origin!=_selected && Exists(_origin)) Pin(_realm.Cells[_origin],true);
-            foreach(var cell in _realm.Cells)
+            foreach(var cell in _art==null ? _realm.Cells : _window)
                 if (cell.Id!=_selected && cell.Id!=_origin && (cell.Visible || cell.Known))
                     Pin(cell,false);
             foreach(var job in _realm.Jobs)

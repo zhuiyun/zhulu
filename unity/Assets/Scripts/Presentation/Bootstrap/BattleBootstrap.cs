@@ -45,6 +45,12 @@ namespace Zhulu.Presentation
         private double _sleepClock;
         private float _autoAt;
 
+        // The mobile implementation changes rendering frequency, never the game clock.
+        partial void BeginMobilePower();
+        partial void UpdateMobilePower(bool battleVisible);
+        partial void EndMobilePower();
+        partial void ClearWorldCards(bool force);
+
         private void Start()
         {
             if(CameraController==null && Camera.main!=null)
@@ -58,6 +64,7 @@ namespace Zhulu.Presentation
             _seedField=Seed.ToString();
             _armyIndex=Math.Max(0,Array.IndexOf(Army,InitialArmy));
             _page=Page.Home;
+            BeginMobilePower();
         }
 
         public string Issue(SimCommand cmd)
@@ -170,7 +177,10 @@ namespace Zhulu.Presentation
         private void Update()
         {
             if(_background) return;
-            if(_page!=Page.World && _worldView!=null) ReleaseWorldView();
+            ClearWorldCards(false);
+            // A short detour into the pause/settings screen keeps the current tiles.
+            // Do not keep the atlas alongside an active tactical 3D view.
+            if(_worldView!=null && (!InRealm || _page==Page.Battle)) ReleaseWorldView();
             if(IsNetworked) PumpNetwork();
             if(Running && !WaitingForRecoveryChoice)
             {
@@ -229,12 +239,13 @@ namespace Zhulu.Presentation
                 if(!IsNetworked && Active && Time.realtimeSinceStartup>=_autoAt) AutoSave();
             }
             _skipResumeDelta=false;
+            bool show=_page==Page.Battle && _debt<=0 && !WaitingForRecoveryChoice;
             if(_scene!=null)
             {
-                bool show=_page!=Page.World && _page!=Page.Home && _debt<=0;
                 if(_scene.activeSelf!=show) _scene.SetActive(show);
                 if(show) SyncScene();
             }
+            UpdateMobilePower(show);
             var center=CameraController==null ? new Vec2(42,25) : TerrainMeshBuilder.WorldToSim(CameraController.Pivot);
             _sound.Sync(Host,PlayerSide,IsPlaying && !Paused,center);
         }
@@ -243,6 +254,11 @@ namespace Zhulu.Presentation
         {
             if(_background==background || _store==null) return;
             _background=background;
+            if(background)
+            {
+                if(_scene!=null && _scene.activeSelf) _scene.SetActive(false);
+                UpdateMobilePower(false);
+            }
             if(IsNetworked)
             {
                 // The host can already be online on the first frame after waking.
@@ -283,6 +299,8 @@ namespace Zhulu.Presentation
 
         private void OnDestroy()
         {
+            EndMobilePower();
+            ClearWorldCards(true);
             ReleaseWorldView();
             CloseNetwork();
             ClearScene();

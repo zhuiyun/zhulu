@@ -22,19 +22,54 @@ namespace Zhulu.Presentation
         private readonly Dictionary<TerrainType,Material> _inks = new Dictionary<TerrainType, Material>();
         private readonly Mesh[] _pieces = new Mesh[7];
 
-        private void Arrange(int piece,TerrainType type,Vector3 centre,Vector3 size,float yaw=0)
+        private const int Margin=4, Span=8;
+        private readonly struct Tile
         {
-            var key=(piece,type);
-            if(!_tail.TryGetValue(key,out var batch) || batch.Poses.Count==256)
+            internal readonly int Piece;
+            internal readonly TerrainType Type;
+            internal readonly Matrix4x4 Pose;
+            internal Tile(int piece,TerrainType type,Matrix4x4 pose)
             {
-                batch=new Batch { Model=_pieces[piece], Ink=_inks[type] };
-                _tail[key]=batch;
-                _batches.Add(batch);
+                Piece=piece;
+                Type=type;
+                Pose=pose;
             }
-            batch.Poses.Add(Matrix4x4.TRS(centre,Quaternion.Euler(0,yaw,0),size));
         }
 
-        private void FinishTile(int x,int y,int scale,FordMapSim map,long tick,TerrainType type)
+        private sealed class Chunk
+        {
+            internal int X,Y;
+            internal Bounds Bounds;
+            internal bool Visible;
+            internal List<Tile> Tiles;
+        }
+
+        private readonly List<Chunk> _chunks=new List<Chunk>();
+        private readonly Stack<List<Tile>> _pool=new Stack<List<Tile>>();
+        private FordMapSim _map;
+        private MapKind _region;
+        private long _tick;
+        private bool _arches;
+        private int _used;
+
+        private static void Arrange(List<Tile> tiles,int piece,TerrainType type,Vector3 centre,Vector3 size,float yaw=0) =>
+            tiles.Add(new Tile(piece,type,Matrix4x4.TRS(centre,Quaternion.Euler(0,yaw,0),size)));
+
+        private void Submit(in Tile tile)
+        {
+            var key=(tile.Piece,tile.Type);
+            if(!_tail.TryGetValue(key,out var batch) || batch.Poses.Count==256)
+            {
+                if(_used==_batches.Count) _batches.Add(new Batch());
+                batch=_batches[_used++];
+                batch.Model=_pieces[tile.Piece];
+                batch.Ink=_inks[tile.Type];
+                _tail[key]=batch;
+            }
+            batch.Poses.Add(tile.Pose);
+        }
+
+        private void FinishTile(List<Tile> tiles,int x,int y,int scale,FordMapSim map,long tick,TerrainType type)
         {
             int radius=scale/2;
             for(int u=-radius;u<=radius;u++)
@@ -45,7 +80,7 @@ namespace Zhulu.Presentation
                 const float floor=-1.2f;
                 float depth=top.y-floor;
                 float side=TerrainMeshBuilder.CellScale/scale;
-                Arrange(0,type,new Vector3(top.x,floor,top.z),new Vector3(side,depth,side));
+                Arrange(tiles,0,type,new Vector3(top.x,floor,top.z),new Vector3(side,depth,side));
             }
         }
 
@@ -79,12 +114,59 @@ namespace Zhulu.Presentation
                 }
                 _inks.Add(type,ink);
             }
-            // Tile indices correspond to the seven unmodified source GLBs in HanGround.
-            // Continue the shore below the distant gates, without changing
-            // the simulation bounds, camera limits or ray-pickable area.
-            const int margin=4;
-            for(int y=-margin;y<FordMapSim.Height+margin;y++)
-            for(int x=-margin;x<FordMapSim.Width+margin;x++)
+            _map=map;
+            _tick=tick;
+            _region=region;
+            _arches=art.StoneArchBridge!=null;
+            // Only bounds are resident before the first camera view. Include the
+            // four-cell decorative border and the full cliff-to-riverbed height.
+            float width=Span*TerrainMeshBuilder.CellScale;
+            for(int y=-Margin;y<FordMapSim.Height+Margin;y+=Span)
+            for(int x=-Margin;x<FordMapSim.Width+Margin;x+=Span)
+            {
+                var center=new Vector3((x+(Span-1)*.5f)*TerrainMeshBuilder.CellScale,4,
+                    (y+(Span-1)*.5f)*TerrainMeshBuilder.CellScale);
+                _chunks.Add(new Chunk {X=x,Y=y,Bounds=new Bounds(center,new Vector3(width+2,16,width+2))});
+            }
+        }
+
+        // Reuse the storage of departing chunks. Repack by material only when
+        // crossing a chunk boundary to retain large instanced batches at overview.
+        internal void SetView(Plane[] planes)
+        {
+            bool changed=false;
+            foreach(var chunk in _chunks)
+            {
+                bool visible=GeometryUtility.TestPlanesAABB(planes,chunk.Bounds);
+                if(visible==chunk.Visible) continue;
+                changed=true;
+                chunk.Visible=visible;
+                if(visible) continue;
+                chunk.Tiles.Clear();
+                _pool.Push(chunk.Tiles);
+                chunk.Tiles=null;
+            }
+            if(!changed) return;
+            _tail.Clear();
+            for(int i=0;i<_used;i++) _batches[i].Poses.Clear();
+            _used=0;
+            foreach(var chunk in _chunks)
+            {
+                if(!chunk.Visible) continue;
+                if(chunk.Tiles==null)
+                {
+                    chunk.Tiles=_pool.Count>0 ? _pool.Pop() : new List<Tile>(Span*Span+32);
+                    Build(chunk,_map,_tick,_region);
+                }
+                foreach(var tile in chunk.Tiles) Submit(tile);
+            }
+        }
+
+        private void Build(Chunk chunk,FordMapSim map,long tick,MapKind region)
+        {
+            var tiles=chunk.Tiles;
+            for(int y=chunk.Y;y<chunk.Y+Span && y<FordMapSim.Height+Margin;y++)
+            for(int x=chunk.X;x<chunk.X+Span && x<FordMapSim.Width+Margin;x++)
             {
                 int u=Mathf.Clamp(x,0,FordMapSim.Width-1), v=Mathf.Clamp(y,0,FordMapSim.Height-1);
                 var type=map.TerrainAt(u,v,tick);
@@ -94,43 +176,44 @@ namespace Zhulu.Presentation
                 if(type==TerrainType.Water)
                 {
                     // Original water surface is 0.05 below its local pivot.
-                    Arrange(1,type,top+Vector3.up*.05f,new Vector3(2,1,2));
+                    Arrange(tiles,1,type,top+Vector3.up*.05f,new Vector3(2,1,2));
                     continue;
                 }
                 if(x!=u || y!=v)
                 {
-                    Arrange(0,type,new Vector3(top.x,-1.2f,top.z),new Vector3(2,top.y+1.2f,2));
+                    Arrange(tiles,0,type,new Vector3(top.x,-1.2f,top.z),new Vector3(2,top.y+1.2f,2));
                     continue;
                 }
-                if(type==TerrainType.Bridge && art.StoneArchBridge!=null)
+                if(type==TerrainType.Bridge && _arches)
                 {
                     if(map.HasWater)
-                        Arrange(1,TerrainType.Water,new Vector3(top.x,TerrainMeshBuilder.WaterY+.05f,top.z),new Vector3(2,1,2));
+                        Arrange(tiles,1,TerrainType.Water,new Vector3(top.x,TerrainMeshBuilder.WaterY+.05f,top.z),new Vector3(2,1,2));
                     else
-                        Arrange(0,TerrainType.Cliff,new Vector3(top.x,-1.2f,top.z),new Vector3(2,.91f,2));
+                        Arrange(tiles,0,TerrainType.Cliff,new Vector3(top.x,-1.2f,top.z),new Vector3(2,.91f,2));
                     continue;
                 }
-                FinishTile(x,y,type==TerrainType.Slope ? 3 : 1,map,tick,type);
+                FinishTile(tiles,x,y,type==TerrainType.Slope ? 3 : 1,map,tick,type);
                 if(type==TerrainType.Road && (x+y)%4==1)
                 {
                     bool cross=map.TerrainAt(x+1,y,tick)==TerrainType.Road;
                     if(region==MapKind.Luoyang || region==MapKind.Qishan || region==MapKind.Guandu)
-                        Arrange(3,TerrainType.Bridge,top+Vector3.up*.006f,new Vector3(1.98f,.68f,1.72f),cross?0:90);
-                    else Arrange(2,type,top+Vector3.up*.034f,new Vector3(1.79f,.55f,1.79f),cross?90:0);
+                        Arrange(tiles,3,TerrainType.Bridge,top+Vector3.up*.006f,new Vector3(1.98f,.68f,1.72f),cross?0:90);
+                    else Arrange(tiles,2,type,top+Vector3.up*.034f,new Vector3(1.79f,.55f,1.79f),cross?90:0);
                 }
                 if(type==TerrainType.Forest && (x+3*y)%7==0)
-                    Arrange(4,type,top,new Vector3(1.7f,1,1.7f),x*37);
+                    Arrange(tiles,4,type,top,new Vector3(1.7f,1,1.7f),x*37);
                 if(type==TerrainType.Mud && (x+7*y)%5==1)
-                    Arrange(5,type,top,new Vector3(1.65f,.8f,1.6f),y*53);
+                    Arrange(tiles,5,type,top,new Vector3(1.65f,.8f,1.6f),y*53);
                 if(type==TerrainType.Ford && (x+5*y)%3==1)
-                    Arrange(6,TerrainType.Bridge,top,new Vector3(1.45f,1,1.45f),x*45);
+                    Arrange(tiles,6,TerrainType.Bridge,top,new Vector3(1.45f,1,1.45f),x*45);
             }
         }
 
-        private void LateUpdate()
+        internal void Draw()
         {
-            foreach(var batch in _batches)
+            for(int i=0;i<_used;i++)
             {
+                var batch=_batches[i];
                 var draw=new RenderParams(batch.Ink){ shadowCastingMode=ShadowCastingMode.Off,
                     receiveShadows=true, lightProbeUsage=LightProbeUsage.Off };
                 for(int sub=0;sub<batch.Model.subMeshCount;sub++)

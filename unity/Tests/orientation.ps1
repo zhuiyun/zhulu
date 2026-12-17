@@ -25,7 +25,7 @@ namespace UnityEditor {
     public enum BuildTarget { StandaloneWindows64, Android, iOS }
     public enum UIOrientation { Portrait, AutoRotation }
     public static class PlayerSettings {
-        public static class Android { public static bool forceInternetPermission; }
+        public static class Android { public static bool forceInternetPermission, startInFullscreen, renderOutsideSafeArea; }
         public static bool allowedAutorotateToLandscapeLeft, allowedAutorotateToLandscapeRight;
         public static bool allowedAutorotateToPortrait = true, allowedAutorotateToPortraitUpsideDown = true;
         public static UIOrientation defaultInterfaceOrientation;
@@ -76,6 +76,7 @@ namespace Probe$config {
     $types = Add-Type -TypeDefinition $source -PassThru
     $hook = $types | Where-Object Name -eq 'MobileLandscapeBuild'
     $settings = $types | Where-Object Name -eq 'PlayerSettings'
+    $android = $types | Where-Object Name -eq 'Android'
     $reportType = $types | Where-Object Name -eq 'BuildReport'
     $report = [Activator]::CreateInstance($reportType)
     $mobile = $config -in @('Android','iOS')
@@ -84,6 +85,9 @@ namespace Probe$config {
     if ($settings::allowedAutorotateToLandscapeLeft -ne $mobile -or $settings::allowedAutorotateToLandscapeRight -ne $mobile -or
         $settings::allowedAutorotateToPortrait -eq $mobile -or $settings::allowedAutorotateToPortraitUpsideDown -eq $mobile -or
         ($settings::defaultInterfaceOrientation -eq 'AutoRotation') -ne $mobile) {throw "Build flags $config"}
+    if ($android::startInFullscreen -ne $mobile -or $android::renderOutsideSafeArea -ne $mobile) {
+        throw "Fullscreen Android flags $config"
+    }
     $boot = $types | Where-Object Name -eq 'MobileLandscape'
     if ([bool]$boot -ne $mobile) {throw "Startup compile guard $config"}
     if ($mobile) {

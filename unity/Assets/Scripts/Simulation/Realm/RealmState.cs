@@ -160,6 +160,10 @@ namespace Zhulu.Simulation
             ? (uint)a<Cells.Count && Array.IndexOf(Cells[a].Links,b)>=0
             : Math.Abs(a%Width - b%Width) + Math.Abs(a/Width - b/Width) == 1;
 
+        // UI invalidation only. Never serialize a frame counter in the simulation.
+        [NonSerialized] private int _observed;
+        public int ObservationVersion => _observed;
+
         public void Observe()
         {
             foreach (var c in Cells) c.Visible = false;
@@ -186,6 +190,7 @@ namespace Zhulu.Simulation
                 c.LastRoad = c.Road;
                 c.Seen = Time;
             }
+            unchecked { _observed++; }
         }
 
         public Treaty Relation(int a,int b) => Pacts.Find(p=>p.Between(a,b));

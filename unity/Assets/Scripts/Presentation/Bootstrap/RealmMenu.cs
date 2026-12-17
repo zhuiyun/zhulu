@@ -63,6 +63,13 @@ namespace Zhulu.Presentation
         private float _atlasDistance;
         private Vector2 _atlasMid;
 
+        private void CancelAtlasInput()
+        {
+            _grabbed = _moving = _atlasPinch = false;
+            _atlasFinger = -1;
+            _atlasDistance = 0;
+        }
+
         private void SelectAtlasPosition(Rect viewport, Vector2 p)
         {
             Vector2 cell = _atlasCenter + (p - viewport.center) / _cellSize;
@@ -127,7 +134,11 @@ namespace Zhulu.Presentation
                 Vector2 b = At(1);
                 float distance = Vector2.Distance(p, b);
                 var mid = (p + b) * .5f;
-                if (!viewport.Contains(mid) || distance < 14) { _atlasDistance = 0; return true; }
+                if (!viewport.Contains(p) || !viewport.Contains(b) || distance < 14)
+                {
+                    _atlasDistance = 0;
+                    return true;
+                }
                 if (_atlasDistance > 0)
                 {
                     ZoomAtlas(distance / _atlasDistance, _atlasMid - viewport.center);
@@ -515,10 +526,10 @@ namespace Zhulu.Presentation
         private void DrawRealm()
         {
             if (_realm == null) return;
-            float width = Mathf.Clamp(W * .38f, 348, 454);
+            float width = ScreenLayout.SidePanelWidth(W);
             float x = W - width - 14;
-            var view = new Rect(10, 61, x - 27, H - 154);
-            _worldViewport = view;
+            var view = ScreenLayout.AtlasViewport(W, H);
+            ResizeAtlas(view);
             if (_viewingRealm != _realm)
             {
                 ReleaseWorldView();

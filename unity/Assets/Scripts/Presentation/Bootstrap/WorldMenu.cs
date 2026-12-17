@@ -33,15 +33,40 @@ namespace Zhulu.Presentation
             _notice = "";
         }
 
+        private int _loadedCards, _lastCardFrame = -1;
+
+        partial void ClearWorldCards(bool force)
+        {
+            if (_worldPreviews == null || (!force && _page == Page.WorldSetup && !_classicRealm)) return;
+            foreach (var image in _worldPreviews) if (image != null) Destroy(image);
+            _worldPreviews = null;
+            _loadedCards = 0;
+        }
+
+        private void LoadNextCard()
+        {
+            _worldPreviews ??= new Texture2D[RealmState.WorldNames.Length];
+            if (Event.current.type != EventType.Repaint || _lastCardFrame == Time.frameCount ||
+                _loadedCards >= _worldPreviews.Length) return;
+            _lastCardFrame = Time.frameCount;
+            int index = _loadedCards++;
+            var source = Resources.Load<TextAsset>("ZhuluWorld/Card" + index);
+            if (source == null) return;
+            var image = new Texture2D(2, 2, TextureFormat.RGB24, false) { wrapMode = TextureWrapMode.Clamp };
+            try
+            {
+                if (ImageConversion.LoadImage(image, source.bytes, true)) _worldPreviews[index] = image;
+            }
+            finally
+            {
+                Resources.UnloadAsset(source);
+                if (_worldPreviews[index] == null) Destroy(image);
+            }
+        }
+
         private void DrawWorldChoices(float x, float y)
         {
-            if (_worldPreviews == null)
-            {
-                _worldPreviews = new Texture2D[RealmState.WorldNames.Length];
-                for (int i = 0; i < _worldPreviews.Length; i++)
-                    _worldPreviews[i] = Catalog != null && Catalog.WorldPreviews?.Length > i
-                        ? Catalog.WorldPreviews[i] : Resources.Load<Texture2D>("ZhuluWorld/Preview" + i);
-            }
+            LoadNextCard();
             for (int i = 0; i < _worldPreviews.Length; i++)
             {
                 bool selected = _worldIndex == i;
@@ -84,14 +109,15 @@ namespace Zhulu.Presentation
         {
             try
             {
-                var bytes = Catalog != null && Catalog.WorldMaps?.Length > _worldIndex
-                    ? Catalog.WorldMaps[_worldIndex] : Resources.Load<TextAsset>("ZhuluWorld/Map" + _worldIndex);
+                var bytes = Resources.Load<TextAsset>("ZhuluWorld/Map" + _worldIndex);
                 if (bytes == null)
                 {
                     _notice = "未找到这张地图的数据，请切换地图或使用经典分区";
                     return false;
                 }
-                var world = RealmState.CreateWorld(Seed, _worldIndex, _west, Era, _difficulty, bytes.bytes);
+                RealmState world;
+                try { world = RealmState.CreateWorld(Seed, _worldIndex, _west, Era, _difficulty, bytes.bytes); }
+                finally { Resources.UnloadAsset(bytes); }
                 if (world == null || !world.ValidWorld())
                 {
                     _notice = "这张地图的数据不完整，请切换地图或使用经典分区";
@@ -113,9 +139,22 @@ namespace Zhulu.Presentation
         {
             _worldView?.Dispose();
             _worldView = null;
-            _grabbed = _atlasPinch = false;
-            _atlasDistance = 0;
-            _atlasFinger = -1;
+            CancelAtlasInput();
+        }
+
+        private void ResizeAtlas(Rect viewport)
+        {
+            if (_worldViewport == viewport) return;
+            var previous = _worldViewport;
+            bool sameWorld = _viewingRealm == _realm && _realm.Sandbox;
+            bool overview = _cellSize <= WorldFit + .001f;
+            _worldViewport = viewport;
+            if (!sameWorld || previous.width <= 0 || previous.height <= 0) return;
+
+            // Keep the zoom mode and unconfirmed location when folding the device
+            // or opening a taskbar. Do not restart the map or reset the candidate.
+            float ratio = Mathf.Min(viewport.width, viewport.height) / Mathf.Min(previous.width, previous.height);
+            _cellSize = overview ? WorldFit : Mathf.Clamp(_cellSize * ratio, WorldFit, MaxWorldScale);
         }
 
         private float WorldFit => Mathf.Min(_worldViewport.width / 1200, _worldViewport.height / 800);

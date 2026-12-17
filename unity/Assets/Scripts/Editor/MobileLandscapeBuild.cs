@@ -25,6 +25,10 @@ namespace Zhulu.Editor
             PlayerSettings.allowedAutorotateToPortrait = false;
             PlayerSettings.allowedAutorotateToPortraitUpsideDown = false;
             PlayerSettings.defaultInterfaceOrientation = UIOrientation.AutoRotation;
+            // Background art and terrain can fill the window. ScreenLayout keeps
+            // controls within reported insets even when the system bars reappear.
+            PlayerSettings.Android.startInFullscreen = true;
+            PlayerSettings.Android.renderOutsideSafeArea = true;
             PlayerSettings.Android.forceInternetPermission = true;
         }
     }

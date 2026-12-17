@@ -20,8 +20,6 @@ namespace Zhulu.Presentation
 
         [Header("World atlas")]
         public Shader WorldShader;
-        public TextAsset[] WorldModels, WorldMaps, WorldTerrain;
-        public Texture2D[] WorldPreviews;
 
         [Header("Han architecture · both eras")]
         public HanBuildings Buildings;
