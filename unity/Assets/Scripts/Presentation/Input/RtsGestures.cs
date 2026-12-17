@@ -28,6 +28,7 @@ namespace Zhulu.Presentation
         private bool _draggingSite;
         private readonly List<Vec2> _trace = new List<Vec2>(MaxPins - 1);
         private Rect _safe;
+        private int _screenRevision = -1;
         private float _scale, _width, _height;
         private Vector2 Ui(Vector2 p) => new Vector2(p.x - _safe.xMin, _safe.yMax - p.y) / _scale;
         private Vector2 ScreenPoint(Vector2 p) => new Vector2(_safe.xMin + p.x * _scale, _safe.yMax - p.y * _scale);
@@ -296,7 +297,11 @@ namespace Zhulu.Presentation
             if (count >= 2 || _multi)
             {
                 if (!_multi) { CancelPointer(); _multi = true; }
-                if (count != 2 || a.Up || b.Up) { _pinching = false; return true; }
+                if (count != 2 || a.Up || b.Up || !_safe.Contains(a.Pos) || !_safe.Contains(b.Pos))
+                {
+                    _pinching = false;
+                    return true;
+                }
                 if (a.Id > b.Id) (a, b) = (b, a);
                 var span = b.Pos - a.Pos;
                 var center = (a.Pos + b.Pos) * .5f;
@@ -319,7 +324,7 @@ namespace Zhulu.Presentation
             }
             else if (a.Id == _finger)
             {
-                if (a.State == Phase.Canceled) CancelPointer();
+                if (a.State == Phase.Canceled || !_safe.Contains(a.Pos)) CancelPointer();
                 else if (a.State == Phase.Ended) Release(a.Pos);
                 else if (_motion != Motion.Idle) Drag(a.Pos);
             }
@@ -341,14 +346,14 @@ namespace Zhulu.Presentation
                 ResetBattle();
                 _oldHost = Host;
             }
-            Rect safe = Screen.safeArea;
-            if (safe.width <= 0 || safe.height <= 0) safe = new Rect(0, 0, Screen.width, Screen.height);
-            if (_safe != safe)
+            Rect safe = ScreenLayout.Current;
+            if (_screenRevision != ScreenLayout.Revision || _safe != safe)
             {
                 CancelPointer();
                 _buttons.Clear();
+                _screenRevision = ScreenLayout.Revision;
                 _safe = safe;
-                _scale = Mathf.Min(_safe.width / 690f, _safe.height / 390f);
+                _scale = ScreenLayout.BattleScale(_safe);
                 if (_scale <= 0) return;
                 _width = _safe.width / _scale;
                 _height = _safe.height / _scale;

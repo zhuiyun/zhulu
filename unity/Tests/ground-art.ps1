@@ -14,6 +14,7 @@ $bridge=Join-Path $assets $Matches[1]
 $probe=@'
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.IO;
 using System.Text.Json;
 using UnityEngine;
@@ -30,6 +31,11 @@ namespace UnityEngine {
         public float x,y,z;
         public Vector3(float x,float y,float z){this.x=x;this.y=y;this.z=z;}
         public static Vector3 up => new(0,1,0);
+        public static Vector3 one => new(1,1,1);
+        public static Vector3 left => new(-1,0,0);
+        public static Vector3 right => new(1,0,0);
+        public static Vector3 forward => new(0,0,1);
+        public static Vector3 back => new(0,0,-1);
         public static Vector3 operator +(Vector3 a,Vector3 b)=>new(a.x+b.x,a.y+b.y,a.z+b.z);
         public static Vector3 operator -(Vector3 a,Vector3 b)=>new(a.x-b.x,a.y-b.y,a.z-b.z);
         public static Vector3 operator *(Vector3 a,float n)=>new(a.x*n,a.y*n,a.z*n);
@@ -42,11 +48,30 @@ namespace UnityEngine {
         public static float Max(float x,float y)=>Math.Max(x,y);
         public static int Clamp(int v,int lo,int hi)=>Math.Clamp(v,lo,hi);
     }
-    public record struct Color(float r,float g,float b);
+    public record struct Color(float r,float g,float b){ public static Color white=>new(1,1,1); }
+    public record struct Color32(byte r,byte g,byte b,byte a);
+    public record struct Plane(double X,double Y,double Z,double D);
+    public static class GeometryUtility {
+        public static bool TestPlanesAABB(Plane[] planes,Bounds b) {
+            foreach(var p in planes) {
+                double r=Math.Abs(p.X)*b.extents.x+Math.Abs(p.Y)*b.extents.y+Math.Abs(p.Z)*b.extents.z;
+                if(p.X*b.center.x+p.Y*b.center.y+p.Z*b.center.z+p.D < -r)return false;
+            }
+            return true;
+        }
+    }
+    public static class Time {public static int frameCount;public static double realtimeSinceStartupAsDouble=>0;}
+    public static class Debug { public static void LogWarning(string msg)=>throw new Exception(msg); }
+    public static class Resources {
+        public static int Reads;
+        public static T Load<T>(string s) {Reads++;return (T)(object)new GameObject(s);}
+    }
+    public class Camera { public static Camera main; public Transform transform=new(); }
     public record struct Vector4(float x,float y,float z,float w);
     public struct Quaternion {
         public static Quaternion identity=>default;
-        public static Quaternion Euler(float x,float y,float z)=>default;
+        public float yaw;
+        public static Quaternion Euler(float x,float y,float z)=>new Quaternion{yaw=y};
     }
     public record struct Matrix4x4(Vector3 centre,Vector3 size) {
         public static Matrix4x4 TRS(Vector3 c,Quaternion q,Vector3 s)=>new(c,s);
@@ -65,24 +90,44 @@ namespace UnityEngine {
     }
     public class Mesh { public int index,subMeshCount; }
     public class MeshFilter { public Mesh sharedMesh; }
-    public class MonoBehaviour { protected static void Destroy(Material m){} }
-    public class Bounds { public Vector3 size,min; public void Encapsulate(Bounds other){} }
-    public class Renderer { public Bounds bounds; }
-    public class Transform { public Vector3 position,localScale; }
+    public class MonoBehaviour {
+        public Transform transform=new();
+        protected static void Destroy(Material m){}
+        protected static GameObject Instantiate(GameObject item,Vector3 pos,Quaternion q,Transform parent)=>
+            Object.Instantiate(item,pos,q,parent);
+    }
+    public class Bounds {
+        public Vector3 size,min,center,extents;
+        public Bounds(Vector3 c,Vector3 s){center=c;size=s;extents=s*.5f;min=c-extents;}
+        public void Encapsulate(Bounds other){}
+    }
+    public class Renderer { public Bounds bounds; public Rendering.ShadowCastingMode shadowCastingMode; }
+    public class Transform {
+        public Transform parent;
+        public Vector3 position,localScale;
+        public void SetParent(Transform p,bool world){parent=p;}
+    }
     public class GameObject {
         public string name;
         public Transform transform=new();
         public object component;
+        public bool activeSelf=true;
+        public void SetActive(bool value){activeSelf=value;}
         public GameObject(string n=""){name=n;}
         public T AddComponent<T>() where T:new(){component=new T();return (T)component;}
         public T GetComponentInChildren<T>(bool hidden)=>(T)component;
-        public T[] GetComponentsInChildren<T>()=>Array.Empty<T>();
+        public T[] GetComponentsInChildren<T>(bool hidden=false)=>Array.Empty<T>();
     }
     public static class Object {
         public static readonly List<Transform> Bridges=new();
+        public static readonly List<(string model,Vector3 position,float yaw)> Created=new();
+        public static readonly List<GameObject> Painted=new();
+        public static int Destroyed;
+        public static void Destroy(GameObject go){Destroyed++;}
         public static GameObject Instantiate(GameObject item,Vector3 pos,Quaternion angle,Transform parent){
             var clone=new GameObject(); clone.transform.position=pos;
-            Bridges.Add(clone.transform);
+            if(item.name=="bridge") Bridges.Add(clone.transform);
+            Created.Add((item.name,pos,angle.yaw));
             return clone;
         }
     }
@@ -100,12 +145,12 @@ namespace UnityEngine {
 namespace Zhulu.Presentation {
     public class ArtCatalog {
         public GameObject[] LandTiles=new GameObject[7],Trees,Cliffs,Boulders;
-        public GameObject StoneArchBridge=new(),MountainPeak;
+        public string[] Landmarks;
+        public GameObject StoneArchBridge=new("bridge"),MountainPeak;
         public Material TerrainMaterial=new(),WaterMaterial=new();
     }
-    public class HanScenery {
-        public void Place(MapKind region,FordMapSim map,ArtCatalog art,long tick){}
-        public bool Occupied(int x,int y)=>false;
+    public static class HanStyle {
+        public static void Paint(GameObject go,Material ink,Color c,bool town)=>UnityEngine.Object.Painted.Add(go);
     }
 }
 
@@ -164,7 +209,12 @@ public static class GroundProbe {
     static int[] coverage=new int[7];
     static SourceSurface[] surfaces=new SourceSurface[7];
     static float maxBridgeError;
-    static int rays,scenarios,fordChanges;
+    static int rays,scenarios,fordChanges,poses,boardCount,viewCount,planned,opening,first;
+    static int wideProps,wideGround,wideFirst;
+    static bool countOnly;
+    static readonly Color32[] all=Enumerable.Repeat(new Color32(255,255,255,255),FordMapSim.CellCount).ToArray();
+    static readonly HashSet<int> vacant=new();
+    static readonly Plane[] full=Array.Empty<Plane>(), outside=new[]{new Plane(1,0,0,-1000)};
     static void Require(bool ok,string label){
         if(!ok)throw new Exception(scenario+" "+label);
     }
@@ -182,6 +232,7 @@ public static class GroundProbe {
         rays++;
     }
     public static void Draw(int piece,Matrix4x4 pose){
+        poses++; if(countOnly)return;
         coverage[piece]++;
         var p=WorldToSim(pose.centre);
         if(!FordMapSim.IsValid(p)) return; // decorative continuation beyond the board
@@ -281,6 +332,109 @@ public static class GroundProbe {
         }
         Require(centres.Count==0,"Missing bridge");
     }
+    // West-facing player's opening camera: distance 48, yaw 0, initial pitch
+    // from RtsCameraController. Assume a 20:9 display and a vertical FOV of 60°.
+    static Plane[] WideView(double x,double z) {
+        const double distance=48;
+        double pitch=(22+(68-22)*(distance-10)/(155-10))*Math.PI/180;
+        double sin=Math.Sin(pitch),cos=Math.Cos(pitch);
+        double ty=Math.Tan(Math.PI/6),tx=ty*20/9;
+        Plane Side(double a,double b,double c,double offset=0) =>
+            new(a,b,c,offset-a*x-b*distance*sin-c*(z-distance*cos));
+        return new[]{Side(1,-sin*tx,cos*tx),Side(-1,-sin*tx,cos*tx),
+            Side(0,-sin*ty+cos,cos*ty+sin),Side(0,-sin*ty-cos,cos*ty-sin),
+            Side(0,-sin,cos,-.3),Side(0,sin,-cos,600)};
+    }
+    // Execute the production streaming queue twice: reveal everything at once,
+    // then start at a real Lords spawn and pan out. Both must converge on exactly
+    // the same transforms. No hidden anchors or stale queued objects may spawn.
+    static void CheckStreaming(ArtCatalog art,MapKind region) {
+        scenario="stream/"+region;
+        var game=new FordGameHost();
+        game.CreateMatch(new MatchConfig { Map=region, Mode=MatchMode.Lords, Seed=2718, AiMask=0 });
+        map=game.Map;tick=0;
+        var home=game.Home(0);
+        double x=home.X*CellScale,z=home.Y*CellScale;
+        var view=new[]{new Plane(1,0,0,24-x),new Plane(-1,0,0,24+x),
+            new Plane(0,0,1,16-z),new Plane(0,0,-1,16+z)};
+        var wide=WideView(x,z);
+        var seen=new Color32[FordMapSim.CellCount];
+        for(int i=0;i<seen.Length;i++)
+            if(game.IsExplored(0,new Vec2(i%FordMapSim.Width,i/FordMapSim.Width)))seen[i]=all[i];
+        art.Landmarks=HanScenery.Layout(region).Select(a=>a.Model).Distinct().ToArray();
+        art.Trees=new GameObject[]{new("tree0"),new("tree1"),new("tree2")};
+        art.Cliffs=new GameObject[]{new("cliff0"),new("cliff1")};
+        art.Boulders=new GameObject[]{new("boulder")};
+        art.MountainPeak=new GameObject("peak");
+        var created=UnityEngine.Object.Created;
+        var painted=UnityEngine.Object.Painted;
+        EnvironmentPropPlacer Start() {
+            created.Clear(); painted.Clear(); Resources.Reads=0;
+            UnityEngine.Object.Destroyed=0;
+            var p=new EnvironmentPropPlacer(map,art,2718,0,region);
+            Require(created.Count==0&&Resources.Reads==0,"Eager prop load");
+            return p;
+        }
+        void Step(EnvironmentPropPlacer p,int limit) {
+            Time.frameCount++;int before=created.Count;
+            p.Pump(null,limit);p.Pump(null,limit);
+            Require(created.Count-before<=limit,"Per-frame budget exceeded");
+        }
+        var p=Start();
+        p.Refresh(all,vacant,full);
+        for(int i=0;i<260;i++) Step(p,4);
+        var expected=created.ToHashSet();
+        Require(expected.Count==created.Count&&created.Count>6,"Missing or duplicate scenery");
+        planned+=created.Count;
+        p=Start();
+        p.Refresh(seen,vacant,wide);
+        Step(p,2);wideFirst+=created.Count;
+        for(int i=0;i<512;i++) Step(p,2);
+        wideProps+=created.Count;
+        Require(created.Count<expected.Count&&expected.IsSupersetOf(created),"Unexpected wide-screen props");
+        p=Start();
+        p.Refresh(all,vacant,full);
+        p.Refresh(all,vacant,outside);
+        Step(p,2);
+        Require(created.Count==0&&Resources.Reads==0,"Stale camera request");
+        p.Refresh(seen,vacant,view);
+        Step(p,2);first+=created.Count;
+        for(int i=0;i<512;i++) Step(p,2);
+        opening+=created.Count;
+        Require(created.Count<expected.Count,"Unexplored terrain instantiated");
+        foreach(var item in created) {
+            Vec2 at=WorldToSim(item.position);
+            Require(!FordMapSim.IsValid(at)||game.IsExplored(0,at),"Hidden model loaded");
+        }
+        p.Refresh(all,vacant,full);
+        for(int i=0;i<260;i++) Step(p,4);
+        Require(expected.SetEquals(created)&&expected.Count==created.Count&&painted.Count==created.Count,
+            "Scouting order changed model placements");
+        var b=painted.First(x=>x.name.StartsWith("Bridge_"));
+        var occupied=new HashSet<int>{FordMapSim.Index(WorldToSim(b.transform.position))};
+        p.Refresh(all,occupied,full);Require(!b.activeSelf,"Foundation did not hide prop");
+        p.Refresh(all,vacant,full);Require(b.activeSelf,"Prop not restored");
+        p.Refresh(all,vacant,outside);
+        Require(UnityEngine.Object.Destroyed==expected.Count,"Offscreen props retained");
+        p.Refresh(all,vacant,full);
+        Step(p,2);
+        Require(created.Count==expected.Count+2,"Cannot stream after evicting props");
+
+        var ground=(HanGround)CreateTerrainObject(map,0,art,region).component;
+        int DrawView(Plane[] planes) {
+            poses=0;ground.SetView(planes);ground.Draw();return poses;
+        }
+        countOnly=true;
+        poses=0;ground.Draw();Require(poses==0,"Eager ground generation");
+        int start=DrawView(view),whole=DrawView(full);
+        Require(start>0&&start<whole&&DrawView(outside)==0&&DrawView(view)==start&&DrawView(full)==whole,
+            "Chunks failed to release or return");
+        int visible=DrawView(wide);
+        Require(visible>0&&visible<=whole,"Invalid perspective coverage");
+        wideGround+=visible;
+        viewCount+=start; boardCount+=whole;
+        countOnly=false;
+    }
     public static string Run(string[] paths,string bridge){
         var art=new ArtCatalog();
         var arch=new SourceSurface(bridge);
@@ -293,7 +447,7 @@ public static class GroundProbe {
                 Close(src.Height(x,z),i==0?1:-.05,"imported tile footprint");
             }
         }
-        var draw=typeof(HanGround).GetMethod("LateUpdate",System.Reflection.BindingFlags.NonPublic|System.Reflection.BindingFlags.Instance);
+
         var maps=Enum.GetValues<MapKind>();
         Require(maps.Length==12,"Unexpected map count");
         foreach(var region in maps)
@@ -306,19 +460,24 @@ public static class GroundProbe {
                 UnityEngine.Object.Bridges.Clear();
                 SystemInfo.supportsInstancing=seed!=1;
                 var terrain=CreateTerrainObject(map,tick,art,region);
-                draw.Invoke(terrain.component,null);
-                EnvironmentPropPlacer.Populate(map,art,seed,tick,region);
+                var ground=(HanGround)terrain.component;
+                ground.SetView(full);
+                ground.Draw();
+                var props=new EnvironmentPropPlacer(map,art,seed,tick,region);
+                props.Refresh(all,vacant,full);
+                for(int i=0;i<6;i++) { Time.frameCount++;props.Pump(null,2); }
                 CheckBoard(era);
                 CheckBridges(arch);
             }
         }
+        foreach(var region in maps) CheckStreaming(art,region);
         Require(fordChanges>0 && Array.TrueForAll(coverage,n=>n>0),"Missing ford transitions or unused terrain pieces");
-        return $"PASS {maps.Length} maps, {scenarios} tide/seed/era cases, {rays} vertical picks, {fordChanges} exposed ford cells, max arch deviation {maxBridgeError:F4}";
+        return $"PASS {maps.Length} maps, {scenarios} tide/seed/era cases, {rays} vertical picks, {fordChanges} exposed ford cells, max arch deviation {maxBridgeError:F4}; 12 Lords starts: props full={planned}, near={opening}, near first={first}, 20:9={wideProps}, 20:9 first={wideFirst}, ground full={boardCount}, near={viewCount}, 20:9={wideGround}";
     }
 }
 '@
 $files=@((Get-ChildItem "$assets/Scripts/Simulation" -Recurse -Filter '*.cs').FullName)
-$files+=@("$visuals/TerrainMeshBuilder.cs","$visuals/HanGround.cs","$visuals/EnvironmentPropPlacer.cs")
+$files+=@("$visuals/TerrainMeshBuilder.cs","$visuals/HanGround.cs","$visuals/EnvironmentPropPlacer.cs","$visuals/HanScenery.cs")
 $trees=@($files | ForEach-Object {
     [Microsoft.CodeAnalysis.CSharp.CSharpSyntaxTree]::ParseText([IO.File]::ReadAllText($_))
 })

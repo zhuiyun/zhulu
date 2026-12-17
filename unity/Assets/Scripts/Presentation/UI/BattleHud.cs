@@ -106,6 +106,8 @@ namespace Zhulu.Presentation
         private void OnGUI()
         {
             if (!Active || _scale <= 0 || Event.current.type != EventType.Repaint || Host != _oldHost) return;
+            // Input must rebuild its geometry before repainting after a resize.
+            if (_safe != ScreenLayout.Current || _screenRevision != ScreenLayout.Revision) return;
             _buttons.Clear();
             _textStyle ??= new GUIStyle(GUI.skin.label)
             {

@@ -51,6 +51,7 @@ namespace Zhulu.Presentation
         private string _seedField;
         private bool _hosting;
         private float W,H;
+        private int _menuRevision = -1;
 
         public void SelectCue() { _sound?.Cue("select"); Pulse(); }
 
@@ -102,9 +103,19 @@ namespace Zhulu.Presentation
             if(_store==null) return;
             bool waiting=IsNetworked && _started && !_link.Online;
             if(_page==Page.Battle && !waiting && _debt<=0) return;
-            Rect safe=Screen.safeArea;
-            if(safe.width<=0 || safe.height<=0) safe=new Rect(0,0,Screen.width,Screen.height);
-            float scale=Mathf.Min(safe.width/920f,safe.height/490f);
+            Rect safe=ScreenLayout.Current;
+            if (_menuRevision != ScreenLayout.Revision)
+            {
+                // A held button or map drag must never be released against a new layout.
+                if (_menuRevision >= 0)
+                {
+                    GUIUtility.hotControl = 0;
+                    _heldHomeAction = null;
+                    CancelAtlasInput();
+                }
+                _menuRevision = ScreenLayout.Revision;
+            }
+            float scale=ScreenLayout.MenuScale(safe);
             if(scale<=0) return;
             W=safe.width/scale;
             H=safe.height/scale;

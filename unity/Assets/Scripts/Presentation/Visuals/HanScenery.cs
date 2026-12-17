@@ -207,21 +207,16 @@ namespace Zhulu.Presentation
 
         internal bool Occupied(int x,int y) => _held.Contains(y*FordMapSim.Width+x);
 
-        internal void Place(MapKind region, FordMapSim map, ArtCatalog catalog, long tick)
+        private readonly Dictionary<string,GameObject> _prefabs = new Dictionary<string,GameObject>();
+
+        // Reserve the same slots before drawing any random scenery. Resources.Load
+        // stays behind exploration and camera culling, including for border art.
+        internal void Plan(MapKind region, FordMapSim map, ArtCatalog catalog, long tick, EnvironmentPropPlacer plan)
         {
             if (catalog.Landmarks==null || catalog.Landmarks.Length==0) return;
-            var prefabs = new Dictionary<string,GameObject>();
             foreach (var item in Layout(region))
             {
-                if (!TryAnchor(map,item,tick,out Vec2 at)) continue;
-                if (!prefabs.TryGetValue(item.Model,out GameObject prefab))
-                {
-                    if (Array.IndexOf(catalog.Landmarks,item.Model)<0) continue;
-                    prefab=Resources.Load<GameObject>(item.Model);
-                    prefabs.Add(item.Model,prefab);
-                }
-                if (prefab==null) { Debug.LogWarning("[Zhulu] Missing landmark " + item.Model); continue; }
-
+                if (Array.IndexOf(catalog.Landmarks,item.Model)<0 || !TryAnchor(map,item,tick,out Vec2 at)) continue;
                 if (!item.Border)
                 {
                     int x=(int)at.X, y=(int)at.Y;
@@ -231,51 +226,63 @@ namespace Zhulu.Presentation
                         _held.Add(j*FordMapSim.Width+i);
                 }
 
-                // BattleScene tests direct children against the exploration mask.
-                // Leave the parent ON the map even when the model is outside it.
-                var anchor = new GameObject(region+"_"+prefab.name);
-                anchor.transform.SetParent(transform,false);
-                Vector3 pos=TerrainMeshBuilder.SimToWorld(map,at,tick);
-                if (item.Surface==TerrainType.Water || map.TerrainAt(at.X,at.Y,tick)==TerrainType.Water)
-                    pos.y=TerrainMeshBuilder.WaterY;
-                anchor.transform.position=pos;
-                var model=Instantiate(prefab,pos,Quaternion.Euler(0,item.Yaw,0),anchor.transform);
-                EnvironmentPropPlacer.NormalizeScale(model,item.Size);
-                var parts=model.GetComponentsInChildren<Renderer>(true);
-                if (parts.Length==0) continue;
-
-                var bounds=parts[0].bounds;
-                foreach (var part in parts)
-                {
-                    bounds.Encapsulate(part.bounds);
-                    part.shadowCastingMode=UnityEngine.Rendering.ShadowCastingMode.Off;
-                }
-                Vector3 center=pos;
-                if (item.Border)
-                {
-                    Vector3 normal = item.X==0 ? Vector3.left : item.X==East ? Vector3.right :
-                        item.Y==0 ? Vector3.back : Vector3.forward;
-                    center.x+=normal.x*bounds.extents.x;
-                    center.z+=normal.z*bounds.extents.z;
-                    if (item.Size>7)
-                    {
-                        // A broad landscape can straddle a cliff and a valley.
-                        // Rest its cut-away base on the lowest adjoining rim tile.
-                        int span=(int)((normal.x==0 ? bounds.extents.x : bounds.extents.z) /
-                            TerrainMeshBuilder.CellScale);
-                        for(int i=-span;i<=span;i++)
-                        {
-                            var sample=new Vec2(at.X+(normal.x==0 ? i : 0),
-                                at.Y+(normal.z==0 ? i : 0));
-                            if (FordMapSim.IsValid(sample))
-                                pos.y=Mathf.Min(pos.y,TerrainMeshBuilder.SimToWorld(map,sample,tick).y);
-                        }
-                    }
-                    _rim.Add((model,normal));
-                }
-                model.transform.position += new Vector3(center.x-bounds.center.x,
-                    pos.y-item.Depth-bounds.min.y,center.z-bounds.center.z);
+                plan.AddLandmark(item,at);
             }
+        }
+
+        internal GameObject Create(MapKind region,FordMapSim map,long tick,Placement item,Vec2 at)
+        {
+            if (!_prefabs.TryGetValue(item.Model,out var prefab))
+            {
+                prefab=Resources.Load<GameObject>(item.Model);
+                _prefabs.Add(item.Model,prefab);
+                if (prefab==null) Debug.LogWarning("[Zhulu] Missing landmark " + item.Model);
+            }
+            if (prefab==null) return null;
+            // Keep the fog anchor on the map even when its model lies outside.
+            var anchor = new GameObject(region+"_"+prefab.name);
+            anchor.transform.SetParent(transform,false);
+            Vector3 pos=TerrainMeshBuilder.SimToWorld(map,at,tick);
+            if (item.Surface==TerrainType.Water || map.TerrainAt(at.X,at.Y,tick)==TerrainType.Water)
+                pos.y=TerrainMeshBuilder.WaterY;
+            anchor.transform.position=pos;
+            var model=Instantiate(prefab,pos,Quaternion.Euler(0,item.Yaw,0),anchor.transform);
+            EnvironmentPropPlacer.NormalizeScale(model,item.Size);
+            var parts=model.GetComponentsInChildren<Renderer>(true);
+            if (parts.Length==0) return anchor;
+
+            var bounds=parts[0].bounds;
+            foreach (var part in parts)
+            {
+                bounds.Encapsulate(part.bounds);
+                part.shadowCastingMode=UnityEngine.Rendering.ShadowCastingMode.Off;
+            }
+            Vector3 center=pos;
+            if (item.Border)
+            {
+                Vector3 normal = item.X==0 ? Vector3.left : item.X==East ? Vector3.right :
+                    item.Y==0 ? Vector3.back : Vector3.forward;
+                center.x+=normal.x*bounds.extents.x;
+                center.z+=normal.z*bounds.extents.z;
+                if (item.Size>7)
+                {
+                    // A broad landscape can straddle a cliff and a valley.
+                    // Rest its cut-away base on the lowest adjoining rim tile.
+                    int span=(int)((normal.x==0 ? bounds.extents.x : bounds.extents.z) /
+                        TerrainMeshBuilder.CellScale);
+                    for(int i=-span;i<=span;i++)
+                    {
+                        var sample=new Vec2(at.X+(normal.x==0 ? i : 0),
+                            at.Y+(normal.z==0 ? i : 0));
+                        if (FordMapSim.IsValid(sample))
+                            pos.y=Mathf.Min(pos.y,TerrainMeshBuilder.SimToWorld(map,sample,tick).y);
+                    }
+                }
+                _rim.Add((model,normal));
+            }
+            model.transform.position += new Vector3(center.x-bounds.center.x,
+                pos.y-item.Depth-bounds.min.y,center.z-bounds.center.z);
+            return anchor;
         }
 
         // Avoid framing the camera from behind a large gate or mountain. The fog
@@ -285,8 +292,10 @@ namespace Zhulu.Presentation
             if (_camera==null) _camera=Camera.main;
             if (_camera==null) return;
             Vector3 eye=_camera.transform.position;
-            foreach (var entry in _rim)
+            for (int i=_rim.Count-1;i>=0;i--)
             {
+                var entry=_rim[i];
+                if (entry.Model==null) { _rim.RemoveAt(i); continue; }
                 var offset=eye-entry.Model.transform.parent.position;
                 bool visible=offset.x*entry.Outward.x+offset.z*entry.Outward.z<=0;
                 if (entry.Model.activeSelf!=visible) entry.Model.SetActive(visible);

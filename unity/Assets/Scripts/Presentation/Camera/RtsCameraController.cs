@@ -15,6 +15,7 @@ namespace Zhulu.Presentation
         public float ZoomSpeed = 14f;
 
         private bool _overview;
+        private Camera _lens;
         private Vector3 _priorPivot;
         private float _priorDistance;
         private float _priorYaw;
@@ -98,6 +99,17 @@ namespace Zhulu.Presentation
             float pitch = Mathf.Lerp(22f, 68f, Mathf.InverseLerp(MinDistance, MaxDistance, Distance));
             Quaternion rotation = Quaternion.Euler(pitch, Yaw, 0f);
             transform.SetPositionAndRotation(Pivot - rotation * Vector3.forward * Distance, rotation);
+
+            // A reported hinge can put the normal focal point on a non-interactive
+            // display pane. Keep rendering edge to edge but move the pivot under the
+            // usable pane's centre. Apply runs for the initial Focus and also before
+            // TransformView restores its finger anchor, even with the camera disabled.
+            Rect safe = ScreenLayout.Current;
+            if (safe.width <= 0 || safe.height <= 0 ||
+                safe.Contains(new Vector2(Screen.width * .5f, Screen.height * .5f))) return;
+            if (_lens == null) _lens = GetComponent<Camera>();
+            if (_lens != null && Ground(_lens, safe.center, out var underCenter))
+                transform.position += Pivot - underCenter;
         }
     }
 }
