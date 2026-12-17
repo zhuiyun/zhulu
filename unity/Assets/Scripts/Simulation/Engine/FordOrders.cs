@@ -73,7 +73,8 @@ namespace Zhulu.Simulation
     {
         private static bool ValidInput(SimCommand cmd)
         {
-            if (cmd.Type < CommandType.Move || cmd.Type > CommandType.Improve ||
+            if (cmd.Type < CommandType.Move || cmd.Type > CommandType.Demolish ||
+                cmd.QuarterTurns < 0 || cmd.QuarterTurns > 3 ||
                 cmd.Formation < FormationKind.Auto || cmd.Formation > FormationKind.Ring ||
                 double.IsNaN(cmd.Facing) || double.IsInfinity(cmd.Facing) ||
                 cmd.Points?.Length > 128 || cmd.FormationLine?.Length > 2) return false;
@@ -327,13 +328,13 @@ namespace Zhulu.Simulation
                 var key = (Sector(u.Pos), Sector(end), profile);
                 if (corridors != null && corridors.TryGetValue(key, out var path))
                 {
-                    if (Map.WalkSegment(u.Pos, end, u.Role, State.Tick)) { u.Route.Add(end); continue; }
+                    if (ClearApproach(u, u.Pos, end)) { u.Route.Add(end); continue; }
                     int first = path.Count - 2;
-                    while (first >= 0 && !Map.WalkSegment(u.Pos, path[first], u.Role, State.Tick)) first--;
+                    while (first >= 0 && !ClearApproach(u, u.Pos, path[first])) first--;
                     if (first >= 0)
                     {
                         int last = first;
-                        while (last < path.Count-1 && !Map.WalkSegment(path[last], end, u.Role, State.Tick)) last++;
+                        while (last < path.Count-1 && !ClearApproach(u, path[last], end)) last++;
                         if (last < path.Count-1)
                         {
                             for (int i=first; i<=last; i++) u.Route.Add(path[i]);
@@ -342,7 +343,7 @@ namespace Zhulu.Simulation
                         }
                     }
                 }
-                Map.PlanRoute(u.Route, u.Pos, end, u.Role, State.Tick);
+                PlanMarch(u, end, u.Route);
                 if (corridors != null && u.Route.Count > 1) corridors[key] = u.Route;
             }
         }
@@ -352,7 +353,7 @@ namespace Zhulu.Simulation
             if (u.Pursuing) { u.Pursuing = false; u.Route.Clear(); }
             if (u.WaypointIndex >= u.Waypoints.Count) return;
             if (u.Route.Count == 0)
-                Map.PlanRoute(u.Route, u.Pos, u.Waypoints[u.WaypointIndex], u.Role, State.Tick);
+                PlanMarch(u, u.Waypoints[u.WaypointIndex], u.Route);
             if (!WalkRoute(u)) return;
             if (++u.WaypointIndex < u.Waypoints.Count) return;
             if (u.FaceOnArrival) u.Facing = u.DestinationFacing;
@@ -374,7 +375,7 @@ namespace Zhulu.Simulation
             // Steering around a neighbour can leave an old path corner behind.
             // Only skip bends when the entire shortcut stays on walkable ground.
             while (u.Route.Count > 1 && Vec2.Distance(u.Pos, u.Route[0]) < 1.25 &&
-                Map.WalkSegment(u.Pos, u.Route[1], u.Role, State.Tick)) u.Route.RemoveAt(0);
+                ClearApproach(u, u.Pos, u.Route[1])) u.Route.RemoveAt(0);
             Vec2 p = u.Route[0];
             double d = Vec2.Distance(u.Pos, p);
             var ground = Map.TerrainAt(u.Pos.X, u.Pos.Y, State.Tick);
@@ -410,7 +411,7 @@ namespace Zhulu.Simulation
                 if (u.Pos.Equals(destination)) { u.Route.Clear(); u.Pursuing = true; return; }
             }
             if (!u.Pursuing || u.Route.Count == 0 || Vec2.Distance(u.Route[u.Route.Count-1], destination) > 1.2 && (State.Tick + u.Id) % 6 == 0)
-                Map.PlanRoute(u.Route, u.Pos, destination, u.Role, State.Tick);
+                PlanMarch(u, destination, u.Route);
             u.Pursuing = true;
             WalkRoute(u);
         }

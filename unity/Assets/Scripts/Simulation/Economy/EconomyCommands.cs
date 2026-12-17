@@ -18,7 +18,8 @@ namespace Zhulu.Simulation
         static string Budget(PlayerState p, UnitCard c, bool pay, int discount = 0, int count = 1)
         {
             int food = c.FoodCost * count;
-            int metal = Math.Max(0, c.MetalCost - discount) * count;
+            // A salvage credit applies to the first foundation only.
+            int metal = Math.Max(0, c.MetalCost - discount) + c.MetalCost * (count - 1);
             if (p.Level < c.RequiredLevel) return $"需要{c.RequiredLevel}级基地";
             if (p.Food < food) return $"还差{Math.Ceiling(food - p.Food)}物资";
             if (p.Metal < metal) return $"还差{Math.Ceiling(metal - p.Metal)}金属";
@@ -51,22 +52,28 @@ namespace Zhulu.Simulation
         public double TrainingSeconds(SimBuilding b, UnitCard card) =>
             TrainingWork(b, card, State.Players[b.Side]) / TrainingRate(b);
 
-        string EconomyAction(int side, SimCommand cmd, bool apply)
+        string EconomyError(int side, SimCommand cmd, out SimBuilding home)
         {
+            home = null;
             if (cmd == null || side < 0 || side > 1 || State == null || State.Winner != -2 || State.Config.Front)
                 return "当前战局无法经营";
-            var home = EconomyHome(side);
-            if (home == null) return "主基地已失守";
+            home = EconomyHome(side);
+            return home == null ? "主基地已失守" : "";
+        }
+
+        string EconomyAction(int side, SimCommand cmd, bool apply)
+        {
+            string error = EconomyError(side, cmd, out var home);
+            if (error != "") return error;
             var p = State.Players[side];
             string key = cmd.Kind;
             bool target = cmd.Points != null && cmd.Points.Length > 0;
-            string error;
             switch (cmd.Type)
             {
                 case CommandType.Gather:
                     return GatherCommand(side, cmd, apply);
                 case CommandType.Build:
-                    return BuildCommand(p, cmd, apply);
+                    return BuildCommand(p, cmd, apply, out _, out _);
                 case CommandType.Research:
                     if (!GatheringMode) return "开疆立国可研究科技";
                     if (key != "craft" && key != "march" && key != "care") return "请选择科技";
@@ -154,6 +161,29 @@ namespace Zhulu.Simulation
             }
 
             if (!b.Ready) return "建筑尚未完工";
+            if (cmd.Type == CommandType.SetGate)
+            {
+                if (b.Kind != "gate") return "请选择己方城门";
+                if (apply && b.GateLocked != cmd.GateLocked)
+                {
+                    b.GateLocked = cmd.GateLocked;
+                    Emit(side, "gate", b.GateLocked ? "城门已上锁" : "城门已恢复自动通行", b.Pos);
+                }
+                return "";
+            }
+            if (cmd.Type == CommandType.Demolish)
+            {
+                if (b.Kind == "base") return "不能拆除主基地";
+                if (b.Queue.Count != 0) return "请先清空生产队列";
+                if (apply)
+                {
+                    // Deliberate demolition never awards a refund, wreck or kill.
+                    FinishSite(b);
+                    State.Buildings.Remove(b);
+                    Emit(side, "demolished", Cost[b.Kind].Name(State.Config.Era) + "已拆除", b.Pos);
+                }
+                return "";
+            }
             if (cmd.Type == CommandType.Prioritize)
             {
                 if (slot < 0 || slot >= b.Queue.Count) return "订单已失效";
@@ -246,68 +276,12 @@ namespace Zhulu.Simulation
 
         bool OpenStation(int side, int index) => ControlsStation(State, side, index);
 
-        string BuildCommand(PlayerState p, SimCommand cmd, bool apply)
-        {
-            string kind = cmd.Kind;
-            if (Array.IndexOf(BuildableKinds, kind) < 0) return "请选择可建造的建筑";
-            var card = Cost[kind];
-            int credit = p.CreditKind == kind && State.Tick < p.CreditUntil ? p.CreditMetal : 0;
-            string error = Budget(p, card, false, credit);
-            if (error != "") return error;
-
-            Vec2 pos;
-            if (cmd.Points != null && cmd.Points.Length > 0)
-            {
-                if (cmd.Points.Length != 1 || !FordMapSim.IsValid(cmd.Points[0])) return "选址超出地图";
-                // Never silently substitute a nearby preset pad for a manual order.
-                pos = SnapSite(cmd.Points[0]);
-                error = SiteError(p.Side, kind, pos);
-                if (error != "") return error;
-            }
-            else if (!FindAutomaticSite(p.Side, kind, out pos))
-                return "暂无合适空地，试试开拓视野或手动选址";
-
-            SimUnit worker = null;
-            bool assigned = cmd.UnitIds?.Length > 0;
-            if (GatheringMode || assigned)
-            {
-                worker = BuilderFor(p.Side, pos, cmd.UnitIds, null, assigned && cmd.Append);
-                if (worker == null) return "请选择能抵达此处且未在施工的农民";
-            }
-            if (!apply) return "";
-            Budget(p, card, true, credit);
-            if (credit > 0) { p.CreditKind = ""; p.CreditMetal = 0; }
-            var site = new SimBuilding {
-                Id = "b" + State.NextBuildingId++, Pos = pos, Side = p.Side, Kind = kind,
-                Hp = card.MaxHp, MaxHp = card.MaxHp, LeftSeconds = card.TrainSeconds,
-                PaidMetal = Math.Max(0, card.MetalCost - credit)
-            };
-            State.Buildings.Add(site);
-            if (assigned)
-            {
-                var crew = new System.Collections.Generic.HashSet<int>(cmd.UnitIds);
-                foreach (var u in State.Units)
-                {
-                    if (u.Side != p.Side || !crew.Contains(u.Id) || !Laborer(u) || u.Hp <= 0 || WorkInterrupted(u)) continue;
-                    if (u.Work == "build")
-                    {
-                        if (cmd.Append) site.WaitingWorkers.Add(u.Id);
-                        continue;
-                    }
-                    if (u == worker || CanReachSite(u, pos)) AssignWorker(u, site);
-                }
-                site.Paused = site.WorkerId == 0 || site.Paused;
-            }
-            else if (worker != null) AssignWorker(worker, site);
-            return "";
-        }
-
         // Older saves and the AI may omit a position. Prefer the original
         // settlement layout, then look in expanding rings using the same rules.
-        bool FindAutomaticSite(int side, string kind, out Vec2 pos)
+        bool FindAutomaticSite(int side, string kind, int turns, out Vec2 pos)
         {
             foreach (var pad in Plots(side, kind == "mine"))
-                if (SiteError(side, kind, pad) == "") { pos = pad; return true; }
+                if (SiteError(side, kind, pad, turns) == "") { pos = pad; return true; }
             if (GatheringMode || kind != "mine")
             {
                 var center = Home(side);
@@ -317,7 +291,7 @@ namespace Zhulu.Simulation
                 {
                     if (Math.Abs(x) != r && Math.Abs(y) != r) continue;
                     var trial = new Vec2(center.X + (side == 0 ? x : -x), center.Y + y);
-                    if (SiteError(side, kind, trial) == "") { pos = trial; return true; }
+                    if (SiteError(side, kind, trial, turns) == "") { pos = trial; return true; }
                 }
             }
             pos = default;
@@ -329,7 +303,7 @@ namespace Zhulu.Simulation
             Vec2.Distance(pos, other.Pos) < BuildRadius(kind) + BuildRadius(other.Kind) +
                 (Barrier(kind) && Barrier(other.Kind) ? 0 : .5);
 
-        string SiteError(int side, string kind, Vec2 pos)
+        string SiteError(int side, string kind, Vec2 pos, int turns = 0)
         {
             double radius = BuildRadius(kind);
             if (pos.X < radius || pos.X > FordMapSim.Width - 1 - radius ||
@@ -362,8 +336,17 @@ namespace Zhulu.Simulation
                 return "需在四格内找到可见的下水点";
 
             foreach (var b in State.Buildings)
-                if (b.Hp > 0 && (b.Side == side || IsVisible(side, b.Pos)) && Overlap(pos, kind, b))
-                    return "与已有建筑太近，请留出通道";
+            {
+                if (b.Hp <= 0 || b.Side != side && !IsVisible(side, b.Pos)) continue;
+                if (Overlap(pos, kind, b)) return "与已有建筑太近，请留出通道";
+                // The piers extend over neighboring wall ends. Two gatehouses need
+                // at least three cells between their centers to avoid intersecting.
+                if (kind == "gate" && b.Kind == "gate" && Vec2.Distance(pos, b.Pos) < 3)
+                    return "两座城门中心至少相隔3格";
+                if (b.Side == side && (kind == "gate" && BlocksDoor(pos, turns, b.Kind, b.Pos) ||
+                    b.Kind == "gate" && BlocksDoor(b.Pos, b.QuarterTurns, kind, pos)))
+                    return "请留出城门通道，或旋转城门";
+            }
             foreach (var camp in State.Camps)
                 if (!camp.Cleared && Vec2.Distance(pos, camp.Pos) < radius + 2 && IsVisible(side, camp.Pos))
                     return "请远离野外营地";

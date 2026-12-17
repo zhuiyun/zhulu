@@ -12,7 +12,8 @@ namespace Zhulu.Simulation
     public enum CommandType
     {
         Move, Advance, Stop, Patrol, Guard, Escort, Focus, Return, Build, Train, Upgrade, Research, Group,
-        Gather, Rally, Cancel, Charter, Station, Face, Undo, Convoy, Dispatch, Prioritize, Improve
+        Gather, Rally, Cancel, Charter, Station, Face, Undo, Convoy, Dispatch, Prioritize, Improve,
+        SetGate, Demolish
     }
 
     [Serializable]

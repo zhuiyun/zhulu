@@ -166,7 +166,7 @@ namespace Zhulu.Simulation
         {
             Vec2 goal = target != null ? target.Pos : building.Pos;
             double reach = u.Reach + (building == null ? 0 : 1.4);
-            if (!CanStrike(u, goal, reach))
+            if (!CanStrike(u, goal, reach, building))
             {
                 Pursue(u, goal);
                 return;

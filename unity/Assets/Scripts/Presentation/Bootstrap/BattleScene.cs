@@ -19,10 +19,17 @@ namespace Zhulu.Presentation
         private readonly HashSet<int> _occupiedGround=new HashSet<int>();
         private long _visualTick=-1;
         private bool _lowTide;
+        private BuildingDamageEffects _damageEffects;
 
         private void ClearScene()
         {
             ClearPreview();
+            _damageEffects?.Dispose();
+            _damageEffects = null;
+            if (_rangeMesh != null) Destroy(_rangeMesh);
+            _rangeMesh = null;
+            _rangeRenderer = null;
+            _supportSite = null;
             if(_scene!=null) { _scene.SetActive(false); Destroy(_scene); }
             if(_fog!=null) Destroy(_fog);
             _fog=null;
@@ -31,6 +38,8 @@ namespace Zhulu.Presentation
             _flights.Clear();
             _actors.Clear();
             _towns.Clear();
+            _forts.Clear();
+            _corners.Clear();
             _sprungTraps.Clear();
             _visualTick=-1;
         }
@@ -40,6 +49,8 @@ namespace Zhulu.Presentation
             var config=Host.State.Config;
             AtmosphereRig.ApplyBiome(config.Map,config.Era);
             _scene=new GameObject("逐鹿 · "+config.Map);
+            if (Catalog != null && Catalog.Markers != null && Catalog.Dust != null)
+                _damageEffects = new BuildingDamageEffects(_scene.transform, Catalog.Markers, Catalog.Dust);
             AtmosphereRig.WeatherLayer(_scene.transform,Catalog!=null ? Catalog.Dust : null);
             _fog=new Texture2D(FordMapSim.Width,FordMapSim.Height,TextureFormat.RGBA32,false,true)
                 {filterMode=FilterMode.Bilinear,wrapMode=TextureWrapMode.Clamp};
@@ -106,7 +117,7 @@ namespace Zhulu.Presentation
         private void SyncScene()
         {
             var s=Host.State;
-            PreviewSite();
+            ShowSupportRange();
             AtmosphereRig.FollowClock(s.Tick,s.Config.Seed,CameraController.Pivot);
             bool changed=_visualTick!=s.Tick;
             if(changed)
@@ -114,6 +125,8 @@ namespace Zhulu.Presentation
                 if(_lowTide!=(s.Tick>=FordMapSim.LowTideTick)) RefreshTerrain();
                 UpdateVision();
                 _standing.Clear();
+                _damageEffects?.BeginFrame();
+                _forts.Clear();
                 foreach(var b in s.Buildings)
                 {
                     if(b.Hp<=0 || (b.Side!=PlayerSide && !Host.IsVisible(PlayerSide,b.Pos))) continue;
@@ -132,7 +145,11 @@ namespace Zhulu.Presentation
                     }
                     else item.SyncState(b,level);
                     item.Observe(b,Host,PlayerSide);
+                    _damageEffects?.Observe(b, item);
+                    if(b.Ready && IsFort(b.Kind))
+                        _forts[b.Pos]=new FortPiece(b.Kind,b.Side,b.QuarterTurns,item.transform.position,item.WallSurface);
                 }
+                SyncCorners(false);
                 _removeTowns.Clear();
                 foreach(var pair in _towns) if(!_standing.Contains(pair.Key)) _removeTowns.Add(pair.Key);
                 foreach(string id in _removeTowns)
@@ -144,10 +161,12 @@ namespace Zhulu.Presentation
                 }
             }
 
+            PreviewSite(changed);
             bool zoom=CameraController.IsStrategicZoom;
             float speed=RunningOrGuest() ? (IsNetworked || InRealm ? 1 : TimeScale) : 0;
             float elapsed=Time.unscaledDeltaTime*speed;
-            foreach(var town in _towns.Values) town.Animate(elapsed,speed,zoom);
+            _damageEffects?.Render(elapsed, zoom, CameraController.transform.rotation);
+            foreach(var town in _towns.Values) town.Animate(elapsed,zoom);
             for(int i=_sprungTraps.Count-1;i>=0;i--)
             {
                 if(_sprungTraps[i].AdvanceTrap(Host,PlayerSide,elapsed)) continue;
@@ -179,7 +198,7 @@ namespace Zhulu.Presentation
                 float sq=(CameraController.Pivot-pos).sqrMagnitude;
                 int detail=sq>2304 ? 1 : sq>784 ? Mathf.Min(2,_detail) : _detail;
                 actor.UpdateVisual(pos,moving && speed>0,_selected.Contains(u.Id),zoom,
-                    Mathf.Clamp01(Time.unscaledDeltaTime*12),u,detail,speed,s.Tick);
+                    Mathf.Clamp01(Time.unscaledDeltaTime*12),u,detail,speed,s.Tick,RangeTint(u));
             }
             _removeUnits.Clear();
             foreach(var pair in _actors) if(!_shown.Contains(pair.Key)) _removeUnits.Add(pair.Key);

@@ -24,10 +24,11 @@ namespace Zhulu.Presentation
             && MainCamera != null && Rig != null && State.Winner == -2;
 
         private enum Plan { Direct, Advance, Line, Path, Patrol, Escort, Station, Face, Focus, Build, Rally }
-        private enum Panel { None, Orders, Site, Facility, Science, Queue, Formation, Supplies }
+        private enum Panel { None, Orders, Site, Facility, Science, Queue, Formation, Supplies, Demolish }
         private Plan _plan;
         private Panel _panel;
         private SimBuilding _building;
+        internal SimBuilding InspectedFacility => _panel == Panel.Facility ? _building : null;
         private string _blueprint;
         private string _siteError;
         private int[] _builders;
@@ -167,7 +168,8 @@ namespace Zhulu.Presentation
             }
             if (_building != null)
                 _building = State.Buildings.Find(b => b.Id == _building.Id && b.Side == PlayerSide && b.Hp > 0);
-            if (_building == null && (_panel == Panel.Facility || _panel == Panel.Queue || _panel == Panel.Science || _plan == Plan.Rally))
+            if (_building == null && (_panel == Panel.Facility || _panel == Panel.Queue ||
+                _panel == Panel.Science || _panel == Panel.Demolish || _plan == Plan.Rally))
                 EndPlan();
             if (_plan == Plan.Build && _hasPlot && State.Tick != _validatedTick)
                 ValidateSite();
@@ -361,11 +363,10 @@ namespace Zhulu.Presentation
             _plan = Plan.Direct;
             _page = 0;
             _pins.Clear();
-            _hasPlot = false;
+            ClearPlot();
+            _quarterTurns = 0;
             _builders = null;
             _blueprint = null;
-            _siteError = null;
-            _validatedTick = -1;
             _siteHint = null;
             _follow = -1;
         }

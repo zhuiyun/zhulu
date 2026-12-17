@@ -34,6 +34,9 @@ namespace Zhulu.Presentation
         }
 
         public Mesh Geometry;
+        // Static additions share the animated building's bind-space origin.
+        // A level-three addition includes all retained level-two details.
+        public Mesh Upgrade2, Upgrade3;
         public Joint[] Joints;
         public Clip[] Clips;
 

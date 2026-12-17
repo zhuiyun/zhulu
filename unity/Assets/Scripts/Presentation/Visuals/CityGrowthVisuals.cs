@@ -18,7 +18,6 @@ namespace Zhulu.Presentation
         private GameObject _ornament;
         private GameObject _level2Decor;
         private GameObject _level3Decor;
-        private ParticleSystem _damageSmoke;
         private int _appliedLevel = -1;
         private HanModelInstance _model;
         private Renderer _renderer;
@@ -26,9 +25,32 @@ namespace Zhulu.Presentation
         private Color _team;
         private Vec2 _plot;
         private int _modelLevel;
-        private float _clock, _sampleWait, _gateTime, _smokeSpeed=1;
+        private int _quarterTurns = -1;
+        private Bounds? _damageBounds;
+        private float _clock, _sampleWait, _gateTime;
         private bool _ready, _working;
         internal bool UsesHanModel => _model!=null;
+        internal SkinnedMeshRenderer WallSurface => _renderer as SkinnedMeshRenderer;
+        internal Transform DamageAnchor => _model?.Root.transform ?? _modelRoot ?? transform;
+
+        internal Bounds DamageBounds()
+        {
+            if(_model!=null)
+            {
+                _damageBounds??=_model.GeometryBounds();
+                return _damageBounds.Value;
+            }
+            // Legacy buildings keep scaffolds and town outskirts as siblings.
+            var bounds=new Bounds(transform.position,Vector3.zero);
+            if(_modelRoot!=null)
+                foreach(var part in _modelRoot.GetComponentsInChildren<Renderer>())
+                    if(part.enabled && (part is MeshRenderer or SkinnedMeshRenderer)) bounds.Encapsulate(part.bounds);
+            return bounds;
+        }
+
+        // Rotate the entire plot around its center. Both teams' authored model
+        // facings put a zero-turn wall along Z (the simulation's Y axis).
+        internal static Quaternion PlotRotation(int turns) => Quaternion.Euler(0,(turns & 3)*90f,0);
 
         // Use the same footprint for construction previews and their completed buildings.
         // A renderer's current bounds may describe a flattened Build pose or a swinging gate.
@@ -52,8 +74,13 @@ namespace Zhulu.Presentation
                 span*=1f-(3-Mathf.Clamp(level,1,3))*(kind=="base" ? .08f : .035f);
             float scale=span/Mathf.Max(.001f,Mathf.Max(bounds.size.x,bounds.size.z));
             root.localRotation=Quaternion.Euler(0f,side==0 ? 90f : -90f,0f);
-            root.localScale=Vector3.one*scale;
-            root.localPosition=root.localRotation*(new Vector3(-bounds.center.x,-bounds.min.y,-bounds.center.z)*scale);
+            // The authored opening is 3.1 wide by 2.79 high. Keep it centered,
+            // with 2.54 x 3.2 clear for mounted units. Piers cap the wall ends.
+            root.localScale=kind=="gate" ? new Vector3(2.54f/3.1f,3.2f/2.79f,2.54f/3.1f) : Vector3.one*scale;
+            var origin=kind=="gate" ? Vector3.zero : bounds.center;
+            origin.y=bounds.min.y;
+            root.localPosition=root.localRotation*Vector3.Scale(-origin,root.localScale);
+            model.ApplyUpgrade(level);
         }
 
         private void InstallModel(int level)
@@ -93,7 +120,6 @@ namespace Zhulu.Presentation
             InstallModel(Kind=="base" ? townLevel : b.Level);
             if(_model==null) InstallLegacy(b,era,catalog,faction);
 
-            if (catalog != null && catalog.Dust != null) _damageSmoke = CreateDamageSmoke(catalog.Dust);
             SyncState(b, townLevel);
         }
 
@@ -151,9 +177,16 @@ namespace Zhulu.Presentation
 
         public void SyncState(SimBuilding b, int townLevel)
         {
+            if(_quarterTurns!=b.QuarterTurns)
+            {
+                _damageBounds=null;
+                _quarterTurns=b.QuarterTurns;
+                transform.localRotation=PlotRotation(_quarterTurns);
+            }
             if(_model!=null)
             {
                 int level=Kind=="base" ? townLevel : b.Level;
+                if(!b.Ready || !_ready || _modelLevel!=level) _damageBounds=null;
                 if(_modelLevel!=level)
                 {
                     if(Kind=="base") InstallModel(level);
@@ -181,13 +214,6 @@ namespace Zhulu.Presentation
                 if (_level2Decor != null) _level2Decor.SetActive(townLevel >= 2);
                 if (_level3Decor != null) _level3Decor.SetActive(townLevel >= 3);
             }
-
-            if (_damageSmoke != null)
-            {
-                bool damaged = b.Ready && b.Hp < b.MaxHp * 0.65;
-                if (damaged && !_damageSmoke.isPlaying) _damageSmoke.Play();
-                else if (!damaged && _damageSmoke.isPlaying) _damageSmoke.Stop();
-            }
         }
 
         // Called once per simulation change, including guest snapshots. Never consult an
@@ -196,12 +222,12 @@ namespace Zhulu.Presentation
         {
             if(_model==null || !_ready || !_model.Has("Action") || Kind=="trap") return;
             bool own=Side==viewer;
-            bool producing=own && b.Queue.Count>0 && !b.Queue[0].Blocked;
+            bool producing=own && Kind!="gate" && b.Queue.Count>0 && !b.Queue[0].Blocked;
             bool working=producing || (Kind switch
             {
                 "farm" or "market" or "quarry" or "ore" or "lumber" or "dock" or "house" => true,
                 "mine" => host.State.Config.Mode!=MatchMode.Lords || Nearby(host,viewer,3),
-                "gate" => Nearby(host,viewer,2),
+                "gate" => !b.GateLocked && Nearby(host,viewer,3),
                 "clinic" or "shipyard" or "smith" => Nearby(host,viewer,4+b.Level),
                 "granary" or "relayPost" => Nearby(host,viewer,3),
                 "tower" => own && Nearby(host,viewer,8),
@@ -238,20 +264,15 @@ namespace Zhulu.Presentation
             return false;
         }
 
-        internal void Animate(float elapsed,float speed,bool strategic)
+        internal void Animate(float elapsed,bool strategic)
         {
-            if(_damageSmoke!=null && _smokeSpeed!=speed)
-            {
-                var main=_damageSmoke.main;
-                main.simulationSpeed=_smokeSpeed=speed;
-            }
             if(_model==null || !_ready || elapsed<=0 || Kind=="trap") return;
             _clock+=elapsed;
             if(Kind=="gate")
             {
                 // Gate leaves finish opening at 31% of Action. Reverse this segment
                 // after the last friendly unit clears the passage.
-                _gateTime=Mathf.MoveTowards(_gateTime,_working ? .31f : 0f,elapsed/_model.Duration("Action"));
+                _gateTime=Mathf.MoveTowards(_gateTime,_working ? .31f : 0f,2f*elapsed/_model.Duration("Action"));
             }
             _sampleWait-=Time.unscaledDeltaTime;
             if(_sampleWait>0 || _renderer!=null && !_renderer.isVisible) return;
@@ -298,26 +319,6 @@ namespace Zhulu.Presentation
                 EnvironmentPropPlacer.NormalizeScale(h, size);
             }
             return group;
-        }
-
-        private ParticleSystem CreateDamageSmoke(Material dust)
-        {
-            var go = new GameObject("DamageSmoke");
-            go.transform.SetParent(transform, false);
-            go.transform.localPosition = new Vector3(0f, 3.2f, 0f);
-            var ps = go.AddComponent<ParticleSystem>();
-            ps.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
-            ps.GetComponent<ParticleSystemRenderer>().sharedMaterial = dust;
-            var main = ps.main;
-            main.playOnAwake = false;
-            main.startLifetime = 2.4f;
-            main.startSpeed = 1.2f;
-            main.startSize = 1.6f;
-            main.startColor = new Color(0.18f, 0.17f, 0.16f, 0.55f);
-            var emission = ps.emission;
-            emission.rateOverTime = 8f;
-            ps.Stop();
-            return ps;
         }
     }
 }

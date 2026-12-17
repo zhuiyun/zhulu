@@ -24,7 +24,7 @@ namespace Zhulu.Presentation
         private int _finger = -1;
         private bool _multi, _pinching;
         private Vector2 _center, _span;
-        private Vec2 _siteOffset;
+        private Vec2 _siteOffset, _wallAnchor;
         private bool _draggingSite;
         private readonly List<Vec2> _trace = new List<Vec2>(MaxPins - 1);
         private Rect _safe;
@@ -79,7 +79,11 @@ namespace Zhulu.Presentation
         private void Back()
         {
             if (_motion != Motion.Idle || _multi) { CancelPointer(); return; }
-            if (_panel == Panel.Queue || _panel == Panel.Science) { Open(Panel.Facility); return; }
+            if (_panel == Panel.Queue || _panel == Panel.Science || _panel == Panel.Demolish)
+            {
+                Open(Panel.Facility);
+                return;
+            }
             if (_hasPlot || _pins.Count > 0) { RemovePin(); return; }
             if (_plan != Plan.Direct || _panel != Panel.None) { EndPlan(); return; }
             Bootstrap.ShowMenu();
@@ -126,6 +130,17 @@ namespace Zhulu.Presentation
                 return;
             }
             _motion = middle ? Motion.Pan : Motion.Pending;
+            if (!middle && !right && _plan == Plan.Build && LinearSite && Ground(_start, out var anchor))
+            {
+                // Dragging the endpoint edits this route. Dragging elsewhere
+                // starts another route. Two fingers and middle mouse still pan.
+                bool endpoint = Vec2.Distance(anchor, _plot) <= 1.5 ||
+                    (PreviewCount > 0 && Vec2.Distance(anchor, PreviewPoint(PreviewCount - 1)) <= 1.5);
+                _wallAnchor = _lineStart.HasValue && endpoint ? _lineStart.Value : anchor;
+                _draggingSite = false;
+                _motion = Motion.Place;
+                return;
+            }
             if (!middle && !right && HasBuildPreview && GrabSite(_start))
             {
                 _motion = Motion.Place;
@@ -158,7 +173,8 @@ namespace Zhulu.Presentation
                 HudHit(_at) == null && Ground(_at, out var site))
             {
                 _draggingSite = true;
-                PositionSite(new Vec2(site.X + _siteOffset.X, site.Y + _siteOffset.Y));
+                if (LinearSite) PositionLine(_wallAnchor, site);
+                else PositionSite(new Vec2(site.X + _siteOffset.X, site.Y + _siteOffset.Y));
             }
             if (_motion == Motion.Pan && prior != _at)
             {

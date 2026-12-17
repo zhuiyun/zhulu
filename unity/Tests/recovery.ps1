@@ -368,10 +368,22 @@ namespace Zhulu.Presentation
             app.TimeScale=4;
             app.Frame(.125f);
             Check(app.Host.State.Tick==5,"foreground speed");
+            var gate = new SimBuilding { Id="save-gate", Side=0, Kind="gate", Pos=new Vec2(7,7), Ready=true,
+                Level=2, Hp=720, MaxHp=937.5, QuarterTurns=3, GateLocked=true };
+            app.Host.State.Buildings.Add(gate);
+            Check(app.Host.Submit(0, new SimCommand { Type=CommandType.SetGate, BuildingId=gate.Id, GateLocked=false })=="",
+                "pending gate order rejected");
             var reference=new FordGameHost();
             reference.Restore(JsonUtility.FromJson<SimState>(JsonUtility.ToJson(app.Host.State)));
             app.OnApplicationPause(true);
             var saved=app.Last();
+            var loaded=saved.Battle.Buildings.Find(b=>b.Id==gate.Id);
+            Check(loaded!=null && loaded.GateLocked && loaded.QuarterTurns==3 && loaded.Level==2,
+                "building state missing from saved game");
+            reference.Step();
+            Check(!reference.State.Buildings.Find(b=>b.Id==gate.Id).GateLocked,
+                "pending gate command lost on restore");
+            reference.Restore(JsonUtility.FromJson<SimState>(JsonUtility.ToJson(saved.Battle)));
             Check(saved.Background>0 && !saved.Halted && saved.Battle.Tick==5,"running save has no sleep timestamp");
             DateTime.Elapse(2);
             int writes=SlotStore.Writes;

@@ -17,6 +17,9 @@ namespace Zhulu.Simulation
         public int Slot;
         // Train requests in saves made before batch recruitment use zero for one.
         public int Count;
+        // Zero preserves the default orientation and automatic gates in existing saves.
+        public int QuarterTurns;
+        public bool GateLocked;
         // A queued unit keeps its identity when an earlier unit leaves the queue.
         public int OrderId;
         public bool Append;
@@ -72,6 +75,8 @@ namespace Zhulu.Simulation
         public double LeftSeconds;
         public Vec2 Rally;
         public bool HasRally;
+        public int QuarterTurns;
+        public bool GateLocked;
         // Order identity is local to the building. A guest must not learn
         // how many hidden enemy orders were placed between their own.
         public int NextProductionId = 1;

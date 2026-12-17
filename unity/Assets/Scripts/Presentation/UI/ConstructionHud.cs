@@ -86,6 +86,8 @@ namespace Zhulu.Presentation
                     Stamp(icon, title.Substring(0, 1), available ? Seal : Slate);
                 float x = r.x + 52, width = r.width - 59;
                 string purpose = kind == "mine" ? (Lords ? "靠近可见林地或矿脉" : "限矿位，外矿需驻军") : SitePurpose(kind);
+                if (kind is "wall" or "palisade") purpose = "拖动连建 · 双方均不可穿越";
+                if (kind == "gate") purpose = "仅己方通行 · 可锁闭";
                 Text(new Rect(x, r.y + 1, width, 25), title, 14, Ink, TextAnchor.MiddleLeft);
                 Text(new Rect(x, r.y + 1, width, 25), $"物{card.FoodCost}  金{MetalFor(kind)}  {card.TrainSeconds}秒",
                     11, Slate, TextAnchor.MiddleRight);
@@ -94,20 +96,49 @@ namespace Zhulu.Presentation
             }
         }
 
+        private void DrawDemolition()
+        {
+            var b = _building;
+            if (b == null) return;
+            // Keep the confirming tap above the last row of facility actions,
+            // so a fast double tap on the original button cannot remove a site.
+            var pane = PaneRect(119);
+            pane.y -= 68;
+            Plate(pane);
+            string title = $"拆除{SiteName(b.Kind)}？   ({b.Pos.X:0}, {b.Pos.Y:0})";
+            Text(new Rect(pane.x, pane.y + 6, pane.width, 26), title, 16, Paper);
+            Text(new Rect(pane.x, pane.y + 33, pane.width, 24), "拆除后无法恢复，也不返还物资和金属", 13, Danger);
+            Button(new Rect(pane.center.x - 158, pane.y + 62, 148, 46), "facility", "保留建筑", true);
+            Button(new Rect(pane.center.x + 10, pane.y + 62, 148, 46), "confirmDemolish", "确认拆除",
+                false, b.Queue.Count > 0 ? "请先清空生产队列" : null, b.Queue.Count > 0);
+        }
+
         private void DrawBuildDock(float left, float right, float y)
         {
             Plate(new Rect(left, y - 3, right - left, 51));
-            Button(new Rect(right - 65, y, 62, 45), "close", "取消");
-            Button(new Rect(right - 162, y, 92, 45), "done", "确认建造", PreviewValid, "长按连建", !PreviewValid);
-            Button(new Rect(right - 239, y, 72, 45), "reselect", "换建筑");
-            float x = left + 12, w = right - x - 245;
+            Button(new Rect(right - 55, y, 52, 45), "close", "取消");
+            Button(new Rect(right - 145, y, 85, 45), "done", "确认建造", PreviewValid, "长按继续建", !PreviewValid);
+            Button(new Rect(right - 212, y, 62, 45), "reselect", "换建筑");
+            Button(new Rect(right - 277, y, 60, 45), "rotate", _lineStart.HasValue ? "换转角" : "旋转",
+                false, _lineStart.HasValue ? (_quarterTurns % 2 == 0 ? "先横后纵" : "先纵后横") : $"{_quarterTurns * 90}°");
+            float x = left + 12, w = right - x - 283;
             var card = Cost[_blueprint];
-            string summary = $"{SiteName(_blueprint)}   物资 {card.FoodCost}   金属 {MetalFor(_blueprint)}";
-            if (_hasPlot) summary += $"   ({_plot.X:0},{_plot.Y:0})";
-            string help = !_hasPlot ? (RequiresMine ? "点地图上的矿点" : "点地面选址") :
-                !PreviewValid ? _siteError : "可建造 · 点空地改址或拖动建筑";
+            int count = _hasPlot ? PreviewCount : 1;
+            int metal = count == 0 ? 0 : MetalFor(_blueprint) + (count - 1) * card.MetalCost;
+            string quantity = LinearSite ? $" ×{count}" : "";
+            string summary = count == 0 ? SiteName(_blueprint) + " · 无法放置" :
+                $"{SiteName(_blueprint)}{quantity}  物资{card.FoodCost * count}  金属{metal}";
+            if (_hasPlot && w >= 310) summary += $"   ({_plot.X:0},{_plot.Y:0})";
+            string help = _hasPlot && !PreviewValid ? _siteError :
+                _enclosesFort ? "将合围封路，建议留门" :
+                _lineStart.HasValue ? "拖动终点调整 · 点地改单段" :
+                LinearSite ? "点地单建 · 拖动连建 · 双指移图" :
+                !_hasPlot ? (RequiresMine ? "点地图上的矿点" : "点地面选址") :
+                "可建造 · 点空地改址或拖动建筑";
+            var hintColor = _enclosesFort ? Accent : !_hasPlot ? Muted : PreviewValid ? Jade : Danger;
+            int size = Mathf.Clamp((int)(w / Math.Max(1, help.Length)), 10, 13);
             Text(new Rect(x, y, w, 23), summary, 14, Accent, TextAnchor.MiddleLeft);
-            Text(new Rect(x, y + 22, w, 22), help, 13, !_hasPlot ? Muted : PreviewValid ? Jade : Danger, TextAnchor.MiddleLeft);
+            Text(new Rect(x, y + 22, w, 22), help, size, hintColor, TextAnchor.MiddleLeft);
         }
 
         private void BatchSelector(Rect pane, float row)
@@ -115,7 +146,8 @@ namespace Zhulu.Presentation
             float x = pane.x + 10, y = pane.y + 53, h = row - 5;
             bool ships = _building?.Kind == "shipyard";
             string unit = ships ? " 艘" : " 人";
-            Text(new Rect(x, y, 76, h), ships ? "造船数量" : "招募数量", 14, Paper);
+            Text(new Rect(x, y, 76, h / 2), ships ? "造船数量" : "招募数量", 14, Paper);
+            Text(new Rect(x, y + h / 2, 76, h / 2), "长按看战术", 12, Muted);
             x += 78;
             Button(new Rect(x, y, 45, h), "less", "−", false, null, _batch <= 1);
             Text(new Rect(x + 45, y, 45, h), _batch.ToString(), 19, Accent);
@@ -126,8 +158,8 @@ namespace Zhulu.Presentation
             Button(new Rect(x + 104, y, 47, h), "ten", "10" + unit, _batch == 10);
             Button(new Rect(x + 156, y, 47, h), "bulk", "＋10", false, null, _batch >= BatchSize);
             x += 208;
-            Text(new Rect(x, y, pane.xMax - x - 4, h / 2), ships ? "点舰船" : "点兵种", 12, Jade);
-            Text(new Rect(x, y + h / 2, pane.xMax - x - 4, h / 2), "加入队列", 12, Jade);
+            Text(new Rect(x, y, pane.xMax - x - 4, h / 2), $"在役{_recruitForecast.Active}/分", 11, Paper);
+            Text(new Rect(x, y + h / 2, pane.xMax - x - 4, h / 2), $"队列{_recruitForecast.Queued}/分", 11, Muted);
         }
 
         private void RecruitButton(Option item, Rect r)
@@ -136,12 +168,18 @@ namespace Zhulu.Presentation
             bool down = _motion == Motion.Hud && _pressed == item.Key && r.Contains(_at);
             Fill(r, down ? Accent : item.Muted ? Slate : Scroll, 8);
             bool dim = item.Muted && !down;
-            // Leave the full second line for two batch prices and the per-unit time.
-            float side = Mathf.Min(30, r.height * .55f);
-            var icon = new Rect(r.x + 4, r.y + 1, side, side);
-            if (!Portrait(icon, item.Key.Substring("train/".Length))) Stamp(icon, "募", dim ? Ink : Seal);
-            Text(new Rect(icon.xMax + 2, r.y + 1, r.width - side - 8, side), item.Title, item.Title.Length > 10 ? 12 : 14, dim ? Paper : Ink);
-            Text(new Rect(r.x + 2, icon.yMax, r.width - 4, r.height - side - 2), item.Hint, 12, dim ? Muted : Pine);
+            var card = GetCard(State, item.Key.Substring("train/".Length));
+            var tactic = RecruitAdvice(card, State.Config.Era).Tactic;
+            int batch = _recruitForecast.BatchCost(card, _batch);
+            int net = _recruitForecast.NetAfter(card, _batch);
+            float line = (r.height - 2) / 3;
+            var icon = new Rect(r.x + 4, r.y + 1, line, line);
+            if (!Portrait(icon, card.Kind)) Stamp(icon, "募", dim ? Ink : Seal);
+            Text(new Rect(icon.xMax + 3, icon.y, r.width - line - 60, line), item.Title, 12, dim ? Paper : Ink, TextAnchor.MiddleLeft);
+            Text(new Rect(r.xMax - 52, icon.y, 47, line), tactic, 11, dim ? Jade : Pine, TextAnchor.MiddleRight);
+            Text(new Rect(r.x + 2, icon.yMax, r.width - 4, line), item.Hint, 11, dim ? Muted : Ink);
+            Text(new Rect(r.x + 2, icon.yMax + line, r.width - 4, line), $"本批耗{batch} 预计净{net:+0;-0;0}/分",
+                11, net < 0 ? (dim ? Danger : Seal) : (dim ? Jade : Pine));
         }
 
         private static void Progress(Rect area, SimProduction q)

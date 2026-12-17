@@ -42,7 +42,7 @@ $loopback = '127.0.0.1'
 $code = [string](Get-Random -Minimum 100000 -Maximum 1000000)
 $server = $guest = $denied = $other = $null
 try {
-    Assert-Lan ([LanLink]::Protocol -eq 'ZL081') 'ruleset handshake'
+    Assert-Lan ([LanLink]::Protocol -eq 'ZL082') 'ruleset handshake'
     foreach ($mode in [Enum]::GetValues([MatchMode])) {
         foreach ($map in [Enum]::GetValues([MapKind])) {
             $check = [FordGameHost]::new()
@@ -154,6 +154,13 @@ try {
     $visibleCamp.HasRally = $true
     $visibleCamp.Rally = [Vec2]::new(54,24)
     $s.Buildings.Add($visibleCamp)
+    $shownGate = [SimBuilding]@{Id='gate0';Side=0;Kind='gate';Pos=$worker.Pos;Ready=$true;Hp=750;MaxHp=750;QuarterTurns=3;GateLocked=$true}
+    $s.Buildings.Add($shownGate)
+    $ownedGate = [SimBuilding]@{Id='gate1';Side=1;Kind='gate';Pos=$game.Home(1);Ready=$true;Hp=750;MaxHp=750;QuarterTurns=1}
+    $s.Buildings.Add($ownedGate)
+    Assert-Lan ($game.SubmitGuest([SimCommand]@{Type='SetGate';BuildingId='gate0'}) -ne '') 'visitor changed host gate'
+    Assert-Lan ($game.SubmitGuest([SimCommand]@{Type='Demolish';BuildingId='visible'}) -ne '') 'visitor demolished host building'
+    Assert-Lan ($game.SubmitGuest([SimCommand]@{Type='Build';Kind='house';QuarterTurns=4}) -ne '') 'invalid heading accepted'
     $game.RefreshVision()
     Assert-Lan ($game.IsVisible(1,$seen.Pos) -and -not $game.IsVisible(1,$hidden.Pos)) 'fog setup'
     $projection = $game.GuestView()
@@ -163,6 +170,11 @@ try {
     $projection = $game.GuestView()
     Assert-Lan ([FordGameHost]::ValidGuestView($projection,$s.Config,$s.Tick)) 'current packet accepted'
     Assert-Lan (![FordGameHost]::ValidGuestView($projection,$s.Config,$s.Tick+1)) 'old packet rejected'
+    $publicGate = $projection.Buildings.Where({$_.Id -eq 'gate0'})[0]
+    Assert-Lan ($publicGate.GateLocked -and $publicGate.QuarterTurns -eq 3) 'visible gate missing rotation or lock state'
+    $publicGate.QuarterTurns = -1
+    Assert-Lan (![FordGameHost]::ValidGuestView($projection,$s.Config,0)) 'incorrect building rotation in snapshot'
+    $publicGate.QuarterTurns = 3
     $projection.Version = 9
     Assert-Lan (![FordGameHost]::ValidGuestView($projection,$s.Config,0)) 'wrong save format rejected'
     $projection.Version = 1
@@ -199,6 +211,11 @@ try {
         $view.AiMemory.Count -eq 0 -and $seen.Route.Count -eq 1) 'authoritative state preserved'
     Assert-Lan ($view.ExploredBits[0..([FordGameHost]::VisionWords-1)].Where({ $_ -ne 0 }).Count -eq 0) 'host fog mask'
 
+    $lock = [SimCommand]@{Type='SetGate';BuildingId='gate1';GateLocked=$true}
+    Assert-Lan ($guest.Send('C' + (ConvertTo-Json $lock -Compress -Depth 8))) 'send gate order'
+    $lockFrame = Receive-Frame $server
+    $lockCmd = [SimCommand](ConvertFrom-Json $lockFrame.Substring(1) -AsHashtable)
+    Assert-Lan ($game.SubmitGuest($lockCmd) -eq '' -and !$ownedGate.GateLocked) 'lock should execute on next tick'
     $guest.Suspend($true)
     Wait-Lan { -not $server.Online -and -not $guest.Online } 'disconnect'
     Assert-Lan (-not $guest.Send('R') -and -not $server.Send('R')) 'no queued input while offline'
@@ -212,6 +229,8 @@ try {
     $server.Publish((ConvertTo-Json $game.GuestView() -Compress -Depth 24))
     $resumed = ConvertFrom-Json (Receive-Frame $guest -Snapshot)
     Assert-Lan ($resumed.Tick -eq $game.State.Tick -and $resumed.Tick -gt $view.Tick) 'fresh state after reconnect'
+    $restoredGate = $resumed.Buildings.Where({$_.Id -eq 'gate1'})[0]
+    Assert-Lan ($ownedGate.GateLocked -and $restoredGate.GateLocked -and $restoredGate.QuarterTurns -eq 1) 'gate state after reconnect'
     Assert-Lan ($guest.Send('R') -and (Receive-Frame $server) -eq 'R') 'commands after reconnect'
     # Interrupt both ends while the network worker is polling or reading.
     # Closing the TcpClient wrapper on this thread used to kill the worker.

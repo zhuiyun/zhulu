@@ -144,10 +144,11 @@ namespace Zhulu.Presentation
             }
             foreach (var c in State.Carts)
                 if (Visible(c.Pos)) Dot(c.Pos, Accent, 2.5f);
-            if (HasBuildPreview)
+            for (int i = 0; i < PreviewCount; i++)
             {
-                Dot(_plot, Ink, 4);
-                Dot(_plot, PreviewValid ? Jade : Danger, 3);
+                var site = PreviewPoint(i);
+                Dot(site, Ink, 4);
+                Dot(site, PreviewValid ? Jade : Danger, 3);
             }
             var center = MapPoint(new Vec2(Rig.Pivot.x / 2f, Rig.Pivot.z / 2f));
             float radius = Mathf.Clamp(Rig.Distance * .24f, 3f, 31f);
@@ -319,6 +320,7 @@ namespace Zhulu.Presentation
                 if (b.Side == PlayerSide && detailed)
                 {
                     if (!b.Ready) name += b.Paused ? " · 停工" : " " + TimeLeft(b.LeftSeconds);
+                    else if (b.Kind == "gate" && b.GateLocked) name += " · 锁闭";
                     else if (b.Queue.Count > 0) name += " " + b.Queue.Count + " · " + TimeLeft(b.Queue[0].LeftSeconds);
                     else if (b.Kind == "base" && Local.UpgradeSeconds > 0) name += " 升级 " + TimeLeft(Local.UpgradeSeconds);
                 }

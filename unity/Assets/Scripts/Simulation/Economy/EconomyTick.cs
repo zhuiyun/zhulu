@@ -8,7 +8,7 @@ namespace Zhulu.Simulation
         bool ControlsTown(int side, int index) => State.Config.Mode == MatchMode.Trade &&
             index < State.Points.Count && State.Points[index].Active == side && !State.Points[index].Contested;
 
-        double TrainingRate(SimBuilding b)
+        double TrainingRate(SimBuilding b, int extraLevels = 0)
         {
             if (b.Kind == "base") return 1;
             double rate = ControlsTown(b.Side, 1) ? 1.25 : 1.0;
@@ -18,7 +18,7 @@ namespace Zhulu.Simulation
                 if (field.Side == b.Side && field.Kind == "drillGround" && field.Hp > 0 && field.Ready &&
                     Vec2.Distance(field.Pos, b.Pos) <= 10)
                     drill = Math.Max(drill, field.Level);
-            return rate + .15 * Math.Max(0, b.Level - 1) + .1 * drill;
+            return rate + .15 * Math.Max(0, b.Level + extraLevels - 1) + .1 * drill;
         }
 
         void StepEconomy()
@@ -103,14 +103,7 @@ namespace Zhulu.Simulation
             {
                 if (b.Side != side || !b.Ready || b.Hp <= 0) continue;
                 int level = Math.Max(1, b.Level);
-                p.MetalCarry += b.Kind switch
-                {
-                    "mine" when !GatheringMode => 10 + (level - 1) * 3,
-                    "quarry" or "market" => 6 * level,
-                    "ore" => 12 + (level - 1) * 5,
-                    "dock" => 8 * level,
-                    _ => 0
-                };
+                p.MetalCarry += SiteMetal(b.Kind, level, GatheringMode);
             }
             p.Food += p.FoodCarry / 600;
             p.Metal += p.MetalCarry / 600;

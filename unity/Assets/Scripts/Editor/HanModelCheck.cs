@@ -15,6 +15,7 @@ namespace Zhulu.Editor
         public static void Validate()
         {
             var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            int upgrades = 0;
             void Check(string id, bool building)
             {
                 if (!seen.Add(id)) throw new InvalidOperationException("Repeated Han3D asset " + id);
@@ -28,7 +29,34 @@ namespace Zhulu.Editor
                     if (clip == null || clip.Duration <= 0 || clip.Tracks.Length == 0)
                         throw new InvalidOperationException("Missing " + name + " for " + id);
                 }
-                if (building) { Require("Build"); return; }
+                if (building)
+                {
+                    Require("Build");
+                    if (FordEconomySim.ImprovementCost(id) != null)
+                    {
+                        var second = model.Upgrade2;
+                        var third = model.Upgrade3;
+                        if (second == null || third == null || second.vertexCount == 0 ||
+                            third.vertexCount <= second.vertexCount || second.subMeshCount != 1 || third.subMeshCount != 1)
+                            throw new InvalidOperationException("Invalid upgrade geometry for " + id);
+                        // FitModel scales by the longest ground axis of the original rig.
+                        // Ornaments may rise above it but must stay inside that plot.
+                        var plot = model.Geometry.bounds;
+                        float limit = Mathf.Max(plot.extents.x, plot.extents.z) + .001f;
+                        foreach (var detail in new[] { second, third })
+                        {
+                            var bounds = detail.bounds;
+                            var offset = bounds.center - plot.center;
+                            if (Mathf.Abs(offset.x) + bounds.extents.x > limit ||
+                                Mathf.Abs(offset.z) + bounds.extents.z > limit)
+                                throw new InvalidOperationException("Upgrade outside plot for " + detail.name);
+                        }
+                        upgrades += 2;
+                    }
+                    else if (model.Upgrade2 != null || model.Upgrade3 != null)
+                        throw new InvalidOperationException("Unexpected upgrade geometry for " + id);
+                    return;
+                }
                 Require("Idle");
                 bool crew = id.StartsWith("I_", StringComparison.Ordinal) ? false :
                     id == "F_crossbow" || id.Substring(2) is "breaker" or "ram" or "porter" or "merchant" or
@@ -62,6 +90,8 @@ namespace Zhulu.Editor
             foreach (string kind in FordEconomySim.BuildableKinds) Check(HanModelIds.Building(kind, 1), true);
             for (int i = 1; i <= 3; i++) Check(HanModelIds.Building("base", i), true);
             if (seen.Count != 94) throw new InvalidOperationException("Unexpected Han3D count " + seen.Count);
+            if (upgrades != 48) throw new InvalidOperationException("Unexpected building upgrade count " + upgrades);
+            Debug.Log("[Zhulu] Validated " + upgrades + " building upgrade meshes.");
             Debug.Log("[Zhulu] Validated " + seen.Count + " animated Han3D models.");
         }
     }

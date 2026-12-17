@@ -257,6 +257,96 @@ namespace Zhulu.Presentation
             OnButton(key,hold);
         }
 
+        void CheckFortControls(Era era)
+        {
+            Host.CreateMatch(new MatchConfig { Mode=MatchMode.Base, Era=era, AiMask=0, InitialArmy=6, Seed=2718 });
+            ResetBattle();
+            State.Units.Clear();
+            Host.SpawnUnit(0,"guard",new Vec2(12,21));
+            Host.RefreshVision();
+            Local.Food=5000;
+            Local.Metal=5000;
+            Local.CreditKind="wall";
+            Local.CreditMetal=6;
+            Local.CreditUntil=300;
+            groundFollowsPointer=true;
+            OpenSites();
+            StartSite("wall");
+            Draw();
+            Vector2 At(int x,int y) => ScreenPoint(new Vector2(8*x,50+5*y));
+            Begin(At(12,19),true);
+            Drag(At(16,19));
+            Check(PreviewValid && PreviewCount==3,"straight wall preview");
+            Release(At(16,21));
+            Draw();
+            Check(PreviewValid && PreviewCount==4 && PreviewPoint(1).Equals(new Vec2(14,19)) &&
+                PreviewTurns(0)==1 && State.PendingOrders.Count==0,"wall drag issued order or bent incorrectly");
+            Check(rendered.Any(t=>t.Contains("×4") && t.Contains("物资260") && t.Contains("金属34")),
+                "wall line total or single credit");
+            Press("rotate");
+            Check(PreviewPoint(1).Equals(new Vec2(12,21)) && PreviewTurns(0)==0,"swap corner");
+            Press("rotate");
+            Check(PreviewPoint(1).Equals(new Vec2(14,19)) && PreviewTurns(0)==1,"corner facing after round trip");
+            Press("rotate");
+            Begin(At(16,21),true);
+            Release(At(14,21));
+            Check(PreviewCount==3 && PreviewPoint(0).Equals(new Vec2(12,19)),"edit endpoint");
+            Local.Metal=0;
+            Press("done");
+            Check(!PreviewValid && State.PendingOrders.Count==0,"invalid route sent");
+            Local.Metal=5000;
+            Press("done",true);
+            var cmd=State.PendingOrders.Single().Command;
+            Check(cmd.Points.Length==2 && cmd.QuarterTurns==1 && !HasBuildPreview && PreviewCount==0,
+                "repeated placement retained old geometry");
+            Host.Step();
+            Check(State.Buildings.Count(b=>b.Kind=="wall")==3,"confirmed wall count");
+            Begin(At(10,19),true);
+            Release(At(10,19));
+            Check(PreviewCount==1 && PreviewTurns(0)==1,"single segment after repeating");
+            Press("close");
+            OpenSites();
+            StartSite("gate");
+            PositionSite(new Vec2(10,21));
+            Check(PreviewTurns(0)==0,"rotation leaked across blueprints");
+            Press("rotate");
+            Check(PreviewTurns(0)==1,"single gate rotation");
+            Press("close");
+            var gate=new SimBuilding { Id="hud-gate", Side=0, Kind="gate", Pos=new Vec2(10,21),
+                Ready=true, Hp=750, MaxHp=750 };
+            State.Buildings.Add(gate);
+            InspectBuilding(gate);
+            Press("lockGate");
+            Host.Step();
+            Check(gate.GateLocked,"gate did not lock");
+            Press("unlockGate");
+            Host.Step();
+            Check(!gate.GateLocked,"gate did not reopen");
+            Press("demolish");
+            var firstTap=_buttons.Find(b=>b.key=="demolish").rect.center;
+            Draw();
+            Check(HudHit(firstTap)!="confirmDemolish" && State.PendingOrders.Count==0,
+                "double tap could demolish a building");
+            Back();
+            Check(_panel==Panel.Facility && State.PendingOrders.Count==0,"dismiss demolition");
+            Press("demolish");
+            Press("confirmDemolish");
+            Host.Step();
+            Check(_panel==Panel.None && !State.Buildings.Contains(gate),"demolition confirmation");
+            // Close a four-cell square using the first three foundations above.
+            foreach(var p in new[]{new Vec2(12,17),new Vec2(14,17),new Vec2(16,17),new Vec2(16,21)})
+                State.Buildings.Add(new SimBuilding { Id="hud-wall-"+p.X+"-"+p.Y, Side=0,
+                    Kind="wall", Pos=p, Ready=true, Hp=900, MaxHp=900 });
+            OpenSites();
+            StartSite("palisade");
+            PositionSite(new Vec2(16,19));
+            Draw();
+            Check(PreviewValid && rendered.Any(t=>t.Contains("建议留门")),"sealed fort warning");
+            Press("done");
+            Check(State.PendingOrders.Single().Command.Kind=="palisade","advisory blocked construction");
+            groundFollowsPointer=false;
+        }
+
         void CheckGestures()
         {
             ResetBattle();
@@ -385,6 +475,10 @@ namespace Zhulu.Presentation
             Press("g1",true);
             var camp=State.Buildings.Find(b=>b.Side==0 && b.Kind=="camp");
             InspectBuilding(camp);
+            int pending=State.PendingOrders.Count;
+            Press("train/guard",true);
+            Check(State.PendingOrders.Count==pending && _notice.Contains("正面") &&
+                rendered.Any(s=>s.Contains("预计净")), "long press trained instead of showing tactics and budget");
             Press("train/guard");
             Check(!Bootstrap.TutorialEnabled,"tutorial didn't finish");
             EndPlan();
@@ -698,6 +792,10 @@ namespace Zhulu.Presentation
             Local.Food=20000;
             Local.Metal=5000;
             InspectBuilding(home);
+            ListOptions();
+            Check(_options.Exists(o=>o.Key=="upgrade/expand" && o.Title.Contains("交付+25%")) &&
+                _options.Exists(o=>o.Key=="upgrade/drill" && o.Title.Contains("+8%") && o.Title.Contains("-15%")),
+                "upgrade branches lost their economic or military effects");
             Press("five");
             Press("train/builder");
             Host.Step();
@@ -784,6 +882,7 @@ namespace Zhulu.Presentation
                 if(mode==MatchMode.Siege)Check(rendered.Contains("45:00"),"no siege clock");
                 if(mode==MatchMode.Quick)Check(rendered.Contains("15:00"),"no quick clock");
             }
+            CheckFortControls(era);
             CheckGestures();
             CheckDenseSelection(era);
             CheckFleet(era);
