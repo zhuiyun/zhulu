@@ -75,17 +75,17 @@ Shader "Zhulu/URP/UnitInk"
                 half mask = 1 - smoothstep(1.72, 2.52, length(p));
                 half3 face = lerp(albedo, peach, .92);
                 half rouge = spot(q - float2(.31,-.56), float2(.51,.24), .65);
-                face = lerp(face, half3(.95,.19,.11), rouge*.47);
+                face = lerp(face, half3(.95,.29,.12), rouge*.17);
                 half3 details = face;
                 half eye = spot(q, float2(.35,.47), feather);
                 half3 iris = lerp(half3(.31,.08,.015),ink,smoothstep(-.38,-.06,q.y));
                 details = lerp(details, iris, eye);
                 half glint = spot(q - float2(-.09,.17), float2(.104,.125), feather);
                 details = lerp(details, half3(1,.98,.85), glint);
-                float brow = q.y - .64 - q.x*.26 + q.x*q.x*.34;
+                float brow = q.y - .64 - q.x*.42 + q.x*q.x*.20;
                 details = lerp(details, ink, spot(float2(q.x,brow),float2(.54,.103),feather));
-                float smile = p.y + 1.05 - p.x*p.x*.49;
-                details = lerp(details, ink, spot(float2(p.x,smile),float2(.41,.071),feather));
+                float mouth = p.y + 1.02 + p.x*p.x*.28;
+                details = lerp(details, ink, spot(float2(p.x,mouth),float2(.33,.062),feather));
                 face = lerp(face, details, 1-smoothstep(.36,.91,feather));
 
                 float ribbon = abs(p.y - 1.36 + .04*p.x*p.x);
