@@ -90,11 +90,26 @@ namespace Zhulu.Simulation
                     hit.building.Hp -= hit.amount;
                     if (hit.building.Hp <= 0)
                     {
+                        RecordRuin(hit.building);
                         OnEconomyBuildingLost(hit.building);
                         Emit(hit.building.Side, "lost", "建筑被摧毁", hit.building.Pos);
                     }
                 }
             }
+        }
+
+        private void RecordRuin(SimBuilding b)
+        {
+            if (!b.Ready || b.Kind == "trap") return;
+            var ruins = State.Ruins;
+            if (ruins.Count >= SimRuin.Capacity) ruins.RemoveAt(0);
+            ruins.Add(new SimRuin {
+                Id = b.Id, Kind = b.Kind, Pos = b.Pos, Side = b.Side, Tick = State.Tick,
+                // In a high-level starting army the hall's appearance follows
+                // its owner even if the underlying building was created at L1.
+                Level = b.Kind == "base" ? State.Players[b.Side].Level : b.Level,
+                QuarterTurns = b.QuarterTurns
+            });
         }
 
         private SimUnit ClosestOpponent(SimUnit u, double range)

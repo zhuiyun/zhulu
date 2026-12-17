@@ -149,6 +149,14 @@ namespace Zhulu.Simulation
                     PaidMetal = Math.Max(0, card.MetalCost - (i == 0 ? credit : 0)), QuarterTurns = turns[i]
                 };
                 State.Buildings.Add(site);
+                // Clear only the occupied footprint, not the neighboring wall
+                // segments or the independent industrial salvage records.
+                for (int r = State.Ruins.Count - 1; r >= 0; r--)
+                {
+                    var old = State.Ruins[r];
+                    if (Vec2.Distance(old.Pos, site.Pos) < BuildRadius(old.Kind) + BuildRadius(kind))
+                        State.Ruins.RemoveAt(r);
+                }
                 if (workers == null) continue;
                 if (assigned)
                 {

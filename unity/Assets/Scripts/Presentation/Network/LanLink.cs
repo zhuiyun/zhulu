@@ -16,7 +16,7 @@ namespace Zhulu.Presentation
         public const int Port = 39268;
         // New map layouts, order types and projected state require matching clients.
         // Peers calculate prices, supply forecasts and gesture orders locally.
-        public const string Protocol = "ZL082";
+        public const string Protocol = "ZL083";
         private const int CommandLimit = 65536;
         private const int SnapshotLimit = 16777216;
         private readonly ConcurrentQueue<string> _outgoing = new ConcurrentQueue<string>();

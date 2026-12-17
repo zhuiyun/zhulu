@@ -16,6 +16,7 @@ namespace Zhulu.Presentation
         }
         private readonly List<Flight> _flights=new List<Flight>();
         private readonly List<UnitVisualActor> _falling=new List<UnitVisualActor>();
+        private int FlightLimit => _detail==1 ? 40 : _detail==2 ? 90 : 160;
 
         // Flight and hit feedback are cosmetic. Damage was resolved on the authoritative tick.
         private void Fire(SimUnit unit,Vector3 start,long now)
@@ -28,12 +29,20 @@ namespace Zhulu.Presentation
             var prefab=stone ? Catalog.RockShot : Catalog.Arrow;
             if(rifle ? Catalog.Markers==null : prefab==null) return;
             Flight flight=null;
-            foreach(var f in _flights)
-                if(!f.Flying && f.Stone==stone && (f.Trace!=null)==rifle) { flight=f; break; }
+            int spare=-1;
+            for(int i=0;i<_flights.Count;i++)
+            {
+                var f=_flights[i];
+                if(f.Flying) continue; // Includes shots waiting for the arm to release.
+                if(f.Stone==stone && (f.Trace!=null)==rifle) { flight=f; break; }
+                spare=i;
+            }
             if (flight==null)
             {
-                // Budget applies only to short-lived visual effects, never to deployed units.
-                if (_flights.Count>=(_detail==1 ? 40 : _detail==2 ? 90 : 160)) return;
+                // Keep a shared budget. A previous volley of arrows must not
+                // permanently reserve every slot when a catapult fires later.
+                bool full=_flights.Count>=FlightLimit;
+                if(full && spare<0) return;
                 if(rifle)
                 {
                     var flash=new GameObject("Rifle tracer");
@@ -54,7 +63,12 @@ namespace Zhulu.Presentation
                     EnvironmentPropPlacer.NormalizeScale(model,stone ? .65f : 1.12f);
                     flight=new Flight { Model=model,Stone=stone };
                 }
-                _flights.Add(flight);
+                if(full)
+                {
+                    Destroy(_flights[spare].Model);
+                    _flights[spare]=flight;
+                }
+                else _flights.Add(flight);
             }
             // A crewed catapult or ballista already animates a local round.
             // Let its arm reach release before handing off to this pooled flight.
@@ -72,6 +86,13 @@ namespace Zhulu.Presentation
 
         private void AnimateEffects(float dt,bool strategic)
         {
+            // The player may lower the detail setting during a battle.
+            for(int i=_flights.Count-1;i>=FlightLimit;i--)
+            {
+                _flights[i].Model.SetActive(false);
+                Destroy(_flights[i].Model);
+                _flights.RemoveAt(i);
+            }
             foreach(var f in _flights)
             {
                 if(!f.Flying) continue;

@@ -37,6 +37,8 @@ namespace Zhulu.Presentation
         // Static additions share the animated building's bind-space origin.
         // A level-three addition includes all retained level-two details.
         public Mesh Upgrade2, Upgrade3;
+        // Resting rubble supplements the rigid pieces carried in UV1/UV2.
+        public Mesh Ruins;
         public Joint[] Joints;
         public Clip[] Clips;
 

@@ -9,13 +9,38 @@ namespace Zhulu.Editor
 {
     public static class HanModelCheck
     {
+        private static void CheckFracture(Mesh mesh)
+        {
+            var pivots = new List<Vector4>();
+            var landings = new List<Vector4>();
+            mesh.GetUVs(1, pivots);
+            mesh.GetUVs(2, landings);
+            if (pivots.Count != mesh.vertexCount || landings.Count != mesh.vertexCount)
+                throw new InvalidOperationException("Missing fracture data for " + mesh.name);
+            for (int i = 0; i < pivots.Count; ++i)
+            {
+                float length = pivots[i].sqrMagnitude + landings[i].sqrMagnitude;
+                if (float.IsNaN(length) || float.IsInfinity(length) || pivots[i].w <= 0 || pivots[i].w > 1)
+                    throw new InvalidOperationException("Invalid fracture data for " + mesh.name);
+            }
+            // Every triangle must rotate as a single rigid piece, even at sharp seams.
+            var indices = mesh.triangles;
+            for (int i = 0; i < indices.Length; i += 3)
+            {
+                int a = indices[i], b = indices[i + 1], c = indices[i + 2];
+                if (!pivots[a].Equals(pivots[b]) || !pivots[a].Equals(pivots[c]) ||
+                    !landings[a].Equals(landings[b]) || !landings[a].Equals(landings[c]))
+                    throw new InvalidOperationException("Split triangle in " + mesh.name);
+            }
+        }
+
         // Reuse the game's resolution rules, including the industrial override.
         // Missing art is an import error, not a reason to ship a 2D-only unit.
         [MenuItem("逐鹿 (Zhulu)/检查战场三维资源")]
         public static void Validate()
         {
             var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            int upgrades = 0;
+            int upgrades = 0, ruins = 0;
             void Check(string id, bool building)
             {
                 if (!seen.Add(id)) throw new InvalidOperationException("Repeated Han3D asset " + id);
@@ -32,6 +57,10 @@ namespace Zhulu.Editor
                 if (building)
                 {
                     Require("Build");
+                    if (model.Ruins == null || model.Ruins.vertexCount < 3 || model.Ruins.subMeshCount != 1)
+                        throw new InvalidOperationException("Missing rubble for " + id);
+                    CheckFracture(model.Geometry);
+                    ++ruins;
                     if (FordEconomySim.ImprovementCost(id) != null)
                     {
                         var second = model.Upgrade2;
@@ -45,6 +74,7 @@ namespace Zhulu.Editor
                         float limit = Mathf.Max(plot.extents.x, plot.extents.z) + .001f;
                         foreach (var detail in new[] { second, third })
                         {
+                            CheckFracture(detail);
                             var bounds = detail.bounds;
                             var offset = bounds.center - plot.center;
                             if (Mathf.Abs(offset.x) + bounds.extents.x > limit ||
@@ -57,6 +87,7 @@ namespace Zhulu.Editor
                         throw new InvalidOperationException("Unexpected upgrade geometry for " + id);
                     return;
                 }
+                if (model.Ruins != null) throw new InvalidOperationException("Unexpected rubble for " + id);
                 Require("Idle");
                 bool crew = id.StartsWith("I_", StringComparison.Ordinal) ? false :
                     id == "F_crossbow" || id.Substring(2) is "breaker" or "ram" or "porter" or "merchant" or
@@ -91,6 +122,8 @@ namespace Zhulu.Editor
             for (int i = 1; i <= 3; i++) Check(HanModelIds.Building("base", i), true);
             if (seen.Count != 94) throw new InvalidOperationException("Unexpected Han3D count " + seen.Count);
             if (upgrades != 48) throw new InvalidOperationException("Unexpected building upgrade count " + upgrades);
+            if (ruins != 28) throw new InvalidOperationException("Unexpected rubble count " + ruins);
+            Debug.Log("[Zhulu] Validated " + (ruins + upgrades) + " fracture meshes and " + ruins + " rubble meshes.");
             Debug.Log("[Zhulu] Validated " + upgrades + " building upgrade meshes.");
             Debug.Log("[Zhulu] Validated " + seen.Count + " animated Han3D models.");
         }

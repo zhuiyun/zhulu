@@ -124,6 +124,7 @@ namespace Zhulu.Presentation
     internal class CityGrowthVisuals
     {
         public Transform DamageAnchor = new();
+        public bool UsesHanModel;
         public Bounds box;
         public Bounds DamageBounds() => box;
     }
@@ -255,6 +256,10 @@ namespace Zhulu.Presentation
             float depth=cracks.Max(v=>v.z);
             Check(Cracks().Any(v=>v.x>depth) && Cracks().Any(v=>v.x< -depth),"rotated buttress cracks not on both faces");
 
+            town.UsesHanModel=true;
+            Single(10,"wall");
+            Check(Cracks().Length==0,"floating cracks over a fractured stone wall");
+
             // Include off-origin anchors and many simultaneously damaged sites.
             source.BeginFrame();
             for(int i=0;i<250;i++)
@@ -269,6 +274,13 @@ namespace Zhulu.Presentation
                 "last damaged site omitted");
             source.Render(0,true,facing);
             Check(Count()<=crowded,"strategic view increased the vertex budget");
+            source.SetView(box => box.center.x == 0);
+            source.Render(0,false,facing);
+            Check(Count()==near,"off-screen buildings consumed near-view detail");
+            source.SetView(box => box.center.x > 2000);
+            source.Render(0,false,facing);
+            Empty("paused camera retained off-screen smoke");
+            source.SetView(null);
             // Stress the hard limit beyond the capacity of 16-bit mesh indices.
             source.BeginFrame();
             for (int i=0;i<5000;i++) source.Observe(b,town);

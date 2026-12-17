@@ -59,6 +59,8 @@ namespace Zhulu.Simulation
                 throw new ArgumentException("无效战局");
             MatchConfig previous = State?.Config;
             State = state;
+            // Older save files have no destruction history.
+            if (!ValidRuins(state)) state.Ruins = new List<SimRuin>();
             RestoreSiegeSupply();
             // Bases in the snapshot are authoritative, even on older fixed-start
             // saves. A LAN guest sees its own base while the other is in fog.
@@ -233,6 +235,12 @@ namespace Zhulu.Simulation
         {
             if (State == null || State.Winner != -2) return;
             State.Tick++;
+            // Entries are chronological. Trim an expired prefix once per tick,
+            // including when an entire wall line crumbles on the same tick.
+            int expired = 0;
+            while (expired < State.Ruins.Count && State.Tick - State.Ruins[expired].Tick >= SimRuin.LifetimeTicks)
+                expired++;
+            if (expired > 0) State.Ruins.RemoveRange(0, expired);
             for (int i = 0; i < State.PendingOrders.Count;)
             {
                 OrderedCommand entry = State.PendingOrders[i];

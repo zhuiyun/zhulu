@@ -229,7 +229,9 @@ namespace Zhulu.Presentation
             }
             _sampleWait-=Time.unscaledDeltaTime;
             bool releasing=_han?.ReleaseDue(_lastAttack,_swingTime)==true;
-            if(_sampleWait>0 && !selected && _swingTime>elapsed && _hitTime>0 && !releasing) return;
+            // Selection rings update immediately above. Selecting an army must
+            // not switch every visible rig to full-rate animation on mobile.
+            if(_sampleWait>0 && _swingTime>elapsed && _hitTime>0 && !releasing) return;
             _sampleWait=detail==1 ? .08f : detail==2 ? .035f : 0;
             if (!_boat && detail>1 && walking && _dust == null && _catalog?.Dust != null) _dust = CreateMarchDust();
             if (_dust != null)

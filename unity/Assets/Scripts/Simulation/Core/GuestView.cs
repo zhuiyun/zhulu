@@ -26,12 +26,29 @@ namespace Zhulu.Simulation
             room.Defender == next.Defender && room.Difficulty == next.Difficulty && room.Personality == next.Personality &&
             room.Factions[0] == next.Factions[0] && room.Factions[1] == next.Factions[1];
 
+        private static bool ValidRuins(SimState state)
+        {
+            if (state.Ruins == null || state.Ruins.Count > SimRuin.Capacity) return false;
+            long previous = 0;
+            foreach (var r in state.Ruins)
+            {
+                if (r == null || string.IsNullOrEmpty(r.Id) || r.Id.Length > 64 ||
+                    r.Tick < previous || r.Tick > state.Tick || state.Tick - r.Tick >= SimRuin.LifetimeTicks ||
+                    r.Side < 0 || r.Side > 1 || r.Level < 1 || r.Level > 3 ||
+                    r.QuarterTurns < 0 || r.QuarterTurns > 3 || !FordMapSim.IsValid(r.Pos) ||
+                    r.Kind == "trap" || r.Kind != "base" && Array.IndexOf(FordEconomySim.BuildableKinds, r.Kind) < 0)
+                    return false;
+                previous = r.Tick;
+            }
+            return true;
+        }
+
         public static bool ValidGuestView(SimState view, MatchConfig room, long previousTick)
         {
             if (view == null || view.Version != 1 || !SameRoom(room, view.Config) ||
                 view.Tick < 0 || view.Tick < previousTick || view.Winner < -2 || view.Winner > 1 ||
                 view.Players?.Length != 2 || view.Score?.Length != 2 || view.Points?.Count != 3 ||
-                view.Events == null || view.Units == null || view.Buildings == null ||
+                view.Events == null || view.Units == null || view.Buildings == null || !ValidRuins(view) ||
                 view.Groups == null || view.Camps == null || view.Carts == null || view.Resources == null ||
                 view.ExploredBits?.Length != 2 * VisionWords) return false;
             for (int side = 0; side < 2; side++)
@@ -127,6 +144,7 @@ namespace Zhulu.Simulation
             foreach(var c in s.Carts) if(c.Owner==guest || IsVisible(guest,c.Pos)) view.Carts.Add(c);
             foreach(var c in s.Camps) if(IsVisible(guest,c.Pos)) view.Camps.Add(c);
             foreach(var r in s.Resources) if(IsVisible(guest,r.Pos)) view.Resources.Add(r);
+            foreach(var r in s.Ruins) if(r.Side==guest || IsVisible(guest,r.Pos)) view.Ruins.Add(r);
             foreach(var u in s.Units)
             {
                 if(u.Side==guest) view.Units.Add(u);
