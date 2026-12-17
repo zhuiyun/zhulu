@@ -84,6 +84,20 @@ namespace Zhulu.Simulation
     }
 
     [Serializable]
+    public sealed class SimRuin
+    {
+        public const int LifetimeTicks = 300;
+        internal const int Capacity = 128;
+
+        // The former building ID is stable across saves and snapshots. Ruins are
+        // visual history only, independent of salvage, targeting and collision.
+        public string Id, Kind;
+        public Vec2 Pos;
+        public int Side, Level, QuarterTurns;
+        public long Tick;
+    }
+
+    [Serializable]
     public sealed partial class PlayerState
     {
         public int Side;
@@ -115,6 +129,7 @@ namespace Zhulu.Simulation
         public PlayerState[] Players = new PlayerState[2];
         public List<SimUnit> Units = new List<SimUnit>();
         public List<SimBuilding> Buildings = new List<SimBuilding>();
+        public List<SimRuin> Ruins = new List<SimRuin>();
         public List<OrderedCommand> PendingOrders = new List<OrderedCommand>();
         public List<OrderedCommand> CommandLog = new List<OrderedCommand>();
         public List<SimEvent> Events = new List<SimEvent>();

@@ -40,6 +40,10 @@ namespace Zhulu.Presentation
         private MeshFilter _upgrade;
         private MeshRenderer _upgradeRenderer;
         private HanModelAsset.Clip _active;
+        private static readonly int StructuralDamage = Shader.PropertyToID("_StructuralDamage");
+        private MaterialPropertyBlock _buildingBlock;
+        private MeshRenderer _ruins;
+        private Color _tint;
         private static readonly int TeamColor = Shader.PropertyToID("_TeamColor");
 
         internal static HanModelInstance Create(string id, Transform parent, Material material)
@@ -85,7 +89,14 @@ namespace Zhulu.Presentation
         {
             var block = new MaterialPropertyBlock();
             tint.a = 1;
+            _tint = tint;
             block.SetColor(TeamColor, tint);
+            if (_ruins != null) _ruins.SetPropertyBlock(block);
+            if (_buildingBlock != null)
+            {
+                _buildingBlock.SetColor(TeamColor, tint);
+                block = _buildingBlock;
+            }
             _renderer.SetPropertyBlock(block);
             if (_upgradeRenderer != null) _upgradeRenderer.SetPropertyBlock(block);
         }
@@ -107,6 +118,38 @@ namespace Zhulu.Presentation
             }
             _upgrade.sharedMesh = mesh;
             _upgradeRenderer.enabled = mesh != null;
+        }
+
+        // The block is retained only by damaged buildings. Neither the mesh nor the
+        // material is cloned, and restoring an undamaged state clears both renderers.
+        internal void SetStructuralDamage(float stage, float sway, bool distantRuin = false)
+        {
+            if (_asset.Ruins == null) return;
+            if (_buildingBlock == null)
+            {
+                _buildingBlock = new MaterialPropertyBlock();
+                _renderer.GetPropertyBlock(_buildingBlock);
+            }
+            _buildingBlock.SetVector(StructuralDamage, new Vector4(stage, sway, 0, 0));
+            _renderer.SetPropertyBlock(_buildingBlock);
+            _renderer.enabled = !distantRuin;
+            if (_upgradeRenderer != null)
+            {
+                _upgradeRenderer.SetPropertyBlock(_buildingBlock);
+                _upgradeRenderer.enabled = !distantRuin && _upgrade.sharedMesh != null;
+            }
+            if (stage >= .96f && _ruins == null)
+            {
+                var part = new GameObject("残垣");
+                part.transform.SetParent(Root.transform, false);
+                part.AddComponent<MeshFilter>().sharedMesh = _asset.Ruins;
+                _ruins = part.AddComponent<MeshRenderer>();
+                _ruins.sharedMaterial = _renderer.sharedMaterial;
+                var paint = new MaterialPropertyBlock();
+                paint.SetColor(TeamColor, _tint);
+                _ruins.SetPropertyBlock(paint);
+            }
+            if (_ruins != null) _ruins.enabled = stage >= .96f;
         }
 
         internal bool Has(string clip) => _asset.Find(clip) != null;

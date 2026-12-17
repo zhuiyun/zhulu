@@ -28,7 +28,10 @@ namespace Zhulu.Presentation
         private int _quarterTurns = -1;
         private Bounds? _damageBounds;
         private float _clock, _sampleWait, _gateTime;
-        private bool _ready, _working;
+        private bool _ready, _working, _structureInitialized, _ruined, _distantRuin;
+        private float _damage, _goal, _lastSway;
+        internal bool WitnessedFall { get; private set; }
+        internal float ImpactDelay { get; private set; }
         internal bool UsesHanModel => _model!=null;
         internal SkinnedMeshRenderer WallSurface => _renderer as SkinnedMeshRenderer;
         internal Transform DamageAnchor => _model?.Root.transform ?? _modelRoot ?? transform;
@@ -95,6 +98,7 @@ namespace Zhulu.Presentation
                 Destroy(_model.Root);
             }
             _model=next;
+            _structureInitialized=false;
             _renderer=next.Root.GetComponentInChildren<Renderer>(true);
             _sampleWait=0;
         }
@@ -198,6 +202,21 @@ namespace Zhulu.Presentation
                 }
                 if(!b.Ready || !_ready) _model.Sample("Build",b.Ready ? 1f : Mathf.Clamp01((float)b.Progress));
                 _ready=b.Ready;
+                float goal = 0;
+                if (b.Ready && Kind != "trap" && b.MaxHp > 0)
+                {
+                    double hp = b.Hp / b.MaxHp;
+                    goal = hp < .10 ? .85f : hp < .25 ? .56f : hp < .50 ? .20f : 0;
+                }
+                // A loaded save, a new level or a structure emerging from fog
+                // must display the current damage, not replay earlier attacks.
+                if (!_structureInitialized)
+                {
+                    _structureInitialized = true;
+                    _damage = goal;
+                    if (goal > 0) _model.SetStructuralDamage(goal, 0);
+                }
+                _goal = goal;
             }
             if(_scaffold!=null && b.Ready) { Destroy(_scaffold); _scaffold=null; }
             if(_ornament!=null && _ornament.activeSelf!=b.Ready) _ornament.SetActive(b.Ready);
@@ -264,10 +283,56 @@ namespace Zhulu.Presentation
             return false;
         }
 
+        internal void Collapse(bool settled)
+        {
+            if (_model == null) return;
+            _ruined = true;
+            WitnessedFall = !settled;
+            ImpactDelay = Mathf.Max(0f, .85f - _damage) / .68f + .14f;
+            _ready = true;
+            _goal = 1f;
+            _working = false;
+            _model.Sample("Build", 1f);
+            if (settled) _damage = 1f;
+            _model.SetStructuralDamage(_damage, 0);
+        }
+
         internal void Animate(float elapsed,bool strategic)
         {
-            if(_model==null || !_ready || elapsed<=0 || Kind=="trap") return;
+            if(_model==null || !_ready || Kind=="trap") return;
+            if (_ruined && _damage >= 1f)
+            {
+                if (_distantRuin != strategic)
+                {
+                    _distantRuin = strategic;
+                    _model.SetStructuralDamage(1f, 0, strategic);
+                }
+                return;
+            }
+            if(elapsed<=0) return;
             _clock+=elapsed;
+            bool changing = _damage != _goal;
+            if (changing)
+            {
+                float rate = _damage >= .85f && _ruined ? .33f : _goal < _damage ? .38f : .68f;
+                _damage = Mathf.MoveTowards(_damage, _goal, elapsed * rate);
+            }
+            float sway = _damage >= .85f && !_ruined && !strategic && _renderer != null && _renderer.isVisible
+                ? .011f * Mathf.Sin(7.1f * _clock) + .004f * Mathf.Sin(15.7f * _clock) : 0;
+            if (changing || _lastSway != sway)
+            {
+                _lastSway = sway;
+                _model.SetStructuralDamage(_damage, sway);
+            }
+            if (_ruined) return;
+            // The fracture pivots use the rest pose. Keep working gate leaves
+            // functional until the breach, but stop rotating broken machinery.
+            if (Kind != "gate" && _damage > .20f)
+            {
+                if (_sampleWait >= 0) _model.Sample("Build", 1f);
+                _sampleWait = -1f;
+                return;
+            }
             if(Kind=="gate")
             {
                 // Gate leaves finish opening at 31% of Action. Reverse this segment

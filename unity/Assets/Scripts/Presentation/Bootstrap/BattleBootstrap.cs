@@ -44,6 +44,7 @@ namespace Zhulu.Presentation
         private long _sleepStart;
         private double _sleepClock;
         private float _autoAt;
+        private float _collapseRemaining;
 
         // The mobile implementation changes rendering frequency, never the game clock.
         partial void BeginMobilePower();
@@ -177,6 +178,7 @@ namespace Zhulu.Presentation
         private void Update()
         {
             if(_background) return;
+            bool wasBattle = _page == Page.Battle && _debt <= 0;
             ClearWorldCards(false);
             // A short detour into the pause/settings screen keeps the current tiles.
             // Do not keep the atlas alongside an active tactical 3D view.
@@ -239,7 +241,14 @@ namespace Zhulu.Presentation
                 if(!IsNetworked && Active && Time.realtimeSinceStartup>=_autoAt) AutoSave();
             }
             _skipResumeDelta=false;
-            bool show=_page==Page.Battle && _debt<=0 && !WaitingForRecoveryChoice;
+            // The last strike ends the simulation immediately. Keep only the visible
+            // playfield alive briefly so destroying a main hall still has an impact.
+            if (_page != Page.Result) _collapseRemaining = 0;
+            else if (wasBattle && Host != null && Host.State.Ruins.Exists(r => r.Kind == "base" &&
+                r.Tick == Host.State.Tick && (r.Side == PlayerSide || Host.IsVisible(PlayerSide, r.Pos))))
+                _collapseRemaining = 2f;
+            else if (_collapseRemaining > 0) _collapseRemaining -= Time.unscaledDeltaTime;
+            bool show=(_page==Page.Battle && _debt<=0 && !WaitingForRecoveryChoice) || _collapseRemaining>0;
             if(_scene!=null)
             {
                 if(_scene.activeSelf!=show) _scene.SetActive(show);

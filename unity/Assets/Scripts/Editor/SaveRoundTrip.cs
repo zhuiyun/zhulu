@@ -99,6 +99,8 @@ namespace Zhulu.Editor
             host.State.Buildings.Add(gate);
             if (host.Submit(0, new SimCommand { Type=CommandType.SetGate, BuildingId=gate.Id, GateLocked=true })!="")
                 throw new InvalidOperationException("城门锁闭下令异常");
+            host.State.Ruins.Add(new SimRuin { Id="ci-fall", Side=0, Kind="house", Level=2, QuarterTurns=3,
+                Pos=new Vec2(2,2), Tick=host.State.Tick });
             var recruit=new SimCommand{Type=CommandType.Train,BuildingId=hall.Id,Kind="builder",Count=4};
             if(host.Submit(0,recruit)!="") throw new InvalidOperationException("农民批量招募异常");
             restored.Restore(JsonUtility.FromJson<SimState>(JsonUtility.ToJson(host.State)));
@@ -109,6 +111,10 @@ namespace Zhulu.Editor
             if(savedGate==null || !savedGate.GateLocked || savedGate.QuarterTurns!=3 || savedGate.Level!=2 ||
                savedGate.Hp!=gate.Hp || savedGate.MaxHp!=gate.MaxHp)
                 throw new InvalidOperationException("城门方向、锁闭或受损状态读档异常");
+            var ruin=host.State.Ruins.Find(r=>r.Id=="ci-fall");
+            if(ruin==null || ruin.Kind!="house" || ruin.Level!=2 || ruin.QuarterTurns!=3 ||
+                ruin.Pos.X!=2 || ruin.Pos.Y!=2 || ruin.Tick!=host.State.Tick-1)
+                throw new InvalidOperationException("废墟位置、等级或计时读档异常");
             if(saved.Queue.Count!=4 || saved.Queue[0].Id==saved.Queue[3].Id ||
                 saved.Pos.X!=host.Home(0).X || saved.Pos.Y!=host.Home(0).Y)
                 throw new InvalidOperationException("出生点或招募队列读档异常");

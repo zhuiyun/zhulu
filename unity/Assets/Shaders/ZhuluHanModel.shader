@@ -3,6 +3,7 @@ Shader "Zhulu/URP/HanModel"
     Properties
     {
         _TeamColor("Faction dye (alpha controls strength)", Color) = (1,1,1,0)
+        [HideInInspector] _StructuralDamage("Collapse progress and sway", Vector) = (0,0,0,0)
     }
     SubShader
     {
@@ -15,7 +16,57 @@ Shader "Zhulu/URP/HanModel"
         #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
         CBUFFER_START(UnityPerMaterial)
             half4 _TeamColor;
+            float4 _StructuralDamage;
         CBUFFER_END
+
+        // Every vertex of a timber, tile or masonry block shares its pivot, release
+        // order and landing pose. Keep the same rigid motion in all three passes.
+        float3 TurnPart(float3 v, float3 axis, float s, float c)
+        {
+            return v * c + cross(axis, v) * s + axis * (dot(axis, v) * (1.0 - c));
+        }
+
+        half Fracture(inout float3 positionOS, inout float3 normalOS, float4 pivot, float4 landing)
+        {
+            // The shared material also draws troops, vehicles and intact buildings.
+            float stage = _StructuralDamage.x;
+            UNITY_BRANCH if (stage <= 0.0) return 0.0h;
+
+            // Release in waves inside each interval. All pieces have landed at
+            // the stable damage levels, even if the simulation pauses indefinitely.
+            float q = pivot.w;
+            float2 band = q < .20 ? float2(0, .20) : q < .56 ? float2(.20, .56)
+                        : q < .85 ? float2(.56, .85) : float2(.85, 1);
+            float t = stage >= band.y ? 1.0 :
+                saturate((stage - band.x - .38 * (q - band.x)) / (.62 * (band.y - band.x)));
+            float fall = saturate(t / .77);
+            float bounce = saturate((t - .77) / .23);
+            bounce = 4.0 * bounce * (1.0 - bounce);
+
+            if (t > 0.0)
+            {
+                float3 delta = landing.xyz - pivot.xyz;
+                float h2 = dot(delta.xz, delta.xz);
+                float3 axis = h2 < 1e-8 ? float3(1, 0, 0)
+                    : float3(-delta.z, 0, delta.x) * rsqrt(max(h2, 1e-8));
+                float s, c;
+                sincos(landing.w * (fall + .035 * bounce), s, c);
+                float3 center = pivot.xyz + delta * float3(fall, fall * fall, fall);
+                center.y += .09 * max(0.0, -delta.y) * bounce;
+                positionOS = center + TurnPart(positionOS - pivot.xyz, axis, s, c);
+                normalOS = TurnPart(normalOS, axis, s, c);
+            }
+            // Only the structure still above the ground sways.
+            float sway = _StructuralDamage.y * (1.0 - fall);
+            if (sway != 0.0)
+            {
+                float s, c;
+                sincos(sway, s, c);
+                positionOS.xy = c * positionOS.xy + s * float2(-positionOS.y, positionOS.x);
+                normalOS.xy = c * normalOS.xy + s * float2(-normalOS.y, normalOS.x);
+            }
+            return saturate(.68 * fall + .24 * stage);
+        }
         ENDHLSL
 
         Pass
@@ -38,6 +89,8 @@ Shader "Zhulu/URP/HanModel"
                 float3 normalOS : NORMAL;
                 half4 pigment : COLOR;
                 half2 surface : TEXCOORD0;
+                float4 pivot : TEXCOORD1;
+                float4 landing : TEXCOORD2;
             };
             struct Varyings
             {
@@ -51,6 +104,7 @@ Shader "Zhulu/URP/HanModel"
             Varyings PaintVertex(Attributes v)
             {
                 Varyings o;
+                half scorch = Fracture(v.positionOS, v.normalOS, v.pivot, v.landing);
                 o.positionWS = TransformObjectToWorld(v.positionOS);
                 o.positionCS = TransformWorldToHClip(o.positionWS);
                 o.normalWS = TransformObjectToWorldNormal(v.normalOS);
@@ -66,6 +120,8 @@ Shader "Zhulu/URP/HanModel"
                 const half3 luma = half3(.213h,.715h,.072h);
                 half value = dot(paint, luma) / max(dot(dye, luma), .05h);
                 o.paint = lerp(paint, saturate(dye * value), .36h * v.pigment.a * _TeamColor.a);
+                o.paint *= lerp(half3(1, 1, 1), half3(.43h, .35h, .31h), scorch);
+                o.surfaceFog.y = lerp(o.surfaceFog.y, 1.0h, scorch);
                 return o;
             }
 
@@ -115,6 +171,7 @@ Shader "Zhulu/URP/HanModel"
             Tags { "LightMode"="ShadowCaster" }
             ColorMask 0
             HLSLPROGRAM
+            #pragma target 3.0
             #pragma vertex ShadowVertex
             #pragma fragment ShadowFragment
             #pragma multi_compile_vertex _ _CASTING_PUNCTUAL_LIGHT_SHADOW
@@ -123,8 +180,10 @@ Shader "Zhulu/URP/HanModel"
             float3 _LightDirection;
             float3 _LightPosition;
 
-            float4 ShadowVertex(float3 positionOS : POSITION, float3 normalOS : NORMAL) : SV_POSITION
+            float4 ShadowVertex(float3 positionOS : POSITION, float3 normalOS : NORMAL,
+                                float4 pivot : TEXCOORD1, float4 landing : TEXCOORD2) : SV_POSITION
             {
+                Fracture(positionOS, normalOS, pivot, landing);
                 float3 world = TransformObjectToWorld(positionOS);
                 float3 normal = TransformObjectToWorldNormal(normalOS);
                 #if defined(_CASTING_PUNCTUAL_LIGHT_SHADOW)
@@ -151,10 +210,14 @@ Shader "Zhulu/URP/HanModel"
             Tags { "LightMode"="DepthOnly" }
             ColorMask R
             HLSLPROGRAM
+            #pragma target 3.0
             #pragma vertex DepthVertex
             #pragma fragment DepthFragment
-            float4 DepthVertex(float3 positionOS : POSITION) : SV_POSITION
+            float4 DepthVertex(float3 positionOS : POSITION, float4 pivot : TEXCOORD1,
+                               float4 landing : TEXCOORD2) : SV_POSITION
             {
+                float3 unusedNormal = float3(0, 0, 0);
+                Fracture(positionOS, unusedNormal, pivot, landing);
                 return TransformObjectToHClip(positionOS);
             }
             float DepthFragment(float4 positionCS : SV_POSITION) : SV_Target { return positionCS.z; }

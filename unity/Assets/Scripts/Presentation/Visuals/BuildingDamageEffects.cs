@@ -13,7 +13,7 @@ namespace Zhulu.Presentation
             public readonly Bounds Bounds;
             public readonly Vector3 Axis;
             public readonly float Phase, Severity;
-            public readonly bool Critical, Stone, Buttress;
+            public readonly bool Critical, Stone, Buttress, Fractured;
             public readonly string Kind;
 
             public Site(SimBuilding b, CityGrowthVisuals town)
@@ -22,6 +22,7 @@ namespace Zhulu.Presentation
                 Stone = Kind == "wall" || Kind == "quarry" || Kind == "ore";
                 Critical = b.Hp < b.MaxHp * .25;
                 Buttress = b.Level > 1;
+                Fractured = town.UsesHanModel;
                 Severity = (float)(1 - 2 * b.Hp / b.MaxHp);
                 Bounds = town.DamageBounds();
                 Axis = town.DamageAnchor.rotation * Vector3.right;
@@ -93,7 +94,11 @@ namespace Zhulu.Presentation
         }
 
         private readonly List<Site> _sites = new List<Site>();
+        private readonly List<int> _inView = new List<int>();
+        private System.Predicate<Bounds> _visible;
         private readonly Batch _soft, _solid;
+        private readonly List<(Vector3 Center, float Size, float Start)> _impacts =
+            new List<(Vector3, float, float)>();
         private float _time, _wait;
         private bool _dirty, _strategic, _shown;
         private Vector3 _right, _up, _towardEye;
@@ -110,10 +115,22 @@ namespace Zhulu.Presentation
             _solid.Dispose();
         }
 
+        internal void SetView(System.Predicate<Bounds> visible)
+        {
+            _visible = visible;
+            _dirty = true;
+        }
+
         internal void BeginFrame()
         {
             _sites.Clear();
+            _impacts.Clear();
             _dirty = true;
+        }
+
+        internal void ObserveImpact(Vector3 center, float size, float age)
+        {
+            if (age < 1.25f) _impacts.Add((center, size, _time - age));
         }
 
         internal void Observe(SimBuilding b, CityGrowthVisuals town)
@@ -126,22 +143,41 @@ namespace Zhulu.Presentation
         {
             _time += elapsed;
             _wait -= elapsed;
-            if (_sites.Count == 0 && !_shown) return;
+            if (_sites.Count == 0 && _impacts.Count == 0 && !_shown) return;
             // The player can orbit while the simulation clock is stopped.
             Vector3 right = viewRotation * Vector3.right, up = viewRotation * Vector3.up;
             if (!_dirty && strategic == _strategic && (_wait > 0 || elapsed <= 0) &&
                 right.Equals(_right) && up.Equals(_up)) return;
             _dirty = false;
             _strategic = strategic;
-            _shown = _sites.Count > 0;
+            _shown = _sites.Count > 0 || _impacts.Count > 0;
             _wait = strategic ? .10f : .04f;
             _right = right;
             _up = up;
             _towardEye = viewRotation * Vector3.forward * -.05f;
             _solid.Clear();
             _soft.Clear();
-            bool compact = strategic || _sites.Count > 128;
-            foreach (var site in _sites) Draw(site, compact);
+            // Damage on a distant front should not reduce detail in the current view.
+            _inView.Clear();
+            for (int i = 0; i < _sites.Count; ++i)
+                if (_visible == null || _visible(_sites[i].Bounds)) _inView.Add(i);
+            bool compact = strategic || _inView.Count > 128;
+            foreach (int index in _inView) Draw(_sites[index], compact);
+            foreach (var burst in _impacts)
+            {
+                float t = (_time - burst.Start) * .8f;
+                if (t < 0 || t >= 1) continue;
+                int count = compact ? 5 : 12;
+                for (int i = 0; i < count; i++)
+                {
+                    float az = i * 6.283185f / count;
+                    Vector3 lateral = new Vector3(Mathf.Cos(az), 0, Mathf.Sin(az));
+                    float distance = burst.Size * (.28f + .8f * t * (2 - t));
+                    var center = burst.Center + lateral * distance + Vector3.up * burst.Size * (.06f + t * .47f);
+                    byte opacity = (byte)(207 * Mathf.Min(1f, t * 12) * (1 - t));
+                    Puff(center, burst.Size * (.30f + t * .37f), new Color32(153, 125, 96, opacity));
+                }
+            }
             _soft.Flush();
             _solid.Flush();
         }
@@ -166,11 +202,15 @@ namespace Zhulu.Presentation
                 _ => .67f
             };
             Vector3 p = site.Bounds.center;
-            p.y = site.Bounds.min.y + extent.y * roof;
+            // Stay on the surviving structure as roof spans and beams collapse.
+            float heightScale = site.Severity > .8f ? (site.Kind == "gate" ? .62f : .39f)
+                : site.Critical ? .72f : 1f;
+            p.y = site.Bounds.min.y + extent.y * roof * heightScale;
             Vector3 axis = site.Axis;
             float t = _time + site.Phase;
             Vector3 wind = new Vector3(.36f + .09f * Mathf.Sin(.71f * _time), 0, -.15f);
-            if (site.Kind == "wall" && site.Critical && !compact) Cracks(site, span);
+            // Flat cracks can float across a gap after actual masonry has fallen.
+            if (site.Kind == "wall" && !site.Fractured && site.Critical && !compact) Cracks(site, span);
             int fires = !site.Critical || compact ? 1 : site.Kind == "base" ? 3 : 2;
             for (int i = 0; i < fires; ++i)
             {

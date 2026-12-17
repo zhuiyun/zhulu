@@ -100,7 +100,7 @@ namespace Zhulu.Presentation
 
         private void OnGUI()
         {
-            if(_store==null) return;
+            if(_store==null || _collapseRemaining>0) return;
             bool waiting=IsNetworked && _started && !_link.Online;
             if(_page==Page.Battle && !waiting && _debt<=0) return;
             Rect safe=ScreenLayout.Current;

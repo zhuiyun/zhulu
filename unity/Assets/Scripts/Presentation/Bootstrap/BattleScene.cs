@@ -27,6 +27,15 @@ namespace Zhulu.Presentation
         private bool _lowTide;
         private BuildingDamageEffects _damageEffects;
         private ArtCatalog _loadedField;
+        private System.Predicate<Bounds> _damageVisible;
+
+        private bool DamageInView(Bounds box)
+        {
+            // Keep smoke visible above a roof just outside the lower screen edge.
+            box.center += Vector3.up * 5;
+            box.Expand(new Vector3(12, 14, 12));
+            return GeometryUtility.TestPlanesAABB(_viewPlanes, box);
+        }
 
         private void ClearScene()
         {
@@ -50,6 +59,8 @@ namespace Zhulu.Presentation
             _flights.Clear();
             _actors.Clear();
             _towns.Clear();
+            _ruins.Clear();
+            _collapseRemaining = 0;
             _forts.Clear();
             _corners.Clear();
             _sprungTraps.Clear();
@@ -142,6 +153,7 @@ namespace Zhulu.Presentation
                 _lastProjection=view;
                 _newTerrain=false;
                 _ground.SetView(_viewPlanes);
+                _damageEffects?.SetView(_damageVisible ??= DamageInView);
             }
             if(moved || _refreshProps)
             {
@@ -188,6 +200,7 @@ namespace Zhulu.Presentation
                         _forts[b.Pos]=new FortPiece(b.Kind,b.Side,b.QuarterTurns,item.transform.position,item.WallSurface);
                 }
                 SyncCorners(false);
+                SyncRuins(s);
                 _removeTowns.Clear();
                 foreach(var pair in _towns) if(!_standing.Contains(pair.Key)) _removeTowns.Add(pair.Key);
                 foreach(string id in _removeTowns)
@@ -201,10 +214,11 @@ namespace Zhulu.Presentation
 
             PreviewSite(changed);
             bool zoom=CameraController.IsStrategicZoom;
-            float speed=RunningOrGuest() ? (IsNetworked || InRealm ? 1 : TimeScale) : 0;
+            float speed=_collapseRemaining>0 ? 1 : RunningOrGuest() ? (IsNetworked || InRealm ? 1 : TimeScale) : 0;
             float elapsed=Time.unscaledDeltaTime*speed;
             _damageEffects?.Render(elapsed, zoom, CameraController.transform.rotation);
             foreach(var town in _towns.Values) town.Animate(elapsed,zoom);
+            foreach(var fallen in _ruins.Values) fallen.Animate(elapsed,zoom);
             for(int i=_sprungTraps.Count-1;i>=0;i--)
             {
                 if(_sprungTraps[i].AdvanceTrap(Host,PlayerSide,elapsed)) continue;

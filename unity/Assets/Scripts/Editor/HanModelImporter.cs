@@ -12,7 +12,7 @@ namespace Zhulu.Editor
     // A .han3d source is one gzip-wrapped GLB produced by pack_han.py.
     // Read only the exporter’s rigid, single-skin subset. All conversion happens
     // at import time, including baking surface parameters into a single draw.
-    [ScriptedImporter(2, "han3d")]
+    [ScriptedImporter(3, "han3d")]
     public sealed class HanModelImporter : ScriptedImporter
     {
 #pragma warning disable 0649
@@ -104,6 +104,15 @@ namespace Zhulu.Editor
             ctx.AddObjectToAsset("mesh", model.Geometry);
             model.Upgrade2 = HanBuildingUpgrades.Bake(model.name, false);
             model.Upgrade3 = HanBuildingUpgrades.Bake(model.name, true);
+            var basis = model.Geometry.bounds;
+            model.Ruins = HanRuins.Bake(model.name, basis);
+            if (model.Ruins != null)
+            {
+                HanFractureBake.Bake(model.name, model.Geometry, basis);
+                if (model.Upgrade2 != null) HanFractureBake.Bake(model.name, model.Upgrade2, basis);
+                if (model.Upgrade3 != null) HanFractureBake.Bake(model.name, model.Upgrade3, basis);
+                ctx.AddObjectToAsset("ruins", model.Ruins);
+            }
             if (model.Upgrade2 != null) ctx.AddObjectToAsset("upgrade2", model.Upgrade2);
             if (model.Upgrade3 != null) ctx.AddObjectToAsset("upgrade3", model.Upgrade3);
             ctx.AddObjectToAsset("model", model);
