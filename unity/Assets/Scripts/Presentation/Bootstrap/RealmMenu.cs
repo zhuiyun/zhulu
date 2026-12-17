@@ -16,14 +16,15 @@ namespace Zhulu.Presentation
         private RealmTab _tab;
         private RealmState _viewingRealm;
         private int _land, _originLand, _troopCount, _otherSide, _newsPage;
-        private bool _choosingTarget, _historyTab, _confirmRetreat;
+        private bool _choosingTarget, _historyTab, _confirmRetreat, _showGoals;
+        private int _declareAgainst = -1;
         private Vector2 _atlasCenter, _pointerStart, _initialCenter;
         private bool _grabbed, _moving;
         private float _cellSize = 85f;
         private static readonly Color MapInk = new Color32(68, 44, 34, 252);
         private static readonly Color MapEdge = new Color32(219, 185, 118, 255);
         private static readonly Color Unknown = new Color32(42, 65, 69, 255);
-        private static readonly string[] Landforms = { "河谷", "山脊", "河网", "高原", "绿洲", "群岛", "林地", "海湾" };
+        private static readonly string[] Landforms = { "河谷", "山脊", "河网", "高原", "绿洲", "群岛", "林地", "海湾", "洛阳", "长坂坡", "官渡", "祁山" };
         private static readonly Color[] RegionPalette =
         {
             new Color32(105, 75, 68, 255), new Color32(58, 84, 118, 255), new Color32(92, 81, 109, 255),
@@ -220,6 +221,11 @@ namespace Zhulu.Presentation
                     else if (c.Id == _originLand) MapFrame(r, new Color32(101, 222, 179, 255), 1);
                     if (c.Id == _realm.Topic) Box(r.x + 3, r.y + 3, s - 6, 3, MapEdge);
                     if (c.Id == _realm.FrontTo) MapFrame(r, new Color32(246, 123, 101, 255), 3);
+                if (c.Visible && c.CrisisUntil > _realm.Time)
+                {
+                    Box(r.x+2,r.y+2,21,21,new Color32(155,50,29,255));
+                    Txt(r.x+2,r.y+2,21,21,"灾",13);
+                }
                     if (!c.Known)
                     {
                         if (s > 54) Txt(r.x, at.y - 12, s, 24, c.Id == _realm.Topic ? "议题" : "雾", 13);
@@ -273,6 +279,9 @@ namespace Zhulu.Presentation
             string info = c.Known ? $"{Landforms[(int)c.Terrain]}   {RealmState.Goods[c.Good]} {c.LastLevel}级" +
                 (c.LastRoad ? "   道路" : "") + (!c.Visible ? "   旧报 " + Remaining(Math.Max(1, now - c.Seen)) + "前" : "")
                 : "派遣部队探索，抵达前可能遇阻";
+            bool crisis = c.Visible && c.CrisisUntil > now;
+            if (crisis) info = Landforms[(int)c.Terrain] + " · " + RealmState.CrisisNames[c.Crisis] +
+                (c.Crisis==1 ? " 减半产粮" : c.Crisis==2 ? " 通行延缓" : " 减半产铁") + " · " + Remaining(c.CrisisUntil-now);
             Txt(x, y + 29, width, 26, info, 14);
             if (_land == _realm.FrontTo)
             {
@@ -283,13 +292,14 @@ namespace Zhulu.Presentation
             float col = (width - 6) / 2;
             if (own && _land == _originLand)
             {
-                var job = _realm.Jobs.Find(j => j.Side == _realm.Player && j.To == _land && j.Kind != "move");
+                var job = _realm.Jobs.Find(j => j.Side == _realm.Player && j.To == _land && j.Kind != "move" && j.Kind != "aid");
                 Txt(x, y + 56, width, 27, job == null ? "工程费用  ·  物资 / 金属" :
                     JobLabel(job.Kind) + "  ·  剩余 " + Remaining(job.Due - now), 14);
                 if (Btn(x, y + 87, col, 43, "征募 +2  ·  30 / 5")) Result(_realm.Build(_land, "raise"), "征募已排期");
                 if (Btn(x + col + 6, y + 87, col, 43, "修路  ·  60 / 20")) Result(_realm.Build(_land, "road"), "开始修路");
                 if (Btn(x, y + 135, col, 43, "矿场  ·  80 / 30")) Result(_realm.Build(_land, "mine"), "矿场升级中");
-                if (Btn(x + col + 6, y + 135, col, 43, "共建  ·  60 / 15")) Result(_realm.Build(_land, "project"), "参加本期共建");
+                if (Btn(x + col + 6, y + 135, col, 43, crisis ? "赈灾  ·  40 / 5" : "共建  ·  60 / 15"))
+                    Result(_realm.Build(_land, crisis ? "relief" : "project"), crisis ? "已派出赈灾队" : "参加本期共建");
                 if (Btn(x, y + 186, width, 46, _choosingTarget ? "请点地图选择目的地 · 取消" : "调动驻军", true))
                     _choosingTarget = !_choosingTarget;
                 Txt(x, y + 237, width, 24, "相邻可见地区可接管为即时战场", 13);
@@ -325,6 +335,7 @@ namespace Zhulu.Presentation
 
         private void CyclePower(int step)
         {
+            _declareAgainst = -1;
             int count = _realm.Powers.Count;
             for (int i = 0; i < count; i++)
             {
@@ -336,34 +347,73 @@ namespace Zhulu.Presentation
         private void DrawRelations(float x, float y, float width)
         {
             if (_otherSide == _realm.Player || !_realm.Powers[_otherSide].Active) CyclePower(1);
-            var power = _realm.Powers[_otherSide];
-            Txt(x + 56, y, width - 112, 43, power.Name + (power.Minor ? " · 自治领" : " · 大国"), 16);
             if (Btn(x, y, 54, 43, "上家")) CyclePower(-1);
             if (Btn(x + width - 54, y, 54, 43, "下家")) CyclePower(1);
+            var power = _realm.Powers[_otherSide];
             var pact = _realm.Relation(_realm.Player, _otherSide);
-            Txt(x, y + 49, width, 27, $"声望 {power.Score}  ·  签约需 10 金属，持续 6 小时", 14);
-            void TreatyRow(int index, string key, string title, long until)
+            long now = _realm.Time;
+            bool allied = _realm.Allied(_realm.Player, _otherSide);
+            bool war = pact != null && pact.War > now;
+            Txt(x + 56, y, width - 112, 43, power.Name + (power.Minor ? " · 自治领" : " · 大国"), 16);
+            Txt(x, y + 45, width, 27, war ? "交战中 · 剩余 " + Remaining(pact.War - now) :
+                allied ? "已联合 · 共防时相邻友军自动支援" : "签约 10 金属 / 6 小时 · 停战与通行组成联合", 14);
+            float col = (width-6)/2;
+            void TreatyButton(int index, string key, string title, long until)
             {
-                float top = y + 81 + index * 49;
-                if (Btn(x, top, width, 44, title + "   ·   " + Remaining(until - _realm.Time), until > _realm.Time))
+                float top = y + 74 + index / 2 * 47;
+                if (Btn(x+index%2*(col+6), top, col, 43, title + " · " + Remaining(until - now), until > now))
+                {
+                    _declareAgainst = -1;
                     Result(_realm.Sign(_otherSide, key), "协定生效");
+                }
             }
-            TreatyRow(0, "trade", "贸易", pact?.Trade ?? 0);
-            TreatyRow(1, "peace", "停战", pact?.Peace ?? 0);
-            TreatyRow(2, "transit", "通行", pact?.Transit ?? 0);
-            Txt(x, y + 230, width, 29, _realm.Allied(_realm.Player, _otherSide) ? "已联合" : "同时签订停战与通行协定即可联合", 14);
+            TreatyButton(0, "trade", "贸易", pact?.Trade ?? 0);
+            TreatyButton(1, "peace", "停战", pact?.Peace ?? 0);
+            TreatyButton(2, "transit", "通行", pact?.Transit ?? 0);
+            TreatyButton(3, "defense", "共防", pact?.Defense ?? 0);
+            if (pact != null && pact.ReliefReady > now)
+                Txt(x, y+168, width, 43, "援军整备 · " + Remaining(pact.ReliefReady-now), 15);
+            else
+            {
+                if (Btn(x, y+168, col, 43, "增援对方 4 队")) Result(_realm.Sign(_otherSide,"aid"), "援军已出发");
+                if (Btn(x+col+6, y+168, col, 43, "请援4队 · 15 金属")) Result(_realm.Sign(_otherSide,"request"), "盟军已出发");
+            }
+            if (!war && Btn(x,y+215,width,43,_declareAgainst==_otherSide ? "确认终止全部协定并宣战" : "宣战 · 6 小时", _declareAgainst==_otherSide))
+            {
+                if (_declareAgainst != _otherSide) _declareAgainst = _otherSide;
+                else
+                {
+                    _declareAgainst = -1;
+                    Result(_realm.Sign(_otherSide,"war"),"已宣战，双边协定全部终止");
+                }
+            }
         }
 
         private void DrawCouncil(float x, float y, float width)
         {
             var f = _realm.Local;
             long now = _realm.Time;
+            if (_showGoals)
+            {
+                Txt(x, y, width, 32, "逐鹿九州 · 达成目标后可继续征战", 16);
+                void Goal(int index,int code,string title)
+                {
+                    string state=(_realm.Victories & code)!=0 ? "已达成" : "进行中";
+                    Txt(x,y+38+index*41,width,36,title+" · "+state,15);
+                }
+                Goal(0,RealmState.TerritoryVictory,$"雄踞九州   领土 {_realm.DistrictsHeld()} / {_realm.MilitaryGoal()}");
+                Goal(1,RealmState.LeagueVictory,$"诸侯盟主   通商盟友 {_realm.TradeAllies()} / 2");
+                Goal(2,RealmState.CouncilVictory,"九州共主   七日声望领衔");
+                Goal(3,RealmState.ProsperityVictory,"仓廪丰实   3000 粮 / 1200 铁");
+                if (Btn(x,y+208,width,44,"返回议会")) _showGoals=false;
+                return;
+            }
             Txt(x, y, width, 30, _realm.Agenda + "   ·   本期声望 " + f.Score, 17);
             Txt(x, y + 30, width, 25, "占领议题区最久、共建或贸易各获一点", 14);
             Txt(x, y + 56, width, 26, "本期剩余 " + Remaining(RealmState.Session - now % RealmState.Session) +
                 (f.Project ? "   ·   已共建" : "   ·   未共建"), 14);
-            Txt(x, y + 87, width, 26, "每七日评议 · 此后继续推演", 14);
-            Txt(x, y + 117, width, 26, f.DelegateUntil > now ? "委托剩余 " + Remaining(f.DelegateUntil - now) : "首府自动管理  ·  委托六小时", 15);
+            if(Btn(x,y+83,width,38,"查看四项胜利目标 · 每七日评议")) _showGoals=true;
+            Txt(x, y + 122, width, 26, f.DelegateUntil > now ? "委托剩余 " + Remaining(f.DelegateUntil - now) : "首府自动管理  ·  委托六小时", 15);
             for (int i = 0; i < 4; i++)
             {
                 float col = (width - 5) / 2;
@@ -375,7 +425,7 @@ namespace Zhulu.Presentation
 
         private static string JobLabel(string key) => key switch
         {
-            "mine" => "矿场", "raise" => "征募", "road" => "修路", "project" => "共建", _ => "行军"
+            "mine" => "矿场", "raise" => "征募", "road" => "修路", "project" => "共建", "aid" => "盟军支援", "relief" => "赈灾", _ => "行军"
         };
 
         private void DrawReports(float x, float y, float width)
@@ -386,7 +436,10 @@ namespace Zhulu.Presentation
                 _newsPage = 0;
             }
             var newest = _historyTab ? _realm.History : _realm.News;
-            int jobs = _historyTab ? 0 : _realm.Jobs.FindAll(j => j.Side == _realm.Player).Count;
+            int jobs = 0;
+            if (!_historyTab)
+                foreach (var job in _realm.Jobs)
+                    if (job.Side == _realm.Player || job.Kind == "aid" && job.To == _realm.Local.Capital) jobs++;
             int count = newest.Count + jobs;
             int pages = Math.Max(1, (count + 4) / 5);
             _newsPage = Math.Min(pages - 1, _newsPage);
@@ -396,10 +449,12 @@ namespace Zhulu.Presentation
             {
                 foreach (var j in _realm.Jobs)
                 {
-                    if (j.Side != _realm.Player) continue;
+                    if (j.Side != _realm.Player && !(j.Kind=="aid" && j.To==_realm.Local.Capital)) continue;
                     int i = row++ - _newsPage * 5;
                     if (i < 0 || i >= 5) continue;
-                    string label = JobLabel(j.Kind) + "  " + _realm.Cells[j.To].Name + "  ·  " + Remaining(j.Due - _realm.Time);
+                    string place = j.Kind == "aid" ? (j.Side == _realm.Player ? "已出发" : "来援") :
+                    _realm.Cells[j.To].Known ? _realm.Cells[j.To].Name : "未知地区";
+                string label = JobLabel(j.Kind) + "  " + place + "  ·  " + Remaining(j.Due - _realm.Time);
                     Txt(x, y + 47 + i * 31, width, 29, label, 14);
                 }
             }
@@ -421,6 +476,8 @@ namespace Zhulu.Presentation
                 _viewingRealm = _realm;
                 _grabbed = _confirmRetreat = _historyTab = _choosingTarget = false;
                 _newsPage = _otherSide = 0;
+                _showGoals = false;
+                _declareAgainst = -1;
                 _cellSize = _realm.Cells.Count == 6 ? 135 : 85;
                 InspectLand(_realm.Local.Capital);
                 _atlasCenter = AtlasPos(_land);
@@ -490,6 +547,7 @@ namespace Zhulu.Presentation
                 string title = i == 0 ? "地区" : i == 1 ? "外交" : i == 2 ? "议会" : "战报";
                 if (Btn(x + i * step, 66, step - 4, 45, title, (int)_tab == i))
                 {
+                    _declareAgainst = -1;
                     _tab = (RealmTab)i;
                     _choosingTarget = false;
                 }

@@ -1,0 +1,202 @@
+[
+  {
+    "kind": "workshop",
+    "model": "carpenter-shop",
+    "author": "3DAssets.dev",
+    "license": "CC0-1.0",
+    "page": "https://3dassets.dev/assets/feudal-japan-castle-town-carpenter-shop-792d66b2",
+    "file": "https://cdn.3dassets.dev/assets/26253/v1/model.glb",
+    "triangles": 2664,
+    "sha256": "534c783783fadca0a89ec358bb6ed49feb46cdac117ea01496148e1c6f2b8fe4"
+  },
+  {
+    "kind": "granary",
+    "model": "granary-raised",
+    "author": "3DAssets.dev",
+    "license": "CC0-1.0",
+    "page": "https://3dassets.dev/assets/feudal-japan-castle-town-granary-raised-6e4c4432",
+    "file": "https://cdn.3dassets.dev/assets/26278/v1/model.glb",
+    "triangles": 2616,
+    "sha256": "45379c6bf7f47217240beeb1255d35fe209cc8472bd32386adaa1437f0a56d2b"
+  },
+  {
+    "kind": "market",
+    "model": "medieval-market-stand",
+    "author": "Quaternius via Mint",
+    "license": "CC0-1.0",
+    "page": "https://mint.gg/free-3d-models/medieval-market-stand",
+    "file": "https://mint.gg/examples/library-imports/medieval-market-stand.glb",
+    "triangles": 1548,
+    "sha256": "d9cb2fc70057972d9fb2840f8efd2216a930174a033164a58fbf45b0ba814cf1"
+  },
+  {
+    "kind": "lumber",
+    "model": "medieval-sawmill",
+    "author": "Quaternius via Mint",
+    "license": "CC0-1.0",
+    "page": "https://mint.gg/free-3d-models/medieval-sawmill",
+    "file": "https://mint.gg/examples/library-imports/medieval-sawmill.glb",
+    "triangles": 4335,
+    "sha256": "45b86787f29746003eb6b3eb889555b5d4cd99983f77011cb7d0d461cd6e547e"
+  },
+  {
+    "kind": "quarry",
+    "model": "mine-shaft-entrance",
+    "author": "Mint",
+    "license": "CC0-1.0",
+    "page": "https://mint.gg/free-3d-models/mine-shaft-entrance",
+    "file": "https://cdn.mint.gg/owned-artifacts/0040ac79e0188eea2fe09b289971a5a2e752b47eb88f4ee669f81fcfc73144bc",
+    "triangles": 19478,
+    "sha256": "3a4f4bfe92f8617d41fbc8e5ca604159f17aadfc5b59ac9f7688a8b9d95b366e"
+  },
+  {
+    "kind": "ore",
+    "model": "medieval-gold-mine",
+    "author": "Quaternius via Mint",
+    "license": "CC0-1.0",
+    "page": "https://mint.gg/free-3d-models/medieval-gold-mine",
+    "file": "https://mint.gg/examples/library-imports/medieval-gold-mine.glb",
+    "triangles": 2294,
+    "sha256": "281bff6c57961e316791c83911b0b912c88a2e48eb2035e74eb3e32521835f08"
+  },
+  {
+    "kind": "dock",
+    "model": "medieval-harbor-port",
+    "author": "Quaternius via Mint",
+    "license": "CC0-1.0",
+    "page": "https://mint.gg/free-3d-models/medieval-harbor-port",
+    "file": "https://mint.gg/examples/library-imports/medieval-harbor-port.glb",
+    "triangles": 3364,
+    "sha256": "7d61ac08c4d8651c2d76efc3f60568a990f99d3ea4b0b8b91e5de85750d01d51"
+  },
+  {
+    "kind": "archery",
+    "model": "medieval-archery-range",
+    "author": "Quaternius via Mint",
+    "license": "CC0-1.0",
+    "page": "https://mint.gg/free-3d-models/medieval-archery-range",
+    "file": "https://mint.gg/examples/library-imports/medieval-archery-range.glb",
+    "triangles": 4496,
+    "sha256": "c941e509b4a77fdfbc72711853882b6514f8c5ac9c1734c5ad069e9b610096ee"
+  },
+  {
+    "kind": "stable",
+    "model": "town-stable",
+    "author": "3DAssets.dev",
+    "license": "CC0-1.0",
+    "page": "https://3dassets.dev/assets/feudal-japan-castle-town-town-stable-8525063e",
+    "file": "https://cdn.3dassets.dev/assets/26277/v1/model.glb",
+    "triangles": 2716,
+    "sha256": "f438883b61c8acf3470d1d79beb9789eff5edb6d248859906e7027ad46fdad93"
+  },
+  {
+    "kind": "smith",
+    "model": "blacksmith-workshop",
+    "author": "3DAssets.dev",
+    "license": "CC0-1.0",
+    "page": "https://3dassets.dev/assets/feudal-japan-castle-town-blacksmith-workshop-b29a3ce1",
+    "file": "https://cdn.3dassets.dev/assets/26216/v1/model.glb",
+    "triangles": 2652,
+    "sha256": "10f0152bcc2b70fb03a35a5672604b12b40ae306941864cb7c787879faefbe33"
+  },
+  {
+    "kind": "drillGround",
+    "model": "low-poly-chinese-temple",
+    "author": "Mint",
+    "license": "CC0-1.0",
+    "page": "https://mint.gg/free-3d-models/low-poly-chinese-temple",
+    "file": "https://cdn.mint.gg/owned-artifacts/e2c5d96a5c6eede7c06e12670aedeeaabf5182f4655e99d787bf9bf5c25f0f3f",
+    "triangles": 19670,
+    "sha256": "84b3e95029d7e976abf0271db5b1bfdbe6c53db8c64f0514fa14800a1272cd87"
+  },
+  {
+    "kind": "clinic",
+    "model": "herbalist-shop",
+    "author": "3DAssets.dev",
+    "license": "CC0-1.0",
+    "page": "https://3dassets.dev/assets/feudal-japan-castle-town-herbalist-shop-bae4cd4e",
+    "file": "https://cdn.3dassets.dev/assets/26252/v1/model.glb",
+    "triangles": 2596,
+    "sha256": "13c40180ad3d991d17c40e6caa3b52bcef3264747235e1cfacb85702a45c1f96"
+  },
+  {
+    "kind": "relayPost",
+    "model": "roadside-inn",
+    "author": "3DAssets.dev",
+    "license": "CC0-1.0",
+    "page": "https://3dassets.dev/assets/feudal-japan-castle-town-roadside-inn-78fe3c64",
+    "file": "https://cdn.3dassets.dev/assets/26207/v1/model.glb",
+    "triangles": 4836,
+    "sha256": "af794f05c11eba8ba9bdd0622eac56c87e98ec4f2717932ef1d5ed877c29c6b3"
+  },
+  {
+    "kind": "beacon",
+    "model": "town-watchtower",
+    "author": "3DAssets.dev",
+    "license": "CC0-1.0",
+    "page": "https://3dassets.dev/assets/feudal-japan-castle-town-town-watchtower-546f8e2a",
+    "file": "https://cdn.3dassets.dev/assets/26221/v1/model.glb",
+    "triangles": 1576,
+    "sha256": "3a7fffe11775c9bcf7419d61348d0dcbe92e6fb4f7bf68c751e9f28c7f4741ae"
+  },
+  {
+    "kind": "palisade",
+    "model": "wooden-fence",
+    "author": "3DAssets.dev",
+    "license": "CC0-1.0",
+    "page": "https://3dassets.dev/assets/feudal-japan-castle-town-wooden-fence-3e07dc8a",
+    "file": "https://cdn.3dassets.dev/assets/26330/v1/model.glb",
+    "triangles": 208,
+    "sha256": "85bc7489acd9d52ef4dd635356836f9fa915683a61afc534037085eb5d42447b"
+  },
+  {
+    "kind": "wall",
+    "model": "wall-walk-straight",
+    "author": "3DAssets.dev",
+    "license": "CC0-1.0",
+    "page": "https://3dassets.dev/assets/feudal-japan-castle-town-wall-walk-straight-247f7b40",
+    "file": "https://cdn.3dassets.dev/assets/26573/v1/model.glb",
+    "triangles": 452,
+    "sha256": "ba7d0bf65f4a08049ebd518cf682eb410c088f28ee4efcad50a37602c2086850"
+  },
+  {
+    "kind": "gate",
+    "model": "forbidden-city-gate",
+    "author": "Mint",
+    "license": "CC0-1.0",
+    "page": "https://mint.gg/free-3d-models/forbidden-city-gate",
+    "file": "https://cdn.mint.gg/owned-artifacts/8ea555df7c85a9a6d05f9fa5d0080e6dd0c2264a9cbfcc9aca79936687fd0e76",
+    "triangles": 18916,
+    "sha256": "c61aba2d1c26c40f1e2b437550a336abde74a29cb51c69f0898a7a9ce00b80e3"
+  },
+  {
+    "kind": "stakes",
+    "model": "cheval-de-frise",
+    "author": "3DAssets.dev",
+    "license": "CC0-1.0",
+    "page": "https://3dassets.dev/assets/medieval-castle-construction-cheval-de-frise-ea0cf74c",
+    "file": "https://cdn.3dassets.dev/assets/23459/v1/model.glb",
+    "triangles": 132,
+    "sha256": "efeebbd4d28bfe78ea662904ef1ddb9b58f55d701bdc65a885d8a416f79d9267"
+  },
+  {
+    "kind": "trap",
+    "model": "bear-trap",
+    "author": "Quaternius via Mint",
+    "license": "CC0-1.0",
+    "page": "https://mint.gg/free-3d-models/bear-trap",
+    "file": "https://mint.gg/examples/library-imports/bear-trap.glb",
+    "triangles": 608,
+    "sha256": "b3fe5a573c5ba20b2457deb86287899149383882c08aefc59997591773daeb57"
+  },
+  {
+    "kind": "shipyard",
+    "model": "river-warehouse",
+    "author": "3DAssets.dev",
+    "license": "CC0-1.0",
+    "page": "https://3dassets.dev/assets/feudal-japan-castle-town-river-warehouse-626157eb",
+    "file": "https://cdn.3dassets.dev/assets/26281/v1/model.glb",
+    "triangles": 3848,
+    "sha256": "73838aedaddbb5da940a0baea8f5d416dcadf14281b64950299b9d9e10c07323"
+  }
+]

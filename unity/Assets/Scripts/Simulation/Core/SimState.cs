@@ -46,6 +46,8 @@ namespace Zhulu.Simulation
         public double Hp;
         public double MaxHp;
         public double Reach = 1.6;
+        public long FiredAt;
+        public Vec2 AttackPoint;
         public bool Engaged;
         public double Facing;
         public int TargetId = -1;
@@ -61,7 +63,7 @@ namespace Zhulu.Simulation
     {
         public string Id;
         public int Side;
-        public string Kind; // base, camp, mine, workshop, tower
+        public string Kind; // "base" or a stable key from FordEconomySim.BuildableKinds
         public Vec2 Pos;
         public double Hp;
         public double MaxHp;

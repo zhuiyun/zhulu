@@ -1,0 +1,161 @@
+using System;
+
+namespace Zhulu.Simulation
+{
+    public sealed partial class RealmState
+    {
+        public const int TerritoryVictory = 1, LeagueVictory = 2, CouncilVictory = 4, ProsperityVictory = 8;
+        public int Victories;
+        public static readonly string[] CrisisNames = {"", "旱灾", "洪灾", "山火"};
+
+        // The military goal excludes protected capitals. It remains reachable even
+        // on the introductory six-province board with five separate rulers.
+        public int MilitaryGoal()
+        {
+            int available=0;
+            foreach(var c in Cells) if(!c.Capital) available++;
+            return Math.Max(2,1+(available*2+2)/3);
+        }
+
+        public int DistrictsHeld()
+        {
+            int count=0;
+            foreach(var c in Cells) if(c.Owner==Player) count++;
+            return count;
+        }
+
+        public int TradeAllies()
+        {
+            int count=0;
+            foreach(var pact in Pacts)
+                if((pact.A==Player || pact.B==Player) && pact.Trade>Time &&
+                    pact.Peace>Time && pact.Transit>Time) count++;
+            return count;
+        }
+
+        void Award(int code,string title)
+        {
+            if((Victories & code)!=0) return;
+            Victories|=code;
+            Note("达成胜利 · "+title+" · 仍可继续征战");
+        }
+
+        void CheckMilestones()
+        {
+            if((Victories & TerritoryVictory)==0 && DistrictsHeld()>=MilitaryGoal())
+                Award(TerritoryVictory,"雄踞九州");
+            if((Victories & LeagueVictory)==0 && TradeAllies()>=2)
+                Award(LeagueVictory,"诸侯盟主");
+            if(Local.Food>=3000 && Local.Metal>=1200 && Local.RationCarry<100)
+                Award(ProsperityVictory,"仓廪丰实");
+        }
+
+        // Reinforcements are real troops in transit. They consume rations from
+        // the sender until they arrive and cannot be duplicated by re-signing.
+        string TransferAid(int other,Treaty pact,bool request)
+        {
+            if(!Allied(Player,other)) return "联合后可调援";
+            if(pact.ReliefReady>Time) return "双方援军仍在整备";
+            int from=request ? other : Player, to=request ? Player : other;
+            var origin=Cells[Powers[from].Capital];
+            var dest=Cells[Powers[to].Capital];
+            if(origin.Owner!=from || dest.Owner!=to || origin.Garrison<6) return "首府至少需六队驻军才能调援";
+            if(request && Local.Metal<15) return "请援需 15 金属";
+            int distance=Math.Abs(origin.Id%Width-dest.Id%Width)+Math.Abs(origin.Id/Width-dest.Id/Width);
+            int seconds=90+distance*12;
+            if(pact.Peace<=Time+seconds || pact.Transit<=Time+seconds) return "联合即将届满，请先续约";
+            if(request) { Local.Metal-=15; Powers[other].Metal+=15; }
+            origin.Garrison-=4;
+            pact.ReliefReady=Time+3600;
+            Jobs.Add(new RealmJob{Kind="aid", Side=from, From=origin.Id, To=dest.Id, Due=Time+seconds, Number=4});
+            Note(Powers[from].Name+"援军四队出发，约 "+((seconds+59)/60)+" 分钟抵达");
+            return "";
+        }
+
+        // Only a signed defense pact permits withdrawing a neighbour's troops.
+        // Reserve defenders leave at least two teams at home. The same rule
+        // applies before opening a tactical front and at an abstract battle.
+        void ReinforceBorder(Province cell,int attacker,int incoming)
+        {
+            if(cell.Owner<0 || cell.Owner==attacker || incoming<cell.Garrison) return;
+            foreach(int id in Neighbors(cell.Id))
+            {
+                var donor=Cells[id];
+                int side=donor.Owner;
+                if(side<0 || side==attacker || side==cell.Owner || donor.Garrison<=2 || id==FrontTo) continue;
+                var pact=Relation(cell.Owner,side);
+                if(pact==null || pact.Defense<=Time || pact.GuardReady>Time ||
+                    !Allied(cell.Owner,side) || Relation(side,attacker)?.Peace>Time) continue;
+                int count=Math.Min(4,Math.Min(donor.Garrison-2,incoming-cell.Garrison+1));
+                donor.Garrison-=count;
+                cell.Garrison+=count;
+                pact.GuardReady=Time+900;
+                if(Player==cell.Owner || Player==side || Player==attacker)
+                    Note(Powers[side].Name+"履行共防，支援"+cell.Name+" "+count+" 队");
+                break;
+            }
+        }
+
+        void DailyChanges()
+        {
+            int day=(int)(Time/86400);
+            int[] districts=new int[Powers.Count];
+            foreach(var c in Cells) if(c.Owner>=0) districts[c.Owner]++;
+            for(int i=0;i<Powers.Count;i++)
+            {
+                var power=Powers[i];
+                if(!power.Active || i==Player || i==Defender) continue;
+                power.IsolatedDays=districts[i]==1 ? power.IsolatedDays+1 : 0;
+                if(power.Minor && districts[i]>=4)
+                {
+                    power.Minor=false;
+                    Note(power.Name+"据有四郡，晋为大国");
+                }
+                else if(!power.Minor && power.IsolatedDays>=2 && power.Capital!=Topic)
+                {
+                    power.Minor=true;
+                    Note(power.Name+"孤城两日，降为自治领");
+                }
+            }
+            // Choose eligible regions deterministically without disclosing hidden
+            // garrisons or a remote disaster through news or the atlas.
+            int start=Roll(day,701,Cells.Count);
+            int remaining=Math.Max(1,Cells.Count/72);
+            for(int j=0;j<Cells.Count && remaining>0;j++)
+            {
+                var c=Cells[(j+start)%Cells.Count];
+                if(c.Owner<0 || c.Id==FrontTo || c.CrisisUntil>Time || Jobs.Exists(x=>x.To==c.Id && x.Kind=="relief"))
+                    continue;
+                c.Crisis=1+Roll(c.Id,day+443,3);
+                c.CrisisUntil=Time+10800;
+                remaining--;
+                if(c.Owner==Player || c.Visible)
+                    Note(c.Name+"发生"+CrisisNames[c.Crisis]+"，三小时内可赈灾");
+                if(c.Owner!=Player && Powers[c.Owner].Food>180 && Roll(day,c.Id,3)!=0)
+                    BuildFor(c.Owner,c.Id,"relief");
+            }
+
+            // Nearby AI states can sign a one-day border alliance. Add at most
+            // one per block of provinces per day to keep diplomacy local.
+            int wanted=Math.Max(1,Cells.Count/72);
+            for(int j=0;j<Cells.Count && wanted>0;j++)
+            {
+                var c=Cells[(j+start)%Cells.Count];
+                int a=c.Owner;
+                if(a<0 || a==Player || a==Defender || Powers[a].Metal<10) continue;
+                foreach(int id in Neighbors(c.Id))
+                {
+                    int b=Cells[id].Owner;
+                    if(b<0 || b==a || b==Player || b==Defender || Powers[b].Metal<10 || Relation(a,b)!=null) continue;
+                    long expiry=Time+86400;
+                    Powers[a].Metal-=10;
+                    Powers[b].Metal-=10;
+                    Pacts.Add(new Treaty { A=a,B=b,Trade=expiry,Peace=expiry,Transit=expiry,Defense=expiry });
+                    if(c.Visible || Cells[id].Visible) Note(Powers[a].Name+"与"+Powers[b].Name+"结盟");
+                    wanted--;
+                    break;
+                }
+            }
+        }
+    }
+}

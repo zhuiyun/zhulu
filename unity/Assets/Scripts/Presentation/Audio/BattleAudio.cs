@@ -15,7 +15,12 @@ namespace Zhulu.Presentation
         readonly Dictionary<string, float> _cooldown = new Dictionary<string, float>();
         readonly Dictionary<string, float> _notices = new Dictionary<string, float>();
         readonly Dictionary<int, AudioClip> _notes = new Dictionary<int, AudioClip>();
-        AudioSource _voice, _effects, _steps, _work, _score, _wind, _water;
+        AudioSource _voice, _effects, _steps, _work, _score, _wind, _water, _weapons;
+        Dictionary<int, long> _lastStrikes = new Dictionary<int, long>();
+        Dictionary<int, long> _strikes = new Dictionary<int, long>();
+        float _nextImpact;
+        double _homeHitPoints;
+        bool _nearEnemy;
         float _master, _voiceGain, _music, _nextMix, _nextStep, _nextBuild, _nextNote, _duckUntil, _changed;
         float _waterLevel;
         int _lastId, _voicePriority, _phase, _wanted, _beat;
@@ -33,6 +38,7 @@ namespace Zhulu.Presentation
             _music = PlayerPrefs.GetFloat(Prefix + "music", .6f);
             _voice = Channel(10);
             _effects = Channel(45);
+            _weapons = Channel(110);
             _steps = Channel(140);
             _work = Channel(145);
             _score = Channel(160);
@@ -70,7 +76,7 @@ namespace Zhulu.Presentation
             float ambient = duck * (Time.unscaledTime < _duckUntil ? .22f : 1);
             _voice.volume = _master * _voiceGain;
             _effects.volume = duck;
-            _steps.volume = _work.volume = ambient;
+            _steps.volume = _work.volume = _weapons.volume = ambient;
             _score.volume = ambient * _music;
             _wind.volume = ambient * .22f;
             _water.volume = ambient * _waterLevel;
@@ -92,39 +98,69 @@ namespace Zhulu.Presentation
             return clip;
         }
 
-        AudioClip Voice(string code)
+        AudioClip Voice(string code, int speed)
         {
-            string key = (_industrial ? "ZhuluVoice/industry/" : "ZhuluVoice/kingdom/") + code;
+            string resource = (_industrial ? "ZhuluVoice/industry/" : "ZhuluVoice/kingdom/") + code;
+            string key = speed == 100 ? resource : resource + "@" + speed;
             if (!_clips.TryGetValue(key, out var clip))
             {
-                var data = Resources.Load<TextAsset>(key);
-                _clips[key] = clip = data == null ? null : Clip(key, FordSoundBank.Voice(data.bytes));
+                var data = Resources.Load<TextAsset>(resource);
+                _clips[key] = clip = data == null ? null : Clip(key, FordSoundBank.CommandVoice(data.bytes, speed));
             }
             return clip;
+        }
+
+        public void CommandCue(SimState state, int side, SimCommand cmd, string error)
+        {
+            if (!string.IsNullOrEmpty(error)) { Cue("reject"); return; }
+            if (cmd.Type == CommandType.Dispatch) { Cue("dispatch"); return; }
+            if (cmd.Type == CommandType.Group) { Cue("group"); return; }
+            if (state == null || cmd.UnitIds == null || cmd.UnitIds.Length == 0) { Cue("order"); return; }
+
+            int speed = state.Players[side].Faction switch {
+                "河冠" or "曹魏" => 95, "赤岩" or "蜀汉" => 99, "雾港" or "东吴" => 103, _ => 107
+            };
+            foreach (var u in state.Units)
+            {
+                if (u.Side != side || u.Id != cmd.UnitIds[0]) continue;
+                speed += u.Role switch {
+                    UnitRole.Bow => 3, UnitRole.Cart => -6, UnitRole.Scout => 5, UnitRole.Boat => -3,
+                    UnitRole.Cavalry => -4, UnitRole.Builder => 2, _ => 0
+                };
+                break;
+            }
+            PlayCue("order", speed);
         }
 
         static int Urgency(string code) => code switch {
             "order" or "group" or "built" or "trained" or "cargo" or "supply" or "trade" => 1,
             "flag" or "reject" or "blocked" or "fight" or "upgraded" or "alliance" or "treaty" or "region" => 2,
             "capture" or "warning" or "council" => 3,
-            "tide" => 4, "alert" => 5, "lost" => 6, "victory" or "defeat" or "draw" => 8,
+            "snare" or "shortage" => 3, "incoming" or "wave" or "hunger" or "tide" => 4,
+            "desertion" or "alert" => 5, "lost" => 6, "victory" or "defeat" or "draw" => 8,
             _ => 0
         };
 
         static float Wait(string key) => key switch {
             "select" => .09f, "order" => .12f, "group" => .24f, "reject" => .32f, "blocked" => 1.2f,
-            "alert" => 2, "lost" => 1.4f, "fight" => .7f, "draw" or "victory" or "defeat" => 4,
+            "alert" => 6, "lost" => 1.4f, "fight" => 2.5f,
+            "supply" or "shortage" or "hunger" or "incoming" or "desertion" => 12,
+            "wave" or "snare" => 3, "draw" or "victory" or "defeat" => 4,
             "cargo" or "warning" or "tide" => 1, _ => .5f
         };
 
-        void Speak(string key, float now)
+        void Speak(string key, float now, int speed)
         {
             if (_voiceGain <= 0) return;
-            string code = key == "dispatch" ? "flag" : key == "guild" ? "trade" : key;
+            // The recorded supply line announces recovery. Never play it
+            // during a shortage. A battle event without matching speech uses SFX.
+            if (key == "shortage" || key == "hunger" || key == "desertion" ||
+                key == "incoming" || key == "wave" || key == "snare" || key == "guild") return;
+            string code = key == "dispatch" ? "flag" : key;
             int urgency = Urgency(code);
             if (urgency == 0 || (_voice.isPlaying && (urgency <= _voicePriority || urgency <= 2))) return;
             if (_notices.TryGetValue(code, out float until) && now < until) return;
-            var clip = Voice(code);
+            var clip = Voice(code, speed);
             if (clip == null) return;
             _notices[code] = now + (code == "order" ? 3.5f : code == "fight" ? 7 : 2);
             _voicePriority = urgency;
@@ -133,7 +169,9 @@ namespace Zhulu.Presentation
             _voice.Play();
         }
 
-        public void Cue(string code)
+        public void Cue(string code) => PlayCue(code, 100);
+
+        void PlayCue(string code, int speed)
         {
             if (_background || _master <= 0 || string.IsNullOrEmpty(code) || _voice == null) return;
             if (code == "rejected") code = "reject";
@@ -141,11 +179,40 @@ namespace Zhulu.Presentation
             if (_cooldown.TryGetValue(code, out float until) && t < until) return;
             if (t < _duckUntil && (code == "fight" || code == "order" || code == "select" || code == "cargo")) return;
             _cooldown[code] = t + Wait(code);
-            if (code == "alert" || code == "lost") _duckUntil = t + 1.1f;
-            Speak(code, t);
+            if (Urgency(code) >= 4) _duckUntil = t + 1.1f;
+            Speak(code, t, speed);
             ApplyVolumes();
             var clip = Effect(_industrial && code == "tide" ? "dispatch" : code);
             if (clip != null) _effects.PlayOneShot(clip);
+        }
+
+        static string AlertCode(string code, PlayerState p)
+        {
+            if (code == "rejected") return "reject";
+            if (code != "supply") return code;
+            if (p.SupplyDebt <= 0) return "supply";
+            if (p.DesertionTicks > 0) return "desertion";
+            return p.SupplyTicks > 150 ? "hunger" : "shortage";
+        }
+
+        void RecentEvent(SimState state, int side)
+        {
+            // A snapshot can cover dozens of training completions and
+            // engagements. Pick a single recent event; never enqueue stale cues.
+            string best = null;
+            int priority = -1;
+            foreach (var e in state.Events)
+            {
+                if (e.Id <= _lastId || (e.Side != side && e.Side != -1) || state.Tick - e.Tick >= 15) continue;
+                string code = AlertCode(e.Code, state.Players[side]);
+                if (_cooldown.TryGetValue(code, out float until) && Time.unscaledTime < until) continue;
+                int weight = Urgency(code);
+                if (weight < priority) continue;
+                priority = weight;
+                best = code;
+            }
+            _lastId = state.EventId;
+            Cue(best);
         }
 
         public void Sync(FordGameHost host, int side, bool playing, Vec2 center)
@@ -172,12 +239,7 @@ namespace Zhulu.Presentation
             {
                 if (_lastTick >= 0 && _lastTick < 3300 && state.Tick >= 3300 && state.Tick < 3310) Cue("warning");
                 if (_lastTick >= 0 && _lastTick < 3600 && state.Tick >= 3600 && state.Tick < 3610) Cue("tide");
-                if (_lastId < state.EventId)
-                {
-                    foreach (var e in state.Events)
-                        if (e.Id > _lastId && (e.Side == side || e.Side == -1) && state.Tick - e.Tick < 15) Cue(e.Code);
-                    _lastId = state.EventId;
-                }
+                if (_lastId < state.EventId) RecentEvent(state, side);
                 float now = Time.unscaledTime;
                 if (now >= _nextMix)
                 {
@@ -193,36 +255,68 @@ namespace Zhulu.Presentation
         {
             var s = host.State;
             float distance = (float)Math.Min(Math.Abs(center.X - 27), Math.Abs(center.X - 57));
-            _waterLevel = s.Config.Map == MapKind.Ridge || s.Config.Map == MapKind.Plateau ? 0 :
+            _waterLevel = s.Config.Map == MapKind.Ridge || s.Config.Map == MapKind.Plateau || s.Config.Map == MapKind.Qishan ? 0 :
                 .22f * Mathf.Clamp01(1 - distance / 13);
-            SimUnit moving = null;
+            SimUnit moving = null, strike = null;
             SimBuilding building = null;
-            bool contact = false, danger = false;
-            double nearest = 26, nearestSite = 20;
+            bool contact = false, danger = false, approaching = false;
+            double nearest = 26, nearestSite = 20, nearestStrike = 24;
+            var home = host.Home(side);
+            _strikes.Clear();
             foreach (var u in s.Units)
             {
-                if (u.Side != side || u.Hp <= 0) continue;
-                contact |= u.Engaged;
-                if (u.Route.Count == 0) continue;
+                if (u.Hp <= 0) continue;
+                bool own = u.Side == side;
+                if (!own && !host.IsVisible(side, u.Pos)) continue;
+                if (!own && u.Side == 1 - side && Vec2.Distance(u.Pos, home) < 12) approaching = true;
+                if (own && u.Engaged) contact = true;
                 double d = Vec2.Distance(center, u.Pos);
-                if (d < nearest) { moving = u; nearest = d; }
+                if (u.NextAttackTick > s.Tick)
+                {
+                    _strikes[u.Id] = u.NextAttackTick;
+                    if (u.Engaged && d < nearestStrike && t >= _nextImpact &&
+                        (!_lastStrikes.TryGetValue(u.Id, out var old) || old != u.NextAttackTick))
+                    {
+                        strike = u;
+                        nearestStrike = d;
+                    }
+                }
+                if (own && u.Route.Count > 0 && d < nearest) { moving = u; nearest = d; }
+            }
+            (_lastStrikes, _strikes) = (_strikes, _lastStrikes);
+            if (strike != null)
+            {
+                string kind = FordEconomySim.GetCard(s, strike.Kind)?.BaseKind;
+                string weapon = strike.Role == UnitRole.Boat ? (_industrial ? "siege" : "arrow") :
+                    kind == "breaker" || kind == "ram" ? "siege" :
+                    strike.Role == UnitRole.Bow ? "arrow" : strike.Role == UnitRole.Cavalry ? "charge" : "blade";
+                _weapons.panStereo = Mathf.Clamp((float)(strike.Pos.X - center.X) / 24, -.7f, .7f);
+                _weapons.PlayOneShot(Effect(weapon), (float)(.8 / (1 + nearestStrike * .12)));
+                _nextImpact = t + (weapon == "siege" ? .35f : .17f);
             }
             foreach (var b in s.Buildings)
             {
                 if (b.Side != side || b.Hp <= 0) continue;
-                if (b.Kind == "base" && b.Hp < b.MaxHp * .3) danger = true;
+                if (b.Kind == "base")
+                {
+                    danger = b.Hp < _homeHitPoints || b.Hp < b.MaxHp * .3;
+                    _homeHitPoints = b.Hp;
+                }
                 if (b.Ready || b.Paused) continue;
                 double d = Vec2.Distance(center, b.Pos);
                 if (d < nearestSite) { building = b; nearestSite = d; }
             }
             if (danger && !_baseInDanger) Cue("alert");
+            else if (approaching && !_nearEnemy) Cue("incoming");
+            _nearEnemy = approaching;
             _baseInDanger = danger;
             if (contact && !_contact) Cue("fight");
             _contact = contact;
             if (moving != null && t >= _nextStep)
             {
                 var ground = host.Map.TerrainAt(moving.Pos.X, moving.Pos.Y, s.Tick);
-                string sound = ground switch {
+                bool ship = moving.Role == UnitRole.Boat;
+                string sound = ship ? "oars" : ground switch {
                     TerrainType.Ford => "ford", TerrainType.Bridge => "bridge",
                     TerrainType.Mud => "mud", TerrainType.Forest => "forest", _ => "walk"
                 };
@@ -231,7 +325,7 @@ namespace Zhulu.Presentation
                 float gain = (float)(.85 / (1 + nearest * .085));
                 _steps.PlayOneShot(Effect(sound), gain);
                 if (horse || cart) _steps.PlayOneShot(Effect(horse ? "horse" : "cart"), gain);
-                _nextStep = t + (horse ? .31f : cart ? .55f : .41f);
+                _nextStep = t + (ship ? .93f : horse ? .31f : cart ? .55f : .41f);
             }
             if (building != null && t >= _nextBuild)
             {
@@ -268,6 +362,7 @@ namespace Zhulu.Presentation
             if (_voice == null) return;
             _voice.Stop();
             _effects.Stop();
+            _weapons.Stop();
             _steps.Stop();
             _work.Stop();
             _score.Stop();
@@ -278,7 +373,11 @@ namespace Zhulu.Presentation
         public void ResetMatch()
         {
             StopAll();
-            _running = _contact = _baseInDanger = _ended = false;
+            _running = _contact = _baseInDanger = _nearEnemy = _ended = false;
+            _nextImpact = 0;
+            _homeHitPoints = 0;
+            _lastStrikes.Clear();
+            _strikes.Clear();
             _lastTick = -1;
             _lastId = _voicePriority = _phase = _beat = _wanted = 0;
             _nextMix = _nextBuild = _nextNote = _nextStep = _duckUntil = _changed = 0;

@@ -22,11 +22,12 @@ namespace Zhulu.Presentation
         private void ClearScene()
         {
             ClearPreview();
-            if(_terrain!=null) Destroy(_terrain.GetComponent<MeshFilter>().sharedMesh);
             if(_scene!=null) { _scene.SetActive(false); Destroy(_scene); }
             if(_fog!=null) Destroy(_fog);
             _fog=null;
             _scene=_terrain=_props=null;
+            _falling.Clear();
+            _flights.Clear();
             _actors.Clear();
             _towns.Clear();
             _visualTick=-1;
@@ -51,15 +52,13 @@ namespace Zhulu.Presentation
             {
                 _terrain.SetActive(false);
                 _props.SetActive(false);
-                Destroy(_terrain.GetComponent<MeshFilter>().sharedMesh);
                 Destroy(_terrain);
                 Destroy(_props);
             }
             long tick=Host.State.Tick;
             _lowTide=tick>=FordMapSim.LowTideTick;
-            _terrain=TerrainMeshBuilder.CreateTerrainObject(Host.Map,tick,Catalog!=null ? Catalog.TerrainMaterial : null,
-                Catalog!=null ? Catalog.WaterMaterial : null,Host.State.Config.Map);
-            _props=EnvironmentPropPlacer.Populate(Host.Map,Catalog,Host.State.Config.Seed,tick);
+            _terrain=TerrainMeshBuilder.CreateTerrainObject(Host.Map,tick,Catalog,Host.State.Config.Map);
+            _props=EnvironmentPropPlacer.Populate(Host.Map,Catalog,Host.State.Config.Seed,tick,Host.State.Config.Map);
             HanStyle.Paint(_props,PaintedScenery,Color.white,false);
             _terrain.transform.SetParent(_scene.transform,false);
             _props.transform.SetParent(_scene.transform,false);
@@ -67,14 +66,20 @@ namespace Zhulu.Presentation
 
         private void UpdateVision()
         {
+            bool dirty=_visualTick<0;
             for(int i=0;i<_mask.Length;i++)
             {
                 var p=new Vec2(i%FordMapSim.Width,i/FordMapSim.Width);
                 byte light=Host.IsVisible(PlayerSide,p) ? (byte)255 : Host.IsExplored(PlayerSide,p) ? (byte)73 : (byte)0;
+                if(_visualTick>=0 && _mask[i].r==light) continue;
                 _mask[i]=new Color32(light,light,light,255);
+                dirty=true;
             }
-            _fog.SetPixels32(_mask);
-            _fog.Apply(false);
+            if(dirty)
+            {
+                _fog.SetPixels32(_mask);
+                _fog.Apply(false);
+            }
             // Suppress decorative trees and rocks inside known foundations only.
             // Removing a tree under an unseen enemy building would leak its position.
             _occupiedGround.Clear();
@@ -130,6 +135,8 @@ namespace Zhulu.Presentation
             }
 
             bool zoom=CameraController.IsStrategicZoom;
+            float speed=RunningOrGuest() ? (IsNetworked || InRealm ? 1 : TimeScale) : 0;
+            AnimateEffects(Time.unscaledDeltaTime*speed,zoom);
             _selected.Clear();
             foreach(int id in _input.SelectedIds) _selected.Add(id);
             _shown.Clear();
@@ -138,6 +145,8 @@ namespace Zhulu.Presentation
                 if(u.Hp<=0 || (u.Side!=PlayerSide && !Host.IsVisible(PlayerSide,u.Pos))) continue;
                 _shown.Add(u.Id);
                 var pos=TerrainMeshBuilder.SimToWorld(Host.Map,u.Pos,s.Tick);
+                if(u.Role==UnitRole.Boat) pos.y=TerrainMeshBuilder.WaterY;
+                if(!zoom && changed) Fire(u,pos,s.Tick);
                 bool moving=u.Route.Count!=0;
                 if(!_actors.TryGetValue(u.Id,out var actor))
                 {
@@ -149,12 +158,23 @@ namespace Zhulu.Presentation
                     _actors.Add(u.Id,actor);
                 }
                 moving|=(pos-actor.transform.position).sqrMagnitude>0.02f;
-                actor.UpdateVisual(pos,moving && RunningOrGuest(),_selected.Contains(u.Id),zoom,
-                    Mathf.Clamp01(Time.unscaledDeltaTime*12),u);
+                float sq=(CameraController.Pivot-pos).sqrMagnitude;
+                int detail=sq>2304 ? 1 : sq>784 ? Mathf.Min(2,_detail) : _detail;
+                actor.UpdateVisual(pos,moving && speed>0,_selected.Contains(u.Id),zoom,
+                    Mathf.Clamp01(Time.unscaledDeltaTime*12),u,detail,speed,s.Tick);
             }
             _removeUnits.Clear();
             foreach(var pair in _actors) if(!_shown.Contains(pair.Key)) _removeUnits.Add(pair.Key);
-            foreach(int id in _removeUnits) { Destroy(_actors[id].gameObject); _actors.Remove(id); }
+            foreach(int id in _removeUnits)
+            {
+                var retired=_actors[id];
+                // Losing sight must not announce an enemy death or reveal its last movement.
+                if(!zoom && speed>0 && (retired.Side==PlayerSide || !IsNetworked &&
+                    Host.IsVisible(PlayerSide,TerrainMeshBuilder.WorldToSim(retired.transform.position)) &&
+                    !s.Units.Exists(u=>u.Id==id))) _falling.Add(retired);
+                else Destroy(retired.gameObject);
+                _actors.Remove(id);
+            }
             _visualTick=s.Tick;
         }
 

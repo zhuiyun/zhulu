@@ -71,15 +71,20 @@ $source = (Get-Content (Join-Path $root 'Assets/Shaders/*.shader') -Raw) -join '
 foreach ($item in [regex]::Matches($editor, '"(Zhulu/URP/[^"]+)"')) {
     if (-not $source.Contains('Shader ' + $item.Value)) { throw "Missing shader $($item.Value)" }
 }
-foreach ($name in 'ZhuluIcon','ZhuluTitle','PeachValley','Orders','Provinces') {
+$brandAssets = 'ZhuluIcon','ZhuluTitle','HomeButtons','PeachValley','Orders','Provinces'
+foreach ($name in $brandAssets) {
     $png = [IO.File]::ReadAllBytes((Join-Path $root "Assets/Art/Brand/$name.png"))
     if ($png[0] -ne 137 -or $png[1] -ne 80 -or !$editor.Contains('Brand("' + $name + '")')) { throw "Missing artwork $name" }
     $w = 256 * [int]$png[18] + $png[19]
     $h = 256 * [int]$png[22] + $png[23]
+    if ($name -in 'HomeButtons','ZhuluTitle' -and $png[25] -ne 6) { throw "Expected RGBA artwork for $name" }
+    if ($name -eq 'HomeButtons' -and ($w -ne 1254 -or $h -ne 1254)) {
+        throw 'HomeButtons changed size. Check the seven sprite rectangles in GameMenu.DrawHome.'
+    }
     if ($name -eq 'ZhuluIcon' -and ($w -ne $h -or $w -lt 512 -or !$editor.Contains('PlayerSettings.SetIcons('))) {
         throw 'Launcher artwork must be square and assigned by the build'
     }
     if (($name -eq 'Provinces' -and [Math]::Abs($w/$h-2) -gt .02) -or
         ($name -eq 'Orders' -and [Math]::Abs($w/$h-4/3) -gt .02)) { throw "Invalid atlas $name" }
 }
-Write-Host "PASS art: $($models.Count) GLBs, original scenery payloads, textures, animations, shader paths and 5 brand assets"
+Write-Host "PASS art: $($models.Count) GLBs, original scenery payloads, textures, animations, shader paths and $($brandAssets.Count) brand assets"

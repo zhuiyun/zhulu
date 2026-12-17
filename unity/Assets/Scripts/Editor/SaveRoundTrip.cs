@@ -47,7 +47,20 @@ namespace Zhulu.Editor
             if(saved.Queue.Count!=4 || saved.Queue[0].Id==saved.Queue[3].Id ||
                 saved.Pos.X!=host.Home(0).X || saved.Pos.Y!=host.Home(0).Y)
                 throw new InvalidOperationException("出生点或招募队列读档异常");
-            Debug.Log("[Zhulu] Unity JSON, seeded homes, recruitment queues, front reconciliation and guest view passed.");
+            host.CreateMatch(new MatchConfig {Mode=MatchMode.Siege, Map=MapKind.Qishan,
+                Seed=119, Defender=0, AiMask=2, InitialArmy=36});
+            host.State.Players[0].SupplyDebt=19;
+            host.State.Players[0].SupplyTicks=404;
+            host.State.Points[1].FlagSide=0;
+            host.State.Points[1].FlagUntil=150;
+            var resumed=JsonUtility.FromJson<SimState>(JsonUtility.ToJson(host.State));
+            restored.Restore(resumed);
+            if(resumed.Config.LayoutVersion!=2 || resumed.Players[0].SupplyDebt!=19 ||
+               resumed.Players[0].SupplyTicks!=404 || resumed.Points[1].FlagUntil!=150 ||
+               restored.Map.CrossingFor(1)!=host.Map.CrossingFor(1) ||
+               !restored.Map.Objective(1).Equals(resumed.Points[1].Pos))
+                throw new InvalidOperationException("地图、军需或立旗读档异常");
+            Debug.Log("[Zhulu] Unity JSON, supply, map topology, recruitment, fronts and guest view passed.");
         }
     }
 }

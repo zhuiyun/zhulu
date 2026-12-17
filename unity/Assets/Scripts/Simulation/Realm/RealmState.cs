@@ -10,7 +10,8 @@ namespace Zhulu.Simulation
         public bool Road, Capital, Known, Visible;
         public int LastOwner = -1, LastGarrison, LastLevel;
         public bool LastRoad;
-        public long Seen;
+        public long Seen, CrisisUntil;
+        public int Crisis;
         public string Name;
         public MapKind Terrain;
     }
@@ -21,7 +22,7 @@ namespace Zhulu.Simulation
         public string Name;
         public bool Minor, Project, Active = true;
         public int Capital, Metal = 110, Food = 260, Score, Held, RationCarry;
-        public int Policy, Budget;
+        public int Policy, Budget, IsolatedDays;
         public long DelegateUntil;
     }
 
@@ -37,7 +38,7 @@ namespace Zhulu.Simulation
     public sealed class Treaty
     {
         public int A, B;
-        public long Trade, Peace, Transit;
+        public long Trade, Peace, Transit, Defense, War, ReliefReady, GuardReady;
         public bool Between(int a, int b) => (A == a && B == b) || (A == b && B == a);
     }
 
@@ -87,7 +88,7 @@ namespace Zhulu.Simulation
             {
                 int band = i % realm.Width / 3 + i / realm.Width / 3 * 10;
                 realm.Cells.Add(new Province {Id=i, Garrison=2+realm.Roll(i,3,6), Good=realm.Roll(i,2,6),
-                    Terrain=(MapKind)realm.Roll(realm.Roll(i,9,4)==0 ? i : band,1,8),
+                    Terrain=(MapKind)realm.Roll(realm.Roll(i,9,4)==0 ? i : band,1,12),
                     Name=$"{first[realm.Roll(i,6,first.Length)]}{last[realm.Roll(i,7,last.Length)]}·{i+1}"});
             }
             count = Math.Max(4, Math.Min(size - 1, count));
@@ -181,19 +182,36 @@ namespace Zhulu.Simulation
             if(Paused) return Queue("pact",kind,other);
             if (other<0 || other>=Powers.Count || other==Player || !Powers[other].Active || other==Defender)
                 return "当前不能与该势力签约";
-            if (Local.Metal < 10) return "签约需要 10 金属";
             var p=Relation(Player,other) ?? new Treaty{A=Player,B=other};
+            if(kind=="war")
+            {
+                if(p.War>Time) return "已处于交战状态";
+                p.Peace=p.Transit=p.Trade=p.Defense=0;
+                p.War=Time+Session;
+                if(!Pacts.Contains(p)) Pacts.Add(p);
+                Note("向"+Powers[other].Name+"宣战 · 双边协定全部终止");
+                return "";
+            }
+            if(p.War>Time) return "交战期间不能签约或调援";
+            if(kind=="request" || kind=="aid") return TransferAid(other,p,kind=="request");
+            if (Local.Metal < 10) return "签约需要 10 金属";
             long until=Time+Session;
             switch(kind)
             {
                 case "trade": p.Trade=until; break;
                 case "peace": p.Peace=until; break;
                 case "transit": p.Transit=until; break;
+                case "defense":
+                    if(!Allied(Player,other)) return "共同防御须先签订停战和通行协定";
+                    p.Defense=Math.Min(p.Peace,p.Transit);
+                    break;
                 default: return "未知协定";
             }
             Local.Metal-=10;
             if(!Pacts.Contains(p)) Pacts.Add(p);
-            Note($"与{Powers[other].Name}签约六小时" + (Allied(Player,other) ? "，双方已联合" : ""));
+            Note(kind=="defense" ? "与"+Powers[other].Name+"约定在联合期间共防" :
+                $"与{Powers[other].Name}签约六小时" + (Allied(Player,other) ? "，双方已联合" : ""));
+            CheckMilestones();
             return "";
         }
 

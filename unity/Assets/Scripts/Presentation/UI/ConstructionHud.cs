@@ -13,7 +13,7 @@ namespace Zhulu.Presentation
         private Rect PaneRect(float height)
         {
             float width = Mathf.Min(545, _width - 181);
-            return new Rect(_width - width - 7, _height - 65 - height, width, height);
+            return new Rect(Bootstrap.LeftHanded ? 7 : _width - width - 7, _height - 65 - height, width, height);
         }
 
         private void Stamp(Rect r, string text, Color ink)
@@ -27,11 +27,18 @@ namespace Zhulu.Presentation
         // three percent around each cell so sampling never picks up a seam.
         private bool Portrait(Rect r, string kind)
         {
+            // The original atlas has no ship portraits. Use the naval seal instead
+            // of borrowing a soldier's portrait for either a ship or its yard.
+            if (kind == "gunboat" || kind == "shipyard")
+            {
+                Stamp(r, kind == "gunboat" ? "舰" : "船", Pine);
+                return true;
+            }
             if (Bootstrap.OrdersArt == null) return false;
             string role = GetCard(State, kind)?.BaseKind ?? kind;
             int id = role switch {
                 "builder" => 0, "guard" => 1, "pike" => 2, "bow" => 3,
-                "cavalry" or "courier" or "scout" => 4, "breaker" => 5,
+                "cavalry" or "lightHorse" or "courier" or "scout" => 4, "breaker" or "ram" => 5, "crossbow" => 3,
                 "base" => 7, "camp" => 8, "mine" => 9, "tower" => 10, "workshop" => 11,
                 _ => 6
             };
@@ -44,21 +51,28 @@ namespace Zhulu.Presentation
 
         private void DrawSites()
         {
-            float row = RowHeight * 1.5f;
-            Rect pane = PaneRect(57 + 2 * row);
+            const int size = 6;
+            float row = RowHeight;
+            int pages = Math.Max(1, (BuildableKinds.Length + size - 1) / size);
+            _page = Mathf.Clamp(_page, 0, pages - 1);
+            int first = _page * size;
+            Rect pane = PaneRect(57 + 3 * row);
             Plate(pane);
             Stamp(new Rect(pane.x + 10, pane.y + 8, 36, 36), "造", Seal);
-            Text(new Rect(pane.x + 55, pane.y + 6, 80, 42), "建造", 18, Accent, TextAnchor.MiddleLeft);
-            string hint = _siteHint.HasValue ? "已选地块，可再调整" : Lords && !HasWorker() ? "就近指派农民施工" : "选择建筑，点地选址";
-            Text(new Rect(pane.x + 110, pane.y + 6, pane.width - 190, 42), hint, 13, Paper, TextAnchor.MiddleLeft);
+            string hint = _siteHint.HasValue ? "点选建筑，可再调整地块" : _builders?.Length > 0 ?
+                $"已选 {_builders.Length} 名工匠 · 点建筑再选址" : Lords ? "就近指派农民施工" : "选择建筑，点地选址";
+            Text(new Rect(pane.x + 55, pane.y + 6, pane.width - 276, 42), hint, 13, Paper, TextAnchor.MiddleLeft);
             Button(new Rect(pane.xMax - 64, pane.y + 6, 57, 42), "close", "关闭");
+            if (_page > 0) Button(new Rect(pane.xMax - 212, pane.y + 6, 47, 42), "prev", "上页");
+            Text(new Rect(pane.xMax - 165, pane.y + 6, 48, 42), $"{_page + 1}/{pages}", 12, Paper);
+            if (_page + 1 < pages) Button(new Rect(pane.xMax - 117, pane.y + 6, 47, 42), "next", "下页");
 
             float cell = (pane.width - 10) / 2;
-            for (int i = 0; i < SiteKeys.Length; i++)
+            for (int i = 0; i < size && first + i < BuildableKinds.Length; i++)
             {
-                string kind = SiteKeys[i];
+                string kind = BuildableKinds[first + i];
                 var card = Cost[kind];
-                var r = new Rect(pane.x + 8 + i % 2 * cell, pane.y + 53 + i / 2 * row, cell - 6, row - 6);
+                var r = new Rect(pane.x + 8 + i % 2 * cell, pane.y + 53 + i / 2 * row, cell - 6, row - 5);
                 string key = "build/" + kind;
                 _buttons.Add((r, key));
                 string required = SiteRequirement(card);
@@ -66,21 +80,17 @@ namespace Zhulu.Presentation
                 bool down = _motion == Motion.Hud && _pressed == key && r.Contains(_at);
                 Fill(r, down ? Accent : available ? Scroll : Muted, 8);
                 Fill(new Rect(r.x + 7, r.yMax - 3, r.width - 14, 2), Stroke);
-                var icon = new Rect(r.x + 9, r.center.y - 30, 60, 60);
-                if (!Portrait(icon, kind))
-                    Stamp(icon, kind == "camp" ? "兵" : kind == "mine" ? "仓" : kind == "tower" ? "守" : "工", available ? Seal : Slate);
-                float x = r.x + 78, width = r.width - 85;
-                string purpose = kind switch {
-                    "camp" => "招募步兵与弓手",
-                    "tower" => "守备与瞭望",
-                    "mine" => Lords ? "靠近可见林地或矿脉" : "限矿位，外矿需驻军",
-                    _ => "招募骑兵与器械"
-                };
-                if (!available) purpose = required;
-                Text(new Rect(x, r.y + 3, width, 26), SiteName(kind), 16, Ink, TextAnchor.MiddleLeft);
-                Text(new Rect(x, r.y + 3, width, 26), card.TrainSeconds + "秒", 13, Slate, TextAnchor.MiddleRight);
-                Text(new Rect(x, r.center.y - 12, width, 24), $"物资 {card.FoodCost}   金属 {MetalFor(kind)}", 13, Ink, TextAnchor.MiddleLeft);
-                Text(new Rect(x, r.yMax - 26, width, 22), purpose, 13, available ? Pine : Seal, TextAnchor.MiddleLeft);
+                var icon = new Rect(r.x + 6, r.center.y - 20, 40, 40);
+                string title = SiteName(kind);
+                if ((kind != "camp" && kind != "tower" && kind != "mine" && kind != "workshop") || !Portrait(icon, kind))
+                    Stamp(icon, title.Substring(0, 1), available ? Seal : Slate);
+                float x = r.x + 52, width = r.width - 59;
+                string purpose = kind == "mine" ? (Lords ? "靠近可见林地或矿脉" : "限矿位，外矿需驻军") : SitePurpose(kind);
+                Text(new Rect(x, r.y + 1, width, 25), title, 14, Ink, TextAnchor.MiddleLeft);
+                Text(new Rect(x, r.y + 1, width, 25), $"物{card.FoodCost}  金{MetalFor(kind)}  {card.TrainSeconds}秒",
+                    11, Slate, TextAnchor.MiddleRight);
+                Text(new Rect(x, r.center.y - 2, width, 23), available ? purpose : required, 12,
+                    available ? Pine : Seal, TextAnchor.MiddleLeft);
             }
         }
 
@@ -88,7 +98,7 @@ namespace Zhulu.Presentation
         {
             Plate(new Rect(left, y - 3, right - left, 51));
             Button(new Rect(right - 65, y, 62, 45), "close", "取消");
-            Button(new Rect(right - 162, y, 92, 45), "done", "确认建造", PreviewValid, null, !PreviewValid);
+            Button(new Rect(right - 162, y, 92, 45), "done", "确认建造", PreviewValid, "长按连建", !PreviewValid);
             Button(new Rect(right - 239, y, 72, 45), "reselect", "换建筑");
             float x = left + 12, w = right - x - 245;
             var card = Cost[_blueprint];
@@ -103,18 +113,20 @@ namespace Zhulu.Presentation
         private void BatchSelector(Rect pane, float row)
         {
             float x = pane.x + 10, y = pane.y + 53, h = row - 5;
-            Text(new Rect(x, y, 76, h), "招募数量", 14, Paper);
+            bool ships = _building?.Kind == "shipyard";
+            string unit = ships ? " 艘" : " 人";
+            Text(new Rect(x, y, 76, h), ships ? "造船数量" : "招募数量", 14, Paper);
             x += 78;
             Button(new Rect(x, y, 45, h), "less", "−", false, null, _batch <= 1);
             Text(new Rect(x + 45, y, 45, h), _batch.ToString(), 19, Accent);
             Button(new Rect(x + 90, y, 45, h), "more", "＋", false, null, _batch >= BatchSize);
             x += 147;
-            Button(new Rect(x, y, 47, h), "once", "1 人", _batch == 1);
-            Button(new Rect(x + 52, y, 47, h), "five", "5 人", _batch == 5);
-            Button(new Rect(x + 104, y, 47, h), "ten", "10 人", _batch == 10);
+            Button(new Rect(x, y, 47, h), "once", "1" + unit, _batch == 1);
+            Button(new Rect(x + 52, y, 47, h), "five", "5" + unit, _batch == 5);
+            Button(new Rect(x + 104, y, 47, h), "ten", "10" + unit, _batch == 10);
             Button(new Rect(x + 156, y, 47, h), "bulk", "＋10", false, null, _batch >= BatchSize);
             x += 208;
-            Text(new Rect(x, y, pane.xMax - x - 4, h / 2), "点兵种", 12, Jade);
+            Text(new Rect(x, y, pane.xMax - x - 4, h / 2), ships ? "点舰船" : "点兵种", 12, Jade);
             Text(new Rect(x, y + h / 2, pane.xMax - x - 4, h / 2), "加入队列", 12, Jade);
         }
 
@@ -124,10 +136,12 @@ namespace Zhulu.Presentation
             bool down = _motion == Motion.Hud && _pressed == item.Key && r.Contains(_at);
             Fill(r, down ? Accent : item.Muted ? Slate : Scroll, 8);
             bool dim = item.Muted && !down;
-            var icon = new Rect(r.x + 5, r.center.y - 20, 40, 40);
+            // Leave the full second line for two batch prices and the per-unit time.
+            float side = Mathf.Min(30, r.height * .55f);
+            var icon = new Rect(r.x + 4, r.y + 1, side, side);
             if (!Portrait(icon, item.Key.Substring("train/".Length))) Stamp(icon, "募", dim ? Ink : Seal);
-            Text(new Rect(r.x + 47, r.y + 2, r.width - 49, r.height / 2), item.Title, item.Title.Length > 10 ? 12 : 14, dim ? Paper : Ink);
-            Text(new Rect(r.x + 47, r.center.y, r.width - 49, r.height / 2 - 1), item.Hint, item.Hint.Length > 15 ? 11 : 12, dim ? Muted : Pine);
+            Text(new Rect(icon.xMax + 2, r.y + 1, r.width - side - 8, side), item.Title, item.Title.Length > 10 ? 12 : 14, dim ? Paper : Ink);
+            Text(new Rect(r.x + 2, icon.yMax, r.width - 4, r.height - side - 2), item.Hint, 12, dim ? Muted : Pine);
         }
 
         private static void Progress(Rect area, SimProduction q)
@@ -153,6 +167,7 @@ namespace Zhulu.Presentation
         private void DrawQueue(SimBuilding b)
         {
             const int size = 3;
+            bool ships = b.Kind == "shipyard";
             int n = b.Queue.Count;
             int pages = Math.Max(1, (n + size - 1) / size);
             _page = Mathf.Clamp(_page, 0, pages - 1);
@@ -161,7 +176,7 @@ namespace Zhulu.Presentation
             var pane = PaneRect(57 + size * row);
             Plate(pane);
             Button(new Rect(pane.x + 7, pane.y + 5, 60, 42), "facility", "返回");
-            Text(new Rect(pane.x + 76, pane.y + 5, pane.width - 287, 42), SiteName(b.Kind) + " · 招募队列 " + n,
+            Text(new Rect(pane.x + 76, pane.y + 5, pane.width - 287, 42), SiteName(b.Kind) + (ships ? " · 造船队列 " : " · 招募队列 ") + n,
                 15, Accent, TextAnchor.MiddleLeft);
             float end = pane.xMax - 6;
             Button(new Rect(end - 57, pane.y + 5, 57, 42), "close", "关闭");
@@ -173,8 +188,8 @@ namespace Zhulu.Presentation
             }
             if (n == 0)
             {
-                Text(new Rect(pane.x, pane.center.y - 30, pane.width, 32), "当前没有排队的招募", 16, Paper);
-                Button(new Rect(pane.center.x - 73, pane.center.y + 12, 146, 48), "facility", "选择兵种", true);
+                Text(new Rect(pane.x, pane.center.y - 30, pane.width, 32), ships ? "当前没有排队的舰船" : "当前没有排队的招募", 16, Paper);
+                Button(new Rect(pane.center.x - 73, pane.center.y + 12, 146, 48), "facility", ships ? "选择舰船" : "选择兵种", true);
                 return;
             }
             // Only materialize the visible page, including in long-running campaigns.
@@ -184,17 +199,26 @@ namespace Zhulu.Presentation
                 var r = new Rect(pane.x + 7, pane.y + 53 + (i - first) * row, pane.width - 14, row - 5);
                 Fill(r, Slate, 6);
                 string id = i + "/" + q.Id;
-                string status = i == 0 ? (q.Blocked ? "出口受阻" : "招募中 · " + TimeLeft(q.LeftSeconds)) : "等候 · " + TimeLeft(q.LeftSeconds);
+                string status = i != 0 ? "等候 · " + TimeLeft(q.LeftSeconds) :
+                    q.Blocked ? (ships ? "泊位受阻" : "出口受阻") : (ships ? "造船中 · " : "招募中 · ") + TimeLeft(q.LeftSeconds);
                 float right = r.xMax;
-                Button(new Rect(right - 106, r.y, 106, r.height), "cancel/" + id, "取消招募", false, i == 0 ? "返还一半" : "全额返还");
-                right -= 110;
+                Button(new Rect(right - 86, r.y, 86, r.height), "cancel/" + id, ships ? "取消造船" : "取消招募", false, i == 0 ? "返还一半" : "全额返还");
+                right -= 90;
+                if (i > 1)
+                {
+                    Button(new Rect(right - 56, r.y, 56, r.height), "prioritize/" + id, "提前", false, "下一位");
+                    right -= 60;
+                }
                 if (b.Kind == "camp" && State.Config.Era == Era.Industry)
                 {
-                    string wait = Local.Level < 2 ? "主城二级" : State.Tick < 3600 ? "六分钟通车" :
-                        Local.DispatchReady > State.Tick ? TimeLeft((Local.DispatchReady - State.Tick) / 10.0) : "需控车站";
-                    Button(new Rect(right - 151, r.y, 73, r.height), "north/" + id, "调北站", q.Site == 0, q.Site == 0 ? "已调度" : wait);
-                    Button(new Rect(right - 74, r.y, 73, r.height), "south/" + id, "调南站", q.Site == 2, q.Site == 2 ? "已调度" : wait);
-                    right -= 155;
+                    for (int index = 2; index >= 0; index -= 2)
+                    {
+                        string wait = DispatchHint(State, PlayerSide, index);
+                        string target = State.Points[index].Name;
+                        Button(new Rect(right - 74, r.y, 74, r.height), (index == 0 ? "north/" : "south/") + id,
+                            target, q.Site == index, q.Site == index ? "已调度" : wait == "" ? "可调度" : wait, wait != "");
+                        right -= 78;
+                    }
                 }
                 float x = r.x + (Portrait(new Rect(r.x + 6, r.center.y - 21, 38, 38), q.Kind) ? 53 : 12);
                 Text(new Rect(x, r.y + 2, right - x - 2, 24), $"{i + 1}    {NameOf(q.Kind)}", 14, Paper, TextAnchor.MiddleLeft);

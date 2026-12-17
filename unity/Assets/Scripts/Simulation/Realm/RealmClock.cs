@@ -30,7 +30,8 @@ namespace Zhulu.Simulation
                 {
                     Economy();
                     if(Time%Session==0) Council();
-                    Pacts.RemoveAll(p=>p.Peace<=Time && p.Transit<=Time && p.Trade<=Time);
+                    Pacts.RemoveAll(p=>p.Peace<=Time && p.Transit<=Time && p.Trade<=Time && p.War<=Time);
+                    CheckMilestones();
                     if(Time%900==0) Strategy();
                     changed=true;
                 }
@@ -43,7 +44,7 @@ namespace Zhulu.Simulation
         {
             int weight=0;
             foreach(var c in Cells) if(c.Owner==side) weight+=4*c.Garrison;
-            foreach(var j in Jobs) if(j.Side==side && j.Kind=="move") weight+=4*j.Number;
+            foreach(var j in Jobs) if(j.Side==side && (j.Kind=="move" || j.Kind=="aid")) weight+=4*j.Number;
             if(InBattle && side==Player) weight+=AttackWeight;
             if(InBattle && side==Defender) weight+=DefenseWeight;
             return weight;
@@ -55,11 +56,15 @@ namespace Zhulu.Simulation
             {
                 if(c.Owner<0 || c.Id==FrontTo) continue;
                 var f=Powers[c.Owner];
-                f.Food+=c.Capital ? 18 : 2+c.Level*2+(c.Good==0 ? 2 : 0);
-                f.Metal+=c.Capital ? 8 : 1+c.Level+(c.Good==1 ? 2 : 0);
+                if(c.CrisisUntil<=Time) { c.Crisis=0; c.CrisisUntil=0; }
+                int food=c.Capital ? 18 : 2+c.Level*2+(c.Good==0 ? 2 : 0);
+                int metal=c.Capital ? 8 : 1+c.Level+(c.Good==1 ? 2 : 0);
+                f.Food+=c.Crisis==1 ? food/2 : food;
+                f.Metal+=c.Crisis==3 ? metal/2 : metal;
                 f.RationCarry+=4*c.Garrison;
             }
-            foreach(var job in Jobs) if(job.Kind=="move") Powers[job.Side].RationCarry+=job.Number*4;
+            foreach(var job in Jobs)
+                if(job.Kind=="move" || job.Kind=="aid") Powers[job.Side].RationCarry+=job.Number*4;
             if(InBattle)
             {
                 Local.RationCarry+=AttackWeight;
@@ -82,6 +87,18 @@ namespace Zhulu.Simulation
 
         private void Strategy()
         {
+            // Build a stable per-power chain once instead of repeatedly scanning
+            // every province for each power, including on very crowded boards.
+            var head=new int[Powers.Count];
+            Array.Fill(head,-1);
+            var nextDistrict=new int[Cells.Count];
+            for(int i=Cells.Count-1;i>=0;i--)
+            {
+                int owner=Cells[i].Owner;
+                if(owner<0) continue;
+                nextDistrict[i]=head[owner];
+                head[owner]=i;
+            }
             for(int a=0; a<Powers.Count; a++)
             {
                 var f=Powers[a];
@@ -95,15 +112,17 @@ namespace Zhulu.Simulation
                     continue;
                 }
                 int source=f.Capital, target=-1, best=int.MinValue;
-                foreach(var c in Cells)
+                for(int i=head[a]; i>=0; i=nextDistrict[i])
                 {
-                    if(c.Owner!=a || c.Id==FrontTo || c.Garrison<4) continue;
+                    var c=Cells[i];
+                    if(c.Id==FrontTo || c.Garrison<4) continue;
                     foreach(int id in Neighbors(c.Id))
                     {
                         var dest=Cells[id];
                         if(dest.Owner==a || Protected(a,dest) || dest.Garrison+1>=c.Garrison) continue;
                         int score=c.Garrison-dest.Garrison+Roll(id,(int)(Time/900)+a,6)
-                            +(id==Topic ? 25 : 0)+(dest.Owner<0 ? 4 : 0);
+                            +(id==Topic ? 25 : 0)+(dest.Owner<0 ? 4 : 0)
+                            +(dest.Owner>=0 && Relation(a,dest.Owner)?.War>Time ? 28 : 0);
                         if(score>best) { best=score; source=c.Id; target=id; }
                     }
                 }
@@ -116,7 +135,8 @@ namespace Zhulu.Simulation
                 else
                 {
                     var weak=Cells[source];
-                    foreach(var c in Cells) if(c.Owner==a && c.Garrison<weak.Garrison && c.Id!=FrontTo) weak=c;
+                    for(int i=head[a]; i>=0; i=nextDistrict[i])
+                        if(i!=FrontTo && Cells[i].Garrison<weak.Garrison) weak=Cells[i];
                     BuildFor(a,weak.Id,"raise");
                 }
             }
@@ -144,20 +164,24 @@ namespace Zhulu.Simulation
             if(Time%Week==0)
             {
                 string verdict=$"第 {Time/Week} 届议会 · {Powers[leader].Name} 领衔，己方声望 {Local.Score}";
+                if(leader==Player && Local.Score>0) Award(CouncilVictory,"九州共主");
                 History.Add(verdict);
                 Note(verdict);
                 foreach(var f in Powers) f.Score=0;
             }
             if(Time%86400!=0) return;
             Topic=Roll((int)(Time/86400),50,Cells.Count);
+            DailyChanges();
             // Border settlements can break away. Minor powers may rejoin a neighbouring state.
             int start=Roll((int)(Time/86400),90,Cells.Count);
+            int frontier=0;
+            foreach(var district in Cells) if(!district.Capital) frontier++;
             for(int j=0;j<Cells.Count;j++)
             {
                 var c=Cells[(j+start)%Cells.Count];
                 if(c.Owner<0 || c.Owner==Player || c.Id==FrontTo || c.Owner==Defender || Jobs.Exists(x=>x.To==c.Id)) continue;
                 var owner=Powers[c.Owner];
-                if(!c.Capital && !owner.Minor && c.Garrison<6 && Time/86400%2==1)
+                if(!c.Capital && !owner.Minor && c.Garrison<6 && Time/86400%2==1 && frontier>1)
                 {
                     int soldiers=c.Garrison;
                     AddPower(c.Id,"新"+c.Name,true);
@@ -177,7 +201,7 @@ namespace Zhulu.Simulation
                     int b=Cells[id].Owner;
                     if(b>=0 && b!=Player && !Powers[b].Minor) next=b;
                 }
-                if(next<0 || Relation(c.Owner,Player)!=null) continue;
+                if(next<0 || Relation(c.Owner,Player)!=null || Jobs.Exists(job=>job.Kind=="aid" && job.To==c.Id)) continue;
                 int old=c.Owner;
                 foreach(var district in Cells) if(district.Owner==old) district.Owner=next;
                 Powers[next].Food+=owner.Food;
@@ -185,6 +209,7 @@ namespace Zhulu.Simulation
                 Powers[next].RationCarry+=owner.RationCarry;
                 owner.Food=owner.Metal=owner.RationCarry=0;
                 owner.Active=false;
+                Pacts.RemoveAll(p=>p.A==old || p.B==old);
                 c.Capital=false;
                 Note(owner.Name+" 加入"+Powers[next].Name);
                 break;

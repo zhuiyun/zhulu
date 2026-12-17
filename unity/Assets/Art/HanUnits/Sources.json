@@ -1,0 +1,572 @@
+[
+  {
+    "Model": "arabian-horse",
+    "Title": "Arabian Horse",
+    "Author": "vinish.dev",
+    "Page": "https://vinish.dev/free-3d-models/horses",
+    "Download": "https://vinish-models.pages.dev/horses/arabian-horse.glb",
+    "License": "CC-BY-4.0",
+    "SHA256": "CE6D318656B3FB1A3137C17541935E245DAB19FA5969015AA7F3913D084DE1EB",
+    "Triangles": 102735,
+    "Joints": 32,
+    "Clips": [
+      "Idle",
+      "Walk",
+      "Trot",
+      "Gallop",
+      "Graze",
+      "Rear"
+    ]
+  },
+  {
+    "Model": "ashigaru",
+    "Title": "Ashigaru Foot Soldier",
+    "Author": "vinish.dev",
+    "Page": "https://vinish.dev/free-3d-models/samurai-and-ninja",
+    "Download": "https://vinish-models.pages.dev/samurai-and-ninja/ashigaru.glb",
+    "License": "CC-BY-4.0",
+    "SHA256": "C2987359984E11BD3E1E9E026056980067113DF3AF50B01ED789A181DC483775",
+    "Triangles": 16984,
+    "Joints": 17,
+    "Clips": [
+      "Idle",
+      "Walk",
+      "Run"
+    ]
+  },
+  {
+    "Model": "bullock-cart-with-oxen",
+    "Title": "bullock-cart-with-oxen",
+    "Author": "Mint",
+    "Page": "https://mint.gg/free-3d-models/bullock-cart-with-oxen",
+    "Download": "https://mint.gg/free-3d-models/download/bullock-cart-with-oxen",
+    "License": "CC0-1.0",
+    "SHA256": "8B4739DB83DCCB66EDA23DB9FA641503F54696B4F1CC74D9A978ADA47000CD4C",
+    "Triangles": 19158,
+    "Joints": 0,
+    "Clips": []
+  },
+  {
+    "Model": "cartoon-tank",
+    "Title": "cartoon-tank",
+    "Author": "Mint",
+    "Page": "https://mint.gg/free-3d-models/cartoon-tank",
+    "Download": "https://mint.gg/free-3d-models/download/cartoon-tank",
+    "License": "CC0-1.0",
+    "SHA256": "E16F8E10CA02AE7D57CDA065709102B7D5CED255123E01D1015D32BA695B7931",
+    "Triangles": 19254,
+    "Joints": 0,
+    "Clips": []
+  },
+  {
+    "Model": "ClanSmith",
+    "Title": "ClanSmith",
+    "Author": "Gobkit",
+    "Page": "https://gobkit.com/api/free",
+    "Download": "https://gobkit.com/freebies/human016/ClanSmith.glb",
+    "License": "CC0-1.0",
+    "SHA256": "B6A87A7DB2850E5CFDA56DEC4EBC7E957EB8DA303B9BBA966ADAF8431744BE58",
+    "Triangles": 2878,
+    "Joints": 13,
+    "Clips": [
+      "Attack",
+      "Death",
+      "Hit",
+      "Idle",
+      "Special",
+      "Run",
+      "Walk"
+    ]
+  },
+  {
+    "Model": "CourtCrossbowman",
+    "Title": "CourtCrossbowman",
+    "Author": "Gobkit",
+    "Page": "https://gobkit.com/api/free",
+    "Download": "https://gobkit.com/freebies/human013/CourtCrossbowman.glb",
+    "License": "CC0-1.0",
+    "SHA256": "085DBE56FAF177F3D8C20CEC7AA845FF4AA435886EA0B4276BCF190F9A09F265",
+    "Triangles": 3636,
+    "Joints": 13,
+    "Clips": [
+      "Attack",
+      "Death",
+      "Hit",
+      "Idle",
+      "Special",
+      "Run",
+      "Walk"
+    ]
+  },
+  {
+    "Model": "covered-pioneer-wagon",
+    "Title": "covered-pioneer-wagon",
+    "Author": "Mint",
+    "Page": "https://mint.gg/free-3d-models/covered-pioneer-wagon",
+    "Download": "https://mint.gg/free-3d-models/download/covered-pioneer-wagon",
+    "License": "CC0-1.0",
+    "SHA256": "C60658E16939B085DA9D131A58A4080E8E9AEBCC306F90AE40C2DC801C66A50D",
+    "Triangles": 19726,
+    "Joints": 0,
+    "Clips": []
+  },
+  {
+    "Model": "donkey-cart",
+    "Title": "donkey-cart",
+    "Author": "Mint",
+    "Page": "https://mint.gg/free-3d-models/donkey-cart",
+    "Download": "https://mint.gg/free-3d-models/download/donkey-cart",
+    "License": "CC0-1.0",
+    "SHA256": "6B212BF268DBFF4D4A041EC2B2486DA2FCC901B5BC1CFB711D6F6E9503832264",
+    "Triangles": 19660,
+    "Joints": 0,
+    "Clips": []
+  },
+  {
+    "Model": "draft-horse",
+    "Title": "Draft Horse",
+    "Author": "vinish.dev",
+    "Page": "https://vinish.dev/free-3d-models/horses",
+    "Download": "https://vinish-models.pages.dev/horses/draft-horse.glb",
+    "License": "CC-BY-4.0",
+    "SHA256": "9531CCB275E03CD9D29D1D731743FB103750684438B89F6462A2598D24835C7D",
+    "Triangles": 129536,
+    "Joints": 32,
+    "Clips": [
+      "Idle",
+      "Walk",
+      "Trot",
+      "Gallop",
+      "Graze",
+      "Rear"
+    ]
+  },
+  {
+    "Model": "FieldRadioOperator",
+    "Title": "FieldRadioOperator",
+    "Author": "Gobkit",
+    "Page": "https://gobkit.com/api/free",
+    "Download": "https://gobkit.com/freebies/human022/FieldRadioOperator.glb",
+    "License": "CC0-1.0",
+    "SHA256": "38F3F458898B07625F1BE154703AF31E029EE88AD09E543440559B70BBD049AF",
+    "Triangles": 2600,
+    "Joints": 13,
+    "Clips": [
+      "Attack",
+      "Death",
+      "Hit",
+      "Idle",
+      "Run",
+      "Walk",
+      "Special"
+    ]
+  },
+  {
+    "Model": "friesian-horse",
+    "Title": "Friesian Horse",
+    "Author": "vinish.dev",
+    "Page": "https://vinish.dev/free-3d-models/horses",
+    "Download": "https://vinish-models.pages.dev/horses/friesian-horse.glb",
+    "License": "CC-BY-4.0",
+    "SHA256": "06E59FFA06C1F1D8A7D27428832877A8E7E5F75FF3EC8C4C5DEF95401DCC08E2",
+    "Triangles": 126999,
+    "Joints": 32,
+    "Clips": [
+      "Idle",
+      "Walk",
+      "Trot",
+      "Gallop",
+      "Graze",
+      "Rear"
+    ]
+  },
+  {
+    "Model": "FrontlineRifleman",
+    "Title": "FrontlineRifleman",
+    "Author": "Gobkit",
+    "Page": "https://gobkit.com/api/free",
+    "Download": "https://gobkit.com/freebies/human022/FrontlineRifleman.glb",
+    "License": "CC0-1.0",
+    "SHA256": "A9FE08746C4D71E3220E858FF8DAF8B7E8193E4CD389022FDCA6637715176AB4",
+    "Triangles": 3050,
+    "Joints": 13,
+    "Clips": [
+      "Attack",
+      "Death",
+      "Hit",
+      "Idle",
+      "Special",
+      "Run",
+      "Walk"
+    ]
+  },
+  {
+    "Model": "GongOverlord",
+    "Title": "GongOverlord",
+    "Author": "Gobkit",
+    "Page": "https://gobkit.com/api/free",
+    "Download": "https://gobkit.com/freebies/human014/GongOverlord.glb",
+    "License": "CC0-1.0",
+    "SHA256": "92B988248E41BED489A446543F09E474F1228440887A398590C7D157E759962F",
+    "Triangles": 3882,
+    "Joints": 13,
+    "Clips": [
+      "Attack",
+      "Special",
+      "Death",
+      "Hit",
+      "Idle",
+      "Run",
+      "Walk"
+    ]
+  },
+  {
+    "Model": "horse-cart",
+    "Title": "horse-cart",
+    "Author": "Mint",
+    "Page": "https://mint.gg/free-3d-models/horse-cart",
+    "Download": "https://mint.gg/free-3d-models/download/horse-cart",
+    "License": "CC0-1.0",
+    "SHA256": "52285878188A4B9D17C04814FB7B2620F370C02BCBF75AF784E46101A5BBB16E",
+    "Triangles": 19928,
+    "Joints": 0,
+    "Clips": []
+  },
+  {
+    "Model": "IronFanFighter",
+    "Title": "IronFanFighter",
+    "Author": "Gobkit",
+    "Page": "https://gobkit.com/api/free",
+    "Download": "https://gobkit.com/freebies/human014/IronFanFighter.glb",
+    "License": "CC0-1.0",
+    "SHA256": "D9068DA9CF3DD1F545D4190FB81B4E79762F51B9B272804F8FDC196332A6A1FB",
+    "Triangles": 2716,
+    "Joints": 13,
+    "Clips": [
+      "Attack",
+      "Death",
+      "Hit",
+      "Idle",
+      "Run",
+      "Walk",
+      "Special"
+    ]
+  },
+  {
+    "Model": "kunoichi",
+    "Title": "Kunoichi",
+    "Author": "vinish.dev",
+    "Page": "https://vinish.dev/free-3d-models/samurai-and-ninja",
+    "Download": "https://vinish-models.pages.dev/samurai-and-ninja/kunoichi.glb",
+    "License": "CC-BY-4.0",
+    "SHA256": "4D67AB25BDA0C75A8791D361BB6AB172CFCE70D0D96457C1DC2A205DB2F4A307",
+    "Triangles": 17152,
+    "Joints": 17,
+    "Clips": [
+      "Idle",
+      "Walk",
+      "Run"
+    ]
+  },
+  {
+    "Model": "medieval-wooden-cart",
+    "Title": "medieval-wooden-cart",
+    "Author": "Mint",
+    "Page": "https://mint.gg/free-3d-models/medieval-wooden-cart",
+    "Download": "https://mint.gg/free-3d-models/download/medieval-wooden-cart",
+    "License": "CC0-1.0",
+    "SHA256": "B24AA7F47C543BC716E0AD216018961AA60F3FCF10CCD8090A0667C90BD7F9F0",
+    "Triangles": 18872,
+    "Joints": 0,
+    "Clips": []
+  },
+  {
+    "Model": "ninja",
+    "Title": "Ninja",
+    "Author": "vinish.dev",
+    "Page": "https://vinish.dev/free-3d-models/samurai-and-ninja",
+    "Download": "https://vinish-models.pages.dev/samurai-and-ninja/ninja.glb",
+    "License": "CC-BY-4.0",
+    "SHA256": "63F3A9126583F97E20C6ECC0B99EC3F7240A9C7C0C0C4FACBCB8DD5608091A40",
+    "Triangles": 16668,
+    "Joints": 17,
+    "Clips": [
+      "Idle",
+      "Walk",
+      "Run"
+    ]
+  },
+  {
+    "Model": "onna-musha",
+    "Title": "Onna-Musha",
+    "Author": "vinish.dev",
+    "Page": "https://vinish.dev/free-3d-models/samurai-and-ninja",
+    "Download": "https://vinish-models.pages.dev/samurai-and-ninja/onna-musha.glb",
+    "License": "CC-BY-4.0",
+    "SHA256": "A506D63EA0EBAD6046DF5EAEE1E7BCBA7BF91E725BDC150F7540272B1F58B84B",
+    "Triangles": 19804,
+    "Joints": 17,
+    "Clips": [
+      "Idle",
+      "Walk",
+      "Run"
+    ]
+  },
+  {
+    "Model": "PalominoHorse",
+    "Title": "PalominoHorse",
+    "Author": "Gobkit",
+    "Page": "https://gobkit.com/api/free",
+    "Download": "https://gobkit.com/freebies/animal012/PalominoHorse.glb",
+    "License": "CC0-1.0",
+    "SHA256": "F23381582C1B0A3E22E3B17BC5104109FA8486F9DAD370FE4CE5076BA82DD556",
+    "Triangles": 550,
+    "Joints": 16,
+    "Clips": [
+      "idle",
+      "attack",
+      "dead",
+      "walk"
+    ]
+  },
+  {
+    "Model": "PeasantMilitia",
+    "Title": "PeasantMilitia",
+    "Author": "Gobkit",
+    "Page": "https://gobkit.com/api/free",
+    "Download": "https://gobkit.com/freebies/human003/PeasantMilitia.glb",
+    "License": "CC0-1.0",
+    "SHA256": "EC2FDCC25BEF892943FEE2205A64BAC66A1AADD44184B548756412DFC447BB0A",
+    "Triangles": 2588,
+    "Joints": 13,
+    "Clips": [
+      "Attack",
+      "Special",
+      "Death",
+      "Hit",
+      "Idle",
+      "Run",
+      "Walk"
+    ]
+  },
+  {
+    "Model": "QuestGranny",
+    "Title": "QuestGranny",
+    "Author": "Gobkit",
+    "Page": "https://gobkit.com/api/free",
+    "Download": "https://gobkit.com/freebies/human026/QuestGranny.glb",
+    "License": "CC0-1.0",
+    "SHA256": "A7C620B4954DF06BEDE8C166397E413BCB1DFD7EF6279C61179C7CEDA5F6DF6F",
+    "Triangles": 2472,
+    "Joints": 13,
+    "Clips": [
+      "Attack",
+      "Death",
+      "Hit",
+      "Idle",
+      "Run",
+      "Walk",
+      "Special"
+    ]
+  },
+  {
+    "Model": "samurai-archer",
+    "Title": "Samurai Archer",
+    "Author": "vinish.dev",
+    "Page": "https://vinish.dev/free-3d-models/samurai-and-ninja",
+    "Download": "https://vinish-models.pages.dev/samurai-and-ninja/samurai-archer.glb",
+    "License": "CC-BY-4.0",
+    "SHA256": "3612A385BC5660B525FBE64BA98929AA95A5C7530BA22697D4081006F800BDC6",
+    "Triangles": 24472,
+    "Joints": 17,
+    "Clips": [
+      "Idle",
+      "Walk",
+      "Run"
+    ]
+  },
+  {
+    "Model": "Scout",
+    "Title": "Scout",
+    "Author": "Gobkit",
+    "Page": "https://gobkit.com/api/free",
+    "Download": "https://gobkit.com/freebies/human003/Scout.glb",
+    "License": "CC0-1.0",
+    "SHA256": "1179ED9374A7724B72B5F925D47915C3B75AAE9D7D4FFFEBAA348096264D4AC0",
+    "Triangles": 2304,
+    "Joints": 13,
+    "Clips": [
+      "Attack",
+      "Death",
+      "Hit",
+      "Idle",
+      "Special",
+      "Run",
+      "Walk"
+    ]
+  },
+  {
+    "Model": "ShadowKunoichi",
+    "Title": "ShadowKunoichi",
+    "Author": "Gobkit",
+    "Page": "https://gobkit.com/api/free",
+    "Download": "https://gobkit.com/freebies/human014/ShadowKunoichi.glb",
+    "License": "CC0-1.0",
+    "SHA256": "61E9B37CCAC3A8FE95050880A27D0808025B645C8ADBADA946357E3C06418898",
+    "Triangles": 2586,
+    "Joints": 13,
+    "Clips": [
+      "Attack",
+      "Death",
+      "Hit",
+      "Idle",
+      "Special",
+      "Run",
+      "Walk"
+    ]
+  },
+  {
+    "Model": "siege-ballista",
+    "Title": "siege-ballista",
+    "Author": "Kenney",
+    "Page": "https://opengameart.org/content/castle-kit",
+    "Download": "https://opengameart.org/sites/default/files/kenney_castle-kit.zip",
+    "License": "CC0-1.0",
+    "SHA256": "8B2317B6820DD9782C7C2B5DA9B7CF77CC3704F3B4D27A4C32E50069852A6B0D",
+    "Triangles": 676,
+    "Joints": 0,
+    "Clips": []
+  },
+  {
+    "Model": "siege-ballista-demolished",
+    "Title": "siege-ballista-demolished",
+    "Author": "Kenney",
+    "Page": "https://opengameart.org/content/castle-kit",
+    "Download": "https://opengameart.org/sites/default/files/kenney_castle-kit.zip",
+    "License": "CC0-1.0",
+    "SHA256": "A19ED023A15AF7E148FCD0186CB73D0D26983E24DE54E858655FA2D77799BE46",
+    "Triangles": 618,
+    "Joints": 0,
+    "Clips": []
+  },
+  {
+    "Model": "siege-catapult",
+    "Title": "siege-catapult",
+    "Author": "Kenney",
+    "Page": "https://opengameart.org/content/castle-kit",
+    "Download": "https://opengameart.org/sites/default/files/kenney_castle-kit.zip",
+    "License": "CC0-1.0",
+    "SHA256": "35A7484FF74630228E474FAE885BDC9176C30E0AF0D94DEF80307BDBC87B7583",
+    "Triangles": 928,
+    "Joints": 0,
+    "Clips": []
+  },
+  {
+    "Model": "siege-catapult-demolished",
+    "Title": "siege-catapult-demolished",
+    "Author": "Kenney",
+    "Page": "https://opengameart.org/content/castle-kit",
+    "Download": "https://opengameart.org/sites/default/files/kenney_castle-kit.zip",
+    "License": "CC0-1.0",
+    "SHA256": "E0663EB42A97C5D992B1864BA3459E8246DE11CF29FD72F10EF5FFD271F3029A",
+    "Triangles": 842,
+    "Joints": 0,
+    "Clips": []
+  },
+  {
+    "Model": "siege-ram",
+    "Title": "siege-ram",
+    "Author": "Kenney",
+    "Page": "https://opengameart.org/content/castle-kit",
+    "Download": "https://opengameart.org/sites/default/files/kenney_castle-kit.zip",
+    "License": "CC0-1.0",
+    "SHA256": "6473C77747B1D0A2C273D5A013454A0C85E5FC33B831150DCED46D89B8FF9A5E",
+    "Triangles": 1112,
+    "Joints": 0,
+    "Clips": []
+  },
+  {
+    "Model": "siege-ram-demolished",
+    "Title": "siege-ram-demolished",
+    "Author": "Kenney",
+    "Page": "https://opengameart.org/content/castle-kit",
+    "Download": "https://opengameart.org/sites/default/files/kenney_castle-kit.zip",
+    "License": "CC0-1.0",
+    "SHA256": "F895FF0152FB004C72310F6E7B51645BABC8F8D22864C468B960F86252D2D8FC",
+    "Triangles": 776,
+    "Joints": 0,
+    "Clips": []
+  },
+  {
+    "Model": "siege-tower",
+    "Title": "siege-tower",
+    "Author": "Kenney",
+    "Page": "https://opengameart.org/content/castle-kit",
+    "Download": "https://opengameart.org/sites/default/files/kenney_castle-kit.zip",
+    "License": "CC0-1.0",
+    "SHA256": "81909D6C33B181A9935FC7F800E8EE309454BBF99FF3B6B0AB2ECF16C3BF5E9B",
+    "Triangles": 1598,
+    "Joints": 0,
+    "Clips": []
+  },
+  {
+    "Model": "siege-tower-demolished",
+    "Title": "siege-tower-demolished",
+    "Author": "Kenney",
+    "Page": "https://opengameart.org/content/castle-kit",
+    "Download": "https://opengameart.org/sites/default/files/kenney_castle-kit.zip",
+    "License": "CC0-1.0",
+    "SHA256": "6504A432E6E72A51C75F862EA08E144058727ADD6EB0F76DC7D9F7352E8A23D0",
+    "Triangles": 1390,
+    "Joints": 0,
+    "Clips": []
+  },
+  {
+    "Model": "sword-master",
+    "Title": "Sword Master",
+    "Author": "vinish.dev",
+    "Page": "https://vinish.dev/free-3d-models/samurai-and-ninja",
+    "Download": "https://vinish-models.pages.dev/samurai-and-ninja/sword-master.glb",
+    "License": "CC-BY-4.0",
+    "SHA256": "7379117AF59B5F0799C780900E2E9D726015F6907B60FFEE88DB0C525D4D702C",
+    "Triangles": 19372,
+    "Joints": 17,
+    "Clips": [
+      "Idle",
+      "Walk",
+      "Run"
+    ]
+  },
+  {
+    "Model": "TasselSpearMaster",
+    "Title": "TasselSpearMaster",
+    "Author": "Gobkit",
+    "Page": "https://gobkit.com/api/free",
+    "Download": "https://gobkit.com/freebies/human014/TasselSpearMaster.glb",
+    "License": "CC0-1.0",
+    "SHA256": "379A29501708D1A5B00B858A92B44EF0FA98FBB5889B2B3F258C3E66E6E12543",
+    "Triangles": 4030,
+    "Joints": 13,
+    "Clips": [
+      "Attack",
+      "Special",
+      "Death",
+      "Hit",
+      "Idle",
+      "Run",
+      "Walk"
+    ]
+  },
+  {
+    "Model": "wooden-bullock-cart",
+    "Title": "wooden-bullock-cart",
+    "Author": "Mint",
+    "Page": "https://mint.gg/free-3d-models/wooden-bullock-cart",
+    "Download": "https://mint.gg/free-3d-models/download/wooden-bullock-cart",
+    "License": "CC0-1.0",
+    "SHA256": "443BD999528017024D4E920465DC9CEE4ED1CDACDE0C9DF910D08D95108930F7",
+    "Triangles": 18832,
+    "Joints": 0,
+    "Clips": []
+  }
+]

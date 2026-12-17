@@ -26,15 +26,23 @@ namespace Zhulu.Presentation
         private Vector2 _center, _span;
         private Vec2 _siteOffset;
         private bool _draggingSite;
-        private readonly List<Vec2> _trace = new List<Vec2>(5);
+        private readonly List<Vec2> _trace = new List<Vec2>(MaxPins - 1);
         private Rect _safe;
         private float _scale, _width, _height;
         private Vector2 Ui(Vector2 p) => new Vector2(p.x - _safe.xMin, _safe.yMax - p.y) / _scale;
         private Vector2 ScreenPoint(Vector2 p) => new Vector2(_safe.xMin + p.x * _scale, _safe.yMax - p.y * _scale);
         private float Held => Time.unscaledTime - _pressedAt;
-        private bool BoxArmed => _touch && Held >= .28f && _plan == Plan.Direct;
-        private Rect Box => Rect.MinMaxRect(Mathf.Min(_start.x, _at.x), Mathf.Min(_start.y, _at.y),
-            Mathf.Max(_start.x, _at.x), Mathf.Max(_start.y, _at.y));
+        private bool BoxArmed => _touch && Held >= .18f && _plan == Plan.Direct;
+        private Rect Box
+        {
+            get
+            {
+                // Use the same visible margin for horizontal swipes, preview and selection.
+                float edge = _touch ? 2f : 0f;
+                return Rect.MinMaxRect(Mathf.Min(_start.x, _at.x) - edge, Mathf.Min(_start.y, _at.y) - edge,
+                    Mathf.Max(_start.x, _at.x) + edge, Mathf.Max(_start.y, _at.y) + edge);
+            }
+        }
 
         private void OnEnable()
         {
@@ -138,12 +146,10 @@ namespace Zhulu.Presentation
             if (_motion == Motion.Pending && delta > (_touch ? 9f : 5f))
             {
                 if (_plan == Plan.Line || (_right && _plan == Plan.Direct && _selected.Count != 0)) _motion = Motion.Line;
-                else if (_plan == Plan.Direct && !_right && (!_touch || BoxArmed)) _motion = Motion.Box;
-                else if (_origin >= 0 && Find(_origin) is SimUnit source)
-                {
-                    if (!_selected.Contains(_origin)) Choose(source, false, false);
-                    _motion = Motion.Move;
-                }
+                else if (_plan == Plan.Direct && !_right && (!_touch || !Bootstrap.DragToMarch || BoxArmed))
+                    _motion = Motion.Box;
+                // Keep the original selection until release. Another finger can still take over.
+                else if (_origin >= 0 && Find(_origin) != null) _motion = Motion.Move;
                 else _motion = Motion.Pan;
                 prior = _start;
             }
@@ -159,7 +165,7 @@ namespace Zhulu.Presentation
                 _follow = -1;
                 Rig.TransformView(MainCamera, ScreenPoint(prior), screen, 1f, 0f);
             }
-            if (_motion == Motion.Move && _trace.Count < 5 && Vector2.Distance(_sample, _at) >= 48f &&
+            if (_motion == Motion.Move && _trace.Count < MaxPins - 1 && Vector2.Distance(_sample, _at) >= 40f &&
                 HudHit(_at) == null && Ground(_at, out var p))
             {
                 _trace.Add(p);
@@ -170,7 +176,14 @@ namespace Zhulu.Presentation
         private bool InBox(SimUnit u)
         {
             return Friendly(u) && ((Project(u.Pos, out var p) && Box.Contains(p)) ||
-                (Project(u.Pos, out var upper, 1.2f) && Box.Contains(upper)));
+                (Project(u.Pos, out var upper, u.Role == UnitRole.Boat ? 2.2f : 1.2f) && Box.Contains(upper)));
+        }
+
+        private bool CanOpenSites(out Vec2 position)
+        {
+            position = default;
+            return _plan == Plan.Direct && Lords && _origin < 0 && (_selected.Count == 0 || HasWorker()) &&
+                HudHit(_at) == null && Nearest(_at, false).Empty && Ground(_at, out position);
         }
 
         private void Release(Vector2 screen)
@@ -178,7 +191,8 @@ namespace Zhulu.Presentation
             if (_motion == Motion.Idle) return;
             Drag(screen);
             string hit = HudHit(_at);
-            bool held = Held >= .42f || (_motion == Motion.Pending && BoxArmed);
+            // A quick tap after the box indicator appears is still a tap, not a command menu.
+            bool held = Held >= .42f;
             if (_motion == Motion.Mini)
             {
                 if (held && Vector2.Distance(_at, _start) < 6f) { _follow = -1; Rig.ToggleOverview(); }
@@ -188,11 +202,16 @@ namespace Zhulu.Presentation
             {
                 if (hit == _pressed && !_right) OnButton(hit, held);
             }
-            else if (_motion == Motion.Box)
+            else if (_touch && (_motion == Motion.Box || _motion == Motion.Move) &&
+                     Vector2.Distance(_start, _at) < 12f)
+                Notice("已取消拖动");
+            else if (_motion == Motion.Box && _safe.Contains(screen))
             {
                 if (!_add) _selected.Clear();
-                foreach (var u in State.Units) if (InBox(u) && !_selected.Contains(u.Id)) _selected.Add(u.Id);
-                if (_selected.Count != 0) Bootstrap.SelectCue();
+                _portraitPage = 0;
+                foreach (var u in State.Units)
+                    if (InBox(u) && (!_add || !_selected.Contains(u.Id))) _selected.Add(u.Id);
+                if (_selected.Count != 0) SelectedCue();
                 EndPlan();
                 _noticeUntil = 0;
             }
@@ -200,8 +219,6 @@ namespace Zhulu.Presentation
                      hit == null && _safe.Contains(screen))
             {
                 if (_motion == Motion.Line) Line(_start, _at);
-                else if (_motion == Motion.Move && Vector2.Distance(_start, _at) < 12f)
-                    Notice("已取消拖动");
                 else if (_plan == Plan.Build)
                 {
                     // Tapping or dragging the preview can only change the site.
@@ -214,8 +231,7 @@ namespace Zhulu.Presentation
                     EndPlan();
                     Notice("已取消操作");
                 }
-                else if (held && _motion == Motion.Pending && !_right && Lords && _origin < 0 &&
-                    (HasWorker() || _selected.Count == 0) && Nearest(_at, false).Empty && Ground(_at, out var ground))
+                else if (held && _motion == Motion.Pending && !_right && CanOpenSites(out var ground))
                 {
                     OpenSites(ground);
                 }
@@ -227,6 +243,12 @@ namespace Zhulu.Presentation
                 }
                 else
                 {
+                    if (_motion == Motion.Move && !_selected.Contains(_origin))
+                    {
+                        var source = Find(_origin);
+                        if (source == null) { CancelPointer(); return; }
+                        Choose(source, false, false);
+                    }
                     bool issuing = _right || _motion == Motion.Move || _plan == Plan.Escort;
                     var pick = Nearest(_at, issuing);
                     // Resolve the originally touched friendly even if it moved under the pointer.
@@ -291,17 +313,25 @@ namespace Zhulu.Presentation
         private void Update()
         {
             if (MainCamera == null) MainCamera = Camera.main;
-            if (!Active) { CancelPointer(); return; }
+            if (!Active)
+            {
+                CancelPointer();
+                // Release the finished simulation and its pathfinding caches after leaving.
+                if (_oldHost != null && (Bootstrap == null || Bootstrap.Host == null)) ResetBattle();
+                return;
+            }
             if (Host != _oldHost)
             {
                 ResetBattle();
                 _oldHost = Host;
             }
-            if (_safe != Screen.safeArea)
+            Rect safe = Screen.safeArea;
+            if (safe.width <= 0 || safe.height <= 0) safe = new Rect(0, 0, Screen.width, Screen.height);
+            if (_safe != safe)
             {
                 CancelPointer();
                 _buttons.Clear();
-                _safe = Screen.safeArea;
+                _safe = safe;
                 _scale = Mathf.Min(_safe.width / 690f, _safe.height / 390f);
                 if (_scale <= 0) return;
                 _width = _safe.width / _scale;
@@ -309,6 +339,8 @@ namespace Zhulu.Presentation
             }
             if (_scale <= 0) return;
             RefreshSelection();
+            // Never interpret a tap on an as-yet-unpainted button as a world command.
+            if (_buttons.Count == 0) return;
 #if ENABLE_INPUT_SYSTEM
             var keyboard = Keyboard.current;
             if (keyboard != null && keyboard.escapeKey.wasPressedThisFrame) { Back(); return; }

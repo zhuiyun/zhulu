@@ -1,0 +1,65 @@
+[
+  {
+    "name": "cliff-block-rock.glb",
+    "artist": "Kenney",
+    "license": "CC0-1.0",
+    "page": "https://kenney.nl/assets/nature-kit",
+    "download": "https://raw.githubusercontent.com/Touhid-HZ/shooter-asset-library/main/assets/nature/k-nature-cliff-block-rock.glb",
+    "gitBlob": "fd8e12d4a8f0e6429b2459019a257a74942c6d9c",
+    "sha256": "2f31de8502288d6adcdae4d5605cfe65d4bcd4369dd0decd116c2615b9d3d01f"
+  },
+  {
+    "name": "ground-pathrocks.glb",
+    "artist": "Kenney",
+    "license": "CC0-1.0",
+    "page": "https://kenney.nl/assets/nature-kit",
+    "download": "https://raw.githubusercontent.com/Touhid-HZ/shooter-asset-library/main/assets/nature/k-nature-ground-pathrocks.glb",
+    "gitBlob": "9f3bfe4d02293eb7907fd56c23d1b81291306486",
+    "sha256": "2447aca8c95d4d3583111e696056b024cb42c43290f8b0e7731b6486fc85f234"
+  },
+  {
+    "name": "ground-riveropen.glb",
+    "artist": "Kenney",
+    "license": "CC0-1.0",
+    "page": "https://kenney.nl/assets/nature-kit",
+    "download": "https://raw.githubusercontent.com/Touhid-HZ/shooter-asset-library/main/assets/nature/k-nature-ground-riveropen.glb",
+    "gitBlob": "d5535f96668b8f14174ced652b978646da3c8d0a",
+    "sha256": "ee0965c137af0a584fd594e0b9b3692d268608fc476860bb4e89f83a818b19f7"
+  },
+  {
+    "name": "path-stone.glb",
+    "artist": "Kenney",
+    "license": "CC0-1.0",
+    "page": "https://kenney.nl/assets/nature-kit",
+    "download": "https://raw.githubusercontent.com/Touhid-HZ/shooter-asset-library/main/assets/nature/k-nature-path-stone.glb",
+    "gitBlob": "a8a321caeee68bf662c2c20192f381b35f8db59f",
+    "sha256": "06f2eb4f914df4dd419b7fb33e81059bc0b1a5b941a193b7c9f8ffd8851146c5"
+  },
+  {
+    "name": "platform-beach.glb",
+    "artist": "Kenney",
+    "license": "CC0-1.0",
+    "page": "https://kenney.nl/assets/nature-kit",
+    "download": "https://raw.githubusercontent.com/Touhid-HZ/shooter-asset-library/main/assets/nature/k-nature-platform-beach.glb",
+    "gitBlob": "022004611a07e047b651e1ce2834961a9a5ba54d",
+    "sha256": "4fa4a12535983be876098841c2114bfd755a590b0db84251f44a96cbd224bfe5"
+  },
+  {
+    "name": "platform-grass.glb",
+    "artist": "Kenney",
+    "license": "CC0-1.0",
+    "page": "https://kenney.nl/assets/nature-kit",
+    "download": "https://raw.githubusercontent.com/Touhid-HZ/shooter-asset-library/main/assets/nature/k-nature-platform-grass.glb",
+    "gitBlob": "f382aa18e456c4ba2db5586de4185225d60ac641",
+    "sha256": "74105fc9912c97e7809264dd69621863e0ddfd6ab92136f05918eda436ee898b"
+  },
+  {
+    "name": "platform-stone.glb",
+    "artist": "Kenney",
+    "license": "CC0-1.0",
+    "page": "https://kenney.nl/assets/nature-kit",
+    "download": "https://raw.githubusercontent.com/Touhid-HZ/shooter-asset-library/main/assets/nature/k-nature-platform-stone.glb",
+    "gitBlob": "5da40565839090a93dc6657ee565283f5f04df5b",
+    "sha256": "bfa5a35bbdc94d5719c3e98b1c7688fa8777e2cb6599a3df579d428f4973dc70"
+  }
+]

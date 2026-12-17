@@ -22,6 +22,7 @@ Shader "Zhulu/URP/RiverWater"
 
             HLSLPROGRAM
             #pragma vertex vert
+            #pragma multi_compile_instancing
             #pragma fragment frag
 
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
@@ -30,6 +31,7 @@ Shader "Zhulu/URP/RiverWater"
             struct Attributes
             {
                 float4 positionOS : POSITION;
+                UNITY_VERTEX_INPUT_INSTANCE_ID
             };
 
             struct Varyings
@@ -48,6 +50,7 @@ Shader "Zhulu/URP/RiverWater"
 
             Varyings vert(Attributes IN)
             {
+                UNITY_SETUP_INSTANCE_ID(IN);
                 Varyings OUT;
                 float3 posWS = TransformObjectToWorld(IN.positionOS.xyz);
                 float ripple = sin(posWS.x * 0.65 + _Time.y * 1.4) * cos(posWS.z * 0.55 - _Time.y * 1.1) * 0.04;

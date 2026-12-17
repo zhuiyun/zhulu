@@ -42,6 +42,25 @@ $loopback = '127.0.0.1'
 $code = [string](Get-Random -Minimum 100000 -Maximum 1000000)
 $server = $guest = $denied = $other = $null
 try {
+    Assert-Lan ([LanLink]::Protocol -eq 'ZL081') 'ruleset handshake'
+    foreach ($mode in [Enum]::GetValues([MatchMode])) {
+        foreach ($map in [Enum]::GetValues([MapKind])) {
+            $check = [FordGameHost]::new()
+            $check.CreateMatch([MatchConfig]@{Mode=$mode;Map=$map;Defender=0;AiMask=0})
+            $preview = $check.GuestView()
+            Assert-Lan ([FordGameHost]::ValidGuestView($preview,$check.State.Config,0)) "initial room $mode/$map"
+        }
+    }
+    $invalidRoom = [MatchConfig]@{Mode='Quick';AiMask=0;LayoutVersion=2}
+    Assert-Lan ([FordGameHost]::ValidRoom($invalidRoom)) 'valid quick room'
+    $invalidRoom.LayoutVersion = 0
+    Assert-Lan (![FordGameHost]::ValidRoom($invalidRoom)) 'old layout rejected'
+    $invalidRoom.LayoutVersion = 2
+    $invalidRoom.Map = [Enum]::ToObject([MapKind], [int]99)
+    Assert-Lan (![FordGameHost]::ValidRoom($invalidRoom)) 'unknown map rejected'
+    $invalidRoom.Map = 'Bay'
+    $invalidRoom.Factions = @('长原')
+    Assert-Lan (![FordGameHost]::ValidRoom($invalidRoom)) 'missing faction rejected'
     foreach ($invalid in '123','abcdef','1234567') {
         $bad = $null
         try { $bad = [LanLink]::new($false, $loopback, $invalid) }
@@ -52,6 +71,20 @@ try {
     $server = [LanLink]::new($true, $loopback, $code)
     Wait-Lan { $server.Status -like '等待*' -or $server.Status -like '网络不可用*' } 'start server'
     Assert-Lan ($server.Status -like '等待*') "port already in use or blocked — $($server.Status)"
+    # An older client would show different upgrade prices and opening budgets.
+    $old = [Net.Sockets.TcpClient]::new($loopback, [LanLink]::Port)
+    try {
+        $old.ReceiveTimeout = 4000
+        $stream = $old.GetStream()
+        $hello = [Text.Encoding]::UTF8.GetBytes("ZL08 $code " + [Guid]::NewGuid().ToString('N'))
+        $size = [BitConverter]::GetBytes([Net.IPAddress]::HostToNetworkOrder([int]$hello.Length))
+        $stream.Write($size,0,$size.Length)
+        $stream.Write($hello,0,$hello.Length)
+        $reader = [IO.BinaryReader]::new($stream)
+        $length = [Net.IPAddress]::NetworkToHostOrder($reader.ReadInt32())
+        Assert-Lan ($length -eq 12 -and [Text.Encoding]::UTF8.GetString($reader.ReadBytes($length)) -eq '版本不同') 'legacy rules accepted'
+        Assert-Lan (!$server.Online -and $server.Epoch -eq 0) 'old client entered the room'
+    } finally { $old.Dispose() }
     $denied = [LanLink]::new($false, $loopback, '000000')
     Wait-Lan { $denied.Status -like '*房间码错误*' } 'wrong code must be rejected'
     Assert-Lan (-not $server.Online -and $server.Epoch -eq 0 -and -not $denied.Online) 'invalid handshake entered lobby'
@@ -59,6 +92,7 @@ try {
     $guest = [LanLink]::new($false, $loopback, $code)
     Wait-Lan { $server.Online -and $guest.Online } 'connect'
     Assert-Lan ($guest.Epoch -eq 1 -and $server.Epoch -eq 1) 'first connection counter'
+    Assert-Lan (!$guest.Send('C' + ('兵' * 24000))) 'UTF-8 command limit'
     $game = [FordGameHost]::new()
     $game.CreateMatch([MatchConfig]@{ Mode='Lords'; Era='Kingdom'; AiMask=0 })
     $s = $game.State
@@ -76,21 +110,45 @@ try {
     $frame = Receive-Frame $server
     Assert-Lan ($frame -ceq $command) 'command frame'
     $received = [SimCommand](ConvertFrom-Json $frame.Substring(1) -AsHashtable)
-    Assert-Lan ($game.Submit(1,$received) -eq '') 'host accepted guest command'
+    Assert-Lan ($game.SubmitGuest($received) -eq '') 'host accepted guest command'
     $received.UnitIds = @($hidden.Id)
-    Assert-Lan ($game.Submit(1,$received) -ne '') 'guest cannot command host workers'
+    $hiddenReason = $game.SubmitGuest($received)
+    $received.UnitIds = @(1000000)
+    Assert-Lan ($hiddenReason -ne '' -and $game.SubmitGuest($received) -eq $hiddenReason) 'hidden and absent units indistinguishable'
+    $received.UnitIds = @($worker.Id)
+    $received.Type = 'Gather'
+    $received.TargetId = $s.Resources[0].Id
+    Assert-Lan ($game.SubmitGuest($received) -ne '') 'hidden resource inaccessible'
+    $received.Type = 'Convoy'
+    $received.TargetId = 431
+    $s.Carts.Add([SimCart]@{Id=431;Owner=0;Pos=$hidden.Pos})
+    Assert-Lan ($game.SubmitGuest($received) -ne '') 'hidden cart inaccessible'
+    $s.Carts.Clear()
     $game.Step()
     Assert-Lan ($worker.Work -eq '' -and $worker.Route.Count -gt 0) 'guest command executed'
 
     $s.Players[0].Food = 8765
+    $s.Players[0].Level = 3
+    $s.Players[0].SupplyDebt = 170
     $s.Players[0].Techs.Add('craft')
     $s.Players[1].Food = 456
+    $s.Players[1].SupplyDebt = 24
+    $s.Players[1].SupplyPenalty = 205
+    $s.Points[0].Owner = $s.Points[0].Active = 1
+    $s.Points[1].FlagSide = 0
+    $s.Points[1].FlagUntil = 200
     $game.Emit(0,'private','仅房主',$game.Home(0))
     $game.Emit(1,'private','仅访客',$game.Home(1))
     $game.Emit(-1,'trade','公开商路',[Vec2]::new(42,25))
     $seen = $game.SpawnUnit(0,'guard',$worker.Pos)
     $seen.Route.Add([Vec2]::new(3,14))
     $seen.TargetId = $worker.Id
+    $seen.Engaged = $true
+    $seen.NextAttackTick = 10
+    $seen.MarchRole = 'Cart'
+    $seen.HealingCredit = 2
+    $seen.FiredAt = $s.Tick
+    $seen.AttackPoint = $hidden.Pos
     $visibleCamp = [SimBuilding]@{Id='visible';Side=0;Kind='camp';Pos=$worker.Pos;Ready=$true;Hp=500;MaxHp=500}
     $visibleCamp.Queue.Add([SimProduction]@{Kind='bow';LeftSeconds=12;TotalSeconds=20})
     $visibleCamp.HasRally = $true
@@ -99,16 +157,32 @@ try {
     $game.RefreshVision()
     Assert-Lan ($game.IsVisible(1,$seen.Pos) -and -not $game.IsVisible(1,$hidden.Pos)) 'fog setup'
     $projection = $game.GuestView()
+    $redacted = $projection.Units.Where({$_.Id -eq $seen.Id})[0]
+    Assert-Lan ($redacted.FiredAt -eq 0 -and $redacted.AttackPoint.Equals([Vec2]::new(0,0))) 'hidden projectile destination'
+    $seen.AttackPoint = $worker.Pos
+    $projection = $game.GuestView()
+    Assert-Lan ([FordGameHost]::ValidGuestView($projection,$s.Config,$s.Tick)) 'current packet accepted'
+    Assert-Lan (![FordGameHost]::ValidGuestView($projection,$s.Config,$s.Tick+1)) 'old packet rejected'
+    $projection.Version = 9
+    Assert-Lan (![FordGameHost]::ValidGuestView($projection,$s.Config,0)) 'wrong save format rejected'
+    $projection.Version = 1
     $json = ConvertTo-Json $projection -Compress -Depth 24
     $server.Publish($json)
     $payload = Receive-Frame $guest -Snapshot
     Assert-Lan ($payload -ceq $json -and -not $guest.Latest()) 'snapshot delivered once'
     $view = ConvertFrom-Json $payload
-    Assert-Lan ($view.Players[1].Food -eq 456 -and $view.Players[0].Food -eq 0 -and
-        $view.Players[0].Techs.Count -eq 0) 'opponent economy'
+    Assert-Lan ($view.Players[1].Food -eq 456 -and $view.Players[1].SupplyDebt -eq 24 -and
+        $view.Players[1].SupplyPenalty -eq 205 -and $view.Players[0].Food -eq 0 -and
+        $view.Players[0].SupplyDebt -eq 0 -and $view.Players[0].Level -eq 1 -and
+        $view.Players[0].Techs.Count -eq 0) 'private supply and hidden base level'
+    Assert-Lan ($view.Points[0].Active -eq 1 -and $view.Points[1].FlagSide -eq -1 -and
+        $view.Points[1].FlagUntil -eq 0) 'own station availability and hidden enemy flag'
     Assert-Lan ($view.Units.Id -notcontains $hidden.Id -and $view.Units.Id -contains $worker.Id) 'unit visibility'
     $publicUnit = $view.Units | Where-Object Id -eq $seen.Id | Select-Object -First 1
     Assert-Lan ($null -ne $publicUnit -and $publicUnit.Route.Count -eq 0 -and $publicUnit.TargetId -eq -1) 'visible opponent order privacy'
+    Assert-Lan ($publicUnit.NextAttackTick -eq 10 -and $publicUnit.Engaged -and
+        $publicUnit.FiredAt -eq $s.Tick -and $publicUnit.AttackPoint.X -eq $worker.Pos.X -and
+        $publicUnit.MarchRole -eq $publicUnit.Role -and $publicUnit.HealingCredit -eq 0) 'visible attack animation without formation or supply data'
     Assert-Lan ($view.Buildings.Id -notcontains $s.Buildings[0].Id -and $view.Buildings.Side -contains 1) 'hidden structures'
     $publicCamp = $view.Buildings | Where-Object Id -eq 'visible' | Select-Object -First 1
     Assert-Lan ($null -ne $publicCamp -and $publicCamp.Queue.Count -eq 0 -and -not $publicCamp.HasRally -and
@@ -150,7 +224,7 @@ try {
         Wait-Lan { $server.Online -and $guest.Online -and $guest.Epoch -gt $epoch } 'resume during transfer'
         Assert-Lan ($guest.Send('R') -and (Receive-Frame $server) -eq 'R') 'fresh command after repeated pause'
     }
-    Write-Output 'PASS LAN: loopback TCP room checks, bidirectional frames, guest fog and orders, disconnect and reconnect'
+    Write-Output 'PASS LAN: 7 modes x 12 maps, version and snapshot checks, loopback TCP, order privacy, attack animation, guest supply, reconnect'
 }
 finally {
     foreach ($link in $other,$denied,$guest,$server) { if ($null -ne $link) { $link.Dispose() } }

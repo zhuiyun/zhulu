@@ -29,7 +29,7 @@ namespace Zhulu.Presentation
         public FordGameHost Host { get; private set; }
         public int PlayerSide { get; private set; }
         public bool IsNetworked => _link!=null;
-        public bool IsPlaying => _page==Page.Battle && Host!=null && !_background && _debt<1 && (!IsNetworked || _link.Online);
+        public bool IsPlaying => _page==Page.Battle && Host!=null && !_background && _debt<=0 && (!IsNetworked || _link.Online);
         public bool InRealm => _realm!=null;
 
         private enum Page { Home, Setup, WorldSetup, Battle, World, Pause, Slots, Help, Sound, Network, Lobby, Result }
@@ -39,9 +39,10 @@ namespace Zhulu.Presentation
         private BattleAudio _sound;
         private SlotStore _store;
         private string _notice="";
-        private double _accumulator, _debt;
-        private bool _background;
+        private double _accumulator, _debt, _worldFraction;
+        private bool _background, _quickSleeping, _skipResumeDelta;
         private long _sleepStart;
+        private double _sleepClock;
         private float _autoAt;
 
         private void Start()
@@ -52,6 +53,7 @@ namespace Zhulu.Presentation
             _input=GetComponent<RtsInputController>() ?? gameObject.AddComponent<RtsInputController>();
             _input.Bootstrap=this;
             _sound=gameObject.AddComponent<BattleAudio>();
+            LoadPreferences();
             _store=new SlotStore(Path.Combine(Application.persistentDataPath,"zhulu"));
             _seedField=Seed.ToString();
             _armyIndex=Math.Max(0,Array.IndexOf(Army,InitialArmy));
@@ -66,8 +68,8 @@ namespace Zhulu.Presentation
             else if(IsNetworked && !_link.Server)
                 error=_link.Send("C"+JsonUtility.ToJson(cmd)) ? "" : "网络繁忙";
             else error=Host.Submit(PlayerSide,cmd);
-            _sound.Cue(!string.IsNullOrEmpty(error) ? "reject" : cmd.Type==CommandType.Dispatch ? "dispatch"
-                : cmd.Type==CommandType.Group ? "group" : "order");
+            _sound.CommandCue(Host.State,PlayerSide,cmd,error);
+            if(string.IsNullOrEmpty(error)) Pulse();
             return error;
         }
 
@@ -101,7 +103,10 @@ namespace Zhulu.Presentation
             var host=new FordGameHost();
             host.CreateMatch(config);
             Paused=false;
+            // Fractions accrued before taking command belong to the realm, not to the new fight.
+            _worldFraction=InRealm ? Math.Max(0,_accumulator) : 0;
             _accumulator=_debt=0;
+            ClearRecovery();
             OpenBattle(host,side);
             if(InRealm) _realm.UpdateFront(host.State);
             if(!IsNetworked) AutoSave();
@@ -128,6 +133,8 @@ namespace Zhulu.Presentation
         private void FinishFront(bool withdraw)
         {
             if(Host==null || _realm?.InBattle!=true) return;
+            _accumulator+=_worldFraction+(Host.State.Tick%10)*FordGameHost.StepSeconds;
+            _worldFraction=0;
             _realm.ResolveFront(Host.State,withdraw);
             _notice=_realm.News[_realm.News.Count-1];
             ClearScene();
@@ -139,33 +146,41 @@ namespace Zhulu.Presentation
 
         private void Leave()
         {
+            ClearRecovery();
+            _quickSleeping=_skipResumeDelta=false;
+            _sleepStart=0;
             CloseNetwork();
             ClearScene();
             _realm=null;
             Host=null;
             Paused=false;
             TimeScale=1;
-            _accumulator=_debt=0;
+            _worldFraction=_accumulator=_debt=0;
             _notice="";
             _page=Page.Home;
+            Resources.UnloadUnusedAssets();
         }
 
         private bool Active => _page==Page.Battle || _page==Page.World;
         private bool Running => IsNetworked
             ? _link.Server && _link.Online && _started && Host!=null && Host.State.Winner==-2
-            : Active && !Paused;
+            : Active && !Paused && !_suspendCatchUp;
 
         private void Update()
         {
             if(_background) return;
             if(IsNetworked) PumpNetwork();
-            if(Running)
+            if(Running && !WaitingForRecoveryChoice)
             {
                 float rate=IsNetworked || _realm?.InBattle==true ? 1 : TimeScale;
-                if(_debt<=0) _accumulator+=Time.unscaledDeltaTime*rate;
+                if(_debt<=0)
+                {
+                    if(!_skipResumeDelta) _accumulator+=Time.unscaledDeltaTime*rate;
+                }
                 else
                 {
-                    double slice=Math.Min(_debt,Host!=null ? 2 : 21600);
+                    if(!_catchingUp) BeginRecovery();
+                    double slice=Math.Min(_debt,Host!=null ? (Host.State.Units.Count>150 ? .5 : 2) : 3600);
                     _debt-=slice;
                     _accumulator+=slice;
                 }
@@ -178,6 +193,16 @@ namespace Zhulu.Presentation
                         if(InRealm && Host.State.Tick%10==0)
                         {
                             _realm.UpdateFront(Host.State);
+                            if(Host.State.Winner!=-2)
+                            {
+                                // At midnight the day slot must include the transfer of
+                                // territory and survivors, not a finished but open front.
+                                bool saveDay=false;
+                                _realm.Advance(1,_=>saveDay=true);
+                                FinishFront(false);
+                                if(saveDay) StageSave(_realm);
+                                break;
+                            }
                             _realm.Advance(1,StageSave);
                         }
                         if(Host.State.Winner==-2) continue;
@@ -187,21 +212,24 @@ namespace Zhulu.Presentation
                             _page=Page.Result;
                             _debt=_accumulator=0;
                             if(IsNetworked) SendSnapshot();
+                            else if(!_catchingUp) AutoSave();
                         }
                         break;
                     }
                 }
-                if(InRealm && Host==null && _accumulator>=1)
+                if(InRealm && Host==null && _accumulator+1e-9>=1)
                 {
-                    long seconds=(long)_accumulator;
-                    _accumulator-=seconds;
+                    long seconds=(long)(_accumulator+1e-9);
+                    _accumulator=Math.Max(0,_accumulator-seconds);
                     _realm.Advance(seconds,StageSave);
                 }
+                if(_catchingUp && _debt<=0) EndRecovery();
                 if(!IsNetworked && Active && Time.realtimeSinceStartup>=_autoAt) AutoSave();
             }
+            _skipResumeDelta=false;
             if(_scene!=null)
             {
-                bool show=_page!=Page.World && _page!=Page.Home && _debt<1;
+                bool show=_page!=Page.World && _page!=Page.Home && _debt<=0;
                 if(_scene.activeSelf!=show) _scene.SetActive(show);
                 if(show) SyncScene();
             }
@@ -213,15 +241,31 @@ namespace Zhulu.Presentation
         {
             if(_background==background || _store==null) return;
             _background=background;
-            if(IsNetworked) { _link.Suspend(background); return; }
+            if(IsNetworked)
+            {
+                // The host can already be online on the first frame after waking.
+                if(!background) _skipResumeDelta=true;
+                _link.Suspend(background);
+                return;
+            }
             if(background)
             {
-                _sleepStart=Running ? DateTime.UtcNow.Ticks : 0;
+                _quickSleeping=Running && QuickPauses;
+                _sleepStart=Running && !_quickSleeping ? DateTime.UtcNow.Ticks : 0;
+                _sleepClock=Time.realtimeSinceStartupAsDouble;
                 if(Active || Host!=null || InRealm) AutoSave();
             }
-            else if(_sleepStart>0)
+            else if(_quickSleeping || _sleepStart>0)
             {
-                _debt+=Math.Max(0,(DateTime.UtcNow.Ticks-_sleepStart)/(double)TimeSpan.TicksPerSecond);
+                // The first foreground frame can still include the time spent asleep.
+                _skipResumeDelta=true;
+                if(_quickSleeping) ReportRecovery(QuickPauseMessage);
+                else
+                {
+                    AddAbsence(_sleepStart,Time.realtimeSinceStartupAsDouble-_sleepClock);
+                    OfferRecoveryChoice();
+                }
+                _quickSleeping=false;
                 _sleepStart=0;
                 AutoSave();
             }
@@ -230,6 +274,7 @@ namespace Zhulu.Presentation
         private void OnApplicationQuit()
         {
             _sleepStart=0;
+            _quickSleeping=false;
             if(!IsNetworked && _store!=null && (InRealm || Host?.State.Winner==-2)) AutoSave();
             CloseNetwork();
         }

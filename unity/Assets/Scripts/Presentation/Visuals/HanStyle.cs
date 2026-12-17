@@ -23,7 +23,7 @@ namespace Zhulu.Presentation
             ("回收队","辎重队"),("工程队","机关匠"),("养路车组","修道匠"),("测绘车组","观星车"),("移动工务站","木牛流马"),
             ("钟楼卫队","虎豹卫"),("议事传声队","鸣金使"),("炉城机修队","连弩匠"),("矿路巡查队","蜀道游哨"),
             ("港务轮班队","赤壁火弩手"),("驿路勘测队","西凉游骑"),("巡回接驳队","白马驿骑"),
-            ("铁路","驰道"),("列车","驿车"),("车站","驿站"),("火车","驿车"),("基地","主城")
+            ("铁路","驿道"),("列车","驿车"),("车站","驿站"),("火车","驿车"),("基地","主城")
         };
 
         // Repeated labels dominate IMGUI redraws. Bound the cache because timers,
@@ -64,14 +64,23 @@ namespace Zhulu.Presentation
                 for(int i=0;i<materials.Length;i++)
                 {
                     Material source=materials[i];
-                    if(source==null) continue;
+                    if(source==null || source==ink) continue;
                     string key=source.HasProperty("baseColorTexture") ? "baseColorTexture" :
                         source.HasProperty("_BaseMap") ? "_BaseMap" : source.HasProperty("_MainTex") ? "_MainTex" : null;
                     Texture texture=key==null ? null : source.GetTexture(key);
-                    if(texture==null) continue;
-                    Vector2 scale=source.GetTextureScale(key), offset=source.GetTextureOffset(key);
+                    // Some imported buildings use a separate flat material for each painted face.
+                    // Preserve the author's palette as well as any atlas. Non-town scenery keeps
+                    // its previous texture-only path, including its transparent materials.
+                    string tint=source.HasProperty("baseColorFactor") ? "baseColorFactor" :
+                        source.HasProperty("_BaseColor") ? "_BaseColor" : source.HasProperty("_Color") ? "_Color" : null;
+                    if(texture==null && (!town || tint==null)) continue;
+                    Color color=town && tint!=null ? source.GetColor(tint) : Color.white;
+                    if(color.a<.99f) continue;
+                    Vector2 scale=texture!=null ? source.GetTextureScale(key) : Vector2.one;
+                    Vector2 offset=texture!=null ? source.GetTextureOffset(key) : Vector2.zero;
                     props.Clear();
-                    props.SetTexture("_BaseMap",texture);
+                    props.SetTexture("_BaseMap",texture!=null ? texture : Texture2D.whiteTexture);
+                    props.SetColor("_SourceTint",color);
                     props.SetVector("_BaseMap_ST",new Vector4(scale.x,scale.y,offset.x,offset.y));
                     props.SetColor("_Lacquer",accent);
                     props.SetFloat("_Village",town ? 1 : 0);

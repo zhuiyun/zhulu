@@ -3,15 +3,16 @@ using System;
 namespace Zhulu.Simulation
 {
     public enum Era { Kingdom, Industry }
-    public enum MatchMode { Lords, Trade, Points, Base }
-    public enum MapKind { Valley, Ridge, River, Plateau, Oasis, Islands, Forest, Bay }
+    // Values are appended, never reordered: old snapshots persist enum ordinals.
+    public enum MatchMode { Lords, Trade, Points, Base, Quick, Siege, Survival }
+    public enum MapKind { Valley, Ridge, River, Plateau, Oasis, Islands, Forest, Bay, Luoyang, Changban, Guandu, Qishan }
     public enum TerrainType { Plain, Road, Bridge, Slope, Forest, Mud, Ford, Water, Cliff }
-    public enum UnitRole { Guard, Bow, Scout, Builder, Cavalry, Cart }
-    public enum FormationKind { Auto, Line, Column, Compact }
+    public enum UnitRole { Guard, Bow, Scout, Builder, Cavalry, Cart, Boat }
+    public enum FormationKind { Auto, Line, Column, Compact, Wing, Wedge, Loose, Ring }
     public enum CommandType
     {
         Move, Advance, Stop, Patrol, Guard, Escort, Focus, Return, Build, Train, Upgrade, Research, Group,
-        Gather, Rally, Cancel, Charter, Station, Face, Undo, Convoy, Dispatch
+        Gather, Rally, Cancel, Charter, Station, Face, Undo, Convoy, Dispatch, Prioritize, Improve
     }
 
     [Serializable]
@@ -48,6 +49,9 @@ namespace Zhulu.Simulation
         public uint Seed = 2718;
         public int InitialArmy = 12;
         public int Difficulty = 1;
+        public int LayoutVersion;
+        public int Personality; // 0 chooses a doctrine from the seed
+        public int Defender = 1;
         public int AiMask = 2;
         public bool Front;
         public int FrontAttack;

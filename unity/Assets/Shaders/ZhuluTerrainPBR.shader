@@ -3,6 +3,8 @@ Shader "Zhulu/URP/TerrainPBR"
     Properties
     {
         _BaseColor ("Tint", Color) = (1, 1, 1, 1)
+        _Atlas ("Peach Valley terrain", 2D) = "white" {}
+        _Patch ("Atlas origin", Vector) = (0, .5, 0, 0)
         _RockColor ("Cliff Rock Color", Color) = (0.36, 0.31, 0.27, 1)
         _Smoothness ("Base Smoothness", Range(0, 1)) = 0.18
         _FogColor ("Aerial Fog Color", Color) = (0.64, 0.74, 0.76, 1)
@@ -21,6 +23,7 @@ Shader "Zhulu/URP/TerrainPBR"
 
             HLSLPROGRAM
             #pragma vertex vert
+            #pragma multi_compile_instancing
             #pragma fragment frag
             #pragma multi_compile _ _MAIN_LIGHT_SHADOWS _MAIN_LIGHT_SHADOWS_CASCADE
             #pragma multi_compile _ _SHADOWS_SOFT
@@ -32,7 +35,7 @@ Shader "Zhulu/URP/TerrainPBR"
             {
                 float4 positionOS : POSITION;
                 float3 normalOS   : NORMAL;
-                float4 color      : COLOR;
+                UNITY_VERTEX_INPUT_INSTANCE_ID
                 float2 uv         : TEXCOORD0;
             };
 
@@ -41,12 +44,12 @@ Shader "Zhulu/URP/TerrainPBR"
                 float4 positionCS : SV_POSITION;
                 float3 positionWS : TEXCOORD0;
                 float3 normalWS   : TEXCOORD1;
-                float4 color      : COLOR;
                 float4 shadowCoord : TEXCOORD2;
             };
 
             CBUFFER_START(UnityPerMaterial)
                 float4 _BaseColor;
+                float4 _Patch;
                 float4 _RockColor;
                 float _Smoothness;
                 float4 _FogColor;
@@ -76,17 +79,20 @@ Shader "Zhulu/URP/TerrainPBR"
 
             Varyings vert(Attributes IN)
             {
+                UNITY_SETUP_INSTANCE_ID(IN);
                 Varyings OUT;
                 VertexPositionInputs posInputs = GetVertexPositionInputs(IN.positionOS.xyz);
                 VertexNormalInputs normInputs = GetVertexNormalInputs(IN.normalOS);
                 OUT.positionCS = posInputs.positionCS;
                 OUT.positionWS = posInputs.positionWS;
                 OUT.normalWS = normInputs.normalWS;
-                OUT.color = IN.color;
+
                 OUT.shadowCoord = GetShadowCoord(posInputs);
                 return OUT;
             }
 
+            TEXTURE2D(_Atlas);
+            SAMPLER(sampler_Atlas);
             TEXTURE2D(_ZhuluVision);
             SAMPLER(sampler_ZhuluVision);
             half4 frag(Varyings IN) : SV_Target
@@ -94,7 +100,10 @@ Shader "Zhulu/URP/TerrainPBR"
                 float3 N = normalize(IN.normalWS);
                 // Broad stepped brush tones keep roads, grass and ridges distinct when zoomed out.
                 float grain = valueNoise(IN.positionWS.xz * .25);
-                float3 albedo = IN.color.rgb * _BaseColor.rgb * (.91 + .10*smoothstep(.32,.36,grain) + .08*smoothstep(.66,.70,grain));
+                float2 uv = abs(frac(IN.positionWS.xz / 17.0) * 2 - 1);
+                float2 atlasUV = _Patch.xy + 0.013 + uv * 0.474;
+                half3 paint = SAMPLE_TEXTURE2D(_Atlas,sampler_Atlas,atlasUV).rgb;
+                float3 albedo = lerp(_BaseColor.rgb, paint, _Patch.z) * (.91 + .10*smoothstep(.32,.36,grain) + .08*smoothstep(.66,.70,grain));
                 float steepness = saturate((.86 - N.y) * 3.8);
                 albedo = lerp(albedo, _RockColor.rgb * lerp(.87,1.19,grain), steepness*.77);
                 albedo *= lerp(1,.8,saturate((.15-IN.positionWS.y)*1.8));

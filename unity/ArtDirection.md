@@ -4,10 +4,40 @@
 
 ## [逐鹿题字](Assets/Art/Brand/ZhuluTitle.png)
 
-0.7.1 采用墨色行书、金箔飞白和朱红奔鹿小印。题字独立导入，英文名由首页界面显示。
+首页的「逐鹿」用圆厚的金色立体字，鹿角和青玉呼应桌面图标。英文副标题与版本号由界面单独绘制，使用浅色粗字和深棕描边。
 
-Create a completely original, collector-grade title wordmark for a premium Chinese Three Kingdoms historical strategy game. The entire design consists of exactly TWO large, flawlessly legible simplified Chinese characters, in this exact order from left to right: 逐鹿 . Write 逐 on the left with its distinct 辶 radical and 豕, and 鹿 on the right, with the 广 roof and 比 at the base; no substitution, no extra Chinese words, no Latin, no subtitle. Landscape wide 2.1:1 canvas, absolutely transparent background. Let the two characters fill the width and height with only 4% clear safe margins, no clipping.
-Art direction: authentic hand-lettered vigorous semi-running Chinese calligraphy 行楷 with strong structural bones and an effortless, bold, unforgettable silhouette. Imbue the two glyphs with an imperial Han martial spirit, wind blowing across banners and the momentum of charging cavalry. Handsome, original, asymmetric but meticulously balanced. Thick full brush bodies in rich nearly BLACK indigo ink with a hint of deep malachite, angular blade-like brush starts, long tapering strokes, powerful dynamic controlled dry-bristle flying-white flecks, beautiful negative spaces, broad legible counters. The sweeping bottom stroke of 逐 flicks out below into the negative space between the characters in one decisive arc, the final sweeping hook of 鹿 is crisp, forceful and pointed. Expert ink texture. A few highly selective hand-applied luminous antique gold-leaf streaks run along the inside of the brush grain, like real gold foil, plus a delicate narrow pale champagne-gold edge highlight for readability on a pastel landscape. Keep letters more than 90% solid dark ink. One small tasteful square vermilion Chinese seal with a tiny single white stylized running deer pictogram, with gently worn printed ink edges, tucked to the right of 鹿 like a printmaker's signature. The seal has no text. Heroic, refined, striking and minimalist. Completely flat 2D brushwork, no 3D extrusions, no glossy balloon effects, no thick borders, no antler ornaments, no roof, no swords, no badges, no background brush disc, no ribbons, no scenery, no paper sheet. Deliver only the two-character calligraphy and the tiny red deer seal as one clean alpha-cut transparent PNG.
+<details>
+<summary>内置 image_gen 生成提示词</summary>
+
+```text
+Use case: logo-brand. Create a finished ORIGINAL high-end 3D chibi Chinese mobile strategy game title wordmark as a single isolated transparent PNG, widescreen landscape aspect 2.15:1. The title is exactly two huge Simplified Chinese characters from LEFT to RIGHT "逐鹿" (逐 on left, 鹿 on right). Make each glyph flawless and unmistakably legible in Chinese, the first is 逐 with full 豕 and 辶, the second is 鹿 with 广 and 比. No other writing anywhere, no subtitle.
+Design a truly adorable premium Q版三国游戏标题字标 for a joyful Chinese Three Kingdoms kingdom-building game. The two letterforms themselves are the hero. Bold original CUSTOM super chunky softly rounded, playful, slightly bouncy, puffy toy-like Chinese display typography (可爱Q版美术字, 胖胖圆润，童趣灵动，饱满，结构清楚) crafted in 3D buttery luminous light yellow-gold enamel with creamy ivory top glints, tangerine-gold sculpted bevels on the lower strokes, a thin bright golden rim and a deep rich dark reddish-brown thick keyline for silhouette contrast. Short warm mahogany extrusion with controlled rich vermilion red accent below, polished smooth stylized highlights like a hand sculpted animated movie logo. Two letters close together, almost touching with a playful jaunty angle, beautifully balanced, each with open clearly readable negative spaces. Strong recognition at 280 pixels wide on a light peach sky.
+Integrate just two or three tiny iconic details, tastefully small and structurally part of the wordmark: two symmetrical SHORT cute softly rounded branching little golden stag antlers poking from the top of the RIGHT character 鹿, a single small polished turquoise jade stud on its brow, a short vermilion red silk scarf flourish peeking from beneath the left character like a warrior's headband flowing to the left. Keep the original shapes of the two characters recognizable and highly legible. Details must be subordinate to the big clear letterforms.
+Front view, spectacular clean graphic silhouette, authentic premium game logo, bright sunny studio light and soft stylized cel shading, playful and bold. Fill 94% of the wide horizontal canvas with the title, leaving only small transparent margins on all sides; all tips visible, no clipping. No background, no plate or badge behind the title, no scenery, no separate objects, NO mascots, no animal heads, no English words, no watermark, NO thin font, no calligraphy, NO ink, no sword, no extra characters, no rectangular frame, no scattered effects or ground shadow. Real alpha transparency.
+```
+
+</details>
+
+## [首页按钮与中文美术字](Assets/Art/Brand/HomeButtons.png)
+
+七个按钮的图标、底板和中文为一体。前三行依次是单机、全境和联机，第四行是继续战局和我的存档，第五行是战场手册和声音设置。更换文案时，同步更新透明图集与 [DrawHome](Assets/Scripts/Presentation/Bootstrap/GameMenu.cs) 中的回退文字。图集坐标以左上角为原点，原图尺寸为 1254 × 1254 像素。
+
+<details>
+<summary>内置 image_gen 生成提示词</summary>
+
+```text
+Use case: stylized-concept. Production Unity 2D game UI SPRITE ATLAS, square, true transparent alpha background. This is one original game asset sheet for 逐鹿, a beautiful bright 3D chibi (Q版三国) Chinese Han-era strategy game with a peach blossom valley, blue-green armor, honey gold detailing and vermilion tassels. Draw ONLY seven isolated front-facing horizontal game buttons with carefully lettered Simplified Chinese captions. It will be sliced into seven individual game sprites. No background, no scene, no UI mockup, no logo, no shadows outside the buttons, no extras.
+Layout is mandatory. 5 perfectly horizontal rows stacked from top to bottom with clear transparent gutters between. Top THREE rows have ONE wide button each that occupies 94% of the canvas width. Bottom TWO rows each have TWO matching shorter buttons, each occupying 45% of canvas width. All buttons should be about equal height (about 15-16% of canvas height, first button slightly taller). Every sprite must fit completely, with transparent margins on all sides, isolated, aligned and never touching. Keep the buttons long and slim. The first three should be approximately 6:1 aspect ratio and the four small ones 3:1.
+Lettering is the hero! Hand-letter highly legible, wonderfully cute chunky rounded Simplified Chinese display characters (可爱Q版粗圆体，笔画饱满圆润，字形活泼, 白色奶油字面，深棕色粗描边，短立体投影). Bold plump and joyful dimensional warm ivory lettering with a clean thick dark warm cocoa outline and a thin darker extruded lower edge. Each caption on ONE straight line, carefully centered and LARGE enough to read at mobile size. NO thin regular system fonts, NO calligraphy. Every Chinese character must be accurate and perfectly formed. Draw only the following captions verbatim with no quotes or other text:
+Row 1 full width primary button: "单机遭遇战" bright persimmon red to tangerine lacquer face, small chunky crossed silver swords with golden handles on the left and a gold cloud swirl on the right. Most important, biggest type.
+Row 2 full width: "九州全境·长局" deep turquoise jade face, small adorable miniature rolled landscape map on left, gold cloud swirl on right. The dot goes between 境 and 长.
+Row 3 full width: "局域网对战" matching turquoise jade face, small pair of crossed red and blue Han pennant flags on left and gold cloud swirl on right.
+Row 4 two half width buttons: left "继续战局" with a small golden play triangle, right "我的存档" with a small treasure chest. Both softer blue jade faces.
+Row 5 two half width buttons: left "战场手册" with a tiny open book, right "声音设置" with a tiny yellow speaker with sound waves. Both honey amber faces.
+Art direction: premium polished high-end chibi RPG game UI, charming chunky softly curved rounded lozenge rectangles, luminous lacquered toy-like dimensional bevels, stylized glints on top left, clean thick sculpted gold rims with a dark reddish brown outer keyline, very subtle engraved Chinese lucky cloud motifs at ends, strong graphic silhouettes, clean gradients, stylized soft 3D cel shading, a little playful, no faux realism. Icons sit within the button ends and must not obscure letters. Prioritize exceptionally clear adorable typography. Absolutely NO surrounding panels, NO tabs, NO extra labels, numbers or English, NO detached embellishments or confetti.
+```
+
+</details>
 
 ## [安卓桌面图标](Assets/Art/Brand/ZhuluIcon.png)
 

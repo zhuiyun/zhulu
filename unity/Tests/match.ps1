@@ -62,7 +62,7 @@ foreach ($map in [Enum]::GetValues([MapKind])) {
     }
 }
 Assert-Match ($starts.Count -ge 40) 'insufficient starting location variation'
-Write-Host "Verified $($starts.Count) distinct mirrored starts across 8 maps, 16 seeds and 2 modes"
+Write-Host "Verified $($starts.Count) distinct mirrored starts across 12 maps, 16 seeds and 2 modes"
 
 # The base in a legacy save is authoritative, including in a fog-filtered guest snapshot.
 $game.State.Buildings[0].Pos = [Vec2]::new(6,25)
@@ -92,14 +92,14 @@ foreach ($map in [Enum]::GetValues([MapKind])) {
         Assert-Match ([Vec2]::Distance($unit.Pos,$destination) -lt 5.0) "$map stuck at $($unit.Pos)"
     }
 }
-Write-Host "All eight maps passed mixed formation crossing"
+Write-Host "All twelve maps passed mixed formation crossing"
 $config.InitialArmy = 2
 $config.Map = 'Valley'
 $game.CreateMatch($config)
 $u = $game.State.Units[0]
 $ally = $game.State.Units[1]
 $enemy = $game.State.Units[2]
-$mid = [Vec2]::new(42,25)
+$mid = $game.State.Points[1].Pos
 Assert-Match (-not $game.IsVisible(0,$enemy.Pos) -and -not $game.IsExplored(0,$mid)) 'initial fog'
 $bad = [SimCommand]@{Type='Focus';UnitIds=@($u.Id);TargetId=$enemy.Id}
 Assert-Match ($game.Submit(0,$bad) -ne '') 'hidden focus'
@@ -137,7 +137,7 @@ Send-Order Group @($u.Id,$ally.Id) @() @{Slot=2}
 Send-Order Station $u.Id @() @{Slot=0}
 Step-Match 420
 Assert-Match ($game.State.Groups[0].Ids.Length -eq 2 -and $game.State.Points[0].Owner -eq 0) 'station group'
-$enemy.Pos = [Vec2]::new(43,7)
+$enemy.Pos = [Vec2]::new($u.Pos.X+1,$u.Pos.Y)
 $game.RefreshVision()
 Send-Order Focus $u.Id @() @{TargetId=$enemy.Id}
 Step-Match 5
@@ -172,18 +172,68 @@ foreach($mode in @('Points','Trade','Base','Lords','Front')) {
 if ($Balance) {
     $config.Front = $false
     $config.Mode = 'Points'
+    $config.Difficulty = 1
+    $maps = [Enum]::GetValues([MapKind])
+    $factions = [RealmState]::Nations
+    $pairs = @('01','02','03','12','13','23')
     foreach ($era in @('Kingdom','Industry')) {
         $config.Era = $era
         $wins = @(0,0,0)
-        for ($n = 0; $n -lt 32; $n++) {
+        $durations = @()
+        $recruits = @{}
+        $appearances = @{}
+        $firstAt = @{}
+        $victories = @(0,0,0,0)
+        $sides = @{}
+        # Every map receives three seeds. Swap only the factions, keeping terrain, AI and start positions fixed.
+        for ($n = 0; $n -lt 3*$maps.Length; $n++) {
             $config.Seed = 119 + $n
-            $config.Map = $n % 8
-            $game.CreateMatch($config)
-            while ($game.State.Winner -eq -2 -and $game.State.Tick -lt 12000) { $game.Step() }
-            Assert-Match ($game.State.Winner -ne -2) 'points timeout'
-            $wins[$game.State.Winner+1]++
+            $config.Map = $maps[$n % $maps.Length]
+            $pair = $pairs[($n + [int][Math]::Floor($n/$maps.Length)) % $pairs.Length]
+            foreach ($swap in 0,1) {
+                $west = [int][string]$pair[$swap]
+                $east = [int][string]$pair[1-$swap]
+                $config.Factions = @($factions[$west],$factions[$east])
+                $game.CreateMatch($config)
+                $state = $game.State
+                $seen = @{}
+                while ($state.Winner -eq -2 -and $state.Tick -lt 12000) {
+                    $startId = $state.NextUnitId
+                    $game.Step()
+                    if ($state.NextUnitId -ne $startId) {
+                        foreach ($new in $state.Units) {
+                            if ($new.Id -ge $startId -and $new.Side -lt 2) {
+                                $key = $new.Kind
+                                $recruits[$key]++
+                                if (!$seen.ContainsKey($key)) {
+                                    $seen[$key] = $true
+                                    $appearances[$key]++
+                                    $firstAt[$key] += $state.Tick/10
+                                }
+                            }
+                        }
+                    }
+                }
+                Assert-Match ($state.Winner -ne -2) 'points timeout'
+                $wins[$state.Winner+1]++
+                if ($state.Winner -ge 0) { $victories[@($west,$east)[$state.Winner]]++ }
+                $key = $config.Map.ToString()
+                if (-not $sides.ContainsKey($key)) { $sides[$key] = @(0,0,0) }
+                $sides[$key][$state.Winner+1]++
+                $durations += $state.Tick/10
+            }
         }
         Assert-Match ($wins[1] -gt 0 -and $wins[2] -gt 0) "$era always favors the same starting side"
-        Write-Host "$era draw=$($wins[0]) west=$($wins[1]) east=$($wins[2])"
+        $mean = ($durations | Measure-Object -Average).Average
+        $summary = $durations | Sort-Object
+        Write-Host ("{0} n={1} draw={2} west={3} east={4} avg={5:F1}s min={6}s max={7}s cap={8}" -f $era,$durations.Count,$wins[0],$wins[1],$wins[2],$mean,$summary[0],$summary[-1],@($durations.Where({$_ -ge 1200})).Count)
+        Write-Host "Wins Wei/Shu/Wu/Qun: $($victories -join '/')"
+        Write-Host ("Recruitment: "+(($recruits.GetEnumerator() | Sort-Object Value -Descending | ForEach-Object {"$($_.Key)=$($_.Value)"}) -join ' '))
+        foreach ($unit in [FordEconomySim]::Catalog.Keys) {
+            $played = [int]$appearances[$unit]
+            $avg = if ($played) { '{0:F1}s' -f ($firstAt[$unit]/$played) } else { '-' }
+            Write-Host ("{0} recruited={1} games={2}/{3} first={4}" -f $unit,[int]$recruits[$unit],$played,$durations.Count,$avg)
+        }
+        foreach ($map in $maps) { Write-Host "$map draw/west/east $($sides[$map.ToString()] -join '/')" }
     }
 }

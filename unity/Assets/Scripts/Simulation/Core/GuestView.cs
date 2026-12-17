@@ -1,9 +1,98 @@
 using System;
+using System.Collections.Generic;
 
 namespace Zhulu.Simulation
 {
     public sealed partial class FordGameHost
     {
+        // All wire values must agree with the lobby before they are used as
+        // array indices, map selectors or the local view's team assignment.
+        public static bool ValidRoom(MatchConfig room)
+        {
+            if (room == null || room.AiMask != 0 || room.Front || room.LayoutVersion != CurrentLayoutVersion ||
+                !Enum.IsDefined(typeof(MatchMode), room.Mode) || !Enum.IsDefined(typeof(MapKind), room.Map) ||
+                !Enum.IsDefined(typeof(Era), room.Era) || room.Factions?.Length != 2 ||
+                room.Defender < 0 || room.Defender > 1 || room.Difficulty < 0 || room.Difficulty > 2 ||
+                room.Personality < 0 || room.Personality > 7 || room.Factions[0] == room.Factions[1]) return false;
+            if (Array.IndexOf(RealmState.Nations, room.Factions[0]) < 0 ||
+                Array.IndexOf(RealmState.Nations, room.Factions[1]) < 0) return false;
+            return room.InitialArmy is 2 or 6 or 12 or 36 or 60 ||
+                room.Mode == MatchMode.Lords && room.InitialArmy == 4;
+        }
+
+        public static bool SameRoom(MatchConfig room, MatchConfig next) =>
+            ValidRoom(room) && ValidRoom(next) && room.Seed == next.Seed && room.Map == next.Map &&
+            room.Mode == next.Mode && room.Era == next.Era && room.InitialArmy == next.InitialArmy &&
+            room.Defender == next.Defender && room.Difficulty == next.Difficulty && room.Personality == next.Personality &&
+            room.Factions[0] == next.Factions[0] && room.Factions[1] == next.Factions[1];
+
+        public static bool ValidGuestView(SimState view, MatchConfig room, long previousTick)
+        {
+            if (view == null || view.Version != 1 || !SameRoom(room, view.Config) ||
+                view.Tick < 0 || view.Tick < previousTick || view.Winner < -2 || view.Winner > 1 ||
+                view.Players?.Length != 2 || view.Score?.Length != 2 || view.Points?.Count != 3 ||
+                view.Events == null || view.Units == null || view.Buildings == null ||
+                view.Groups == null || view.Camps == null || view.Carts == null || view.Resources == null ||
+                view.ExploredBits?.Length != 2 * VisionWords) return false;
+            for (int side = 0; side < 2; side++)
+            {
+                var p = view.Players[side];
+                if (p == null || p.Side != side || p.Level < 1 || p.Level > 3 || p.Faction != room.Factions[side] ||
+                    !(p.Food >= 0 && p.Food <= double.MaxValue && p.Metal >= 0 && p.Metal <= double.MaxValue) ||
+                    p.Techs == null || p.SupplyDebt < 0 || p.SupplyPenalty < 0 || p.SupplyPenalty > 750) return false;
+            }
+            foreach (var point in view.Points)
+                if (point == null || !FordMapSim.IsValid(point.Pos) || point.Owner < -1 || point.Owner > 1) return false;
+            foreach (var u in view.Units)
+                if (u == null || u.Id < 1 || u.Side < 0 || u.Side > 2 || !FordMapSim.IsValid(u.Pos) ||
+                    u.Kind == null || !FordEconomySim.Catalog.ContainsKey(u.Kind) ||
+                    !(u.MaxHp > 0 && u.Hp >= 0 && u.Hp <= u.MaxHp && u.MaxHp <= double.MaxValue) ||
+                    double.IsNaN(u.Facing) || double.IsInfinity(u.Facing) ||
+                    u.Route == null || u.Waypoints == null) return false;
+            foreach (var b in view.Buildings)
+            {
+                if (b == null || string.IsNullOrEmpty(b.Id) || b.Side < 0 || b.Side > 1 || b.Queue == null ||
+                    !FordMapSim.IsValid(b.Pos) || b.Kind == null ||
+                    (b.Kind != "base" && Array.IndexOf(FordEconomySim.BuildableKinds, b.Kind) < 0) ||
+                    !(b.MaxHp > 0 && b.Hp >= 0 && b.Hp <= b.MaxHp && b.MaxHp <= double.MaxValue)) return false;
+                foreach (var q in b.Queue)
+                    if (q == null || q.Kind == null || !FordEconomySim.Catalog.ContainsKey(q.Kind)) return false;
+            }
+            foreach (var g in view.Groups)
+                if (g == null || g.Side != 1 || g.Slot < 0 || g.Slot > 9 || g.Ids == null) return false;
+            foreach (var c in view.Carts) if (c == null || !FordMapSim.IsValid(c.Pos)) return false;
+            foreach (var c in view.Camps) if (c == null || !FordMapSim.IsValid(c.Pos)) return false;
+            foreach (var r in view.Resources) if (r == null || !FordMapSim.IsValid(r.Pos)) return false;
+            foreach (var e in view.Events) if (e == null || e.Side == 0 || !FordMapSim.IsValid(e.Pos)) return false;
+            return true;
+        }
+
+        public string SubmitGuest(SimCommand cmd)
+        {
+            const int guest = 1;
+            const string invalid = "指令无效";
+            const string unavailable = "目标不可用";
+            if (!ValidRoom(State?.Config) || cmd == null || !ValidInput(cmd) ||
+                cmd.Kind?.Length > 32 || cmd.BuildingId?.Length > 64 || cmd.OrderId < 0) return invalid;
+            // Treat stale/hidden IDs alike. A guessed ID must not reveal whether
+            // an unseen soldier is alive, or disclose a hidden convoy's route.
+            if (cmd.UnitIds?.Length > 0)
+            {
+                var missing = new HashSet<int>(cmd.UnitIds);
+                if (missing.Count != cmd.UnitIds.Length) return invalid;
+                foreach (var u in State.Units)
+                    if (u.Side == guest && u.Hp > 0) missing.Remove(u.Id);
+                if (missing.Count > 0) return unavailable;
+            }
+            if (cmd.Type == CommandType.Gather &&
+                !State.Resources.Exists(r => r.Id == cmd.TargetId && IsVisible(guest, r.Pos))) return unavailable;
+            if (cmd.Type == CommandType.Convoy &&
+                !State.Carts.Exists(c => c.Id == cmd.TargetId && (c.Owner == guest || IsVisible(guest, c.Pos)))) return unavailable;
+            if (cmd.Type == CommandType.Station && (cmd.Slot < 0 || cmd.Slot >= State.Points.Count ||
+                State.Points[cmd.Slot].Active != guest && !IsVisible(guest, State.Points[cmd.Slot].Pos))) return unavailable;
+            return Submit(guest, cmd);
+        }
+
         // A transient projection, consumed synchronously before the next step.
         // Never serialize the host's full save file for the remote player.
         public SimState GuestView()
@@ -13,7 +102,7 @@ namespace Zhulu.Simulation
             var view=new SimState {
                 Config=s.Config, Tick=s.Tick, Winner=s.Winner, ResultReason=s.ResultReason,
                 EventId=s.EventId, Score=s.Score,
-                Players=new[]{new PlayerState{Side=0,Faction=s.Players[0].Faction,Level=s.Players[0].Level},s.Players[guest]}
+                Players=new[]{new PlayerState{Side=0,Faction=s.Players[0].Faction},s.Players[guest]}
             };
             Array.Copy(s.ExploredBits,VisionWords,view.ExploredBits,VisionWords,VisionWords);
             foreach(var point in s.Points)
@@ -21,30 +110,50 @@ namespace Zhulu.Simulation
                 // Objectives have public locations and ownership. Contest progress
                 // and current occupation are private outside the guest's vision.
                 view.Points.Add(IsVisible(guest,point.Pos) ? point : new SimPoint {
-                    Name=point.Name,Pos=point.Pos,Owner=point.Owner
+                    Name=point.Name,Pos=point.Pos,Owner=point.Owner,
+                    Active=point.Active==guest ? guest : -1,
+                    FlagSide=point.FlagSide==guest ? guest : -1,FlagUntil=point.FlagSide==guest ? point.FlagUntil : 0
                 });
             }
             foreach(var g in s.Groups) if(g.Side==guest) view.Groups.Add(g);
-            foreach(var ev in s.Events) if(ev.Side<0 || ev.Side==guest) view.Events.Add(ev);
+            foreach(var ev in s.Events)
+            {
+                if(ev.Side==guest || ev.Side<0 && IsVisible(guest,ev.Pos)) view.Events.Add(ev);
+                else if(ev.Side<0) view.Events.Add(new SimEvent {
+                    Id=ev.Id, Side=ev.Side, Tick=ev.Tick, Code=ev.Code, Text=ev.Text, Pos=new Vec2(42,25)
+                });
+            }
             foreach(var c in s.Carts) if(c.Owner==guest || IsVisible(guest,c.Pos)) view.Carts.Add(c);
             foreach(var c in s.Camps) if(IsVisible(guest,c.Pos)) view.Camps.Add(c);
             foreach(var r in s.Resources) if(IsVisible(guest,r.Pos)) view.Resources.Add(r);
             foreach(var u in s.Units)
             {
                 if(u.Side==guest) view.Units.Add(u);
-                else if(IsVisible(guest,u.Pos)) view.Units.Add(new SimUnit {
-                    Id=u.Id, Side=u.Side, Name=u.Name, Kind=u.Kind, Role=u.Role, MarchRole=u.MarchRole,
-                    Pos=u.Pos, Facing=u.Facing, Hp=u.Hp, MaxHp=u.MaxHp, Engaged=u.Engaged,
-                    LastCombatTick=u.LastCombatTick, CampId=u.CampId
-                });
+                else if(IsVisible(guest,u.Pos))
+                {
+                    // A visible shooter is not permission to disclose a target in fog.
+                    bool shot=u.FiredAt>0 && s.Tick-u.FiredAt<=20 && IsVisible(guest,u.AttackPoint);
+                    view.Units.Add(new SimUnit {
+                        Id=u.Id, Side=u.Side, Name=u.Name, Kind=u.Kind, Role=u.Role, MarchRole=u.Role,
+                        Pos=u.Pos, Facing=u.Facing, Hp=u.Hp, MaxHp=u.MaxHp, Engaged=u.Engaged,
+                        LastCombatTick=u.Engaged ? u.LastCombatTick : -100, CampId=u.CampId,
+                        NextAttackTick=u.Engaged ? u.NextAttackTick : 0, MovedAt=u.MovedAt,
+                        Stationary=u.Stationary, RunUp=u.RunUp, Reach=u.Reach,
+                        FiredAt=shot ? u.FiredAt : 0, AttackPoint=shot ? u.AttackPoint : default
+                    });
+                }
             }
             foreach(var b in s.Buildings)
             {
                 if(b.Side==guest) view.Buildings.Add(b);
-                else if(IsVisible(guest,b.Pos)) view.Buildings.Add(new SimBuilding {
-                    Id=b.Id, Side=b.Side, Kind=b.Kind, Pos=b.Pos, Hp=b.Hp, MaxHp=b.MaxHp,
-                    Ready=b.Ready, Progress=b.Progress
-                });
+                else if(IsVisible(guest,b.Pos))
+                {
+                    if(b.Kind=="base") view.Players[0].Level=s.Players[0].Level;
+                    view.Buildings.Add(new SimBuilding {
+                        Id=b.Id, Side=b.Side, Kind=b.Kind, Pos=b.Pos, Hp=b.Hp, MaxHp=b.MaxHp,
+                        Ready=b.Ready, Progress=b.Progress, Level=b.Level
+                    });
+                }
             }
             return view;
         }

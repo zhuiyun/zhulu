@@ -15,6 +15,8 @@ namespace Zhulu.Presentation
 
         private Transform _modelRoot;
         private Vector3 _finishedScale, _finishedOffset;
+        private GameObject _scaffold;
+        private GameObject _ornament;
         private GameObject _level2Decor;
         private GameObject _level3Decor;
         private ParticleSystem _damageSmoke;
@@ -50,6 +52,24 @@ namespace Zhulu.Presentation
                 Debug.LogWarning("[Zhulu] Missing building art: " + b.Kind);
             }
 
+            // All meshes come from imported assets. Props identify workshops sharing the same Han roof.
+            if (catalog != null)
+            {
+                GameObject prop=catalog.Buildings==null ? catalog.SiteProp(b.Kind) : null;
+                if (prop!=null)
+                {
+                    _ornament=Instantiate(prop,transform,false);
+                    _ornament.transform.localPosition=new Vector3((b.Side==0 ? 1 : -1)*
+                        (float)FordEconomySim.BuildRadius(b.Kind)*1.52f,0,-.72f);
+                    EnvironmentPropPlacer.NormalizeScale(_ornament,b.Kind=="stable" ? 2.4f : 1.62f);
+                }
+                if (!b.Ready && catalog.Scaffold!=null)
+                {
+                    _scaffold=Instantiate(catalog.Scaffold,transform,false);
+                    EnvironmentPropPlacer.NormalizeScale(_scaffold,(float)FordEconomySim.BuildRadius(b.Kind)*3.6f);
+                }
+            }
+
             if (b.Kind == "base" && catalog != null)
             {
                 GameObject housePrefab = catalog.EastDecorHouse;
@@ -72,9 +92,11 @@ namespace Zhulu.Presentation
 
         public void SyncState(SimBuilding b, int townLevel)
         {
+            if(_scaffold!=null && b.Ready) { Destroy(_scaffold); _scaffold=null; }
+            if(_ornament!=null && _ornament.activeSelf!=b.Ready) _ornament.SetActive(b.Ready);
             if (_modelRoot != null)
             {
-                float p = b.Ready ? 1 : Mathf.Clamp((float)b.Progress, 0.15f, 1f);
+                float p = b.Ready ? 1+.10f*Mathf.Clamp(b.Level-1,0,2) : Mathf.Clamp((float)b.Progress, 0.15f, 1f);
                 _modelRoot.localScale = new Vector3(_finishedScale.x, _finishedScale.y * p, _finishedScale.z);
                 _modelRoot.localPosition = new Vector3(_finishedOffset.x, _finishedOffset.y * p, _finishedOffset.z);
             }

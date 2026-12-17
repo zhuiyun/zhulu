@@ -46,11 +46,14 @@ namespace Zhulu.Simulation
         private string BuildFor(int side, int at, string kind)
         {
             if (at < 0 || at >= Cells.Count || Cells[at].Owner != side || at == FrontTo) return "请选择己方地区";
-            if (Jobs.Exists(j=>j.To==at && j.Kind!="move")) return "本地正在施工";
+            if (Jobs.Exists(j=>j.To==at && j.Kind!="move" && j.Kind!="aid")) return "本地正在施工";
             int food, metal, seconds;
             var f=Powers[side];
             switch (kind)
             {
+                case "relief":
+                    if (Cells[at].CrisisUntil <= Time) return "该地区当前没有灾情";
+                    food=40; metal=5; seconds=30; break;
                 case "road":
                     if (Cells[at].Road) return "已有道路";
                     food=60; metal=20; seconds=60; break;
@@ -75,10 +78,13 @@ namespace Zhulu.Simulation
         private bool Protected(int side,Province c) =>
             c.Id==FrontTo || (c.Owner!=side && (c.Capital || Relation(side,c.Owner)?.Peace>Time));
 
+        static readonly int[] TravelSeconds = {128,164,115,174,152,142,159,133,130,126,110,188};
+
         private int Leg(Province c,int side)
         {
             if (side==Player && !c.Visible) return 150;
-            int travel=new[]{128,164,115,174,152,142,159,133}[(int)c.Terrain];
+            int travel=TravelSeconds[(int)c.Terrain];
+            if (c.Crisis==2 && c.CrisisUntil>Time) travel=travel*3/2;
             if(c.Road) travel=travel*(Era==Era.Industry ? 45 : 68)/100;
             if(Relation(side,c.Owner)?.Transit>Time) travel=travel*7/10;
             return travel;
@@ -125,6 +131,7 @@ namespace Zhulu.Simulation
             Cells[from].Garrison-=count;
             if (front)
             {
+                ReinforceBorder(dest,side,count);
                 FrontFrom=from; FrontTo=to; Defender=dest.Owner;
                 Attackers=count; Defenders=dest.Garrison;
                 AttackWeight=count*4; DefenseWeight=Defenders*4;
@@ -181,6 +188,7 @@ namespace Zhulu.Simulation
             FrontFrom=FrontTo=Defender=-1;
             Attackers=Defenders=AttackWeight=DefenseWeight=0;
             Observe();
+            CheckMilestones();
         }
 
         private void Return(int side,int at,int number,bool capital)
@@ -193,9 +201,25 @@ namespace Zhulu.Simulation
         {
             var cell=Cells[job.To];
             int a=job.Side;
+            if (job.Kind=="aid")
+            {
+                int receiver=cell.Owner;
+                if(receiver>=0 && receiver!=a && Powers[receiver].Active && Allied(a,receiver) && job.To!=FrontTo)
+                {
+                    cell.Garrison+=job.Number;
+                    Note(Powers[receiver].Name+"收到盟军 "+job.Number+" 队");
+                }
+                else
+                {
+                    Return(a,job.From,job.Number,false);
+                    Note("联合已终止，援军返回首府");
+                }
+                return;
+            }
             if (job.Kind!="move")
             {
                 if(cell.Owner!=a) { if(a==Player) Note("地区已易主，工程中止"); return; }
+                if(job.Kind=="relief") { cell.Crisis=0; cell.CrisisUntil=0; }
                 if(job.Kind=="raise") cell.Garrison+=2;
                 if(job.Kind=="mine") cell.Level=2;
                 if(job.Kind=="road") cell.Road=true;
@@ -224,6 +248,7 @@ namespace Zhulu.Simulation
             }
             if (Protected(a,cell)) { Return(a,job.From,job.Number,false); return; }
             bool report=a==Player || cell.Owner==Player;
+            ReinforceBorder(cell,a,job.Number);
             if (cell.Owner==a) cell.Garrison+=job.Number;
             else if(job.Number>cell.Garrison)
             {
@@ -231,7 +256,11 @@ namespace Zhulu.Simulation
                 cell.Owner=a;
             }
             else cell.Garrison-=job.Number;
-            if(report) Note(cell.Name+" · 调动结束，驻军 "+cell.Garrison);
+            if(report)
+            {
+                Note(cell.Name+" · 调动结束，驻军 "+cell.Garrison);
+                CheckMilestones();
+            }
         }
     }
 }

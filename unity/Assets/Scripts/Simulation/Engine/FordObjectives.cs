@@ -4,7 +4,8 @@ namespace Zhulu.Simulation
 {
     public sealed partial class SimPoint
     {
-        public int Active = -1, Challenger = -1;
+        public int Active = -1, Challenger = -1, FlagSide = -1;
+        public long FlagUntil;
     }
 
     public sealed partial class SimCart
@@ -18,24 +19,64 @@ namespace Zhulu.Simulation
     public sealed partial class PlayerState
     {
         public int TwoTicks, ThreeTicks;
+        public long RaiseFlagAt;
     }
 
     public sealed partial class FordGameHost
     {
-        private int Presence(Vec2 pos, double radius)
+        private int Presence(Vec2 pos, double radius, bool waterSupport = false)
         {
             int mask = 0;
             foreach (var u in State.Units)
-                if (u.Hp > 0 && u.Side < 2 && string.IsNullOrEmpty(u.Work) && Vec2.Distance(u.Pos, pos) <= radius)
+                if (u.Hp > 0 && u.Side < 2 && (waterSupport || u.Role != UnitRole.Boat) &&
+                    string.IsNullOrEmpty(u.Work) && Vec2.Distance(u.Pos, pos) <= radius)
                     mask |= 1 << u.Side;
             return mask;
+        }
+
+        // Raising a flag is a passive result of controlling the capture circle.
+        // An unattended flag can finish capturing, but never contests an enemy alone.
+        private int FlagPresence(SimPoint point, int mask)
+        {
+            if (State.Config.Era != Era.Kingdom) return mask;
+            int side = mask == 1 ? 0 : mask == 2 ? 1 : -1;
+            if (point.FlagSide >= 0 && (State.Tick >= point.FlagUntil || side >= 0 && side != point.FlagSide))
+            {
+                int old = point.FlagSide;
+                point.FlagSide = -1;
+                point.FlagUntil = 0;
+                Within(_targets, point.Pos, 4);
+                if (_targets.Exists(a => a.Side == old && a.Kind == "banner"))
+                    foreach (var ally in _targets)
+                        if (ally.Side == old) ally.ProtectedUntil = Math.Max(ally.ProtectedUntil, State.Tick + 40);
+            }
+            if (side >= 0 && point.Owner != side && point.FlagSide < 0 && State.Players[side].RaiseFlagAt <= State.Tick)
+            {
+                int count = 0;
+                bool banner = false;
+                Within(_targets, point.Pos, 2.5);
+                foreach (var ally in _targets)
+                {
+                    if (ally.Hp <= 0 || ally.Side != side || ally.Role == UnitRole.Boat || !string.IsNullOrEmpty(ally.Work)) continue;
+                    count++;
+                    if (ally.Kind == "banner" && ally.Stationary >= 10) banner = true;
+                }
+                if (banner || count >= 2 && State.Players[side].Level >= 2)
+                {
+                    point.FlagSide = side;
+                    point.FlagUntil = State.Tick + 200;
+                    State.Players[side].RaiseFlagAt = State.Tick + 750;
+                    Emit(side, "flag", point.Name + "立旗 · 占领加速", point.Pos);
+                }
+            }
+            return mask == 0 && point.FlagSide >= 0 ? 1 << point.FlagSide : mask;
         }
 
         private void StepObjectives()
         {
             foreach (var point in State.Points)
             {
-                int mask = Presence(point.Pos, 2.5);
+                int mask = FlagPresence(point, Presence(point.Pos, 2.5));
                 int side = mask == 1 ? 0 : mask == 2 ? 1 : -1;
                 point.Contested = mask == 3;
                 if (!point.Contested)
@@ -48,7 +89,8 @@ namespace Zhulu.Simulation
                     else
                     {
                         point.Challenger = side;
-                        if (++point.Progress >= 100)
+                        point.Progress += point.FlagSide == side ? 1.25 : 1;
+                        if (point.Progress >= 100)
                         {
                             point.Owner = point.Owner < 0 ? side : -1;
                             point.Progress = 0;
@@ -106,7 +148,7 @@ namespace Zhulu.Simulation
                     Emit(-1, "trade", cart.Name + "超时撤离", cart.Pos);
                     continue;
                 }
-                int mask = Presence(cart.Pos, 3.5);
+                int mask = Presence(cart.Pos, 3.5, true);
                 int side = mask == 1 ? 0 : mask == 2 ? 1 : -1;
                 cart.Contested = mask == 3;
                 if (side < 0 || side == cart.Owner) { cart.Challenger = -1; cart.Progress = 0; }
@@ -126,6 +168,14 @@ namespace Zhulu.Simulation
                 if (!cart.Moving) continue;
                 var p = State.Players[side];
                 double distance = p.Charter == "relay" ? 0.085 : 0.068;
+                // A central objective may have no bridge of its own. Stay on
+                // the middle road until this lane reaches its nearest open crossing.
+                int crossing = Map.CrossingFor(cart.Lane);
+                if (Math.Abs(cart.Pos.Y - crossing) > 1e-8 && Math.Abs(cart.Pos.X - 42) < .01)
+                {
+                    cart.Pos = new Vec2(42, cart.Pos.Y + Math.Clamp(crossing - cart.Pos.Y, -distance, distance));
+                    continue;
+                }
                 cart.Pos = new Vec2(cart.Pos.X + (side == 0 ? -distance : distance), cart.Pos.Y);
                 if (cart.Pos.X > 14 && cart.Pos.X < 70) continue;
                 State.Carts.RemoveAt(index);
@@ -145,6 +195,7 @@ namespace Zhulu.Simulation
 
         private void ResolveWinner()
         {
+            if (ResolveScenario()) return;
             var config = State.Config;
             MatchMode mode = config.Front ? MatchMode.Points : config.Mode;
             int west = 0, east = 0;

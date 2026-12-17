@@ -3,6 +3,7 @@ Shader "Zhulu/URP/Painted"
     Properties
     {
         [MainTexture] _BaseMap("Painted wood and stone",2D) = "white" {}
+        _SourceTint("Source material color",Color) = (1,1,1,1)
         _Lacquer("Household colors",Color) = (0.15,0.5,0.6,1)
         _Village("Architecture",Float) = 1
     }
@@ -22,6 +23,7 @@ Shader "Zhulu/URP/Painted"
             TEXTURE2D(_BaseMap); SAMPLER(sampler_BaseMap);
             CBUFFER_START(UnityPerMaterial)
                 float4 _BaseMap_ST;
+                half4 _SourceTint;
                 half4 _Lacquer;
                 float _Village;
             CBUFFER_END
@@ -39,7 +41,7 @@ Shader "Zhulu/URP/Painted"
             half4 frag(Varyings i):SV_Target
             {
                 half3 n=normalize(i.normal);
-                half3 albedo=SAMPLE_TEXTURE2D(_BaseMap,sampler_BaseMap,i.uv).rgb;
+                half3 albedo=SAMPLE_TEXTURE2D(_BaseMap,sampler_BaseMap,i.uv).rgb*_SourceTint.rgb;
                 half y=dot(albedo,half3(.25,.62,.13));
                 half3 paint=saturate(lerp(y.xxx,albedo,1.38)*1.14+.032);
                 // A sloped, dark ceramic roof picks up the owner's lacquer colour.

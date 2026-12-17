@@ -8,10 +8,10 @@ namespace Zhulu.Presentation
     [Serializable]
     internal sealed class SaveGame
     {
-        public int Version=1, Side;
-        public bool World, Front, ShowWorld, Halted;
+        public int Version=2, Side;
+        public bool World, Front, ShowWorld, Halted, QuickPaused;
         public long Background;
-        public double Debt, Remainder;
+        public double Debt, Remainder, WorldFraction;
         public float Rate;
         public RealmState Realm;
         public SimState Battle;
@@ -24,6 +24,7 @@ namespace Zhulu.Presentation
         private bool _worldSlots;
         private int _slotTab;
         private readonly string[] _titles=new string[7];
+        private static bool DailySlot(string key) => key.StartsWith("worldD",StringComparison.Ordinal);
 
         private bool WriteSlot(string key,bool automatic=false)
         {
@@ -33,8 +34,9 @@ namespace Zhulu.Presentation
                 var data=new SaveGame {
                     Side=PlayerSide, ShowWorld=_page==Page.World || (!Active && _resume==Page.World),
                     World=InRealm, Front=InRealm && _realm.InBattle, Realm=_realm, Battle=Host?.State,
-                    Rate=TimeScale, Halted=Paused, Debt=_debt, Remainder=Math.Max(0,_accumulator),
-                    Background=automatic ? _sleepStart : 0
+                    Rate=TimeScale, Halted=Paused || _suspendCatchUp, QuickPaused=automatic && _quickSleeping,
+                    Debt=automatic ? _debt : 0, Remainder=DailySlot(key) ? 0 : Math.Max(0,_accumulator),
+                    WorldFraction=_worldFraction, Background=automatic ? _sleepStart : 0
                 };
                 string context=InRealm ? $"{_realm.Local.Name} · {_realm.Cells.Count} 地区 · {_realm.Time/3600}时{_realm.Time/60%60}分"
                     : $"{Modes[(int)Host.State.Config.Mode]} · {Host.State.Tick/600:00}:{Host.State.Tick/10%60:00}";
@@ -65,18 +67,44 @@ namespace Zhulu.Presentation
             try
             {
                 var data=JsonUtility.FromJson<SaveGame>(_store.Read(key));
-                if(data==null || data.Version!=1 || data.Side<0 || data.Side>1) throw new InvalidDataException("存档版本不匹配");
+                if(data==null || data.Version<1 || data.Version>2 || data.Side<0 || data.Side>1) throw new InvalidDataException("存档版本不匹配");
+                if(double.IsNaN(data.Debt) || double.IsInfinity(data.Debt) || data.Debt<0 ||
+                   float.IsNaN(data.Rate) || float.IsInfinity(data.Rate) || data.Rate<0 || data.Rate>120 ||
+                    double.IsNaN(data.WorldFraction) || data.WorldFraction<0 || data.WorldFraction>=1 ||
+                    double.IsNaN(data.Remainder) || double.IsInfinity(data.Remainder) || data.Remainder<0)
+                    throw new InvalidDataException("存档时间无效");
                 RealmState realm=data.World ? data.Realm : null;
-                if(data.World && (realm?.Cells==null || Array.IndexOf(RealmState.Sizes,realm.Cells.Count)<0 ||
+                if(data.World && (realm?.Cells==null || realm.Powers==null || Array.IndexOf(RealmState.Sizes,realm.Cells.Count)<0 ||
                     realm.InBattle!=data.Front || realm.Player<0 || realm.Player>=realm.Powers.Count))
                     throw new InvalidDataException("缺少全境数据");
                 FordGameHost host=null;
                 if(!data.World || data.Front)
                 {
-                    if(data.Battle?.Config==null || data.Battle.Config.Front!=data.Front || data.Battle.Version!=1 ||
+                    if(data.Battle?.Config==null || data.Battle.Players?.Length!=2 || data.Battle.Units==null || data.Battle.Buildings==null || data.Battle.Config.Front!=data.Front || data.Battle.Version!=1 ||
                         data.Battle.Config.AiMask==0) throw new InvalidDataException("无法读取战局");
-                    host=new FordGameHost();
-                    host.Restore(data.Battle);
+                    if(!Enum.IsDefined(typeof(MatchMode),data.Battle.Config.Mode) ||
+                       !Enum.IsDefined(typeof(MapKind),data.Battle.Config.Map) ||
+                       !Enum.IsDefined(typeof(Era),data.Battle.Config.Era) || data.Battle.Config.LayoutVersion<0 || data.Battle.Config.LayoutVersion>FordGameHost.CurrentLayoutVersion) throw new InvalidDataException("不支持此地图版本");
+                    if(data.Battle.Points?.Count!=3 || data.Battle.Players[0]==null || data.Battle.Players[1]==null)
+                        throw new InvalidDataException("缺少据点或阵营");
+                    if(data.Version==1)
+                    {
+                        data.Battle.Config.LayoutVersion=0;
+                        foreach(var p in data.Battle.Points) p.FlagSide=-1;
+                    }
+                    if(data.Front && data.Battle.Winner!=-2)
+                    {
+                        // An older daily checkpoint may have already advanced the
+                        // realm clock for the last tick, but not applied its result.
+                        realm.ResolveFront(data.Battle,false);
+                        data.Remainder+=data.WorldFraction+(data.Battle.Tick%10)*FordGameHost.StepSeconds;
+                        data.Front=false;
+                    }
+                    else
+                    {
+                        host=new FordGameHost();
+                        host.Restore(data.Battle);
+                    }
                 }
                 Leave();
                 _realm=realm;
@@ -86,12 +114,19 @@ namespace Zhulu.Presentation
                 Paused=data.Halted;
                 TimeScale=data.Front ? 1 : Mathf.Max(1,data.Rate);
                 _autoAt=Time.realtimeSinceStartup+90;
-                _debt=data.Debt;
-                _accumulator=data.Remainder;
-                if(resume && !Paused && data.Background>0)
-                    _debt+=Math.Max(0,(DateTime.UtcNow.Ticks-data.Background)/(double)TimeSpan.TicksPerSecond);
-                _sleepStart=0;
-                if(resume && data.Background>0) AutoSave();
+                // Older day snapshots could capture the remainder of an entire replay slice.
+                bool daily=DailySlot(key);
+                _debt=daily || QuickPauses || !Active ? 0 : data.Debt;
+                _worldFraction=data.Front ? data.WorldFraction : 0;
+                _accumulator=daily ? 0 : data.Remainder;
+                _suspendCatchUp=Paused && _debt>0;
+                if(_suspendCatchUp) Paused=false;
+                bool returning=resume && Active && !daily && !data.Halted;
+                if(returning && QuickPauses && (data.QuickPaused || data.Background!=0 || data.Debt>0))
+                    ReportRecovery(QuickPauseMessage);
+                else if(returning && data.Background!=0) AddAbsence(data.Background);
+                if(_debt>0) OfferRecoveryChoice();
+                if(resume && (data.Background!=0 || data.QuickPaused || QuickPauses && data.Debt>0)) AutoSave();
             }
             catch(Exception ex) { _notice="读档失败 · "+ex.Message; }
         }

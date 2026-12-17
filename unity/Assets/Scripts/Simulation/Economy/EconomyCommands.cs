@@ -39,7 +39,7 @@ namespace Zhulu.Simulation
 
         public string PreviewBuild(int side, string kind, Vec2 pos, int[] unitIds = null) =>
             CheckEconomy(side, new SimCommand { Type = CommandType.Build, Kind = kind,
-                Points = new[] {pos}, UnitIds = unitIds });
+                Points = new[] {pos}, UnitIds = unitIds, Append = unitIds?.Length > 0 });
 
         public string PreviewTrain(int side, string buildingId, string kind, int count = 1) =>
             CheckEconomy(side, new SimCommand { Type = CommandType.Train, Kind = kind,
@@ -95,7 +95,7 @@ namespace Zhulu.Simulation
                 case CommandType.Charter:
                     if (State.Config.Mode != MatchMode.Trade) return "仅商路模式可以签约";
                     if (!string.IsNullOrEmpty(cmd.BuildingId) && cmd.BuildingId != home.Id) return "请选择己方基地";
-                    if (key != "guild" && key != "relay") return "请选择商会或驿站";
+                    if (key != "guild" && key != "relay") return "请选择商会或驿运";
                     if (p.Charter == key) return "已签订此合约";
                     if (p.CharterReady > State.Tick) return $"还需{(p.CharterReady - State.Tick + 9) / 10}秒才能转约";
                     if (apply)
@@ -103,7 +103,7 @@ namespace Zhulu.Simulation
                         p.GuildPending |= p.Charter == "guild" && p.GuildNext <= State.Tick;
                         p.Charter = key;
                         p.CharterReady = State.Tick + 900;
-                        p.GuildNext = key == "guild" ? State.Tick + 300 : 0;
+                        p.GuildNext = key == "guild" ? State.Tick + GuildIntervalTicks : 0;
                     }
                     return "";
             }
@@ -113,7 +113,8 @@ namespace Zhulu.Simulation
                 if (candidate.Side == side && candidate.Id == cmd.BuildingId && candidate.Hp > 0) b = candidate;
             if (b == null) return "请选择己方建筑";
             int slot = cmd.Slot;
-            if ((cmd.Type == CommandType.Cancel || cmd.Type == CommandType.Dispatch) && cmd.OrderId != 0)
+            if ((cmd.Type == CommandType.Cancel || cmd.Type == CommandType.Dispatch ||
+                cmd.Type == CommandType.Prioritize) && cmd.OrderId != 0)
             {
                 slot = b.Queue.FindIndex(item => item.Id == cmd.OrderId);
                 if (slot < 0) return "订单已失效";
@@ -153,12 +154,48 @@ namespace Zhulu.Simulation
             }
 
             if (!b.Ready) return "建筑尚未完工";
+            if (cmd.Type == CommandType.Prioritize)
+            {
+                if (slot < 0 || slot >= b.Queue.Count) return "订单已失效";
+                if (slot < 2) return "已在最前";
+                if (apply)
+                {
+                    var pending = b.Queue[slot];
+                    b.Queue.RemoveAt(slot);
+                    b.Queue.Insert(1, pending);
+                }
+                return "";
+            }
+            if (cmd.Type == CommandType.Improve)
+            {
+                var improvement = ImprovementCost(b.Kind);
+                if (improvement == null) return "该建筑不能加固";
+                if (b.Level >= 3) return "已加固至最高等级";
+                error = Budget(p, improvement, apply);
+                if (error != "" || !apply) return error;
+                b.Level++;
+                double added = Cost[b.Kind].MaxHp * .25;
+                b.MaxHp += added;
+                b.Hp += added;
+                Emit(side, "upgraded", $"{Cost[b.Kind].KingdomName}升至{b.Level}级", b.Pos);
+                return "";
+            }
             if (cmd.Type == CommandType.Rally)
             {
-                if (b.Kind != "camp" && b.Kind != "workshop" && !(GatheringMode && b == home)) return "请选择生产建筑";
-                if (target && (!FordMapSim.IsValid(cmd.Points[0]) ||
-                    !Map.CanWalk(cmd.Points[0].X, cmd.Points[0].Y, b.Kind == "workshop" ? UnitRole.Cart : UnitRole.Guard, State.Tick)))
-                    return "此处无法集结";
+                if (b.Kind != "camp" && b.Kind != "workshop" && b.Kind != "archery" && b.Kind != "stable" &&
+                    b.Kind != "smith" && b.Kind != "dock" && b.Kind != "shipyard" && !(GatheringMode && b == home))
+                    return "请选择生产建筑";
+                if (target)
+                {
+                    Vec2 rally = cmd.Points[0];
+                    var role = b.Kind == "shipyard" ? UnitRole.Boat :
+                        b.Kind is "workshop" or "smith" or "dock" ? UnitRole.Cart : UnitRole.Guard;
+                    if (!FordMapSim.IsValid(rally) || !Map.CanWalk(rally.X, rally.Y, role, State.Tick))
+                        return role == UnitRole.Boat ? "艨艟只能在水上集结" : "此处无法集结";
+                    if (role == UnitRole.Boat && (!Berth(b.Side,b.Pos,false,out var start) ||
+                        !Map.SailSlot(start,rally).Equals(rally)))
+                        return "请选择与船厂相通的水域";
+                }
                 if (apply)
                 {
                     b.HasRally = target;
@@ -168,28 +205,29 @@ namespace Zhulu.Simulation
             }
             if (cmd.Type == CommandType.Dispatch)
             {
-                if (State.Config.Era != Era.Industry || b.Kind != "camp") return "仅工业时代营地可调度";
-                if (p.Level < 2) return "需要二级基地";
+                if (b.Kind != "camp") return "仅营地可调度";
                 if (slot < 0 || slot >= b.Queue.Count) return "订单已失效";
-                if (State.Tick < 3600) return "铁路尚未开通";
-                if (!OpenStation(side, cmd.TargetId)) return "需要已控制的通车站";
-                if (State.Tick < p.DispatchReady) return "调度尚未冷却";
-                foreach (var building in State.Buildings)
-                    if (building.Side == side && building.Hp > 0 && building.Queue.Exists(q => q.Site >= 0)) return "已有调度单";
+                error = DispatchHint(State, side, cmd.TargetId);
+                if (error != "") return error;
                 if (apply)
                 {
                     var order = b.Queue[slot];
                     order.Site = cmd.TargetId;
                     if (OpenStation(side, 2 - cmd.TargetId) &&
                         State.Units.Exists(u => u.Side == side && u.Hp > 0 && u.Kind == "banner")) order.Backup = 2 - cmd.TargetId;
-                    p.DispatchReady = State.Tick + 750;
+                    int post = 0;
+                    foreach (var relay in State.Buildings)
+                        if (relay.Side == side && relay.Kind == "relayPost" && relay.Ready && relay.Hp > 0)
+                            post = Math.Max(post, relay.Level);
+                    p.DispatchReady = State.Tick + 750 - post * 100;
                 }
                 return "";
             }
             if (cmd.Type != CommandType.Train) return "未知经营指令";
             var card = GetCard(State, key);
             if (!Available(State, side, card)) return "本势力无法招募此队";
-            if (card.Building != b.Kind) return "请在" + Cost[card.Building].KingdomName + "招募";
+            if (!CanTrain(b.Kind, card)) return "请在" + Cost[card.Building].KingdomName + "招募";
+            if (b.Kind == "shipyard" && !Berth(side,b.Pos,false,out _)) return "船厂附近没有可用水路";
             if (cmd.Count < 0 || cmd.Count > BatchSize) return $"每次请选择 1 至 {BatchSize} 人";
             int quantity = cmd.Count == 0 ? 1 : cmd.Count;
             error = Budget(p, card, apply, count: quantity);
@@ -206,17 +244,12 @@ namespace Zhulu.Simulation
             return "";
         }
 
-        bool OpenStation(int side, int index)
-        {
-            if ((index != 0 && index != 2) || State.Points.Count <= index) return false;
-            var point = State.Points[index];
-            return point.Owner == side && point.Active == side && !point.Contested;
-        }
+        bool OpenStation(int side, int index) => ControlsStation(State, side, index);
 
         string BuildCommand(PlayerState p, SimCommand cmd, bool apply)
         {
             string kind = cmd.Kind;
-            if (kind != "mine" && kind != "camp" && kind != "tower" && kind != "workshop") return "请选择可建造的建筑";
+            if (Array.IndexOf(BuildableKinds, kind) < 0) return "请选择可建造的建筑";
             var card = Cost[kind];
             int credit = p.CreditKind == kind && State.Tick < p.CreditUntil ? p.CreditMetal : 0;
             string error = Budget(p, card, false, credit);
@@ -235,9 +268,10 @@ namespace Zhulu.Simulation
                 return "暂无合适空地，试试开拓视野或手动选址";
 
             SimUnit worker = null;
-            if (GatheringMode || cmd.UnitIds?.Length > 0)
+            bool assigned = cmd.UnitIds?.Length > 0;
+            if (GatheringMode || assigned)
             {
-                worker = BuilderFor(p.Side, pos, cmd.UnitIds, null);
+                worker = BuilderFor(p.Side, pos, cmd.UnitIds, null, assigned && cmd.Append);
                 if (worker == null) return "请选择能抵达此处且未在施工的农民";
             }
             if (!apply) return "";
@@ -249,7 +283,22 @@ namespace Zhulu.Simulation
                 PaidMetal = Math.Max(0, card.MetalCost - credit)
             };
             State.Buildings.Add(site);
-            if (worker != null) AssignWorker(worker, site);
+            if (assigned)
+            {
+                var crew = new System.Collections.Generic.HashSet<int>(cmd.UnitIds);
+                foreach (var u in State.Units)
+                {
+                    if (u.Side != p.Side || !crew.Contains(u.Id) || !Laborer(u) || u.Hp <= 0 || WorkInterrupted(u)) continue;
+                    if (u.Work == "build")
+                    {
+                        if (cmd.Append) site.WaitingWorkers.Add(u.Id);
+                        continue;
+                    }
+                    if (u == worker || CanReachSite(u, pos)) AssignWorker(u, site);
+                }
+                site.Paused = site.WorkerId == 0 || site.Paused;
+            }
+            else if (worker != null) AssignWorker(worker, site);
             return "";
         }
 
@@ -275,8 +324,10 @@ namespace Zhulu.Simulation
             return false;
         }
 
+        static bool Barrier(string kind) => kind is "wall" or "gate" or "palisade" or "stakes";
         static bool Overlap(Vec2 pos, string kind, SimBuilding other) =>
-            Vec2.Distance(pos, other.Pos) < BuildRadius(kind) + BuildRadius(other.Kind) + .5;
+            Vec2.Distance(pos, other.Pos) < BuildRadius(kind) + BuildRadius(other.Kind) +
+                (Barrier(kind) && Barrier(other.Kind) ? 0 : .5);
 
         string SiteError(int side, string kind, Vec2 pos)
         {
@@ -303,9 +354,12 @@ namespace Zhulu.Simulation
                 var tile = new Vec2(pos.X + x, pos.Y + y);
                 if (!fixedMine && !IsVisible(side, tile)) return "请照亮整个地基";
                 var land = Map.TerrainAt(tile.X, tile.Y, State.Tick);
-                if (land != TerrainType.Plain && !(fixedMine && land == TerrainType.Road))
+                if (land != TerrainType.Plain && !(land == TerrainType.Road && (fixedMine || Barrier(kind) || kind == "trap")) &&
+                    !(land == TerrainType.Mud && (kind == "dock" || kind == "shipyard")))
                     return "地基需在平地上，请避开道路、水面和林地";
             }
+            if ((kind == "dock" || kind == "shipyard") && !Berth(side, pos, true, out _))
+                return "需在四格内找到可见的下水点";
 
             foreach (var b in State.Buildings)
                 if (b.Hp > 0 && (b.Side == side || IsVisible(side, b.Pos)) && Overlap(pos, kind, b))
@@ -322,9 +376,12 @@ namespace Zhulu.Simulation
                 if (node.Left <= 0 || !IsVisible(side, node.Pos)) continue;
                 double distance = Vec2.Distance(pos, node.Pos);
                 if (distance < radius + .85) return "请留出采集空间";
-                resource |= distance <= 6;
+                resource |= distance <= 6 && (kind == "mine" || kind == "ore" && node.Kind == "ore" ||
+                    kind == "lumber" && node.Kind == "wood");
             }
             if (kind == "mine" && GatheringMode && !resource) return "采集站需靠近可见的林地或矿脉";
+            if (kind == "lumber" && GatheringMode && !resource) return "伐木场需靠近可见林地";
+            if (kind == "ore" && GatheringMode && !resource) return "铁矿场需靠近可见矿脉";
 
             foreach (var unit in State.Units)
             {

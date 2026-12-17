@@ -14,7 +14,15 @@ namespace Zhulu.Simulation
         public const int CellCount = Width * Height;
         public const long LowTideTick = 3600;
         private const double Eps = 1e-8;
-        private static readonly int[] BridgeRows = { 7, 25, 43 };
+        private static readonly int[] LegacyRows = { 7, 25, 43 };
+        public int[] BridgeRows { get; private set; } = LegacyRows;
+        public int CrossingFor(int lane)
+        {
+            int best=BridgeRows[0];
+            foreach(int row in BridgeRows)
+                if(Math.Abs(row-_lanes[lane]) < Math.Abs(best-_lanes[lane])) best=row;
+            return best;
+        }
 
         private readonly TerrainType[][] _layers = { new TerrainType[CellCount], new TerrainType[CellCount] };
         private readonly float[] _elev = new float[CellCount];
@@ -29,11 +37,15 @@ namespace Zhulu.Simulation
         private double _bend = 1.7;
         private double _shift;
 
-        public void Configure(MapKind kind, uint seed, Era era)
+        private readonly int[] _lanes = { 7, 25, 43 };
+        public Vec2 Objective(int index) => new Vec2(42, _lanes[index]);
+
+        public void Configure(MapKind kind, uint seed, Era era, int layoutVersion = 2)
         {
             _era = era;
-            bool fixedMap = kind == MapKind.Valley || kind == MapKind.Ridge;
-            bool rock = kind == MapKind.Ridge || kind == MapKind.Plateau;
+            bool variable = layoutVersion >= 2;
+            bool fixedMap = !variable && (kind == MapKind.Valley || kind == MapKind.Ridge);
+            bool rock = kind == MapKind.Ridge || kind == MapKind.Plateau || kind == MapKind.Qishan;
             uint rng = fixedMap ? 0u : seed;
 
             double NextRand()
@@ -46,6 +58,31 @@ namespace Zhulu.Simulation
             _bend = fixedMap ? 1.7 : 1.0 + NextRand() * 1.35;
             double dx = fixedMap ? 0.0 : NextRand() * 4.0 - 2.0;
             double dy = fixedMap ? 0.0 : NextRand() * 4.0 - 2.0;
+
+            // Separate the seed-driven interior from the dry settlement footprints.
+            Array.Copy(LegacyRows, _lanes, 3);
+            BridgeRows = LegacyRows;
+            if (variable)
+            {
+                uint style = unchecked((seed ^ ((uint)kind * 2654435761u)) * 2246822519u);
+                int plan = (int)(style % 6);
+                if(plan != 0)
+                {
+                    _lanes[0] += (int)(NextRand()*9)-4;
+                    _lanes[1] += (int)(NextRand()*11)-5;
+                    _lanes[2] += (int)(NextRand()*9)-4;
+                }
+                // Disputed high passes force a detour. A fourth crossing opens a flank.
+                if (kind == MapKind.Qishan || plan == 1 || kind == MapKind.Ridge && plan < 4)
+                    BridgeRows = new[] { _lanes[0], _lanes[2] };
+                else if (kind == MapKind.Luoyang || kind == MapKind.Guandu || plan >= 4)
+                {
+                    int gap = _lanes[1]-_lanes[0] > _lanes[2]-_lanes[1] ? 0 : 1;
+                    BridgeRows = new[] { _lanes[0], _lanes[1], _lanes[2], (_lanes[gap]+_lanes[gap+1])/2 };
+                    Array.Sort(BridgeRows);
+                }
+                else BridgeRows = (int[])_lanes.Clone();
+            }
 
             Array.Clear(_elev, 0, _elev.Length);
             Array.Clear(_bridgeId, 0, _bridgeId.Length);
@@ -78,10 +115,16 @@ namespace Zhulu.Simulation
                 }
 
                 bool channel = gap < width && u > 17 && u < 41;
+                if (cross < 0 && kind == MapKind.Qishan) channel |= u >= 21 && u <= 32;
+                if (cross < 0 && kind == MapKind.Luoyang) channel = gap < 1.9;
+                if (cross < 0 && kind == MapKind.Changban) channel = gap < 1.4;
                 bool ramp = cross >= 0 && Math.Abs(u - 27) <= 4;
-                bool shoal = channel && Math.Abs(y - 35.0 - 0.45 * (u - 27)) < 2.0;
+                // Low tide exposes the riverbed below a bridge, never the deck.
+                // Replacing its tile would strand carts already crossing at tick 3600.
+                bool shoal = !ramp && channel && (!variable || !rock) && Math.Abs(y - 35.0 - 0.45 * (u - 27)) < 2.0;
                 double h1 = 1.0 - Math.Pow((u - 35 - dx) / 6.0, 2) - Math.Pow((y - 16 - dy) / 7.0, 2);
                 double h2 = 1.0 - Math.Pow((u - 20 + dx * 0.5) / 3.0, 2) - Math.Pow((y - 38 - dy) / 6.0, 2);
+                if (kind == MapKind.Changban) h1 = Math.Max(h1, 1.0 - Math.Pow((u-35)/8.0,2) - Math.Pow((y-33-dy)/13,2));
                 double hill = Math.Max(0.0, Math.Max(h1, h2));
                 double patch = Math.Sin(0.6 * u + _shift) + Math.Sin(0.56 * y + dx) + 0.5 * Math.Cos((y + u) * 0.95 + dy);
 
@@ -89,7 +132,7 @@ namespace Zhulu.Simulation
                 if (ramp)
                 {
                     type = TerrainType.Bridge;
-                    _bridgeId[i] = (byte)(1 + cross + (x > 42 ? 3 : 0));
+                    _bridgeId[i] = (byte)(1 + cross + (x > 42 ? BridgeRows.Length : 0));
                     // Half-scale centreline samples of the authored stone arch.
                     _elev[i] = Math.Abs(u - 27) switch
                     {
@@ -101,13 +144,18 @@ namespace Zhulu.Simulation
                     type = rock ? TerrainType.Cliff : TerrainType.Water;
                     _elev[i] = (float)(rock ? 3.5 + 0.64 * patch : -0.42);
                 }
-                else if ((cross >= 0 && u >= 6) || (u >= 41 && y >= 7 && y <= 43))
+                else if (variable
+                    ? (u >= 18 && cross >= 0) || (u >= 6 && u < 18 && (Math.Abs(y-7)<=1 || Math.Abs(y-25)<=1 || Math.Abs(y-43)<=1)) ||
+                      (u >= 41 && y >= _lanes[0] && y <= _lanes[2]) ||
+                      (kind == MapKind.Luoyang && u >= 18 && (u%5==0 || y%7==0))
+                    : (cross >= 0 && u >= 6) || (u >= 41 && y >= 7 && y <= 43))
                 {
                     type = TerrainType.Road;
                 }
                 else if (u >= 18)
                 {
-                    if (hill > 0.0)
+                    if (kind == MapKind.Guandu && u>=31 && Math.Abs(y - 25) < 15 && patch > 0.12) type = TerrainType.Forest;
+                    else if (hill > 0.0)
                     {
                         type = TerrainType.Slope;
                         _elev[i] = (float)(2.4 * hill * hill);
@@ -135,6 +183,14 @@ namespace Zhulu.Simulation
                 _layers[1][i] = shoal ? TerrainType.Ford : type;
             }
 
+            if (variable && kind == MapKind.Forest)
+            {
+                // Keep the dense canopy between crossings. Each bank gets two
+                // small, mirrored shipyard clearings alongside an actual water cell.
+                ClearLanding(5);
+                ClearLanding(39);
+            }
+            BuildWaterways(rock);
             for (int layer = 0; layer < 2; layer++)
             {
                 for (int y = 0; y <= Height; y++)
@@ -148,6 +204,33 @@ namespace Zhulu.Simulation
                         _corners[layer][y * (Width + 1) + x] = (a + b + c + d) * 0.25f;
                     }
                 }
+            }
+        }
+
+        private void ClearLanding(int startRow)
+        {
+            for (int row=startRow; row<=Math.Min(startRow+12,Height-3); row++)
+            for (int x=18; x<=25; x++)
+            {
+                if (_layers[0][row*Width+x+3] != TerrainType.Water) continue;
+                bool buildable = true;
+                for (int y=row-1; y<=row+1; y++)
+                for (int dx=-1; dx<=1; dx++)
+                {
+                    var ground = _layers[0][y*Width+x+dx];
+                    if (ground==TerrainType.Road || ground==TerrainType.Bridge || ground==TerrainType.Water)
+                        buildable=false;
+                }
+                if (!buildable) continue;
+                for (int y=row-1; y<=row+1; y++)
+                for (int dx=-1; dx<=1; dx++)
+                {
+                    int west=y*Width+x+dx, east=y*Width+Width-1-x-dx;
+                    _layers[0][west]=_layers[1][west]=TerrainType.Plain;
+                    _layers[0][east]=_layers[1][east]=TerrainType.Plain;
+                    _elev[west]=_elev[east]=0;
+                }
+                return;
             }
         }
 
@@ -198,6 +281,11 @@ namespace Zhulu.Simulation
 
         public static double Speed(UnitRole role, TerrainType surface)
         {
+            if (role == UnitRole.Boat)
+                return surface switch
+                {
+                    TerrainType.Water => 1.25, TerrainType.Ford => .8, TerrainType.Bridge => .95, _ => 0
+                };
             double baseSpeed = role switch
             {
                 UnitRole.Scout => 1.5,
@@ -209,7 +297,8 @@ namespace Zhulu.Simulation
             int mode = role == UnitRole.Cart ? 2 : role == UnitRole.Cavalry ? 1 : 0;
             double mult = surface switch
             {
-                TerrainType.Plain or TerrainType.Road or TerrainType.Bridge => 1.0,
+                TerrainType.Road => 1.15,
+                TerrainType.Plain or TerrainType.Bridge => 1.0,
                 TerrainType.Slope => mode == 2 ? 0.65 : mode == 1 ? 0.80 : 0.90,
                 TerrainType.Forest => mode == 2 ? 0.55 : mode == 1 ? 0.70 : 0.85,
                 TerrainType.Mud => mode == 2 ? 0.50 : mode == 1 ? 0.65 : 0.80,
@@ -219,7 +308,8 @@ namespace Zhulu.Simulation
             return baseSpeed * mult;
         }
 
-        public bool CanWalk(double x, double y, UnitRole role, long tick) => Speed(role, TerrainAt(x, y, tick)) > 0.0;
+        public bool CanWalk(double x, double y, UnitRole role, long tick) =>
+            role == UnitRole.Boat ? CanSail(new Vec2(x,y),tick) : Speed(role, TerrainAt(x, y, tick)) > 0.0;
 
         public static int TacticalTier(UnitRole role) => role switch
         {
@@ -239,6 +329,33 @@ namespace Zhulu.Simulation
             int n = members.Count;
             if (n == 0) return Array.Empty<Vec2>();
 
+            int vessels = 0;
+            for (int i=0; i<n; i++) if (members[i].Role == UnitRole.Boat) vessels++;
+            if (vessels > 0 && vessels < n)
+            {
+                // Form each branch of a mixed order on its own traversable layer.
+                // Preserve caller ordering so ids, routes, and formation slots stay aligned.
+                var ships = new List<SimUnit>(vessels);
+                var land = new List<SimUnit>(n-vessels);
+                for (int i=0; i<n; i++)
+                {
+                    var unit = members[i];
+                    if (unit.Role == UnitRole.Boat) ships.Add(unit);
+                    else
+                    {
+                        if (land.Count==0 || Speed(unit.Role,TerrainType.Plain) < Speed(slowRole,TerrainType.Plain))
+                            slowRole=unit.Role;
+                        land.Add(unit);
+                    }
+                }
+                var wet = ComputeDeployment(ships, goal, UnitRole.Boat, tick, formation, line);
+                var dry = ComputeDeployment(land, goal, slowRole, tick, formation, line);
+                var combined = new Vec2[n];
+                int w=0, d=0;
+                for (int i=0; i<n; i++) combined[i] = members[i].Role == UnitRole.Boat ? wet[w++] : dry[d++];
+                return combined;
+            }
+
             int side = members[0].Side;
             int dir = side == 1 ? -1 : 1;
             double ox = 0.0, oy = 0.0;
@@ -254,14 +371,15 @@ namespace Zhulu.Simulation
 
             bool drawn = n > 1 && line != null && line.Length == 2 && Vec2.Distance(line[0], line[1]) >= 1.2;
             double lineLen = drawn ? Vec2.Distance(line[0], line[1]) : 0.0;
-            int widthLimit = n > 16 ? 12 : n;
+            int widthLimit = Math.Min(n, 16);
             double space = drawn
                 ? Math.Clamp(lineLen / Math.Max(1, Math.Min(n, 18) - 1), 1.2, 1.9)
-                : formation == FormationKind.Compact ? 1.2 : 1.45;
+                : formation == FormationKind.Loose ? 2.55 : formation == FormationKind.Compact ? 1.2 : 1.45;
             int across = drawn
                 ? Math.Clamp((int)Math.Round(lineLen / space) + 1, 2, Math.Min(n, 18))
                 : formation == FormationKind.Line ? widthLimit
-                : formation == FormationKind.Column ? (int)Math.Ceiling((double)n / widthLimit)
+                : formation == FormationKind.Column ? Math.Min(3, (int)Math.Ceiling((double)n / widthLimit))
+                : formation == FormationKind.Wing ? Math.Min(n, 11)
                 : (int)Math.Ceiling(Math.Sqrt(n));
 
             double fx, fy;
@@ -284,6 +402,10 @@ namespace Zhulu.Simulation
             double centerRow = 0.0;
             for (int j = 0; j < n; j++) centerRow += (j / across) / (double)n;
 
+            // Reuse the role sort for front ranks and outer guards in a ring.
+            int ringStart=0, ringSize=0;
+            double ringRadius=0;
+            int triangleRow=0;
             var result = new Vec2[n];
             var taken = new HashSet<int>();
             for (int slot = 0; slot < n; slot++)
@@ -293,10 +415,42 @@ namespace Zhulu.Simulation
                 int rowWidth = Math.Min(across, n - row * across);
                 double lateral = (slot % across - (rowWidth - 1) * 0.5) * space;
                 double forward = (centerRow - row) * space;
+                if (!drawn && n > 1)
+                {
+                    switch (formation)
+                    {
+                        case FormationKind.Wing:
+                            forward += Math.Abs(lateral)*.62 - (across-1)*space*.16;
+                            break;
+                        case FormationKind.Wedge:
+                            if (slot >= (triangleRow+1)*(triangleRow+2)/2) triangleRow++;
+                            int start=triangleRow*(triangleRow+1)/2;
+                            lateral=(slot-start-(Math.Min(n-start,triangleRow+1)-1)*.5)*space;
+                            forward=(Math.Sqrt(n*2)*.55-triangleRow)*space;
+                            break;
+                        case FormationKind.Ring:
+                            if (slot >= ringStart+ringSize)
+                            {
+                                ringStart=slot;
+                                ringRadius=slot==0 ? Math.Max(1,Math.Sqrt(n/Math.PI))*space : Math.Max(0,ringRadius-space);
+                                ringSize=Math.Min(n-slot,Math.Max(1,(int)Math.Floor(2*Math.PI*ringRadius/space)));
+                                if (ringSize==1) ringRadius=0;
+                            }
+                            double angle=2*Math.PI*(slot-ringStart)/ringSize;
+                            forward=ringRadius*Math.Cos(angle);
+                            lateral=ringRadius*Math.Sin(angle);
+                            break;
+                        case FormationKind.Auto:
+                            forward -= Math.Abs(lateral)*.26;
+                            if ((row & 1)==1) lateral+=space*.35;
+                            break;
+                    }
+                }
                 Vec2 candidate = new Vec2(
                     Math.Clamp(goal.X + dir * (forward * fx - lateral * fy), 0.5, Width - 1.5),
                     Math.Clamp(goal.Y + forward * fy + lateral * fx, 0.5, Height - 1.5));
-                result[idx] = SnapToLand(candidate, slowRole, tick, taken);
+                result[idx] = vessels > 0 ? SailSlot(members[idx].Pos, candidate, taken)
+                    : SnapToLand(candidate, slowRole, tick, taken);
                 taken.Add(Index(result[idx]));
             }
 

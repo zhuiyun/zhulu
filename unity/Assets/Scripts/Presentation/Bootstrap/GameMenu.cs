@@ -11,6 +11,7 @@ namespace Zhulu.Presentation
         {
             get
             {
+                if(_font==null) _font=Resources.Load<Font>("Fonts/LXGWWenKai-Regular");
                 if(_font==null) _font=UnityEngine.Font.CreateDynamicFontFromOSFont(new[]{
                     "Microsoft YaHei","Noto Sans CJK SC","Droid Sans Fallback","PingFang SC","Heiti SC","Arial Unicode MS","Arial"},20);
                 return _font;
@@ -20,17 +21,21 @@ namespace Zhulu.Presentation
 
     public sealed partial class BattleBootstrap
     {
-        public Texture2D TitleArt, ValleyArt, Crest, MapArt, OrdersArt;
-        private static readonly string[] Maps={"涿郡桃溪","剑阁雄关","荆襄水网","汉中台地","凉州绿洲","洞庭群岛","夷陵深林","赤壁江湾"};
+        public Texture2D TitleArt, HomeButtons, ValleyArt, Crest, MapArt, OrdersArt;
+        private string _heldHomeAction;
+        private static readonly string[] Maps={"涿郡桃溪","剑阁雄关","荆襄水网","汉中台地","凉州绿洲","洞庭群岛","夷陵深林","赤壁江湾","洛阳城郭","长坂险坡","官渡粮道","祁山栈道"};
         private static readonly string[] Eras={"三国 · 冷兵器","三国 · 机关火器"};
-        private static readonly string[] Modes={"开疆立国","护送商队","三津争夺","破城决胜"};
+        private static readonly string[] Modes={"开疆立国","护送商队","三津争夺","破城决胜","快速遭遇","攻城之战","无尽坚守"};
         private static readonly string[] Objectives={
             "从四名农民起家，采集资源、建兵营、招募军士，攻破敌方主城。30 分钟结算。",
             "护送商队回到己方，集齐 8 张商票或摧毁对方主基地。20 分钟结算。",
             "开战 3 分钟后，控制至少两处据点开始计分。先到 420 分获胜。",
-            "两岸正面对决，保护主基地并摧毁对手的主基地。20 分钟结算。"};
+            "两岸正面对决，保护主基地并摧毁对手的主基地。20 分钟结算。",
+            "15 分钟决胜。第 1 分钟后，每处有效据点每秒得 1 分，摧毁主城可直接获胜。",
+            "攻方带两部自备补给的攻城器，守方有坚城和望楼。45 分钟未破城则守方胜。",
+            "守方有坚城和望楼，攻方每 90 秒增援一波，攻破敌方主城获胜。"};
         private static readonly string[] Levels={"初试","标准","强敌"};
-        private static readonly int[] Army={2,6,12,36};
+        private static readonly int[] Army={2,6,12,36,60};
         private static readonly string[] Origins={
             "曹魏据守中原，虎贲卫披坚执锐，军鼓一响，众军齐进。",
             "蜀汉凭险据守，工匠修筑蜀道，斥候穿越山林，伏兵直出险关。",
@@ -41,13 +46,13 @@ namespace Zhulu.Presentation
         private static readonly Color Ink=new Color32(36,29,32,255);
         private static readonly Color Paper=new Color32(255,243,210,255);
         private static readonly Color Teal=new Color32(44,125,108,255);
-        private GUIStyle _label,_field;
+        private GUIStyle _label,_field,_homeCaption;
         private int _west,_east=3,_difficulty=1,_side,_armyIndex=2,_sizeIndex=1,_powers=6;
         private string _seedField;
         private bool _hosting;
         private float W,H;
 
-        public void SelectCue() => _sound?.Cue("select");
+        public void SelectCue() { _sound?.Cue("select"); Pulse(); }
 
         private static void Box(float x,float y,float w,float h,Color color)
         {
@@ -96,7 +101,7 @@ namespace Zhulu.Presentation
         {
             if(_store==null) return;
             bool waiting=IsNetworked && _started && !_link.Online;
-            if(_page==Page.Battle && !waiting && _debt<1) return;
+            if(_page==Page.Battle && !waiting && _debt<=0) return;
             Rect safe=Screen.safeArea;
             if(safe.width<=0 || safe.height<=0) safe=new Rect(0,0,Screen.width,Screen.height);
             float scale=Mathf.Min(safe.width/920f,safe.height/490f);
@@ -118,12 +123,7 @@ namespace Zhulu.Presentation
                     Box(30,5,W-60,2,Gold);
                     Box(30,H-11,W-60,1,Teal);
                 }
-                if(_debt>=1 && Active)
-                {
-                    Box(0,0,W,H,Ink);
-                    Txt(W/2-210,H/2-26,550,52,$"正在补算后台时间    剩余 {Math.Ceiling(_debt)} 秒",21);
-                    return;
-                }
+                if(DrawRecovery()) return;
                 switch(_page)
                 {
                     case Page.Home: DrawHome(); break;
@@ -142,7 +142,7 @@ namespace Zhulu.Presentation
                 }
                 if(!string.IsNullOrEmpty(_notice))
                 {
-                    var note=new Rect(W/2-205,H-38,410,32);
+                    var note=new Rect(Mathf.Max(340,W/2-205),H-38,410,32);
                     if(_page==Page.Home) Plaque(note,Ink);
                     else note=new Rect(28,H-36,W-56,30);
                     Label(note,_notice,15,Gold,TextAnchor.MiddleCenter);
@@ -151,68 +151,77 @@ namespace Zhulu.Presentation
             finally { GUI.matrix=old; }
         }
 
-        private bool HomeAction(Rect r,string label,bool primary=false)
+        private bool HomeAction(Rect r,string label,Rect sprite)
         {
+            if(HomeButtons==null) return Btn(r.x,r.y,r.width,r.height,label);
+            int previous=GUIUtility.hotControl;
             bool pressed=GUI.Button(r,GUIContent.none,GUIStyle.none);
-            bool over=r.Contains(Event.current.mousePosition);
-            Plaque(new Rect(r.x,r.y+4,r.width,r.height),new Color32(75,35,27,205),17);
-            Plaque(r,new Color32(104,54,32,255),16);
-            Plaque(Inset(r,1.5f),primary ? new Color32(255,220,110,255) : new Color32(243,200,132,255),15);
-            Plaque(Inset(r,3.5f),primary ? (over ? new Color32(234,84,32,255) : new Color32(192,54,28,255)) :
-                (over ? Teal : new Color32(28,81,79,255)),12);
-            Plaque(new Rect(r.x+13,r.y+5,r.width-26,1),new Color32(255,242,168,112),1);
-            if(primary)
-            {
-                Label(new Rect(r.x+9,r.y,38,r.height),"◆",15,Gold,TextAnchor.MiddleCenter);
-                Label(new Rect(r.xMax-47,r.y,38,r.height),"◆",15,Gold,TextAnchor.MiddleCenter);
-            }
-            Label(new Rect(r.x,r.y+2,r.width,r.height),label,primary?25:19,Ink,TextAnchor.MiddleCenter);
-            Label(r,label,primary?25:19,Paper,TextAnchor.MiddleCenter);
+            if(previous!=GUIUtility.hotControl) _heldHomeAction=GUIUtility.hotControl==0 ? null : label;
             if(pressed) SelectCue();
+
+            // Keep the full hit target while the illustrated button moves underneath the finger.
+            bool over=r.Contains(Event.current.mousePosition);
+            bool held=over && GUIUtility.hotControl!=0 && _heldHomeAction==label;
+            float scale=held ? .955f : over && GUIUtility.hotControl==0 ? 1.015f : 1f;
+            float w=r.width*scale, h=w*sprite.height/sprite.width;
+            var face=new Rect(r.x+(r.width-w)/2,r.y+(r.height-h)/2+(held ? 2 : 0),w,h);
+            // Source rectangles use top-left pixels in the 1254 x 1254 HomeButtons atlas.
+            const float side=1254f;
+            var uv=new Rect(sprite.x/side,1-sprite.yMax/side,sprite.width/side,sprite.height/side);
+            GUI.DrawTextureWithTexCoords(face,HomeButtons,uv);
             return pressed;
+        }
+
+        private void HomeCaption(Rect r,string text,int size)
+        {
+            _homeCaption??=new GUIStyle(GUI.skin.label) {
+                font=GameSkin.Font,fontStyle=FontStyle.Bold,alignment=TextAnchor.MiddleCenter,wordWrap=false
+            };
+            _homeCaption.fontSize=size;
+            _homeCaption.normal.textColor=new Color32(84,34,19,255);
+            for(int dx=-1;dx<=1;dx++)
+                for(int dy=-1;dy<=1;dy++)
+                    if(dx!=0 || dy!=0)
+                        GUI.Label(new Rect(r.x+dx,r.y+dy+.25f,r.width,r.height),text,_homeCaption);
+            _homeCaption.normal.textColor=Paper;
+            GUI.Label(r,text,_homeCaption);
         }
 
         private void DrawHome()
         {
-            float width=Mathf.Clamp(W*.32f,302,388), x=W*.79f-width/2, y=(H-458)/2;
+            const float width=314;
+            float x=W*.79f-width/2, y=(H-458)/2;
             var title=new Rect(x-12,y-3,width+24,146);
             if(TitleArt!=null) GUI.DrawTexture(title,TitleArt,ScaleMode.ScaleToFit,true);
             else Label(title,"逐  鹿",76,Ink,TextAnchor.MiddleCenter);
-            float center=x+width/2;
-            const string english="V Y I N G   F O R   S U P R E M A C Y";
-            Color indigo=new Color32(26,40,45,255), bronze=new Color32(124,78,38,230);
-            for(int i=-1;i<=1;i+=2)
-            {
-                Box(center+i*131-10,y+154,20,1.5f,bronze);
-                Box(center+i*116-1.5f,y+153,3,3.5f,bronze);
-            }
-            Label(new Rect(center-114,y+143,228,24),english,12,Paper,TextAnchor.MiddleCenter);
-            Label(new Rect(center-114,y+142,228,24),english,12,indigo,TextAnchor.MiddleCenter);
-            if(HomeAction(new Rect(x-6,y+180,width+12,60),"单机遭遇战",true))
+            HomeCaption(new Rect(x,y+145,width,24),"VYING FOR SUPREMACY",16);
+            if(HomeAction(new Rect(x-8,y+177,width+16,64),"单机遭遇战",new Rect(0,68,1254,243)))
             {
                 Reroll(); _hosting=false; _page=Page.Setup; _notice="";
             }
-            if(HomeAction(new Rect(x,y+251,width,51),"九州全境  ·  长局"))
+            if(HomeAction(new Rect(x,y+248,width,56),"九州全境·长局",new Rect(0,327,1254,225)))
             {
                 Reroll(); _page=Page.WorldSetup; _notice="";
             }
-            if(HomeAction(new Rect(x,y+312,width,51),"局域网对战")) { _page=Page.Network; _pin=""; _notice=""; }
+            if(HomeAction(new Rect(x,y+311,width,56),"局域网对战",new Rect(0,566,1254,227)))
+            { _page=Page.Network; _pin=""; _notice=""; }
             float half=(width-10)/2;
-            if(HomeAction(new Rect(x,y+375,half,48),"继续战局"))
+            if(HomeAction(new Rect(x,y+373,half,48),"继续战局",new Rect(0,820,626,179)))
             {
                 string key=PlayerPrefs.GetString(LatestKey,"");
                 if(key=="") _notice="还没有自动存档";
                 else LoadSlot(key,true);
             }
-            if(HomeAction(new Rect(x+half+10,y+375,half,48),"我的存档")) Slots();
-            if(Btn(22,H-70,127,48,"战场手册")) { _previous=Page.Home; _page=Page.Help; _notice=""; }
-            if(Btn(157,H-70,116,48,"声音设置")) { _previous=Page.Home; _page=Page.Sound; _notice=""; }
+            if(HomeAction(new Rect(x+half+10,y+373,half,48),"我的存档",new Rect(627,820,627,179))) Slots();
+            if(HomeAction(new Rect(22,H-70,half,48),"战场手册",new Rect(0,1022,626,180)))
+            { _previous=Page.Home; _page=Page.Help; _notice=""; }
+            if(HomeAction(new Rect(22+half+10,H-70,half,48),"声音设置",new Rect(627,1022,627,180)))
+            { _previous=Page.Home; _page=Page.Sound; _notice=""; }
             if(Crest!=null)
             {
                 Plaque(new Rect(22,21,51,51),Gold);
                 GUI.DrawTexture(new Rect(24,23,47,47),Crest);
-                Plaque(new Rect(77,33,84,27),new Color32(61,45,39,202));
-                Label(new Rect(77,33,84,27),"v"+Application.version,14,Paper,TextAnchor.MiddleCenter);
+                HomeCaption(new Rect(77,33,78,27),"v"+Application.version,15);
             }
         }
 
@@ -225,13 +234,19 @@ namespace Zhulu.Presentation
         private bool MapChoice(float x,float y,int index)
         {
             bool chosen=(int)Map==index;
-            var r=new Rect(x,y,204,46);
+            var r=new Rect(x,y,135,46);
             bool clicked=GUI.Button(r,GUIContent.none,GUIStyle.none);
             Plaque(r,chosen ? Gold : new Color32(132,109,77,255));
             Plaque(Inset(r,2),chosen ? new Color32(142,54,28,255) : PanelColor);
-            Landscape(new Rect(x+5,y+3,40,40),index);
-            Label(new Rect(x+52,y,133,46),Maps[index],18,Paper,TextAnchor.MiddleCenter);
-            if(chosen) Label(new Rect(x+174,y,25,46),"◆",12,Gold,TextAnchor.MiddleCenter);
+            if(index<8) Landscape(new Rect(x+4,y+6,34,34),index);
+            else
+            {
+                var seal=new Rect(x+5,y+7,32,32);
+                Plaque(seal,new Color32(154,51,32,255),4);
+                Label(seal,Maps[index].Substring(0,1),21,Gold,TextAnchor.MiddleCenter);
+            }
+            Label(new Rect(x+40,y,83,46),Maps[index],16,Paper,TextAnchor.MiddleCenter);
+            if(chosen) Label(new Rect(x+120,y,13,46),"◆",10,Gold,TextAnchor.MiddleCenter);
             if(clicked) SelectCue();
             return clicked;
         }
@@ -253,6 +268,7 @@ namespace Zhulu.Presentation
 
         private MatchConfig Config(int mask) => new MatchConfig {
             Seed=Seed, Map=Map, Mode=Mode, Era=Era, InitialArmy=Army[_armyIndex],
+            Personality=_personality, Defender=DefendingSide,
             Factions=new[]{RealmState.Nations[_west],RealmState.Nations[_east]}, Difficulty=_difficulty, AiMask=mask
         };
 
@@ -295,21 +311,8 @@ namespace Zhulu.Presentation
             }
             else
             {
-                for(int i=0;i<4;i++)
-                    if(Btn(x+i*210,y,204,46,Modes[i],(int)Mode==i)) Mode=(MatchMode)i;
-                y+=55;
-                for(int i=0;i<8;i++)
-                    if(MapChoice(x+i%4*210,y+i/4*51,i)) Map=(MapKind)i;
-                y+=110;
-                if(Btn(x,y,177,45,"西岸    "+RealmState.Nations[_west],_hosting || _side==0))
-                    do { _west=(_west+1)%4; } while(_west==_east);
-                if(Btn(x+185,y,177,45,"东岸    "+RealmState.Nations[_east],!_hosting && _side==1))
-                    do { _east=(_east+1)%4; } while(_west==_east);
-                if(!_hosting && Btn(x+370,y,137,45,"交换出生岸")) _side=1-_side;
-                if(Mode==MatchMode.Lords) Txt(x+550,y,280,45,"随机出生 · 双方各 4 名农民");
-                else if(Btn(x+519,y,313,45,"开局兵力    "+Army[_armyIndex]+" 人 / 方")) _armyIndex=(_armyIndex+1)%Army.Length;
-                y+=55;
-                Txt(x,y,842,44,Objectives[(int)Mode]);
+                DrawBattleSetup(x,y);
+                y+=218;
             }
             y+=58;
             Txt(x,y,88,46,"种子");
@@ -346,7 +349,7 @@ namespace Zhulu.Presentation
             if(Btn(x,y+73,490,54,"返回战局",true)) { _page=_resume; _notice=""; }
             if(!IsNetworked && Btn(x,y+138,490,51,"保存与读取")) Slots();
             if(Btn(x,y+200,240,51,"操作与鸣谢")) { _previous=Page.Pause; _page=Page.Help; }
-            if(Btn(x+250,y+200,240,51,"声音设置")) { _previous=Page.Pause; _page=Page.Sound; }
+            if(Btn(x+250,y+200,240,51,"声音、画质与操作")) { _previous=Page.Pause; _page=Page.Sound; }
             if(Btn(x,y+282,490,54,IsNetworked ? "离开房间" : "保存并退出"))
             {
                 if(IsNetworked || AutoSave()) Leave();
@@ -357,7 +360,7 @@ namespace Zhulu.Presentation
         {
             float x=W/2-414, y=H/2-215;
             if(Btn(x,y,112,46,"返回")) { _page=_previous; _notice=""; }
-            Txt(x+145,y,665,46,_page==Page.Sound ? "声音设置" : "战场手册   /   美术鸣谢",26);
+            Txt(x+145,y,665,46,_page==Page.Sound ? "声音、画质与操作" : "战场手册   /   美术鸣谢",26);
             if(_page==Page.Sound)
             {
                 float Slider(string name,float top,float value)
@@ -365,24 +368,27 @@ namespace Zhulu.Presentation
                     Txt(x,top,220,55,name+"   "+Mathf.RoundToInt(value*100)+"%",19);
                     return GUI.HorizontalSlider(new Rect(x+232,top+19,510,34),value,0,1);
                 }
-                _sound.MasterVolume=Slider("主音量",y+95,_sound.MasterVolume);
-                _sound.VoiceVolume=Slider("军令语音",y+170,_sound.VoiceVolume);
-                _sound.MusicVolume=Slider("背景音乐",y+245,_sound.MusicVolume);
-                if(Btn(x+230,y+340,310,50,"试听军令")) _sound.Cue("order");
+                _sound.MasterVolume=Slider("主音量",y+52,_sound.MasterVolume);
+                _sound.VoiceVolume=Slider("军令语音",y+109,_sound.VoiceVolume);
+                _sound.MusicVolume=Slider("背景音乐",y+166,_sound.MusicVolume);
+                DrawPreferences(x,y+233);
                 return;
             }
             string[] guide={
-                "点己方角色单选，双点选同兵种，按住再拖框选一群。点地移动，点敌人交战。",
-                "拖空地平移，双指缩放和旋转，点小地图跳转。长按选中部队使用巡逻、护送和队形。",
+                "点己方角色单选，双点选同兵种。点地移动，点敌人交战。军令可巡逻、护送、列阵。",
+                "单指拖动框选，双指平移、缩放或旋转。设置可切回拖兵行军。",
                 "点农民选建造，选建筑后点地或拖动，再确认。点主城或兵营选数量，点兵种排队。",
+                "临水处建造船厂，点选艨艟下水。混编军令会按水陆拆分，受损舰船可回港维修。",
                 "全境从己方地区调兵，邻区可接管前线。贸易补给，停战加通行可联合。",
-                "单机切后台按原速补算，手动读档和保存退出不补算。局域网断线时双方等待。",
+                "单机快速遭遇切后台暂停，其他单机局按 1 倍速补算。主动暂停、保存退出停表。联机断线双方等待。",
+                $"离开超过 {ImmediateRecoverySeconds} 秒时，补算前可暂缓推演或放弃剩余后台时间。已推演进度保留。",
                 "War Horse · Plate Armour Knight · Samurai Warrior   /   vinish.dev   /   CC BY 4.0",
                 "vinish.dev/free-3d-models/  horses · knights · samurai-and-ninja",
                 "creativecommons.org/licenses/by/4.0/     已调整面数、材质、UV、头身比例、配色和骑乘姿态。",
-                "其他角色与攻城美术    System G6 (Qoma) · mujtaba-io · Mint   /   CC0"
+                "其他角色与攻城美术    System G6 (Qoma) · mujtaba-io · Mint   /   CC0",
+                "城防与器材    Kay Lousberg (KayKit)   /   CC0　　 字体    霞鹜文楷   /   OFL"
             };
-            for(int i=0;i<guide.Length;i++) Txt(x,y+65+i*39,836,37,guide[i],i<5 ? 17 : 15);
+            for(int i=0;i<guide.Length;i++) Txt(x,y+58+i*31,836,31,guide[i],i<7 ? 17 : 15);
         }
     }
 }

@@ -24,21 +24,41 @@ namespace Zhulu.Simulation
                 int first = State.Resources.Count;
                 Node("wood", -4, -3, 1280);
                 Node("ore", -4, 3, 640);
-                Node("wood", 4, 10, 1800);
-                Node("ore", 2, 12, 720);
-                Node("wood", 7, 16, 2600);
-                Node("ore", 5, 20, 1000);
+                // Move the outlying deposits in mirrored pairs; never move the
+                // starting wood or ore out of the original town's sight.
+                int drift = (int)(SquadRoll(State.Config.Seed, 246) % 3) - 1;
+                // Keep two columns between paired sites even if both snap to
+                // the same row beside a road. Stop short of the outposts at x=17.
+                Node("wood", 4 + drift, 10, 1800);
+                Node("ore", 2 + drift, 12, 720);
+                Node("wood", 5 + drift, 16, 2600);
+                Node("ore", 3 + drift, 20, 1000);
                 int worker = 0;
                 foreach (var u in State.Units)
                     if (u.Side == side && Laborer(u)) StartHarvest(u, State.Resources[first + (worker++ < 3 ? 0 : 1)]);
             }
-            MakeCamp(17,12,1,"西岭寨");
-            MakeCamp(67,12,1,"东岭寨");
-            MakeCamp(17,39,1,"落石寨");
-            MakeCamp(67,39,1,"白沙寨");
-            MakeCamp(42,7,2,"雪门古驿");
-            MakeCamp(42,25,3,"千川旧府");
-            MakeCamp(42,43,2,"南岸书楼");
+            int north = 11 + (int)(SquadRoll(State.Config.Seed, 247) % 5);
+            int south = 35 + (int)(SquadRoll(State.Config.Seed, 248) % 5);
+            MakeCamp(17,north,1,"西岭寨");
+            MakeCamp(67,north,1,"东岭寨");
+            MakeCamp(17,south,1,"落石寨");
+            MakeCamp(67,south,1,"白沙寨");
+            MakeCamp(42,(int)Map.Objective(0).Y,2,"雪门古驿");
+            MakeCamp(42,(int)Map.Objective(1).Y,3,"千川旧府");
+            MakeCamp(42,(int)Map.Objective(2).Y,2,"南岸书楼");
+            // Vary raiding opportunities independently of the three scored objectives.
+            // Keep the original seven IDs stable for saved orders and camp targeting.
+            uint extra = SquadRoll(State.Config.Seed, 249 + (int)State.Config.Map) & 3;
+            if ((extra & 1) != 0)
+            {
+                MakeCamp(17, 3, 1, "北邙粮台");
+                MakeCamp(67, 3, 1, "北邙东仓");
+            }
+            if ((extra & 2) != 0)
+            {
+                MakeCamp(17, 47, 1, "荆南草市");
+                MakeCamp(67, 47, 1, "荆南驿亭");
+            }
         }
 
         void MakeCamp(int x, int y, int tier, string name)
@@ -86,14 +106,17 @@ namespace Zhulu.Simulation
             }
         }
 
-        SimUnit BuilderFor(int side, Vec2 pos, int[] ids, SimBuilding site)
+        bool CanReachSite(SimUnit u, Vec2 pos) => Vec2.Distance(pos,u.Pos) <= 2 ||
+            Map.WalkSegment(u.Pos,pos,u.Role,State.Tick) ||
+            Map.PlanRoute(new List<Vec2>(), u.Pos, pos, u.Role, State.Tick);
+
+        SimUnit BuilderFor(int side, Vec2 pos, int[] ids, SimBuilding site, bool append = false)
         {
             SimUnit best = null;
             double nearest = double.MaxValue;
-            List<Vec2> path = null;
             foreach (var u in State.Units)
             {
-                if (u.Side != side || !Laborer(u) || u.Hp <= 0 || WorkInterrupted(u) || u.Work == "build") continue;
+                if (u.Side != side || !Laborer(u) || u.Hp <= 0 || WorkInterrupted(u) || (!append && u.Work == "build")) continue;
                 if (ids != null && ids.Length != 0 && Array.IndexOf(ids, u.Id) < 0) continue;
                 double distance = Vec2.Distance(pos, u.Pos);
                 if (site != null)
@@ -107,8 +130,7 @@ namespace Zhulu.Simulation
                     else if (!idle && u.Work != "gather") continue;
                 }
                 if (distance >= nearest) continue;
-                if (distance > 2 && !Map.WalkSegment(u.Pos, pos, u.Role, State.Tick) &&
-                    !Map.PlanRoute(path ??= new List<Vec2>(), u.Pos, pos, u.Role, State.Tick)) continue;
+                if (!CanReachSite(u, pos)) continue;
                 best = u;
                 nearest = distance;
             }
@@ -122,6 +144,7 @@ namespace Zhulu.Simulation
             {
                 foreach (var b in State.Buildings)
                 {
+                    b.WaitingWorkers?.Remove(u.Id);
                     if (b.Id != u.BuildSite || b.WorkerId != u.Id) continue;
                     b.WorkerId = 0;
                     b.Paused = GatheringMode;
@@ -142,7 +165,7 @@ namespace Zhulu.Simulation
         void AssignWorker(SimUnit u, SimBuilding site)
         {
             ResetOrder(u);
-            site.WorkerId = u.Id;
+            if (site.WorkerId == 0) site.WorkerId = u.Id;
             site.ReleasedId = 0;
             u.Work = "build";
             u.BuildSite = site.Id;
@@ -152,47 +175,67 @@ namespace Zhulu.Simulation
 
         void FinishSite(SimBuilding site)
         {
-            if (site.WorkerId > 0)
+            foreach (var u in State.Units)
             {
-                foreach (var u in State.Units)
-                {
-                    if (u.Id != site.WorkerId || u.BuildSite != site.Id) continue;
-                    ResetOrder(u);
-                    u.Work = u.ResourceId > 0 ? "gather" : "";
-                    u.BuildSite = "";
-                }
+                if (u.BuildSite != site.Id || u.Work != "build") continue;
+                ResetOrder(u);
+                u.Work = u.ResourceId > 0 ? "gather" : "";
+                u.BuildSite = "";
             }
+            site.WaitingWorkers?.Clear();
             site.WorkerId = 0;
             site.Paused = false;
         }
 
-        bool SiteWorking(SimBuilding site)
+        double SiteWorkRate(SimBuilding site)
         {
-            SimUnit worker = null;
-            foreach (var u in State.Units)
-                if (u.Id == site.WorkerId && u.Hp > 0 && u.BuildSite == site.Id) { worker = u; break; }
-            site.Paused = true;
-            if (worker == null)
+            // Sites are visited in issue order. A worker completing an earlier
+            // site can transfer immediately, but may contribute only once/tick.
+            var waiting = site.WaitingWorkers;
+            if (waiting != null)
             {
-                if (!GatheringMode)
+                for (int i = 0; i < waiting.Count;)
                 {
-                    // These modes also permit construction with no assigned worker.
-                    site.WorkerId = 0;
-                    site.Paused = false;
-                    return true;
+                    int id = waiting[i];
+                    var next = State.Units.Find(u => u.Id == id && u.Side == site.Side && u.Hp > 0);
+                    if (next != null && next.Work == "build") { i++; continue; }
+                    waiting.RemoveAt(i);
+                    if (next != null && Laborer(next) && CanReachSite(next, site.Pos)) AssignWorker(next, site);
                 }
-                worker = BuilderFor(site.Side, site.Pos, null, site);
-                if (worker == null) return false;
-                AssignWorker(worker, site);
             }
-            if (Vec2.Distance(site.Pos, worker.Pos) > 2)
+
+            site.WorkerId = 0;
+            double rate = 0;
+            foreach (var worker in State.Units)
             {
-                if (worker.Route.Count == 0) OrderMove(worker.Side, new [] {worker.Id}, site.Pos);
-                return false;
+                if (worker.Hp <= 0 || worker.BuildSite != site.Id || worker.Work != "build") continue;
+                if (site.WorkerId == 0) site.WorkerId = worker.Id;
+                if (Vec2.Distance(site.Pos, worker.Pos) > 2)
+                {
+                    if (worker.Route.Count == 0) OrderMove(worker.Side, new [] {worker.Id}, site.Pos);
+                    continue;
+                }
+                ResetOrder(worker);
+                if (WorkInterrupted(worker) || worker.HelpingTick == State.Tick) continue;
+                worker.HelpingTick = State.Tick;
+                double skill = worker.Kind == "mason" && State.Config.Era == Era.Kingdom ? 1.4 : GatheringMode ? 1 : 1.25;
+                rate += skill * (rate == 0 ? 1 : 0.5);
             }
-            ResetOrder(worker);
-            site.Paused = WorkInterrupted(worker);
-            return !site.Paused;
+            if (site.WorkerId == 0 && !(waiting?.Count > 0))
+            {
+                if (GatheringMode)
+                {
+                    var worker = BuilderFor(site.Side, site.Pos, null, site);
+                    if (worker != null) AssignWorker(worker, site);
+                }
+                else
+                {
+                    var helper = FindHelper(site);
+                    rate = helper == null ? 1 : helper.Kind == "mason" && State.Config.Era == Era.Kingdom ? 1.4 : 1.25;
+                }
+            }
+            site.Paused = rate <= 0;
+            return rate;
         }
 
         string GatherCommand(int side, SimCommand cmd, bool apply)
@@ -200,7 +243,8 @@ namespace Zhulu.Simulation
             if (!GatheringMode) return "仅开疆立国可以采集";
             if (cmd.UnitIds == null || cmd.UnitIds.Length == 0 || cmd.UnitIds.Length > State.Units.Count) return "请选择己方农民";
             var node = State.Resources.Find(r => r.Id == cmd.TargetId);
-            if (node == null || node.Left <= 0) return "资源已耗尽";
+            if (node == null || !IsVisible(side, node.Pos)) return "请先侦察资源";
+            if (node.Left <= 0) return "资源已耗尽";
             var team = new List<SimUnit>();
             foreach (int id in cmd.UnitIds)
             {
@@ -244,7 +288,9 @@ namespace Zhulu.Simulation
                 double shortest = double.MaxValue;
                 foreach (var b in State.Buildings)
                 {
-                    if (b.Side != u.Side || b.Hp <= 0 || !b.Ready || (b.Kind != "mine" && b.Kind != "base")) continue;
+                    if (b.Side != u.Side || b.Hp <= 0 || !b.Ready) continue;
+                    if (b.Kind != "mine" && b.Kind != "base" && b.Kind != "granary" &&
+                        b.Kind != (u.LoadKind == "wood" ? "lumber" : "ore")) continue;
                     double distance = Vec2.Distance(b.Pos, u.Pos);
                     if (distance < shortest) { shortest = distance; depot = b; }
                 }
@@ -256,6 +302,8 @@ namespace Zhulu.Simulation
                 }
                 ResetOrder(u);
                 int amount = depot.Kind == "mine" && p.Branch == "expand" ? u.Load * 5 / 4 : u.Load;
+                if (depot.Kind == "mine" || depot.Kind == "granary")
+                    amount += u.Load * Math.Max(0, depot.Level - 1) / 8;
                 if (u.LoadKind == "wood") p.Food += amount;
                 else p.Metal += amount;
                 u.Load = 0;
@@ -269,7 +317,8 @@ namespace Zhulu.Simulation
                 double best = double.MaxValue;
                 foreach (var r in State.Resources)
                 {
-                    if (node == null || r.Left <= 0 || r.Kind != node.Kind || (r.Pos.X < 42) != (node.Pos.X < 42)) continue;
+                    if (node == null || r.Left <= 0 || r.Kind != node.Kind || (r.Pos.X < 42) != (node.Pos.X < 42) ||
+                        !IsVisible(u.Side,r.Pos)) continue;
                     double distance = Vec2.Distance(r.Pos, u.Pos);
                     if (distance < best) { best = distance; next = r; }
                 }

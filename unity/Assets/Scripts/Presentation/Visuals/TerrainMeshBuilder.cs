@@ -1,92 +1,80 @@
 using UnityEngine;
-using UnityEngine.Rendering;
 using Zhulu.Simulation;
 
 namespace Zhulu.Presentation
 {
-    /// <summary>
-    /// Builds a continuous 3D URP terrain mesh and water plane directly from FordMapSim.
-    /// Map coordinates (0..84, 0..50) map to Unity world (X*2, height*2, Z*2).
-    /// </summary>
+    // Coordinates and tap testing for the imported terrain tiles. No render mesh
+    // doubles as a collider, so selecting a ford does not hit its riverbed.
     public static class TerrainMeshBuilder
     {
-        public const float CellScale = 2.0f;
-        public const float HeightScale = 2.0f;
+        public const float WaterY = -.35f, CellScale = 2f, HeightScale = 2f;
+        public static Vector3 SimToWorld(FordMapSim map,Vec2 pos,long tick,float yOffset=0f)
+            => new Vector3((float)pos.X*CellScale, Surface(map,pos,tick)+yOffset, (float)pos.Y*CellScale);
+        public static Vec2 WorldToSim(Vector3 pos) => new Vec2(pos.x/CellScale,pos.z/CellScale);
 
-        public static Vector3 SimToWorld(FordMapSim map, Vec2 pos, long tick, float yOffset = 0f)
+        internal static float Surface(FordMapSim map,Vec2 pos,long tick)
         {
-            float h = (float)map.SampleHeight(pos.X, pos.Y, tick) * HeightScale;
-            return new Vector3((float)pos.X * CellScale, h + yOffset, (float)pos.Y * CellScale);
+            int index=FordMapSim.Index(pos),x=index%FordMapSim.Width,y=index/FordMapSim.Width;
+            var type=map.TerrainAt(x,y,tick);
+            if(type==TerrainType.Water) return WaterY;
+            if(type==TerrainType.Bridge)
+            {
+                // All three lanes follow the same arch. Interpolate along its
+                // span only, so the outer lanes never sample water or cliffs.
+                int next=pos.X<x ? x-1 : x+1;
+                double here=map.SampleHeight(x,y,tick);
+                double there=map.TerrainAt(next,y,tick)==TerrainType.Bridge
+                    ? map.SampleHeight(next,y,tick) : 0.0;
+                return (float)(here+(there-here)*System.Math.Abs(pos.X-x))*HeightScale;
+            }
+            if(type==TerrainType.Slope)
+            {
+                double dx=System.Math.Clamp(System.Math.Round((pos.X-x)*3),-1,1)/3;
+                double dy=System.Math.Clamp(System.Math.Round((pos.Y-y)*3),-1,1)/3;
+                return (float)map.SampleHeight(x+dx,y+dy,tick)*HeightScale;
+            }
+            return (float)map.SampleHeight(x,y,tick)*HeightScale;
         }
 
-        public static Vec2 WorldToSim(Vector3 worldPos) =>
-            new Vec2(worldPos.x / CellScale, worldPos.z / CellScale);
-
-        public static GameObject CreateTerrainObject(FordMapSim map, long tick, Material terrainMat = null, Material waterMat = null,
-            MapKind region = MapKind.Valley)
+        public static bool Pick(FordMapSim map,long tick,Ray ray,float far,out Vec2 hit)
         {
-            var root = new GameObject("BattlefieldTerrain");
-
-            int w = FordMapSim.Width;
-            int h = FordMapSim.Height;
-            var vertices = new Vector3[w * h];
-            var colors = new Color[w * h];
-            var uvs = new Vector2[w * h];
-            var indices = new int[(w - 1) * (h - 1) * 6];
-
-            for (int y = 0; y < h; y++)
+            hit=default;
+            if(ray.direction.y>=-.0001f) return false;
+            // The tallest inaccessible ridge is below 11 world units.
+            float start=Mathf.Max(0,(12-ray.origin.y)/ray.direction.y);
+            float end=Mathf.Min(far,(-1-ray.origin.y)/ray.direction.y);
+            float previous=start;
+            for(float t=start;t<=end;t+=.22f)
             {
-                for (int x = 0; x < w; x++)
+                Vector3 world=ray.GetPoint(t);
+                Vec2 p=WorldToSim(world);
+                if(FordMapSim.IsValid(p) && world.y<=Surface(map,p,tick))
                 {
-                    int i = y * w + x;
-                    float elev = (float)map.SampleHeight(x, y, tick) * HeightScale;
-                    vertices[i] = new Vector3(x * CellScale, elev, y * CellScale);
-                    uvs[i] = new Vector2(x / (float)(w - 1), y / (float)(h - 1));
-                    colors[i] = ColorForTerrain(map.TerrainAt(x, y, tick),region);
+                    float hi=t,lo=previous;
+                    for(int k=0;k<9;k++)
+                    {
+                        float mid=(lo+hi)*.5f;
+                        world=ray.GetPoint(mid);
+                        var sample=WorldToSim(world);
+                        if(FordMapSim.IsValid(sample) && world.y<=Surface(map,sample,tick)) hi=mid;
+                        else lo=mid;
+                    }
+                    hit=WorldToSim(ray.GetPoint(hi));
+                    return true;
                 }
+                previous=t;
             }
+            return false;
+        }
 
-            int t = 0;
-            for (int y = 0; y < h - 1; y++)
-            {
-                for (int x = 0; x < w - 1; x++)
-                {
-                    int i0 = y * w + x;
-                    int i1 = i0 + 1;
-                    int i2 = i0 + w;
-                    int i3 = i2 + 1;
-                    indices[t++] = i0; indices[t++] = i2; indices[t++] = i1;
-                    indices[t++] = i1; indices[t++] = i2; indices[t++] = i3;
-                }
-            }
-
-            var mesh = new Mesh { name = "FordTerrainMesh", indexFormat = IndexFormat.UInt32 };
-            mesh.vertices = vertices;
-            mesh.colors = colors;
-            mesh.uv = uvs;
-            mesh.triangles = indices;
-            mesh.RecalculateNormals();
-            mesh.RecalculateBounds();
-
-            var mf = root.AddComponent<MeshFilter>();
-            mf.sharedMesh = mesh;
-            var mr = root.AddComponent<MeshRenderer>();
-            mr.sharedMaterial = terrainMat != null ? terrainMat : CreateDefaultMaterial(new Color(0.54f, 0.57f, 0.36f));
-            var mc = root.AddComponent<MeshCollider>();
-            mc.sharedMesh = mesh;
-
-            var water = GameObject.CreatePrimitive(PrimitiveType.Plane);
-            water.name = "RiverWater";
-            water.transform.SetParent(root.transform, false);
-            water.transform.position = new Vector3((w - 1) * CellScale * 0.5f, -0.35f, (h - 1) * CellScale * 0.5f);
-            water.transform.localScale = new Vector3((w * CellScale) / 10f, 1f, (h * CellScale) / 10f);
-            Object.Destroy(water.GetComponent<Collider>());
-            water.GetComponent<MeshRenderer>().sharedMaterial = waterMat != null ? waterMat : CreateDefaultMaterial(new Color(0.16f, 0.37f, 0.44f, 0.85f));
-
+        public static GameObject CreateTerrainObject(FordMapSim map,long tick, ArtCatalog art, MapKind region)
+        {
+            var root=new GameObject("BattlefieldTerrain");
+            root.AddComponent<HanGround>().Place(map,tick,art,region);
             return root;
         }
 
-        private static Color ColorForTerrain(TerrainType type,MapKind region) => type switch
+        internal static Color ColorForTerrain(TerrainType type,MapKind region) => type switch
         {
             TerrainType.Road => new Color(.94f,.71f,.39f),
             TerrainType.Bridge => new Color(.85f,.69f,.52f),
@@ -97,6 +85,10 @@ namespace Zhulu.Presentation
             TerrainType.Water => new Color(.08f,.48f,.6f),
             TerrainType.Cliff => region==MapKind.Bay ? new Color(.73f,.29f,.16f) : new Color(.42f,.36f,.34f),
             _ => region switch {
+                MapKind.Luoyang => new Color(.79f,.68f,.46f),
+                MapKind.Changban => new Color(.72f,.69f,.29f),
+                MapKind.Guandu => new Color(.53f,.68f,.32f),
+                MapKind.Qishan => new Color(.57f,.63f,.53f),
                 MapKind.Ridge => new Color(.44f,.59f,.36f),
                 MapKind.River => new Color(.56f,.74f,.19f),
                 MapKind.Plateau => new Color(.85f,.56f,.21f),
@@ -107,12 +99,5 @@ namespace Zhulu.Presentation
                 _ => new Color(.48f,.73f,.24f)
             }
         };
-
-        private static Material CreateDefaultMaterial(Color tint)
-        {
-            Shader shader = Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Standard");
-            var mat = new Material(shader) { color = tint };
-            return mat;
-        }
     }
 }

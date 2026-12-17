@@ -8,6 +8,68 @@ namespace Zhulu.Simulation
         public static int Index(Vec2 position) => ClampCell(Column(position.X), Row(position.Y));
         private static Vec2 Center(int cell) => new Vec2(cell % Width, cell / Width);
 
+        // Identify each waterway once. A ford is still navigable after low tide.
+        // The arch spans the river while its two bank-side ramps stay on land.
+        readonly int[] _waterway = new int[CellCount];
+        readonly List<List<int>> _riverCells = new List<List<int>>();
+        public bool HasWater => _riverCells.Count != 0;
+
+        void BuildWaterways(bool canyon)
+        {
+            _riverCells.Clear();
+            Array.Clear(_waterway, 0, _waterway.Length);
+            if (canyon) return;
+            var frontier = new Queue<int>();
+            void Visit(int id)
+            {
+                if (_waterway[id] != 0) return;
+                int x = id % Width;
+                var terrain = _layers[0][id];
+                if (terrain != TerrainType.Water && !(terrain == TerrainType.Bridge &&
+                    Math.Abs(Math.Min(x, Width-1-x) - 27) <= 3)) return;
+                _waterway[id] = _riverCells.Count + 1;
+                frontier.Enqueue(id);
+            }
+            for (int i=0; i<CellCount; i++)
+            {
+                Visit(i);
+                if (frontier.Count == 0) continue;
+                var reach = new List<int>();
+                while (frontier.Count != 0)
+                {
+                    int id = frontier.Dequeue();
+                    reach.Add(id);
+                    if (id % Width > 0) Visit(id-1);
+                    if (id % Width < Width-1) Visit(id+1);
+                    if (id >= Width) Visit(id-Width);
+                    if (id < CellCount-Width) Visit(id+Width);
+                }
+                _riverCells.Add(reach);
+            }
+        }
+
+        public bool CanSail(Vec2 p, long tick) => IsValid(p) && _waterway[Index(p)] != 0 &&
+            Speed(UnitRole.Boat, TerrainAt(p.X,p.Y,tick)) > 0;
+
+        internal Vec2 SailSlot(Vec2 origin, Vec2 target, HashSet<int> taken = null)
+        {
+            int channel = _waterway[Index(origin)];
+            if (channel == 0) return origin;
+            int goal = Index(target);
+            if (IsValid(target) && _waterway[goal] == channel && (taken == null || !taken.Contains(goal))) return target;
+            int best = -1;
+            double least = double.PositiveInfinity;
+            foreach (int id in _riverCells[channel-1])
+            {
+                if (taken != null && taken.Contains(id)) continue;
+                var p = Center(id);
+                double dx = target.X-p.X, dy = target.Y-p.Y;
+                double d = dx*dx + dy*dy;
+                if (d < least) { least = d; best = id; }
+            }
+            return best < 0 ? origin : Center(best);
+        }
+
         // Expand symmetric squares. When a river or a crowd displaces a slot, choose
         // the closest free cell. Ties resolve in stable grid order.
         public Vec2 SnapToLand(Vec2 p, UnitRole role, long tick, HashSet<int> taken = null)
@@ -92,19 +154,25 @@ namespace Zhulu.Simulation
             return first;
         }
 
-        public bool PlanRoute(List<Vec2> route, Vec2 from, Vec2 to, UnitRole role, long tick)
+        public bool PlanRoute(List<Vec2> route, Vec2 from, Vec2 to, UnitRole role, long tick,
+            HashSet<int> avoid = null)
         {
             route.Clear();
             if (!IsValid(from) || !IsValid(to)) return false;
-            to = SnapToLand(to, role, tick);
-            if (WalkSegment(from, to, role, tick)) { route.Add(to); return true; }
+            if (role == UnitRole.Boat)
+            {
+                if (!CanSail(from,tick)) return false;
+                to = SailSlot(from,to);
+            }
+            else to = SnapToLand(to, role, tick);
+            if ((avoid == null || avoid.Count == 0) && WalkSegment(from, to, role, tick)) { route.Add(to); return true; }
             int start = Index(from), end = Index(to);
             Array.Fill(_slot, -1);
             _count = 0;
             _cost[start] = 0;
             _prev[start] = -1;
             Queue(start, 0);
-            double fastest = Speed(role, TerrainType.Plain);
+            double fastest = Speed(role, role == UnitRole.Boat ? TerrainType.Water : TerrainType.Plain);
             while (_count > 0)
             {
                 int cell = Pop();
@@ -129,10 +197,12 @@ namespace Zhulu.Simulation
                 for (int nx = Math.Max(0, x - 1); nx <= Math.Min(Width - 1, x + 1); nx++)
                 {
                     int next = nx + ny * Width;
-                    if (_slot[next] == -2) continue;
+                    if (_slot[next] == -2 || role == UnitRole.Boat && _waterway[next] == 0) continue;
+                    if (avoid != null && avoid.Contains(next)) continue;
                     bool diagonal = nx != x && ny != y;
                     double speed = Speed(role, _layers[Phase(tick)][next]);
                     if (speed <= 0 || diagonal && (!CanWalk(nx, y, role, tick) || !CanWalk(x, ny, role, tick))) continue;
+                    if (diagonal && avoid != null && (avoid.Contains(nx + y * Width) || avoid.Contains(x + ny * Width))) continue;
                     double cost = _cost[cell] + (diagonal ? 1.414213562373095 : 1.0) / speed;
                     if (_slot[next] >= 0 && cost >= _cost[next]) continue;
                     _cost[next] = cost;

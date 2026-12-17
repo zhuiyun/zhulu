@@ -47,6 +47,9 @@ namespace Zhulu.Presentation
                 ink.SetTextureScale("_BaseMap", source.GetTextureScale(map));
                 ink.SetTextureOffset("_BaseMap", source.GetTextureOffset(map));
             }
+            string factor = source.HasProperty("baseColorFactor") ? "baseColorFactor" :
+                source.HasProperty("_BaseColor") ? "_BaseColor" : source.HasProperty("_Color") ? "_Color" : null;
+            ink.SetColor("_Pigment", factor != null ? source.GetColor(factor) : Color.white);
             ink.SetColor("_Banner", banner);
             string name = source.name.ToLowerInvariant();
 

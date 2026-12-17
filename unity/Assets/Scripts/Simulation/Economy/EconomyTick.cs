@@ -8,7 +8,18 @@ namespace Zhulu.Simulation
         bool ControlsTown(int side, int index) => State.Config.Mode == MatchMode.Trade &&
             index < State.Points.Count && State.Points[index].Active == side && !State.Points[index].Contested;
 
-        double TrainingRate(SimBuilding b) => b.Kind != "base" && ControlsTown(b.Side, 1) ? 1.25 : 1.0;
+        double TrainingRate(SimBuilding b)
+        {
+            if (b.Kind == "base") return 1;
+            double rate = ControlsTown(b.Side, 1) ? 1.25 : 1.0;
+            if (b.Kind == "archery" || b.Kind == "stable" || b.Kind == "smith") rate += .2;
+            int drill = 0;
+            foreach (var field in State.Buildings)
+                if (field.Side == b.Side && field.Kind == "drillGround" && field.Hp > 0 && field.Ready &&
+                    Vec2.Distance(field.Pos, b.Pos) <= 10)
+                    drill = Math.Max(drill, field.Level);
+            return rate + .15 * Math.Max(0, b.Level - 1) + .1 * drill;
+        }
 
         void StepEconomy()
         {
@@ -86,42 +97,40 @@ namespace Zhulu.Simulation
             // Keep separate integer remainders for income and deployed-unit upkeep.
             // One minute is 600 ticks. Paid queues are not deployed units.
             int side = p.Side;
-            if (GatheringMode) { p.FoodCarry += 12; p.MetalCarry += 2; }
-            else
+            p.FoodCarry += FoodRate(State, side);
+            p.MetalCarry += GatheringMode ? 2 : 20 + (ControlsTown(side, 2) ? 12 : 0);
+            foreach (var b in State.Buildings)
             {
-                p.FoodCarry += 60 + (ControlsTown(side, 0) ? 40 : 0);
-                p.MetalCarry += 20 + (ControlsTown(side, 2) ? 12 : 0);
-                foreach (var b in State.Buildings)
+                if (b.Side != side || !b.Ready || b.Hp <= 0) continue;
+                int level = Math.Max(1, b.Level);
+                p.MetalCarry += b.Kind switch
                 {
-                    if (b.Side != side || !b.Ready || b.Hp <= 0 || b.Kind != "mine") continue;
-                    p.FoodCarry += p.Branch == "expand" ? 50 : 40;
-                    p.MetalCarry += 10;
-                }
+                    "mine" when !GatheringMode => 10 + (level - 1) * 3,
+                    "quarry" or "market" => 6 * level,
+                    "ore" => 12 + (level - 1) * 5,
+                    "dock" => 8 * level,
+                    _ => 0
+                };
             }
             p.Food += p.FoodCarry / 600;
             p.Metal += p.MetalCarry / 600;
             p.FoodCarry %= 600;
             p.MetalCarry %= 600;
-            p.SupplyCarry += TotalUpkeepPerMinute(State, side);
-            if (p.SupplyCarry >= 600)
-            {
-                int reserve = GatheringMode ? CostOfRecovery(side) : 0;
-                p.Food -= Math.Min(Math.Max(0, p.Food - reserve), p.SupplyCarry / 600);
-                p.SupplyCarry %= 600;
-            }
             if (p.GuildPending || (p.Charter == "guild" && p.GuildNext > 0 && State.Tick >= p.GuildNext))
             {
-                p.Food += 20;
+                p.Food += GuildDividendFood;
                 p.Metal += 5;
                 p.GuildPending = false;
-                if (p.Charter == "guild") p.GuildNext = State.Tick + 300;
-                Emit(side, "guild", "商会分红 · 物资 +20 金属 +5", home.Pos);
+                if (p.Charter == "guild") p.GuildNext = State.Tick + GuildIntervalTicks;
+                Emit(side, "guild", $"商会分红 · 物资 +{GuildDividendFood} 金属 +5", home.Pos);
             }
+            SettleSupply(p, home);
             if (p.CreditMetal != 0 && State.Tick >= p.CreditUntil) { p.CreditKind = ""; p.CreditMetal = 0; }
             if (p.UpgradeSeconds > 0 && (p.UpgradeSeconds -= StepSeconds) < 1e-7)
             {
                 p.UpgradeSeconds = 0;
                 p.Level++;
+                home.Level = p.Level;
                 p.Branch = p.UpgradeBranch;
                 p.UpgradeBranch = "";
                 Emit(side, "upgraded", $"主基地升至{p.Level}级", home.Pos);
@@ -136,8 +145,71 @@ namespace Zhulu.Simulation
             }
         }
 
-        int CostOfRecovery(int side)
+        // A 600th of a ration is the smallest ledger unit. Carry is fractional,
+        // debt is a whole unpaid ration. A zero balance alone never triggers a penalty.
+        void SettleSupply(PlayerState p, SimBuilding home)
         {
+            int demand = TotalUpkeepPerMinute(State, p.Side);
+            bool wasShort = p.SupplyDebt > 0;
+            p.SupplyCarry += demand;
+            int due = p.SupplyDebt + p.SupplyCarry / 600;
+            p.SupplyCarry %= 600;
+            if (due > 0)
+            {
+                int reserve = CostOfRecovery(p.Side);
+                int paid = (int)Math.Min(Math.Max(0, p.Food - reserve), due);
+                p.Food -= paid;
+                // Limit fresh arrears to two minutes of upkeep. A casualty does
+                // not erase existing debt. All free stock goes toward repayment.
+                int ceiling = Math.Max(p.SupplyDebt, Math.Max(60, demand * 2));
+                p.SupplyDebt = Math.Min(ceiling, due - paid);
+            }
+            if (p.SupplyDebt == 0)
+            {
+                if (wasShort && p.SupplyTicks > SupplyGraceTicks)
+                    Emit(p.Side, "supply", "军需已补齐，部队逐渐恢复", home.Pos);
+                p.SupplyPenalty = Math.Max(0, p.SupplyPenalty - 1);
+                if (p.SupplyPenalty < 450) p.DesertionTicks = 0;
+                // A brief payment only earns back the time actually supplied.
+                // After a penalty, require stable supply before granting fresh grace.
+                if (p.SupplyTicks <= SupplyGraceTicks)
+                    p.SupplyTicks = Math.Max(0, p.SupplyTicks - 1);
+                else if (++p.SupplyPaidTicks >= SupplyGraceTicks && p.SupplyPenalty == 0)
+                    p.SupplyTicks = p.SupplyPaidTicks = 0;
+                return;
+            }
+            p.SupplyPaidTicks = 0;
+            if (p.SupplyTicks < 1200) p.SupplyTicks++;
+            if (p.SupplyTicks == 1) Emit(p.Side, "supply", "军需欠付，十五秒内补足可避免战力下降", home.Pos);
+            if (p.SupplyTicks <= SupplyGraceTicks) return;
+            if (p.SupplyTicks == SupplyGraceTicks + 1) Emit(p.Side, "supply", "补给短缺，部队战力与行军效率下降", home.Pos);
+            int target = (int)Math.Min(750L, 100L + 650L * p.SupplyDebt / Math.Max(1, demand));
+            p.SupplyPenalty += Math.Clamp(target - p.SupplyPenalty, -1, 1);
+            if (p.SupplyTicks < 1200 || p.SupplyPenalty < 450)
+            {
+                p.DesertionTicks = 0;
+                return;
+            }
+            if (p.DesertionTicks++ == 0) Emit(p.Side, "supply", "军心不稳，持续缺粮将有军士离队", home.Pos);
+            if (p.DesertionTicks < 300) return;
+            p.DesertionTicks = 0;
+            var soldiers = State.Units.FindAll(u => u.Side == p.Side && u.Hp > 0 && !Laborer(u));
+            if (soldiers.Count == 0) return;
+            // Rank once per wave. Stable IDs break distance ties on all peers.
+            soldiers.Sort((a, b) =>
+            {
+                int cmp = Vec2.Distance(b.Pos, home.Pos).CompareTo(Vec2.Distance(a.Pos, home.Pos));
+                return cmp != 0 ? cmp : a.Id.CompareTo(b.Id);
+            });
+            int count = Math.Max(1, soldiers.Count / 30);
+            for (int i = 0; i < count; i++) soldiers[i].Hp = 0;
+            string who = count == 1 ? soldiers[0].Name : $"{count} 名军士";
+            Emit(p.Side, "supply", $"断粮已久，{who}离队", soldiers[0].Pos);
+        }
+
+        public int CostOfRecovery(int side)
+        {
+            if (!GatheringMode) return 0;
             foreach (var u in State.Units)
                 if (u.Side == side && u.Hp > 0 && Laborer(u)) return 0;
             return GetCard(State, "builder").FoodCost;
@@ -159,9 +231,8 @@ namespace Zhulu.Simulation
 
         void Construct(SimBuilding b)
         {
-            if ((GatheringMode || b.WorkerId != 0) && !SiteWorking(b)) return;
-            var helper = GatheringMode ? null : b.WorkerId == 0 ? FindHelper(b) : State.Units.Find(u => u.Id == b.WorkerId);
-            double rate = helper == null ? 1 : helper.Kind == "mason" && State.Config.Era == Era.Kingdom ? 1.4 : 1.25;
+            double rate = SiteWorkRate(b);
+            if (rate <= 0) return;
             var c = Cost[b.Kind];
             b.LeftSeconds -= StepSeconds * rate;
             b.Progress = 1 - b.LeftSeconds / c.TrainSeconds;
@@ -177,10 +248,19 @@ namespace Zhulu.Simulation
         {
             var helper = FindHelper(b);
             if (helper == null) { b.RepairTicks = 0; return; }
-            if (p.Food < 1 || ++b.RepairTicks < 10) return;
+            if (b.RepairTicks < 9) { b.RepairTicks++; return; }
+            double hp = Math.Min(b.MaxHp - b.Hp, helper.Kind == "mason" && State.Config.Era == Era.Industry ? 4 : 5);
+            // A base has no replacement price and retains its one-ration repair.
+            // Other sites pay 40% of their build price per original health bar.
+            // Buy only whole rations, keeping any unused fraction for the next hit.
+            var card = Cost[b.Kind];
+            double due = b.Kind == "base" ? 1 : .4 * card.FoodCost * hp / card.MaxHp - b.RepairCredit;
+            int charge = (int)Math.Ceiling(Math.Max(0, due - 1e-9));
+            if (p.Food < charge) return;
             b.RepairTicks = 0;
-            p.Food--;
-            b.Hp = Math.Min(b.MaxHp, b.Hp + (helper.Kind == "mason" && State.Config.Era == Era.Industry ? 4 : 5));
+            p.Food -= charge;
+            b.RepairCredit = Math.Max(0, charge - due);
+            b.Hp += hp;
         }
 
         void RepairMachine(PlayerState p, SimUnit worker)
@@ -249,8 +329,44 @@ namespace Zhulu.Simulation
             }
         }
 
+        // Launch at the nearest reachable stretch of bank. Construction previews
+        // use only visible terrain. An occupied berth must not disclose a hidden
+        // ship during placement, or send new vessels to a different river.
+        bool Berth(int side, Vec2 site, bool preview, out Vec2 berth, Vec2? connected = null)
+        {
+            berth = default;
+            int best = 17;
+            for (int x = 4; x >= -4; x--)
+            for (int y = -4; y <= 4; y++)
+            {
+                int d = x * x + y * y;
+                if (d <= 4 || d >= best) continue;
+                var tile = new Vec2(site.X + (side == 0 ? x : -x), site.Y + y);
+                if (!FordMapSim.IsValid(tile) || preview && !IsVisible(side, tile)) continue;
+                var land = Map.TerrainAt(tile.X,tile.Y,State.Tick);
+                if (land != TerrainType.Water && land != TerrainType.Ford ||
+                    !Map.CanWalk(tile.X,tile.Y,UnitRole.Boat,State.Tick)) continue;
+                if (connected.HasValue)
+                {
+                    if (!Map.WalkSegment(connected.Value, tile, UnitRole.Boat, State.Tick)) continue;
+                    bool occupied = false;
+                    foreach (var u in State.Units)
+                        if (u.Hp > 0 && Vec2.Distance(tile,u.Pos) < 1.75) { occupied = true; break; }
+                    if (occupied) continue;
+                }
+                best = d;
+                berth = tile;
+            }
+            return best <= 16;
+        }
+
         bool ProductionExit(Vec2 origin, int side, UnitRole role, out Vec2 pos, double start = 2.5)
         {
+            if (role == UnitRole.Boat)
+            {
+                pos = default;
+                return Berth(side,origin,false,out var berth) && Berth(side,origin,false,out pos,berth);
+            }
             // Spread consecutive recruits around the building rather than
             // indefinitely blocking the sixth one when no rally is selected.
             // Check the whole approach so a recruit cannot appear beyond a river.
@@ -294,7 +410,7 @@ namespace Zhulu.Simulation
                 site = q.Backup;
             if (site < 0 && !ProductionExit(b.Pos, b.Side, role, out exit, Math.Max(2.5, BuildRadius(b.Kind) + .7)))
             {
-                if (!q.Blocked) Emit(b.Side, "blocked", "出口受阻，等待空位", b.Pos);
+                if (!q.Blocked) Emit(b.Side, "blocked", role == UnitRole.Boat ? "下水点被占用，等待泊位" : "出口受阻，等待空位", b.Pos);
                 q.Blocked = true;
                 return;
             }

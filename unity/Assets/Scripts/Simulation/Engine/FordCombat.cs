@@ -13,6 +13,7 @@ namespace Zhulu.Simulation
         private void StepBattle()
         {
             _hits.Clear();
+            IndexTroops();
             PrepareSupport();
             foreach (var u in State.Units)
             {
@@ -20,8 +21,8 @@ namespace Zhulu.Simulation
                 u.EnemyId = -1;
                 if (u.Hp <= 0) continue;
                 if (u.Side < 2 && State.Tick - u.LastCombatTick >= 80 && State.Players[u.Side].Techs.Contains("care"))
-                    u.Hp = Math.Min(u.MaxHp, u.Hp + 0.15);
-                if (!string.IsNullOrEmpty(u.Work) || u.Order == CommandType.Move || u.Order == CommandType.Return)
+                    Recover(u, .15);
+                if (AvoidCombat(u))
                 {
                     WalkOrder(u);
                     continue;
@@ -69,7 +70,11 @@ namespace Zhulu.Simulation
                 if (follow && u.Waypoints.Count == 0) Follow(u);
                 else WalkOrder(u);
             }
-            if (!State.Config.Front && State.Tick % 10 == 0) StepTowers();
+            if (!State.Config.Front)
+            {
+                FieldDefenses();
+                if (State.Tick % 10 == 0) StepTowers();
+            }
             foreach (var hit in _hits)
             {
                 if (hit.unit != null)
@@ -96,15 +101,16 @@ namespace Zhulu.Simulation
         {
             SimUnit closest = null;
             double best = double.PositiveInfinity;
-            foreach (var t in State.Units)
+            Within(_targets, u.Pos, range);
+            foreach (var t in _targets)
             {
-                if (u.Side == t.Side || t.Hp <= 0 || Math.Abs(u.Pos.X-t.Pos.X) > range || Math.Abs(u.Pos.Y-t.Pos.Y) > range) continue;
-                double d = Vec2.Distance(u.Pos, t.Pos);
-                if (d > range || u.Side < 2 && !IsVisible(u.Side, t.Pos)) continue;
+                if (u.Side == t.Side || t.Hp <= 0 || (t.Role == UnitRole.Boat && u.Reach <= 2.1) ||
+                    u.Side < 2 && !IsVisible(u.Side, t.Pos)) continue;
                 if (u.Side == 2 && Vec2.Distance(u.Post, t.Pos) > 5) continue;
-                if (d <= u.Reach && (u.Reach <= 2.1 ? !Map.WalkSegment(u.Pos, t.Pos, u.Role, State.Tick) : !SightLine(u.Pos, t.Pos))) continue;
+                double d = Vec2.Distance(u.Pos, t.Pos);
                 double priority = d + t.Hp/t.MaxHp * 0.3;
-                if (priority >= best) continue;
+                if (priority > best || priority == best && closest != null && t.Id >= closest.Id) continue;
+                if (d <= u.Reach && !CanStrike(u, t.Pos, u.Reach)) continue;
                 best = priority;
                 closest = t;
             }
@@ -116,7 +122,8 @@ namespace Zhulu.Simulation
             SimUnit unit = null;
             SimBuilding building = null;
             if (!string.IsNullOrEmpty(u.TargetBuildingId)) building = State.Buildings.Find(b => b.Id == u.TargetBuildingId && b.Hp > 0);
-            else unit = State.Units.Find(t => t.Id == u.TargetId && t.Hp > 0);
+            else _byId.TryGetValue(u.TargetId, out unit);
+            if (unit?.Role == UnitRole.Boat && u.Reach <= 2.1) { ResetOrder(u); return; }
             if (unit != null && IsVisible(u.Side, unit.Pos) || building != null && IsVisible(u.Side, building.Pos))
             {
                 u.LastSeen = unit != null ? unit.Pos : building.Pos;
@@ -132,7 +139,11 @@ namespace Zhulu.Simulation
             if (u.Order == CommandType.Convoy)
             {
                 var cart = State.Carts.Find(c => c.Id == u.TargetId);
-                if (cart == null) { ResetOrder(u); return; }
+                if (cart == null || (cart.Owner != u.Side && !IsVisible(u.Side, cart.Pos)))
+                {
+                    ResetOrder(u);
+                    return;
+                }
                 destination = cart.Pos;
             }
             else if (!string.IsNullOrEmpty(u.TargetBuildingId))
@@ -143,7 +154,7 @@ namespace Zhulu.Simulation
             }
             else
             {
-                var leader = State.Units.Find(t => t.Id == u.TargetId && t.Hp > 0);
+                _byId.TryGetValue(u.TargetId, out var leader);
                 if (leader == null) { ResetOrder(u); return; }
                 destination = leader.Pos;
             }
@@ -154,9 +165,8 @@ namespace Zhulu.Simulation
         private void ActAgainst(SimUnit u, SimUnit target, SimBuilding building)
         {
             Vec2 goal = target != null ? target.Pos : building.Pos;
-            double distance = Vec2.Distance(u.Pos, goal);
             double reach = u.Reach + (building == null ? 0 : 1.4);
-            if (distance > reach || (u.Reach > 2.1 ? !SightLine(u.Pos, goal) : !Map.WalkSegment(u.Pos, goal, u.Role, State.Tick)))
+            if (!CanStrike(u, goal, reach))
             {
                 Pursue(u, goal);
                 return;
@@ -167,34 +177,82 @@ namespace Zhulu.Simulation
             u.Facing = Math.Atan2(goal.Y - u.Pos.Y, goal.X - u.Pos.X);
             if (State.Tick < u.NextAttackTick) return;
             string kind = FordEconomySim.GetCard(State, u.Kind)?.BaseKind;
-            int cooldown = kind == "breaker" ? 22 : u.Role == UnitRole.Bow ? 13 : 10;
+            int cooldown = kind switch
+            {
+                "breaker" => 22, "ram" => 18, "crossbow" => 20, "gunboat" => 17, "bow" => 13, _ => 10
+            };
             u.NextAttackTick = State.Tick + cooldown;
+            u.FiredAt = State.Tick;
+            u.AttackPoint = goal;
             double power = kind switch {
                 "guard" or "pike" => 8, "bow" => 10, "cavalry" => 14, "breaker" => building == null ? 8 : 32,
+                "ram" => building == null ? 3 : 44, "crossbow" => 11, "lightHorse" => 10, "gunboat" => 12,
                 "scout" or "courier" or "guide" => 5, "banner" => 6, _ => 4
             };
             if (u.Side < 2)
             {
                 var player = State.Players[u.Side];
                 if (u.Prepared) power *= 1.15;
+                if (u.Forged) power *= 1.05;
+                if (kind == "bow" && State.Config.Era == Era.Kingdom && u.Stationary >= (u.Prepared ? 15 : 30))
+                    power *= 1.15;
                 if (player.Techs.Contains("craft")) power *= 1.12;
                 if (player.Branch == "drill") power *= 1.08;
-                if (player.Food <= 0) power *= 0.78;
+                power *= Efficiency(u);
             }
             if (target != null)
             {
                 string other = FordEconomySim.GetCard(State, target.Kind)?.BaseKind;
-                if (kind == "pike" && other == "cavalry") power *= 1.9;
-                if (kind == "cavalry" && other == "bow") power *= 1.6;
+                bool mounted = kind == "cavalry" || kind == "lightHorse";
+                bool mountedTarget = other == "cavalry" || other == "lightHorse";
+                bool front = (u.Pos.X - target.Pos.X) * Math.Cos(target.Facing) +
+                    (u.Pos.Y - target.Pos.Y) * Math.Sin(target.Facing) >= 0;
+                bool braced = front && other == "pike" && target.Stationary >= 15;
+                if (kind == "gunboat" && (other == "ram" || other == "porter" || other == "wagon")) power *= 1.6;
+                if (target.Role == UnitRole.Boat)
+                {
+                    if (u.Role == UnitRole.Bow) power *= kind == "crossbow" ? 1.5 : 1.3;
+                    if (kind == "breaker") power *= 2;
+                }
+                if (kind == "pike" && mountedTarget) power *= 1.9;
+                if (kind == "crossbow" && (other == "guard" || other == "cavalry")) power *= 1.4;
                 if (kind == "bow" && other == "pike") power *= 1.4;
-                if (kind == "bow" && other == "guard") power *= 0.65;
-                if (kind == "cavalry" && other == "pike") power *= 0.65;
+                if (kind == "bow" && other == "guard") power *= .85;
+                if (other == "ram" && u.Role == UnitRole.Bow) power *= .6;
+                if (mounted)
+                {
+                    if (other == "bow" || other == "crossbow") power *= 1.6;
+                    if (kind == "cavalry" && other == "guard") power *= 1.3;
+                    if (kind == "lightHorse" && (other == "porter" || other == "builder" || !front)) power *= 1.3;
+                    if (other == "pike") power *= braced ? .4 : .65;
+                    // Only a continuous run can charge. An established spear front
+                    // absorbs the impact and retaliates even in the rider's attack tick.
+                    if (u.Role == UnitRole.Cavalry && u.RunUp >= 2)
+                    {
+                        if (braced) _hits.Add((target.Side, u, null, 12 * Efficiency(target)));
+                        else power *= 1 + u.RunUp * (u.Formation == FormationKind.Wedge ? .16 : .12);
+                    }
+                }
+                if (other == "guard" && front && target.Stationary >= (target.Prepared ? 10 : 20))
+                    power *= State.Config.Era == Era.Kingdom ? .85 : .92;
                 if (u.Reach > 2.1 && Map.TerrainAt(goal.X, goal.Y, State.Tick) == TerrainType.Forest) power *= 0.72;
                 if (Map.SampleHeight(u.Pos.X, u.Pos.Y, State.Tick) - Map.SampleHeight(goal.X, goal.Y, State.Tick) > 0.7)
                     power *= 1.15;
-                if (kind == "cavalry" && Map.TerrainAt(u.Pos.X, u.Pos.Y, State.Tick) == TerrainType.Mud) power *= 0.7;
+                if (mounted && Map.TerrainAt(u.Pos.X, u.Pos.Y, State.Tick) == TerrainType.Mud) power *= 0.7;
+                if (u.Reach > 2.1 && target.InCover && kind != "breaker") power *= .8;
             }
-            _hits.Add((u.Side, target, building, power * cooldown * StepSeconds));
+            u.RunUp = 0;
+            double damage = power * cooldown * StepSeconds;
+            _hits.Add((u.Side, target, building, damage));
+            if (kind == "breaker")
+            {
+                // Impact is local, so spacing changes losses without an arbitrary
+                // global damage modifier for every member of the selected formation.
+                Within(_targets, goal, 2.25);
+                foreach (var victim in _targets)
+                    if (victim != target && victim.Side != u.Side)
+                        _hits.Add((u.Side, victim, null, damage * (building == null ? .5 : .125)));
+            }
         }
 
         private void StepTowers()
@@ -204,7 +262,8 @@ namespace Zhulu.Simulation
                 if (!b.Ready || b.Hp <= 0 || b.Kind != "tower" && b.Kind != "base") continue;
                 double reach = b.Kind == "base" ? 6 : 8;
                 SimUnit enemy = null;
-                foreach (var u in State.Units)
+                Within(_targets, b.Pos, reach);
+                foreach (var u in _targets)
                 {
                     if (u.Side == b.Side || u.Hp <= 0 || !IsVisible(b.Side, u.Pos)) continue;
                     double distance = Vec2.Distance(u.Pos, b.Pos);
@@ -212,7 +271,12 @@ namespace Zhulu.Simulation
                     reach = distance;
                     enemy = u;
                 }
-                if (enemy != null) _hits.Add((b.Side, enemy, null, b.Kind == "base" ? 7 : 11));
+                if (enemy != null)
+                {
+                    int level = b.Kind == "base" ? State.Players[b.Side].Level : b.Level;
+                    double damage = (b.Kind == "base" ? 12 : 15) * (1 + .1 * Math.Max(0, level - 1));
+                    _hits.Add((b.Side, enemy, null, enemy.Kind == "ram" ? damage * .6 : damage));
+                }
             }
         }
     }

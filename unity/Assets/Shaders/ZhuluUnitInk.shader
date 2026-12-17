@@ -3,6 +3,7 @@ Shader "Zhulu/URP/UnitInk"
     Properties
     {
         [MainTexture] _BaseMap("Imported colour atlas", 2D) = "white" {}
+        _Pigment("Imported base colour", Color) = (1,1,1,1)
         _Banner("Headband", Color) = (0.1, 0.4, 0.8, 1)
         _Dye("Armour and trim", Color) = (1, 1, 1, 1)
         _DyeStrength("Dye strength", Range(0,1)) = 0
@@ -31,7 +32,7 @@ Shader "Zhulu/URP/UnitInk"
                 float4 _BaseMap_ST;
                 float4 _Portrait;
                 float _FaceFold;
-                half4 _Dye, _Banner;
+                half4 _Dye, _Banner, _Pigment;
                 half _DyeStrength;
             CBUFFER_END
             struct Attributes
@@ -96,7 +97,10 @@ Shader "Zhulu/URP/UnitInk"
 
             half4 frag(Varyings i) : SV_Target
             {
-                half3 texel = SAMPLE_TEXTURE2D(_BaseMap,sampler_BaseMap,i.uv).rgb;
+                half3 texel = SAMPLE_TEXTURE2D(_BaseMap,sampler_BaseMap,i.uv).rgb * _Pigment.rgb;
+                // Replace bright magenta faction masks in the original cloth atlas.
+                half sash = smoothstep(.28, .64, min(texel.r,texel.b)-texel.g);
+                texel = lerp(texel, _Banner.rgb * (0.8 + texel.r*.5), sash);
                 half tone = dot(texel, half3(.23,.65,.12));
                 half3 pigment = saturate(lerp(tone.xxx,texel,1.22)*1.08+.017);
                 pigment = lerp(pigment, _Dye.rgb*(.53+.62*sqrt(tone)), _DyeStrength);

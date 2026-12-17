@@ -25,6 +25,10 @@ namespace Zhulu.Simulation
         public long NextAttackTick;
         public int EnemyId = -1;
         public bool Pursuing;
+        public FormationKind Formation;
+        public int BlockedTicks;
+        public long MovedAt, RepathAfter;
+        public double RunUp;
     }
 
     public sealed partial class SimState
@@ -57,6 +61,7 @@ namespace Zhulu.Simulation
         public string BuildingId;
         public CommandType Order;
         public UnitRole MarchRole;
+        public FormationKind Formation;
         public bool FaceOnArrival;
         public double DestinationFacing, Facing;
         public List<Vec2> Waypoints;
@@ -68,8 +73,8 @@ namespace Zhulu.Simulation
     {
         private static bool ValidInput(SimCommand cmd)
         {
-            if (cmd.Type < CommandType.Move || cmd.Type > CommandType.Dispatch ||
-                cmd.Formation < FormationKind.Auto || cmd.Formation > FormationKind.Compact ||
+            if (cmd.Type < CommandType.Move || cmd.Type > CommandType.Improve ||
+                cmd.Formation < FormationKind.Auto || cmd.Formation > FormationKind.Ring ||
                 double.IsNaN(cmd.Facing) || double.IsInfinity(cmd.Facing) ||
                 cmd.Points?.Length > 128 || cmd.FormationLine?.Length > 2) return false;
             if (cmd.Points != null) foreach (var pos in cmd.Points) if (!FordMapSim.IsValid(pos)) return false;
@@ -119,11 +124,15 @@ namespace Zhulu.Simulation
                         var target = State.Units.Find(t => t.Id == cmd.TargetId && t.Hp > 0);
                         if (target == null || (target.Side == side) != escort || !escort && !IsVisible(side, target.Pos))
                             return "部队目标不可用";
+                        if (!escort && target.Role == UnitRole.Boat && !State.Units.Exists(a =>
+                            a.Side == side && a.Hp > 0 && ids.Contains(a.Id) && a.Reach > 2.1))
+                            return "水军需用弓弩、投石车或艨艟迎击";
                         if (escort && ids.Count == 1 && ids.Contains(target.Id)) return "不能护卫自己";
                     }
                     break;
                 case CommandType.Convoy:
-                    if (!State.Carts.Exists(c => c.Id == cmd.TargetId)) return "商队已经离开";
+                    if (!State.Carts.Exists(c => c.Id == cmd.TargetId && (c.Owner == side || IsVisible(side, c.Pos))))
+                        return "商队不在视野内";
                     break;
             }
             return string.Empty;
@@ -141,7 +150,7 @@ namespace Zhulu.Simulation
                     Waypoints = working ? new List<Vec2>() : new List<Vec2>(u.Waypoints),
                     WaypointIndex = working ? 0 : u.WaypointIndex, Order = working ? CommandType.Stop : u.Order,
                     TargetId = u.TargetId, BuildingId = u.TargetBuildingId, LastSeen = u.LastSeen,
-                    FaceOnArrival = u.FaceOnArrival, DestinationFacing = u.DestinationFacing
+                    FaceOnArrival = u.FaceOnArrival, DestinationFacing = u.DestinationFacing, Formation = u.Formation
                 });
             }
         }
@@ -162,6 +171,7 @@ namespace Zhulu.Simulation
                 if (u == null || !string.IsNullOrEmpty(u.Work)) continue;
                 ResetOrder(u);
                 u.MarchRole = record.MarchRole;
+                u.Formation = record.Formation;
                 u.Order = record.Order;
                 u.Advance = record.Order == CommandType.Advance;
                 u.TargetId = record.TargetId;
@@ -188,6 +198,8 @@ namespace Zhulu.Simulation
             u.WaypointIndex = 0;
             u.Route.Clear();
             u.Pursuing = false;
+            u.BlockedTicks = 0;
+            u.RepathAfter = 0;
             u.Order = CommandType.Stop;
             u.FaceOnArrival = false;
         }
@@ -234,7 +246,9 @@ namespace Zhulu.Simulation
 
             UnitRole slowest = members[0].Role;
             foreach (var u in members)
-                if (FordMapSim.Speed(u.Role, TerrainType.Plain) < FordMapSim.Speed(slowest, TerrainType.Plain)) slowest = u.Role;
+                if (u.Role != UnitRole.Boat && (slowest == UnitRole.Boat ||
+                    FordMapSim.Speed(u.Role, TerrainType.Plain) < FordMapSim.Speed(slowest, TerrainType.Plain)))
+                    slowest = u.Role;
 
             bool append = cmd.Append && cmd.Type != CommandType.Stop && cmd.Type != CommandType.Return;
             foreach (var u in members)
@@ -248,7 +262,8 @@ namespace Zhulu.Simulation
                     u.Route.Clear();
                     u.Pursuing = false;
                 }
-                u.MarchRole = slowest;
+                u.MarchRole = u.Role == UnitRole.Boat ? UnitRole.Boat : slowest;
+                u.Formation = cmd.Formation;
                 u.Order = cmd.Type;
                 u.Advance = cmd.Type == CommandType.Advance;
                 u.FaceOnArrival = cmd.HasFacing;
@@ -265,12 +280,71 @@ namespace Zhulu.Simulation
             {
                 Vec2[] slots = Map.ComputeDeployment(members, points[p], slowest, State.Tick, cmd.Formation,
                     p == points.Length - 1 ? cmd.FormationLine : null);
-                for (int i = 0; i < members.Count; i++) members[i].Waypoints.Add(slots[i]);
+                HashSet<int> berths = null;
+                for (int i = 0; i < members.Count; i++)
+                {
+                    var member = members[i];
+                    Vec2 goal = slots[i];
+                    if (cmd.Type == CommandType.Return && member.Role == UnitRole.Boat)
+                        goal = RepairBerth(member, goal, berths ??= new HashSet<int>());
+                    member.Waypoints.Add(goal);
+                }
             }
-            if (cmd.Type == CommandType.Move)
-                foreach (var u in members)
-                    if (u.Waypoints.Count > 0) Map.PlanRoute(u.Route, u.Pos, u.Waypoints[0], u.Role, State.Tick);
+            if (cmd.Type == CommandType.Move || members.Count >= 16 &&
+                (cmd.Type == CommandType.Advance || cmd.Type == CommandType.Station || cmd.Type == CommandType.Return))
+                PrepareMarch(members);
             return string.Empty;
+        }
+
+        // Ships return to a repair berth on their own river, never across dry land.
+        Vec2 RepairBerth(SimUnit ship, Vec2 fallback, HashSet<int> taken)
+        {
+            double shortest = double.PositiveInfinity;
+            Vec2 result = fallback;
+            foreach (var yard in State.Buildings)
+            {
+                if (!yard.Ready || yard.Kind != "shipyard" || yard.Side != ship.Side || yard.Hp <= 0) continue;
+                Vec2 berth = Map.SailSlot(ship.Pos, yard.Pos, taken);
+                if (Vec2.Distance(berth, yard.Pos) > 5) continue;
+                double d = Vec2.Distance(berth, ship.Pos);
+                if (d < shortest) { shortest = d; result = berth; }
+            }
+            taken.Add(FordMapSim.Index(result));
+            return result;
+        }
+
+        // Reuse an interior A* corridor only within the same order. Local approaches
+        // and the final slot are unique; a different bank or obstacle falls back to A*.
+        private void PrepareMarch(List<SimUnit> members)
+        {
+            var corridors = members.Count >= 16 ? new Dictionary<(int, int, int), List<Vec2>>() : null;
+            int Sector(Vec2 p) => (int)p.X / 14 + 8 * ((int)p.Y / 12);
+            foreach (var u in members)
+            {
+                if (u.Waypoints.Count == 0) continue;
+                Vec2 end = u.Waypoints[0];
+                int profile = u.Role == UnitRole.Boat ? 3 : u.Role == UnitRole.Cart ? 2 : u.Role == UnitRole.Cavalry ? 1 : 0;
+                var key = (Sector(u.Pos), Sector(end), profile);
+                if (corridors != null && corridors.TryGetValue(key, out var path))
+                {
+                    if (Map.WalkSegment(u.Pos, end, u.Role, State.Tick)) { u.Route.Add(end); continue; }
+                    int first = path.Count - 2;
+                    while (first >= 0 && !Map.WalkSegment(u.Pos, path[first], u.Role, State.Tick)) first--;
+                    if (first >= 0)
+                    {
+                        int last = first;
+                        while (last < path.Count-1 && !Map.WalkSegment(path[last], end, u.Role, State.Tick)) last++;
+                        if (last < path.Count-1)
+                        {
+                            for (int i=first; i<=last; i++) u.Route.Add(path[i]);
+                            u.Route.Add(end);
+                            continue;
+                        }
+                    }
+                }
+                Map.PlanRoute(u.Route, u.Pos, end, u.Role, State.Tick);
+                if (corridors != null && u.Route.Count > 1) corridors[key] = u.Route;
+            }
         }
 
         private void WalkOrder(SimUnit u)
@@ -297,27 +371,44 @@ namespace Zhulu.Simulation
         private bool WalkRoute(SimUnit u)
         {
             if (u.Route.Count == 0) return true;
+            // Steering around a neighbour can leave an old path corner behind.
+            // Only skip bends when the entire shortcut stays on walkable ground.
+            while (u.Route.Count > 1 && Vec2.Distance(u.Pos, u.Route[0]) < 1.25 &&
+                Map.WalkSegment(u.Pos, u.Route[1], u.Role, State.Tick)) u.Route.RemoveAt(0);
             Vec2 p = u.Route[0];
             double d = Vec2.Distance(u.Pos, p);
-            double speed = FordMapSim.Speed(u.Role, Map.TerrainAt(u.Pos.X, u.Pos.Y, State.Tick));
-            speed += u.Guided * (FordMapSim.Speed(u.Role, TerrainType.Plain) - speed);
-            if (!u.Pursuing) speed = Math.Min(speed, FordMapSim.Speed(u.MarchRole, TerrainType.Plain));
+            var ground = Map.TerrainAt(u.Pos.X, u.Pos.Y, State.Tick);
+            double speed = FordMapSim.Speed(u.Role, ground);
+            double guidance = OnTrail(u.Pos) ? 1 : u.Guided;
+            speed += guidance * Math.Max(0, FordMapSim.Speed(u.Role, TerrainType.Plain) - speed);
+            if (!u.Pursuing && u.Role != UnitRole.Boat) speed = Math.Min(speed, FordMapSim.Speed(u.MarchRole,
+                ground == TerrainType.Road ? TerrainType.Road : TerrainType.Plain));
+            if (u.Kind == "scout" && State.Tick-u.LastCombatTick >= 50) speed *= 1.15;
+            if (u.Kind == "lightHorse") speed *= 1.18;
+            if (u.Formation == FormationKind.Column && !u.Pursuing &&
+                (ground == TerrainType.Bridge || ground == TerrainType.Road)) speed *= 1.1;
+            if (u.Side < 2 && !State.Config.Front && string.IsNullOrEmpty(u.Work))
+                speed *= 0.65 + 0.35 * FordEconomySim.SupplyEfficiency(State.Players[u.Side]);
             if (u.BoostUntil > State.Tick) speed *= 1.2;
             if (u.Side < 2 && State.Players[u.Side].Techs.Contains("march")) speed *= 1.15;
             double step = StepSeconds * speed * 1.4;
-            if (d > 1e-6) u.Facing = Math.Atan2(p.Y - u.Pos.Y, p.X - u.Pos.X);
-            if (d <= step)
+            if (!u.Pos.Equals(p) && !Steer(u, p, d, step, ground)) return false;
+            if (u.Route.Count == 0) return true;
+            if (u.Pos.Equals(p))
             {
-                u.Pos = p;
                 u.Route.RemoveAt(0);
                 return u.Route.Count == 0;
             }
-            u.Pos = new Vec2(u.Pos.X + (p.X-u.Pos.X)*step/d, u.Pos.Y + (p.Y-u.Pos.Y)*step/d);
             return false;
         }
 
         private void Pursue(SimUnit u, Vec2 destination)
         {
+            if (u.Role == UnitRole.Boat)
+            {
+                destination = Map.SailSlot(u.Pos, destination);
+                if (u.Pos.Equals(destination)) { u.Route.Clear(); u.Pursuing = true; return; }
+            }
             if (!u.Pursuing || u.Route.Count == 0 || Vec2.Distance(u.Route[u.Route.Count-1], destination) > 1.2 && (State.Tick + u.Id) % 6 == 0)
                 Map.PlanRoute(u.Route, u.Pos, destination, u.Role, State.Tick);
             u.Pursuing = true;

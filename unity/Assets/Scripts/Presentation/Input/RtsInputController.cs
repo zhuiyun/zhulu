@@ -24,17 +24,21 @@ namespace Zhulu.Presentation
             && MainCamera != null && Rig != null && State.Winner == -2;
 
         private enum Plan { Direct, Advance, Line, Path, Patrol, Escort, Station, Face, Focus, Build, Rally }
-        private enum Panel { None, Orders, Site, Facility, Science, Queue }
+        private enum Panel { None, Orders, Site, Facility, Science, Queue, Formation, Supplies }
         private Plan _plan;
         private Panel _panel;
         private SimBuilding _building;
         private string _blueprint;
         private string _siteError;
         private int[] _builders;
-        private long _validatedTick = -1;
-        private int _batch = 1;
+        private long _validatedTick = -1, _groupTick = -1;
+        private const int MaxPins = 12;
+        private int _batch = 1, _portraitPage;
+        private int _lessons;
+        private bool Teaching => Bootstrap.TutorialEnabled && !Bootstrap.IsNetworked && !State.Config.Front;
         private readonly List<int> _selected = new List<int>();
-        private readonly HashSet<int> _living = new HashSet<int>();
+        private readonly Dictionary<int, SimUnit> _living = new Dictionary<int, SimUnit>();
+        private int _ships;
         private readonly List<int>[] _groups = { new List<int>(), new List<int>(), new List<int>() };
         private readonly List<Vec2> _pins = new List<Vec2>();
         private FormationKind _formation;
@@ -42,18 +46,20 @@ namespace Zhulu.Presentation
         private float _tapTime, _recallTime, _noticeUntil;
         private long _undoThrough = -1;
         private Vec2? _siteHint;
-        private string _notice;
+        private string _notice, _report;
+        private float _reportUntil;
         private int _page;
         private bool _hasPlot;
         private Vec2 _plot;
         private FordGameHost _oldHost;
-        private readonly RaycastHit[] _rayHits = new RaycastHit[32];
 
         private void Awake() { if (MainCamera == null) MainCamera = Camera.main; }
 
         public void ResetBattle()
         {
             CancelPointer();
+            _oldHost = Bootstrap?.Host;
+            _reportUntil = 0;
             EndPlan();
             _selected.Clear();
             foreach (var group in _groups) group.Clear();
@@ -64,10 +70,21 @@ namespace Zhulu.Presentation
             _follow = _lastGroup = _lastUnit = -1;
             _building = null;
             _formation = FormationKind.Auto;
+            _portraitPage = _lessons = 0;
             _noticeUntil = 0;
             _undoThrough = -1;
             _buttons.Clear();
-            _mapTick = -1;
+            _living.Clear();
+            _ships = 0;
+            _overlaySelection.Clear();
+            _clusters.Clear();
+            _budgetTick = _mapTick = _groupTick = -1;
+        }
+
+        public void ShowReport(string text)
+        {
+            _report = text;
+            _reportUntil = Time.unscaledTime + 8;
         }
 
         private void Notice(string message)
@@ -78,7 +95,13 @@ namespace Zhulu.Presentation
 
         private bool Friendly(SimUnit unit) => unit != null && unit.Side == PlayerSide && unit.Hp > 0;
         private bool Visible(Vec2 pos) => Host.IsVisible(PlayerSide, pos);
-        private Vector3 World(Vec2 position) => TerrainMeshBuilder.SimToWorld(Host.Map, position, State.Tick);
+        private Vector3 World(Vec2 position)
+        {
+            Vector3 world = TerrainMeshBuilder.SimToWorld(Host.Map, position, State.Tick);
+            if (world.y < TerrainMeshBuilder.WaterY && Host.Map.CanWalk(position.X, position.Y, UnitRole.Boat, State.Tick))
+                world.y = TerrainMeshBuilder.WaterY;
+            return world;
+        }
         private bool Project(Vec2 position, out Vector2 point, float height = 0f)
         {
             Vector3 pixel = MainCamera.WorldToScreenPoint(World(position) + Vector3.up * height);
@@ -86,39 +109,54 @@ namespace Zhulu.Presentation
             return pixel.z > 0 && point.x >= 0 && point.x < _width && point.y >= 0 && point.y < _height;
         }
 
+        // Handle a shallow camera ray ending directly at the water line.
+        private bool WaterHit(Vector3 origin, Vector3 direction, out Vec2 pos)
+        {
+            pos = default;
+            if (direction.y >= -.0001f) return false;
+            float distance = (TerrainMeshBuilder.WaterY - origin.y) / direction.y;
+            if (distance < 0) return false;
+            pos = TerrainMeshBuilder.WorldToSim(new Vector3(origin.x + direction.x * distance,
+                TerrainMeshBuilder.WaterY, origin.z + direction.z * distance));
+            return FordMapSim.IsValid(pos) && Host.Map.CanWalk(pos.X, pos.Y, UnitRole.Boat, State.Tick);
+        }
+
         private bool Ground(Vector2 p, out Vec2 pos)
         {
             pos = default;
             var ray = MainCamera.ScreenPointToRay(ScreenPoint(p));
-            int count = Physics.RaycastNonAlloc(ray, _rayHits, MainCamera.farClipPlane);
-            for (int i = 0; i < count; i++)
-            {
-                if (_rayHits[i].collider.name != "BattlefieldTerrain") continue;
-                pos = TerrainMeshBuilder.WorldToSim(_rayHits[i].point);
-                return true;
-            }
-            return false;
+            if (TerrainMeshBuilder.Pick(Host.Map, State.Tick, ray, MainCamera.farClipPlane, out pos)) return true;
+            return WaterHit(ray.origin, ray.direction, out pos);
         }
 
-        private SimUnit Find(int id)
+        private SimUnit Find(int id) => _living.TryGetValue(id, out var u) && Friendly(u) ? u : null;
+
+        private void IndexSelection()
         {
-            foreach (var u in State.Units) if (id == u.Id && Friendly(u)) return u;
-            return null;
+            _overlaySelection.Clear();
+            foreach (int id in _selected) _overlaySelection.Add(id);
         }
 
         private void RefreshSelection()
         {
             _living.Clear();
-            foreach (var u in State.Units) if (Friendly(u)) _living.Add(u.Id);
-            for (int i = _selected.Count - 1; i >= 0; i--)
-                if (!_living.Contains(_selected[i])) _selected.RemoveAt(i);
-            if (!Bootstrap.IsNetworked)
+            _ships = 0;
+            foreach (var u in State.Units)
+                if (Friendly(u))
+                {
+                    _living[u.Id] = u;
+                    if (u.Role == UnitRole.Boat) _ships++;
+                }
+            _selected.RemoveAll(id => !_living.ContainsKey(id));
+            if (!Bootstrap.IsNetworked || _groupTick != State.Tick)
             {
+                // Apply restored or remote groups after the authoritative tick.
+                _groupTick = State.Tick;
                 // A paused save can include group changes still waiting for the next tick.
                 foreach (var group in _groups) group.Clear();
                 foreach (var saved in State.Groups)
                     if (saved.Side == PlayerSide && saved.Slot >= 0 && saved.Slot < _groups.Length && saved.Ids != null)
-                        foreach (int id in saved.Ids) if (_living.Contains(id)) _groups[saved.Slot].Add(id);
+                        foreach (int id in saved.Ids) if (_living.ContainsKey(id)) _groups[saved.Slot].Add(id);
                 foreach (var pending in State.PendingOrders)
                 {
                     var cmd = pending.Command;
@@ -133,7 +171,7 @@ namespace Zhulu.Presentation
                 EndPlan();
             if (_plan == Plan.Build && _hasPlot && State.Tick != _validatedTick)
                 ValidateSite();
-            if (_selected.Count == 0 && (_panel == Panel.Orders ||
+            if (_selected.Count == 0 && (_panel == Panel.Orders || _panel == Panel.Formation ||
                 (_plan != Plan.Direct && _plan != Plan.Build && _plan != Plan.Rally))) EndPlan();
             if (_follow >= 0)
             {
@@ -143,10 +181,22 @@ namespace Zhulu.Presentation
             }
         }
 
+        private int SelectedBoats()
+        {
+            int count = 0;
+            if (_ships > 0)
+                foreach (int id in _selected)
+                    if (Find(id)?.Role == UnitRole.Boat) count++;
+            return count;
+        }
+
+        private static string ForceSize(int count, int boats) => boats == 0 ? count + " 人" :
+            count == boats ? boats + " 艘" : (count - boats) + " 人 " + boats + " 艘";
+
         private bool HasWorker()
         {
-            foreach (var u in State.Units)
-                if (Friendly(u) && Worker(u) && _selected.Contains(u.Id)) return true;
+            foreach (int id in _selected)
+                if (Find(id) is SimUnit u && Worker(u)) return true;
             return false;
         }
 
@@ -159,7 +209,14 @@ namespace Zhulu.Presentation
                 if (Friendly(unit) && !Worker(unit)) _selected.Add(unit.Id);
             if (_selected.Count == 0)
                 foreach (var unit in State.Units) if (Friendly(unit)) _selected.Add(unit.Id);
-            if (_selected.Count != 0) Bootstrap.SelectCue();
+            if (_selected.Count != 0) SelectedCue();
+        }
+
+        private void SelectedCue()
+        {
+            _portraitPage = 0;
+            if (Teaching) _lessons |= 1;
+            Bootstrap.SelectCue();
         }
 
         private void Choose(SimUnit u, bool additive, bool tap)
@@ -173,11 +230,11 @@ namespace Zhulu.Presentation
             if (twice)
             {
                 foreach (var v in State.Units)
-                    if (Friendly(v) && u.Kind == v.Kind && Project(v.Pos, out _) && !_selected.Contains(v.Id)) _selected.Add(v.Id);
+                    if (Friendly(v) && u.Kind == v.Kind && Project(v.Pos, out _) && (!additive || !_selected.Contains(v.Id))) _selected.Add(v.Id);
             }
             else if (!_selected.Contains(u.Id)) _selected.Add(u.Id);
             else if (additive) _selected.Remove(u.Id);
-            if (_selected.Count != 0) Bootstrap.SelectCue();
+            if (_selected.Count != 0) SelectedCue();
             _noticeUntil = 0f;
         }
 
@@ -191,16 +248,17 @@ namespace Zhulu.Presentation
                 if (!Send(new SimCommand { Type = CommandType.Group, Slot = index, UnitIds = _selected.ToArray() }, "已保存编队")) return;
                 group.Clear();
                 group.AddRange(_selected);
-                Notice("编队 " + (index + 1) + " 已保存 · " + group.Count + " 人");
+                Notice("编队 " + (index + 1) + " 已保存 · " + ForceSize(group.Count, SelectedBoats()));
                 return;
             }
-            group.RemoveAll(id => !_living.Contains(id));
+            group.RemoveAll(id => !_living.ContainsKey(id));
             if (group.Count == 0) { Notice("先选人，再长按数字保存编队"); return; }
             _selected.Clear();
             _selected.AddRange(group);
-            Bootstrap.SelectCue();
+            SelectedCue();
             _noticeUntil = 0f;
-            if (_lastGroup == index && Time.unscaledTime - _recallTime < .35f) Rig.Focus(World(Find(group[0]).Pos));
+            if (_lastGroup == index && Time.unscaledTime - _recallTime < .35f && Find(group[0]) is SimUnit leader)
+                Rig.Focus(World(leader.Pos));
             _lastGroup = index;
             _recallTime = Time.unscaledTime;
         }
@@ -221,11 +279,18 @@ namespace Zhulu.Presentation
         private Pick Nearest(Vector2 pointer, bool issuing)
         {
             Pick pick = default;
-            float best = 22f;
-            bool Better(Vec2 pos, float height, float labelY = 0)
+            bool preferSelected = _touch && !issuing && _plan == Plan.Direct && _selected.Count != 0;
+            if (issuing || preferSelected) IndexSelection();
+            // A tap with an army selected must still leave room to move between ranks.
+            float radius = Rig.IsStrategicZoom ? 14f : _selected.Count > 0 ? 17f : 22f;
+            float best = radius;
+            float bestAnchor = radius;
+            bool bestSelected = false;
+            bool Better(Vec2 pos, float height, float labelY = 0, bool selected = false)
             {
                 if (!Project(pos, out var at)) return false;
-                float distance = Vector2.Distance(pointer, at);
+                float anchor = Vector2.Distance(pointer, at);
+                float distance = anchor;
                 if (height > 0 && Project(pos, out var upper, height))
                 {
                     var delta = upper - at;
@@ -233,18 +298,41 @@ namespace Zhulu.Presentation
                     distance = Vector2.Distance(pointer, at + delta * t);
                 }
                 if (labelY != 0) distance = Mathf.Min(distance, Vector2.Distance(pointer, at + new Vector2(0, labelY)));
-                if (distance >= best) return false;
+                // Resolve close taps in a crowd without extending the hit radius or masking a direct hit.
+                if (distance >= radius) return false;
+                if (selected) distance -= Mathf.Min(3f, distance * .3f);
+                // Overlapping body projections can both score zero. Honour an exact foot tap.
+                if (distance > best || distance == best &&
+                    (anchor > bestAnchor || anchor == bestAnchor && (!selected || bestSelected))) return false;
                 best = distance;
+                bestAnchor = anchor;
+                bestSelected = selected;
                 return true;
             }
 
-            if (_plan == Plan.Direct || _plan == Plan.Station)
+            // Prioritize vessels under the finger over nearby shore labels.
+            // A mixed force can aim at open water without opening a friendly shipyard.
+            bool sail = false, deepWater = false;
+            if (_plan == Plan.Direct && Host.Map.HasWater && Ground(pointer, out var surface) &&
+                Host.Map.CanWalk(surface.X, surface.Y, UnitRole.Boat, State.Tick))
+            {
+                int boats = SelectedBoats();
+                deepWater = Host.Map.TerrainAt(surface.X, surface.Y, State.Tick) == TerrainType.Water;
+                sail = boats > 0 && (boats == _selected.Count || deepWater);
+                foreach (var u in State.Units)
+                {
+                    if (u.Role != UnitRole.Boat || !DisplayUnit(u) || issuing && _overlaySelection.Contains(u.Id)) continue;
+                    if (Better(u.Pos, 2.8f, selected: preferSelected && _overlaySelection.Contains(u.Id))) pick = new Pick { Unit = u };
+                }
+                if (pick.Unit != null) return pick;
+            }
+            if (_plan == Plan.Direct && !sail || _plan == Plan.Station)
             {
                 foreach (var q in State.Points)
                     if (Visible(q.Pos) && Better(q.Pos, 0, -20)) pick = new Pick { Point = q };
             }
             if (_plan == Plan.Station) return pick;
-            if (_plan == Plan.Direct)
+            if (_plan == Plan.Direct && !sail)
             {
                 foreach (var c in State.Carts)
                     if (Visible(c.Pos) && Better(c.Pos, 0, -20)) pick = new Pick { Cart = c };
@@ -252,15 +340,17 @@ namespace Zhulu.Presentation
                     foreach (var r in State.Resources)
                         if (r.Left > 0 && Visible(r.Pos) && Better(r.Pos, 0, -12)) pick = new Pick { Resource = r };
             }
-            if (_plan != Plan.Escort && !State.Config.Front)
+            if (!sail && _plan != Plan.Escort && !State.Config.Front)
                 foreach (var b in State.Buildings)
                     if (b.Hp > 0 && (b.Side == PlayerSide ? _plan != Plan.Focus : Visible(b.Pos)) && Better(b.Pos, 3.5f, -21))
                         pick = new Pick { Building = b };
             foreach (var u in State.Units)
             {
-                if (u.Hp <= 0 || (issuing && _selected.Contains(u.Id))) continue;
+                if (u.Hp <= 0 || (issuing && _overlaySelection.Contains(u.Id))) continue;
+                if (sail && deepWater && u.Role != UnitRole.Boat) continue;
                 if (Friendly(u) ? _plan == Plan.Focus : _plan == Plan.Escort || !Visible(u.Pos)) continue;
-                if (Better(u.Pos, Rig.IsStrategicZoom ? 2.8f : 1.65f)) pick = new Pick { Unit = u };
+                if (Better(u.Pos, Rig.IsStrategicZoom || u.Role == UnitRole.Boat ? 2.8f : 1.65f,
+                    selected: preferSelected && _overlaySelection.Contains(u.Id))) pick = new Pick { Unit = u };
             }
             return pick;
         }
@@ -297,6 +387,18 @@ namespace Zhulu.Presentation
             }
             string error = Bootstrap.Issue(cmd);
             if (!string.IsNullOrEmpty(error)) { Notice(error); return false; }
+            if (Teaching)
+            {
+                if (cmd.Type == CommandType.Move || cmd.Type == CommandType.Advance || cmd.Type == CommandType.Patrol)
+                    _lessons |= 2;
+                if (cmd.Type == CommandType.Train) _lessons |= 4;
+                if (cmd.Type == CommandType.Group) _lessons |= 8;
+                if (_lessons == 15)
+                {
+                    Bootstrap.FinishTutorial();
+                    label = "演练完成 · " + label;
+                }
+            }
             if (motion)
             {
                 EndPlan();
@@ -318,8 +420,9 @@ namespace Zhulu.Presentation
         private void Pin(Vec2 point)
         {
             if (_pins.Count > 0 && Vec2.Distance(point, _pins[_pins.Count - 1]) < 1.25) { FinishPins(); return; }
+            if (_pins.Count >= MaxPins) _pins.RemoveAt(_pins.Count - 1);
             _pins.Add(point);
-            if (_pins.Count >= 6) FinishPins();
+            if (_pins.Count >= MaxPins) FinishPins();
         }
 
         private void FinishPins()
@@ -394,8 +497,8 @@ namespace Zhulu.Presentation
             {
                 if (!HasWorker()) { Notice("请先选择农民"); return; }
                 var workers = new List<int>();
-                foreach (var u in State.Units)
-                    if (Friendly(u) && Worker(u) && _selected.Contains(u.Id)) workers.Add(u.Id);
+                foreach (int id in _selected)
+                    if (Find(id) is SimUnit u && Worker(u)) workers.Add(id);
                 Send(new SimCommand { Type = CommandType.Gather, TargetId = hit.Resource.Id, UnitIds = workers.ToArray() }, "开始采集");
                 EndPlan();
                 return;
@@ -422,7 +525,8 @@ namespace Zhulu.Presentation
             {
                 cmd.Type = CommandType.Move;
                 points.Add(point);
-                label = "移动";
+                int boats = SelectedBoats();
+                label = boats == 0 ? "移动" : boats < _selected.Count ? "水陆协同移动" : "沿水路航行";
             }
             cmd.Points = points.ToArray();
             Send(cmd, label, true);

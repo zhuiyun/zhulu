@@ -7,6 +7,8 @@ namespace Zhulu.Simulation
     public sealed partial class PlayerState
     {
         public int FoodCarry, MetalCarry, SupplyCarry;
+        // Persist the entire shortage timeline, including the recovery ramp.
+        public int SupplyDebt, SupplyTicks, SupplyPenalty, DesertionTicks, SupplyPaidTicks;
         public string UpgradeBranch, ResearchKind;
         public double UpgradeSeconds, ResearchSeconds;
         public List<string> Techs = new List<string>();
@@ -54,14 +56,20 @@ namespace Zhulu.Simulation
         public int Load, ResourceId, GatherTicks, GatherSlot;
         public int Cargo, MachineTicks;
         public long HelpingTick, TechnicianTick;
+        public bool SiegeProvisioned;
     }
 
     public sealed partial class SimBuilding
     {
+        public int Level = 1;
+        // IDs waiting to transfer here once the previous foundation is complete.
+        public List<int> WaitingWorkers = new List<int>();
         public int WorkerId, ReleasedId, PaidMetal;
         public Vec2 ReleasedAt;
         public bool Paused, WorkerMoved;
         public int RepairTicks;
+        // Fraction of one prepaid ration, retained across damage, upgrades and saves.
+        public double RepairCredit;
         public long CargoReady;
     }
 

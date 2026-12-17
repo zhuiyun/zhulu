@@ -8,19 +8,21 @@ namespace Zhulu.Simulation
     public sealed partial class FordGameHost
     {
         public const double StepSeconds = 0.1;
+        public const int CurrentLayoutVersion = 2;
         public SimState State { get; private set; }
         public FordMapSim Map { get; } = new FordMapSim();
 
         public void CreateMatch(MatchConfig config)
         {
             config ??= new MatchConfig();
+            config.LayoutVersion = CurrentLayoutVersion;
             State = new SimState { Config = config };
-            Map.Configure(config.Map, config.Seed, config.Era);
+            Map.Configure(config.Map, config.Seed, config.Era, config.LayoutVersion);
             SetHomes(RollWestHome(config));
             _views.Clear();
             string[] names = { "北渡", "中枢", "南渡" };
             for (int i = 0; i < 3; i++)
-                State.Points.Add(new SimPoint { Name = names[i], Pos = new Vec2(42, 7 + 18 * i) });
+                State.Points.Add(new SimPoint { Name = names[i], Pos = Map.Objective(i) });
 
             bool lords = !config.Front && config.Mode == MatchMode.Lords;
             for (int side = 0; side < 2; side++)
@@ -28,16 +30,26 @@ namespace Zhulu.Simulation
                 State.Players[side] = new PlayerState {
                     Side = side,
                     Faction = config.Factions != null && config.Factions.Length > side ? config.Factions[side] : (side == 0 ? "河冠" : "长原"),
-                    Food = lords ? 330 : 260, Metal = lords ? 100 : 80,
+                    Food = lords ? 330 : config.Front ? 260 : FordEconomySim.OpeningFood(config.Era, config.InitialArmy),
+                    Metal = lords ? 100 : 80,
                     Level = lords ? 1 : config.InitialArmy >= 12 ? 3 : config.InitialArmy >= 6 ? 2 : 1
                 };
 
-                CreateStronghold(side, "base", Home(side), 1800);
-                if (!lords && !config.Front) CreateStronghold(side, "camp", Plots(side, false)[0], 500);
+                CreateStronghold(side, "base", Home(side));
+                if (!lords && !config.Front)
+                {
+                    CreateStronghold(side, "camp", Plots(side, false)[0]);
+                    if (config.InitialArmy >= 36)
+                    {
+                        foreach (var ore in Plots(side, true)) CreateStronghold(side, "mine", ore);
+                        PlantStartingFarms(side, FordEconomySim.OpeningFarms(config.Era, config.InitialArmy));
+                    }
+                }
                 int count = config.Front ? (side == 0 ? config.FrontAttack : config.FrontDefense) : lords ? 4 : config.InitialArmy;
                 SpawnArmy(side, count, lords);
             }
             if (!config.Front) InitEconomy();
+            InitScenario();
             RefreshVision();
         }
 
@@ -47,6 +59,7 @@ namespace Zhulu.Simulation
                 throw new ArgumentException("无效战局");
             MatchConfig previous = State?.Config;
             State = state;
+            RestoreSiegeSupply();
             // Bases in the snapshot are authoritative, even on older fixed-start
             // saves. A LAN guest sees its own base while the other is in fog.
             foreach (var b in state.Buildings)
@@ -55,13 +68,15 @@ namespace Zhulu.Simulation
             // for pending legacy commands and give new UI actions stable IDs.
             foreach (var b in State.Buildings)
             {
+                if (b.Level < 1) b.Level = 1;
                 if (b.NextProductionId > 1) continue;
                 b.NextProductionId = 1;
                 foreach (var q in b.Queue) q.Id = b.NextProductionId++;
             }
-            if (previous == null || previous.Seed != state.Config.Seed || previous.Map != state.Config.Map || previous.Era != state.Config.Era)
+            if (previous == null || previous.Seed != state.Config.Seed || previous.Map != state.Config.Map ||
+                previous.Era != state.Config.Era || previous.LayoutVersion != state.Config.LayoutVersion)
             {
-                Map.Configure(state.Config.Map, state.Config.Seed, state.Config.Era);
+                Map.Configure(state.Config.Map, state.Config.Seed, state.Config.Era, state.Config.LayoutVersion);
                 _views.Clear();
             }
             RefreshVision();
@@ -108,7 +123,7 @@ namespace Zhulu.Simulation
 
         private void SpawnArmy(int side, int count, bool lords)
         {
-            string[] roster = { "guard", "bow", "pike", "cavalry", "guard", "scout", "bow", "pike", "cavalry", "builder", "guard", "breaker" };
+            var roster = FordEconomySim.Roster;
             var occupied = new HashSet<int>();
             // Resolve collisions in the same left-bank coordinates for both
             // armies. Otherwise tie-breaking in SnapToLand favors one flank.
@@ -144,21 +159,48 @@ namespace Zhulu.Simulation
         {
             UnitCard card = FordEconomySim.GetCard(State, kind) ?? FordEconomySim.Catalog["guard"];
             UnitRole role = card.Role(State.Config.Era);
+            if (role == UnitRole.Boat && !Map.HasWater)
+                throw new InvalidOperationException("当前地图没有水路");
+            Vec2 spawn = Map.SnapToLand(pos, role, State.Tick);
+            if (role == UnitRole.Boat && !Map.CanWalk(spawn.X,spawn.Y,role,State.Tick))
+                throw new InvalidOperationException("当前地图没有可用水路");
             var unit = new SimUnit {
                 Id = State.NextUnitId++, Side = side, Kind = card.Kind, Name = card.Name(State.Config.Era),
-                Role = role, MarchRole = role, Pos = Map.SnapToLand(pos, role, State.Tick), Post = pos,
+                Role = role, MarchRole = role, Pos = spawn, Post = role == UnitRole.Boat ? spawn : pos,
                 Facing = side == 1 ? Math.PI : 0, Hp = card.MaxHp, MaxHp = card.MaxHp,
-                Reach = role == UnitRole.Bow ? 7 : card.BaseKind == "breaker" ? 9 : card.BaseKind == "pike" ? 2.1 : 1.6
+                Reach = role == UnitRole.Boat ? 7.5 : kind == "crossbow" ? 8 : role == UnitRole.Bow ? 7 :
+                    card.BaseKind == "breaker" ? 9 : card.BaseKind == "pike" ? 2.1 : 1.6
             };
             State.Units.Add(unit);
             return unit;
         }
 
-        private void CreateStronghold(int side, string kind, Vec2 pos, double hp)
+        private void PlantStartingFarms(int side, int remaining)
         {
+            // Search in west-bank coordinates to keep identical plots for both sides.
+            // These cells are inside the dry 18-column starting area on every map.
+            var west = Home(0);
+            for (int radius = 5; remaining > 0 && radius <= 15; radius++)
+            for (int dx = -radius; remaining > 0 && dx <= radius; dx++)
+            for (int dy = -radius; remaining > 0 && dy <= radius; dy++)
+            {
+                if (Math.Max(Math.Abs(dx), Math.Abs(dy)) != radius) continue;
+                var cell = new Vec2(west.X + dx, west.Y + dy);
+                if (cell.X < 2 || cell.X > 16 || cell.Y < 2 || cell.Y > 48) continue;
+                if (Math.Abs(cell.Y - 7) <= 2 || Math.Abs(cell.Y - 25) <= 2 || Math.Abs(cell.Y - 43) <= 2) continue;
+                Vec2 pos = Mirror(side, cell);
+                if (State.Buildings.Exists(b => Overlap(pos, "farm", b))) continue;
+                CreateStronghold(side, "farm", pos, 3);
+                remaining--;
+            }
+        }
+
+        private void CreateStronghold(int side, string kind, Vec2 pos, int level = 1)
+        {
+            double hp = FordEconomySim.Cost[kind].MaxHp * (1 + .25 * (level - 1));
             State.Buildings.Add(new SimBuilding {
                 Id = "b" + State.NextBuildingId++, Side = side, Kind = kind,
-                Pos = pos, Hp = hp, MaxHp = hp, Ready = true, Progress = 1
+                Pos = pos, Hp = hp, MaxHp = hp, Ready = true, Progress = 1, Level = level
             });
         }
 

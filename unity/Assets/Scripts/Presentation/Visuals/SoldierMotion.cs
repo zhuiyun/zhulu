@@ -10,8 +10,12 @@ namespace Zhulu.Presentation
     internal sealed class SoldierMotion
     {
         private readonly GameObject _root;
-        private readonly AnimationClip _idle, _move, _attack, _work;
+        private readonly AnimationClip _idle, _move, _attack, _work, _block, _fall, _gallop, _hit, _walk;
         private readonly float _stride;
+        private readonly List<(Transform bone, Quaternion rotation)> _partialTracks;
+        private AnimationClip _previous;
+        private readonly Transform _motionBone;
+        private readonly Vector3 _origin, _vertical;
         private Transform _head;
         private Vector3 _headSize;
         internal const float HorseHeightScale = 0.90f;
@@ -48,18 +52,57 @@ namespace Zhulu.Presentation
 
             _idle = Find("Idle", "Alert");
             _move = Find("Trot", "Run", "Walk", "Walking", "Gallop") ?? _idle;
-            _attack = Find("Run_swordAttack", "Rear", "Attack_Headbutt", "Alert") ?? _idle;
-            _work = Find("Gather", "Interact") ?? _idle;
+            _walk = Find("Walk", "Walking") ?? _move;
+            _attack = Find("Attack", "Run_swordAttack", "Rear", "Attack_Headbutt", "Alert") ?? _idle;
+            _work = Find("Gather", "Special", "Interact", "Graze") ?? _idle;
+            _hit = Find("Hit", "Hit_A");
+            _block = Find("Block", "Defend", "Alert") ?? _idle;
+            _fall = Find("Death", "Die", "Dead");
+            _gallop = Find("Gallop") ?? _move;
             _stride = horse ? 2.84f : 3.1f;
+
+            var skin = instance.GetComponentInChildren<SkinnedMeshRenderer>(true);
+            if (skin == null) return;
+            var bones = skin.bones;
+            if (bones.Length == 17 || bones.Length == 32)
+            {
+                // The vinish.dev idle clips omit the calves and feet, or the
+                // horse's hips and spine. Other gaits omit Jaw or Neck3.
+                _partialTracks = new List<(Transform, Quaternion)>(4);
+                foreach (var bone in bones)
+                {
+                    if (bone == null) continue;
+                    bool partial = horse
+                        ? bone.name is "Hips" or "Spine" or "Jaw" or "Neck3"
+                        : bone.name is "LowerLeg_L" or "LowerLeg_R" or "Foot_L" or "Foot_R";
+                    if (partial) _partialTracks.Add((bone, bone.localRotation));
+                }
+            }
+
+            // Gobkit joint names vary by pack. glTFast retains skin.joints
+            // order. The human root is Z-up under a rotated armature, while
+            // the pony translates its pelvis in a Y-up frame.
+            if (horse && IsPony(bones)) _motionBone = bones[1];
+            else if (!horse && bones.Length == 13 && bones[1] != null && bones[1].parent == bones[0])
+                _motionBone = bones[0];
+            if (_motionBone != null && _motionBone.parent != null)
+            {
+                _origin = _motionBone.localPosition;
+                _vertical = _motionBone.parent.InverseTransformDirection(instance.transform.up);
+            }
         }
+
+        internal static bool IsPony(Transform[] bones) =>
+            bones != null && bones.Length == 16 && bones[1] != null && bones[6] != null &&
+            bones[1].parent == bones[0] && bones[6].parent == bones[1];
 
         // Apply once after normalising the standing pose. Each imported rig has
         // a different head pivot and helmet height. Leave the authored mesh,
         // root of the actor and world-space movement untouched.
-        public void SetProportions(GameObject instance, GameObject prefab, ArtCatalog catalog)
+        public void SetProportions(GameObject instance, GameObject prefab, ArtCatalog catalog, HanRoster.Rig? rig=null)
         {
             Vector3 body, head;
-            if (prefab == catalog.Worker || prefab == catalog.Bowman)
+            if (prefab == catalog.Worker || prefab == catalog.Bowman || prefab == catalog.MeleeReference)
             {
                 body = new Vector3(1.18f, .786f, 1.13f);
                 head = new Vector3(2.42f, 2.84f, 2.42f);
@@ -69,12 +112,12 @@ namespace Zhulu.Presentation
                 body = new Vector3(1.17f, .82f, 1.10f);
                 head = new Vector3(2.16f, 2.36f, 2.13f);
             }
-            else if (prefab == catalog.EastGuard)
+            else if (prefab == catalog.EastGuard || rig == HanRoster.Rig.Lamellar)
             {
                 body = new Vector3(1.12f, .83f, 1.10f);
                 head = new Vector3(1.75f, 2f, 1.75f);
             }
-            else if (prefab == catalog.Warhorse)
+            else if (prefab == catalog.Warhorse || rig == HanRoster.Rig.Horse)
             {
                 body = new Vector3(1.13f, HorseHeightScale, 1.03f);
                 head = Vector3.one * 1.18f;
@@ -95,15 +138,45 @@ namespace Zhulu.Presentation
             }
         }
 
-        public void Sample(bool moving, bool attack, bool working, float time, float distance, float phase)
+        public void Sample(bool moving, bool attack, bool working, float time, float distance, float phase,
+            bool guard=false, bool gallop=false, bool walk=false)
         {
-            AnimationClip clip = attack ? _attack : moving ? _move : working ? _work : _idle;
+            AnimationClip clip = attack ? _attack : moving ? (gallop ? _gallop : walk ? _walk : _move) : working ? _work : guard ? _block : _idle;
             if (clip == null || clip.length <= 0.001f) return;
-            float seconds = attack ? Mathf.Clamp01(phase) * clip.length :
-                moving ? distance / _stride : time;
-            clip.SampleAnimation(_root, attack ? seconds : Mathf.Repeat(seconds, clip.length));
+            float seconds = attack ? Mathf.Clamp(phase,0,.999f) * clip.length :
+                moving ? (distance / (walk ? _stride * .62f : _stride)) * clip.length : time;
+            SampleClip(clip, attack ? seconds : Mathf.Repeat(seconds, clip.length));
+        }
+
+        private void SampleClip(AnimationClip clip, float seconds)
+        {
+            if (_previous != clip && _partialTracks != null)
+                foreach (var track in _partialTracks) track.bone.localRotation = track.rotation;
+            _previous = clip;
+            clip.SampleAnimation(_root, seconds);
+            if (_motionBone != null)
+            {
+                // Only the simulation moves the unit horizontally. Preserve
+                // vertical footfall, jump and collapse in the authored clip.
+                var delta = _motionBone.localPosition - _origin;
+                _motionBone.localPosition = _origin + _vertical * Vector3.Dot(delta, _vertical);
+            }
             // Some of the GLBs key the head scale as well as its rotation.
             if (_head != null) _head.localScale = _headSize;
+        }
+
+        public bool Hit(float fraction)
+        {
+            if (_hit==null) return false;
+            SampleClip(_hit, Mathf.Clamp(fraction, 0, .999f) * _hit.length);
+            return true;
+        }
+
+        public bool Fall(float fraction)
+        {
+            if (_fall==null) return false;
+            SampleClip(_fall, Mathf.Clamp(fraction, 0, .999f) * _fall.length);
+            return true;
         }
 
         public static Transform Joint(GameObject root, string name)
@@ -163,38 +236,11 @@ namespace Zhulu.Presentation
             _mid.rotation = Quaternion.FromToRotation(_tip.position - _mid.position, lower) * _mid.rotation;
         }
 
-        public void Transfer(Limb source)
+        public void Transfer(Limb source, Transform from, Transform to)
         {
             if (source._top == null || source._mid == null || source._tip == null) return;
-            Aim(source._mid.position - source._top.position, source._tip.position - source._mid.position);
-        }
-    }
-
-    // The two detailed armour rigs only include locomotion. Reuse the authored
-    // guard motion for upper arms while keeping the destination skeleton lengths.
-    internal sealed class ArmTransfer
-    {
-        private readonly SoldierMotion _motion;
-        private readonly Limb[] _source = new Limb[2], _destination = new Limb[2];
-
-        public ArmTransfer(GameObject model, GameObject reference, AnimationClip[] clips)
-        {
-            var proxy = Object.Instantiate(reference, model.transform, false);
-            proxy.name = "MotionReference";
-            foreach (var renderer in proxy.GetComponentsInChildren<Renderer>(true)) renderer.enabled = false;
-            _motion = new SoldierMotion(proxy, clips);
-            for (int i = 0; i < 2; i++)
-            {
-                string suffix = i == 0 ? "L" : "R";
-                _source[i] = new Limb(proxy, "arm_upper_", "arm_lower_", "palm_", suffix);
-                _destination[i] = new Limb(model, "UpperArm_", "LowerArm_", "Hand_", suffix);
-            }
-        }
-
-        public void Sample(float phase)
-        {
-            _motion.Sample(false, true, false, 0, 0, phase);
-            for (int i = 0; i < 2; i++) _destination[i].Transfer(_source[i]);
+            Aim(to.TransformDirection(from.InverseTransformDirection(source._mid.position - source._top.position)),
+                to.TransformDirection(from.InverseTransformDirection(source._tip.position - source._mid.position)));
         }
     }
 
@@ -206,7 +252,7 @@ namespace Zhulu.Presentation
         private readonly SoldierMotion _idle;
         private readonly Limb[] _legs = new Limb[2], _arms = new Limb[2];
 
-        public MountedRig(GameObject horse, ArtCatalog catalog, Color tint)
+        public MountedRig(GameObject horse, ArtCatalog catalog, Color tint, float height)
         {
             Rider = Object.Instantiate(catalog.EastGuard, horse.transform.parent, false);
             Rider.name = "MountedRider";
@@ -217,10 +263,15 @@ namespace Zhulu.Presentation
             if (catalog.EastGuard != catalog.MeleeReference)
                 SoldierMotion.EquipGuard(Rider, catalog.MeleeReference, true);
             catalog.Dress(Rider, tint);
-            _spine = SoldierMotion.Joint(horse, "Spine") ?? horse.transform;
+            var skin = horse.GetComponentInChildren<SkinnedMeshRenderer>(true);
+            var bones = skin != null ? skin.bones : null;
+            bool pony = SoldierMotion.IsPony(bones);
+            _spine = pony ? bones[6] : SoldierMotion.Joint(horse, "Spine") ?? horse.transform;
             _seat = SoldierMotion.Joint(Rider, "Hips") ?? Rider.transform;
-            _saddle = _spine.InverseTransformPoint(horse.transform.parent.TransformPoint(
-                new Vector3(0, 1.62f * SoldierMotion.HorseHeightScale, -0.07f)));
+            // The unscaled pony has a short back behind its oversized mane.
+            var seat = pony ? new Vector3(0, height * .66f, -height * .22f)
+                : new Vector3(0, height * .686f * SoldierMotion.HorseHeightScale, -0.07f);
+            _saddle = _spine.InverseTransformPoint(horse.transform.parent.TransformPoint(seat));
             for (int i = 0; i < 2; i++)
             {
                 string suffix = i == 0 ? "L" : "R";

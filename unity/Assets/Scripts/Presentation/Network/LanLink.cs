@@ -14,6 +14,11 @@ namespace Zhulu.Presentation
     public sealed class LanLink : IDisposable
     {
         public const int Port = 39268;
+        // New map layouts, order types and projected state require matching clients.
+        // Peers calculate prices, supply forecasts and gesture orders locally.
+        public const string Protocol = "ZL081";
+        private const int CommandLimit = 65536;
+        private const int SnapshotLimit = 16777216;
         private readonly ConcurrentQueue<string> _outgoing = new ConcurrentQueue<string>();
         private readonly ConcurrentQueue<string> _incoming = new ConcurrentQueue<string>();
         private readonly string _code;
@@ -70,7 +75,8 @@ namespace Zhulu.Presentation
 
         public bool Send(string message)
         {
-            if (!Online || string.IsNullOrEmpty(message) || _outgoing.Count>=32) return false;
+            if (!Online || string.IsNullOrEmpty(message) || _outgoing.Count>=32 ||
+                message.Length>CommandLimit || Encoding.UTF8.GetByteCount(message)>CommandLimit) return false;
             _outgoing.Enqueue(message);
             return true;
         }
@@ -117,25 +123,34 @@ namespace Zhulu.Presentation
             socket.ReceiveTimeout=4000;
             socket.SendTimeout=4000;
             var stream=socket.GetStream();
-            string header="ZL06 "+_code+" ";
+            string header=Protocol+" "+_code+" ";
             if(Server)
             {
                 if (!(peer.RemoteEndPoint is IPEndPoint endpoint) || !Local(endpoint.Address)) return;
                 string hello=ReadFrame(stream,64);
+                if(!hello.StartsWith(Protocol+" ",StringComparison.Ordinal))
+                { Write(stream,"版本不同"); return; }
                 if(!hello.StartsWith(header,StringComparison.Ordinal) || hello.Length!=header.Length+32 ||
                     (_ticket!="" && hello!=header+_ticket)) { Write(stream,"拒绝"); return; }
                 _ticket=hello.Substring(header.Length);
-                Write(stream,"ZL06 OK");
+                Write(stream,Protocol+" OK");
             }
             else
             {
                 Write(stream,header+_ticket);
-                if(ReadFrame(stream,64)!="ZL06 OK") { Status="房间码错误或房间已满"; _quit=true; return; }
+                string result=ReadFrame(stream,64);
+                if(result!=Protocol+" OK")
+                {
+                    Status=result=="版本不同" ? "请双方更新到同一版本" : "房间码错误、版本不同或房间已满";
+                    _quit=true;
+                    return;
+                }
             }
             if(_quit || _suspended) return;
             while(_outgoing.TryDequeue(out _)) {}
             while(_incoming.TryDequeue(out _)) {}
             Latest();
+            Interlocked.Exchange(ref _snapshot,null);
             Epoch++;
             Online=true;
             Status="已连接";
@@ -149,7 +164,7 @@ namespace Zhulu.Presentation
                 if(clock.ElapsedMilliseconds-ping>=1000) { Write(stream,"."); ping=clock.ElapsedMilliseconds; }
                 if(peer.Poll(10000,SelectMode.SelectRead))
                 {
-                    string data=ReadFrame(stream,Server ? 65536 : 16777216);
+                    string data=ReadFrame(stream,Server ? CommandLimit : SnapshotLimit);
                     last=clock.ElapsedMilliseconds;
                     if(data==".") continue;
                     if(!Server && data[0]=='S') Interlocked.Exchange(ref _received,data.Substring(1));
@@ -181,7 +196,7 @@ namespace Zhulu.Presentation
                         if(!Server) _socket.Connect(_address,Port);
                         Exchange(_socket);
                     }
-                    catch(Exception ex) when(ex is SocketException || ex is IOException ||
+                    catch(Exception ex) when(ex is SocketException || ex is IOException || ex is InvalidDataException ||
                         ex is ObjectDisposedException || ex is InvalidOperationException) {}
                     finally
                     {

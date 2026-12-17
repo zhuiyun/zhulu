@@ -92,3 +92,71 @@ finally {
     }
     if([IO.Directory]::Exists($folder)) { [IO.Directory]::Delete($folder,$false) }
 }
+
+# A four-team reinforcement remains funded by the sender until arrival.
+$d=[RealmState]::Create(716,36,0,0,7)
+$from=$d.Cells[$d.Local.Capital]
+$to=$d.Cells[$d.Powers[1].Capital]
+Assert-Realm ($d.Sign(1,'aid') -ne '' -and $d.Sign(1,'defense') -ne '') 'aid without alliance'
+foreach($side in 1,2) {
+    foreach($pact in 'peace','transit','trade') {
+        Assert-Realm ($d.Sign($side,$pact) -eq '') "failed pact $side/$pact"
+    }
+}
+Assert-Realm (($d.Victories -band [RealmState]::LeagueVictory) -ne 0) 'trade league victory'
+$weight=$d.Weight(0)
+$troops=$to.Garrison
+Assert-Realm ($d.Sign(1,'aid') -eq '' -and $d.Sign(1,'aid') -ne '') 'aid cooldown'
+Assert-Realm ($d.Weight(0) -eq $weight -and $from.Garrison -eq 20) 'aid deducted before departure'
+Assert-Realm ($d.Build($to.Id,'raise') -ne '') 'enemy capital building'
+$d=Import-Realm (Export-Realm $d)
+$d.Advance(240)
+Assert-Realm ($d.Cells[$to.Id].Garrison -eq $troops+4 -and $d.Weight(0) -eq $weight-16) 'aid did not arrive after load'
+Assert-Realm ($d.Sign(2,'request') -eq '' -and $d.Sign(2,'war') -eq '') 'declare war mid-flight'
+$d.Advance(240)
+Assert-Realm (-not $d.Allied(0,2) -and $d.Sign(2,'peace') -ne '' -and $d.Cells[$d.Powers[2].Capital].Garrison -eq 24) 'aid recalled during war'
+
+# A neighbouring ally may intervene only with an active joint-defense pact.
+$d=[RealmState]::Create(88,36,0,0,6)
+$near=($d.Cells | Where-Object Name -eq '南田')[0]
+$near.Owner=1
+$near.Garrison=2
+$from=$d.Cells[$d.Local.Capital]
+foreach($pact in 'peace','transit','defense') {
+    Assert-Realm ($d.Sign(1,$pact) -eq '') "joint defense $pact"
+}
+$d.Jobs.Add([RealmJob]@{Kind='move'; Side=2; To=$near.Id; Next=$near.Id; From=$d.Powers[2].Capital; Number=4; Due=1})
+$d.Advance(1)
+Assert-Realm ($near.Owner -eq 1 -and $near.Garrison -eq 1 -and $from.Garrison -eq 21) 'defense did not debit reserves'
+$from.Crisis=1
+$from.CrisisUntil=$d.Time+300
+$d.Pause($true)
+Assert-Realm ($d.Build($from.Id,'relief') -eq '' -and $d.Jobs.Count -eq 0) 'pause relief'
+$d.Pause($false)
+$d.Advance(30)
+Assert-Realm ($from.CrisisUntil -eq 0 -and $from.Crisis -eq 0) 'relief failed'
+
+$d=[RealmState]::Create(37,576,0,0,8)
+Assert-Realm (($d.Cells.Terrain | Sort-Object -Unique).Count -eq 12) 'missing terrain families'
+foreach($cell in ($d.Cells | Where-Object Owner -eq -1 | Select-Object -First 4)) {
+    $cell.Owner=4
+    $cell.Garrison=12
+}
+$d.Time=86399
+$d.Advance(1)
+Assert-Realm (-not $d.Powers[4].Minor -and $d.Cells.Where({$_.CrisisUntil -gt $d.Time}).Count -gt 0) 'no promotion or no daily event'
+$firstWar=Import-Realm (Export-Realm $d)
+$d.Advance(86400)
+foreach($n in 866,13745,49241,22548) { $firstWar.Advance($n) }
+Assert-Realm ((Export-Realm $d) -ceq (Export-Realm $firstWar)) 'daily changes depended on frame size'
+$d=[RealmState]::Create(9,6,0,0,5)
+$near=($d.Cells | Where-Object Name -eq '南田')[0]
+$near.Owner=0
+$d.Local.Food=3000
+$d.Local.Metal=1200
+$d.Local.Score=50
+$d.Time=[RealmState]::Week-1
+$d.Advance(2)
+$wins=[RealmState]::ProsperityVictory -bor [RealmState]::CouncilVictory -bor [RealmState]::TerritoryVictory
+Assert-Realm (($d.Victories -band $wins) -eq $wins -and $d.Time -gt [RealmState]::Week) 'victories interrupted ongoing realm'
+Write-Host "Realm diplomacy PASS: war, aid, joint defense, disaster relief, power growth, four nonterminal victories, 12 terrains"

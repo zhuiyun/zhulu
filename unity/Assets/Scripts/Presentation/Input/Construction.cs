@@ -9,6 +9,7 @@ namespace Zhulu.Presentation
     public sealed partial class RtsInputController
     {
         private bool RequiresMine => !Lords && _blueprint == "mine";
+        private bool DryMap(string kind) => (kind == "shipyard" || kind == "dock") && !Host.Map.HasWater;
 
         // Freeze the chosen worker IDs for the entire placement. A lost worker
         // must not silently turn an explicit order into automatic assignment.
@@ -19,14 +20,15 @@ namespace Zhulu.Presentation
             _siteHint = hint;
             if (assigned != null) { _builders = assigned; return; }
             var workers = new List<int>();
-            foreach (var u in State.Units)
-                if (Friendly(u) && Worker(u) && _selected.Contains(u.Id)) workers.Add(u.Id);
+            foreach (int id in _selected)
+                if (Find(id) is SimUnit u && Worker(u)) workers.Add(id);
             _builders = workers.ToArray();
         }
 
         private void StartSite(string kind)
         {
             if (_panel != Panel.Site || State.Config.Front || !Cost.ContainsKey(kind)) return;
+            if (DryMap(kind)) { Notice("本图没有通航水域"); return; }
             Vec2? hint = _siteHint;
             var assigned = _builders;
             SetPlan(Plan.Build);
@@ -69,16 +71,23 @@ namespace Zhulu.Presentation
             _validatedTick = State.Tick;
         }
 
-        private void ConfirmBuild()
+        private void ConfirmBuild(bool repeat)
         {
             if (_plan != Plan.Build || !_hasPlot) { Notice("请先选址"); return; }
             ValidateSite();
             if (!PreviewValid) { Notice(_siteError); return; }
             var command = new SimCommand {
                 Type = CommandType.Build, Kind = _blueprint,
-                Points = new[] { _plot }, UnitIds = _builders
+                Points = new[] { _plot }, UnitIds = _builders, Append = _builders?.Length > 0
             };
-            if (Send(command, "已下令建造" + SiteName(_blueprint))) EndPlan();
+            if (!Send(command, "已下令建造" + SiteName(_blueprint))) return;
+            if (!repeat) EndPlan();
+            else
+            {
+                _hasPlot = false;
+                _siteError = null;
+                Notice("已下令建造 · 点下一处地块继续");
+            }
         }
 
         private int MetalFor(string kind)
@@ -89,6 +98,7 @@ namespace Zhulu.Presentation
 
         private string SiteRequirement(UnitCard site)
         {
+            if (DryMap(site.Kind)) return "本图没有通航水域";
             if (Local.Level < site.RequiredLevel) return $"主城 {site.RequiredLevel} 级解锁";
             if (Local.Food < site.FoodCost) return $"缺 {Math.Ceiling(site.FoodCost - Local.Food)} 物资";
             if (Local.Metal < MetalFor(site.Kind)) return $"缺 {Math.Ceiling(MetalFor(site.Kind) - Local.Metal)} 金属";
@@ -102,8 +112,16 @@ namespace Zhulu.Presentation
             Open(Panel.Facility);
         }
 
-        private bool Production(SimBuilding b) => b != null && b.Ready &&
-            (b.Kind == "camp" || b.Kind == "workshop" || (b.Kind == "base" && GetCard(State, "builder").Building == "base"));
+        private bool Production(SimBuilding b)
+        {
+            if (b == null || !b.Ready) return false;
+            foreach (string kind in Catalog.Keys)
+            {
+                var card = GetCard(State, kind);
+                if (Available(State, PlayerSide, card) && CanTrain(b.Kind, card)) return true;
+            }
+            return false;
+        }
 
         private void ChangeBatch(int value)
         {

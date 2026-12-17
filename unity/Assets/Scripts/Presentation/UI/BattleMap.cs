@@ -1,3 +1,5 @@
+using System;
+using System.Collections.Generic;
 using UnityEngine;
 using Zhulu.Simulation;
 
@@ -8,8 +10,43 @@ namespace Zhulu.Presentation
         private Texture2D _mapTexture;
         private readonly Color32[] _mapPixels = new Color32[FordMapSim.CellCount];
         private long _mapTick = -1;
-        private Rect Mini => new Rect(10, _height - 98, 148, 88);
-        private Color Team(int side) => side == PlayerSide ? Jade : side < 0 || side > 1 ? Accent : Danger;
+        private Rect Mini => new Rect(Bootstrap.LeftHanded ? _width - 158 : 10, _height - 98, 148, 88);
+        private Color Team(int side)
+        {
+            if (side < 0 || side > 1) return Accent;
+            if (!Bootstrap.ColorAssist) return side == PlayerSide ? Jade : Danger;
+            return side == PlayerSide ? new Color32(94, 202, 255, 255) : new Color32(255, 171, 32, 255);
+        }
+
+        private struct UnitCluster
+        {
+            public int Count, Side, Boats;
+            public double Hp, MaxHp;
+            public Vector2 Center;
+            public bool Fighting, Selected;
+        }
+
+        // Buckets hold visible actors only. They are cleared even when rewinding or restoring an earlier tick.
+        private readonly Dictionary<(int x, int y, int side), UnitCluster> _clusters =
+            new Dictionary<(int, int, int), UnitCluster>();
+        private readonly HashSet<int> _overlaySelection = new HashSet<int>();
+
+        private void GroupMarker(Vector2 screen, int size, SimUnit u, bool selected)
+        {
+            var key = ((int)screen.x / size, (int)screen.y / size, u.Side);
+            _clusters.TryGetValue(key, out var cell);
+            cell.Side = u.Side;
+            cell.Count++;
+            if (u.Role == UnitRole.Boat) cell.Boats++;
+            cell.Hp += u.Hp;
+            cell.MaxHp += u.MaxHp;
+            cell.Center += screen;
+            cell.Fighting |= u.Engaged;
+            cell.Selected |= selected;
+            _clusters[key] = cell;
+        }
+
+        private bool DisplayUnit(SimUnit u) => u.Hp > 0 && (u.Side == PlayerSide || Visible(u.Pos));
 
         private void FocusMini(Vector2 at)
         {
@@ -77,8 +114,34 @@ namespace Zhulu.Presentation
                 if (p.Left > 0 && Visible(p.Pos)) Dot(p.Pos, Accent, 1.6f);
             foreach (var b in State.Buildings)
                 if (b.Hp > 0 && (b.Side == PlayerSide || Visible(b.Pos))) Dot(b.Pos, Team(b.Side), b.Kind == "base" ? 4f : 2.5f);
+            _clusters.Clear();
+            var home = Host.Home(PlayerSide);
+            bool threatened = false;
             foreach (var u in State.Units)
-                if (u.Hp > 0 && (u.Side == PlayerSide || Visible(u.Pos))) Dot(u.Pos, Team(u.Side), 1.5f);
+            {
+                if (!DisplayUnit(u)) continue;
+                GroupMarker(MapPoint(u.Pos), 6, u, _overlaySelection.Contains(u.Id));
+                if (u.Side == 1 - PlayerSide && Vec2.Distance(home, u.Pos) < 12) threatened = true;
+            }
+            if (threatened)
+            {
+                var point = MapPoint(home);
+                float extent = 6 + (State.Tick % 10) * .4f;
+                Border(new Rect(point.x - extent, point.y - extent, 2 * extent, 2 * extent), Team(1 - PlayerSide), 2);
+            }
+            foreach (var cell in _clusters.Values)
+            {
+                Vector2 at = cell.Center / cell.Count;
+                float r = cell.Count > 4 ? 3.5f : cell.Count > 1 ? 2.7f : 2;
+                bool foe = cell.Side == 1 - PlayerSide;
+                var dot = new Rect(at.x - r, at.y - r, r * 2, r * 2);
+                if (cell.Fighting)
+                    Border(new Rect(at.x - r - 2, at.y - r - 2, r * 2 + 4, r * 2 + 4), Paper);
+                Fill(dot, Team(cell.Side), foe && Bootstrap.ColorAssist ? 5 : 0);
+                if (cell.Selected) Border(dot, Paper);
+                if (cell.Boats > 0) Fill(new Rect(dot.x - 1, dot.yMax + 1, dot.width + 2, 1), Paper);
+                if (foe && Bootstrap.ColorAssist) Fill(new Rect(at.x - 1, at.y - 1, 2, 2), Ink);
+            }
             foreach (var c in State.Carts)
                 if (Visible(c.Pos)) Dot(c.Pos, Accent, 2.5f);
             if (HasBuildPreview)
@@ -95,7 +158,7 @@ namespace Zhulu.Presentation
         private void Marker(Vec2 at, string label, Color color, float y = 20)
         {
             if (!Project(at, out Vector2 p)) return;
-            float w = 10 + label.Length * 11;
+            float w = 10 + HanStyle.Text(label).Length * 11;
             var r = new Rect(p.x - w / 2, p.y - y - 9, w, 18);
             if (r.x < 0 || r.xMax > _width || r.y < 52 || r.yMax > _height) return;
             Fill(r, Ink, 3);
@@ -121,16 +184,126 @@ namespace Zhulu.Presentation
             {
                 Vec2 pos = deposits[i];
                 if (!Visible(pos) || (HasBuildPreview && _plot.Equals(pos))) continue;
-                if (!State.Buildings.Exists(b => b.Hp > 0 && Vec2.Distance(b.Pos, pos) < 2))
+                if (!State.Buildings.Exists(b => b.Hp > 0 && (b.Side == PlayerSide || Visible(b.Pos)) && Vec2.Distance(b.Pos, pos) < 2))
                     Marker(pos, i == 0 ? "矿位" : "矿位 · 需驻军", Accent, 0);
+            }
+        }
+
+        private void DrawHealth(float x, float y, float width, double hp, double max, int side)
+        {
+            var ratio = Mathf.Clamp01((float)(hp / Math.Max(1, max)));
+            var r = new Rect(x - width / 2, y, width, 5);
+            Fill(r, Ink);
+            Fill(new Rect(r.x + 1, y + 1, (width - 2) * ratio, 3), Team(side));
+            if (ratio < .3f) Fill(new Rect(r.x - 3, y, 2, 5), Paper);
+        }
+
+        private void DrawArmy(bool detailed)
+        {
+            IndexSelection();
+            _clusters.Clear();
+            foreach (var u in State.Units)
+            {
+                if (!DisplayUnit(u)) continue;
+                bool selected = _overlaySelection.Contains(u.Id);
+                bool hurt = u.Hp < u.MaxHp;
+                if (detailed && !hurt && !selected && !Bootstrap.ColorAssist) continue;
+                if (!Project(u.Pos, out var p, u.Role == UnitRole.Boat ? 3.1f : 2.3f)) continue;
+                if (!detailed)
+                {
+                    GroupMarker(p, 40, u, selected);
+                    continue;
+                }
+                if (hurt || selected) DrawHealth(p.x, p.y - 7, selected ? 30 : 23, u.Hp, u.MaxHp, u.Side);
+                if (Bootstrap.ColorAssist)
+                {
+                    var mark = new Rect(p.x - 4, p.y - 17, 8, 8);
+                    if (u.Side == PlayerSide) Fill(mark, Team(u.Side));
+                    else Border(mark, Team(u.Side), 2);
+                }
+            }
+            if (detailed) return;
+            foreach (var c in _clusters.Values)
+            {
+                var p = c.Center / c.Count;
+                // Split opposing labels vertically when armies meet.
+                float y = p.y + (c.Side == PlayerSide ? -22 : 1);
+                float w = (c.Count < 10 ? 26 : 36) + (c.Boats > 0 ? 12 : 0);
+                var badge = new Rect(p.x - w / 2, y, w, 20);
+                Fill(badge, Ink, 3);
+                if (c.Selected || c.Fighting) Border(badge, c.Selected ? Paper : Danger);
+                string mark = Bootstrap.ColorAssist ? (c.Side == PlayerSide ? "我" : c.Side == 2 ? "野" : "敌") : "";
+                if (c.Boats == c.Count) mark += "舰";
+                Text(badge, mark + c.Count, 11, Team(c.Side));
+                DrawHealth(p.x, y + 16, w, c.Hp, c.MaxHp, c.Side);
+            }
+        }
+
+        private void DrawIntent()
+        {
+            if (_selected.Count == 0 || _panel != Panel.None || _motion == Motion.Move || _plan != Plan.Direct) return;
+            var leader = Find(_selected[0]);
+            if (leader == null) return;
+            // Trace only the lead unit. Never draw a hidden enemy's current coordinates.
+            bool valid = Project(leader.Pos, out var previous);
+            if (valid)
+            {
+                var facing = new Vec2(leader.Pos.X + Math.Cos(leader.Facing), leader.Pos.Y + Math.Sin(leader.Facing));
+                if (Project(facing, out var front)) Segment(previous, front, Accent);
+            }
+            bool aiming = leader.Order == CommandType.Focus || leader.EnemyId >= 0;
+            if (aiming)
+            {
+                Vec2? target = null;
+                int id = leader.EnemyId >= 0 ? leader.EnemyId : leader.TargetId;
+                if (id >= 0)
+                    foreach (var u in State.Units)
+                        if (u.Id == id && DisplayUnit(u)) { target = u.Pos; break; }
+                if (!target.HasValue && !string.IsNullOrEmpty(leader.TargetBuildingId))
+                    foreach (var b in State.Buildings)
+                        if (b.Id == leader.TargetBuildingId && Visible(b.Pos)) { target = b.Pos; break; }
+                if (target.HasValue && Project(target.Value, out var enemy))
+                {
+                    if (valid) Segment(previous, enemy, Team(1 - PlayerSide));
+                    Border(new Rect(enemy.x - 12, enemy.y - 12, 24, 24), Team(1 - PlayerSide), 2);
+                    return;
+                }
+                if (leader.Order == CommandType.Focus) return;
+            }
+            // Route is authoritative up to the next waypoint. Subsequent orders
+            // remain dotted by their waypoints until pathfinding has run for them.
+            int remaining = 40;
+            foreach (var pos in leader.Route)
+            {
+                if (!Project(pos, out var next)) { valid = false; continue; }
+                if (valid) Segment(previous, next, Jade);
+                previous = next;
+                valid = true;
+                if (--remaining == 0) break;
+            }
+            for (int i = leader.WaypointIndex; i < leader.Waypoints.Count && i < leader.WaypointIndex + MaxPins; i++)
+            {
+                if (!Project(leader.Waypoints[i], out var next)) { valid = false; continue; }
+                if (valid && remaining > 0) Segment(previous, next, Accent);
+                Border(new Rect(next.x - 4, next.y - 4, 8, 8), Accent, 2);
+                previous = next;
+                valid = true;
             }
         }
 
         private void DrawWorld()
         {
             bool detailed = !Rig.IsStrategicZoom;
+            DrawIntent();
+            DrawArmy(detailed);
             foreach (var p in State.Points)
-                if (Visible(p.Pos)) Marker(p.Pos, p.Name + (p.Contested ? " · 争夺" : p.Progress > 0 ? $" {(int)p.Progress}%" : ""), Team(p.Owner));
+                if (Visible(p.Pos))
+                {
+                    string status = p.Contested ? " · 争夺" : p.Progress > 0 ? $" {(int)p.Progress}%" : "";
+                    if (p.FlagSide >= 0 && p.FlagUntil > State.Tick)
+                        status += $" · {(p.FlagSide == PlayerSide ? "我旗" : "敌旗")}{(p.FlagUntil - State.Tick + 9) / 10}秒";
+                    Marker(p.Pos, p.Name + status, Team(p.Owner));
+                }
             foreach (var c in State.Carts)
                 if (Visible(c.Pos)) Marker(c.Pos, c.Name + " " + c.Value, Team(c.Owner));
             foreach (var camp in State.Camps)
@@ -149,7 +322,21 @@ namespace Zhulu.Presentation
                     else if (b.Queue.Count > 0) name += " " + b.Queue.Count + " · " + TimeLeft(b.Queue[0].LeftSeconds);
                     else if (b.Kind == "base" && Local.UpgradeSeconds > 0) name += " 升级 " + TimeLeft(Local.UpgradeSeconds);
                 }
-                if (detailed || b.Kind == "base") Marker(b.Pos, name, Team(b.Side), 21);
+                if (detailed || b.Kind == "base")
+                {
+                    Marker(b.Pos, name, Team(b.Side), 21);
+                    if (Project(b.Pos, out var bp))
+                    {
+                        if (b.Hp < b.MaxHp) DrawHealth(bp.x, bp.y - 37, 52, b.Hp, b.MaxHp, b.Side);
+                        if (b.Side == PlayerSide && b.Ready && b.Queue.Count > 0)
+                            Progress(new Rect(bp.x - 26, bp.y - 11, 52, 3), b.Queue[0]);
+                        else if (b.Side == PlayerSide && !b.Ready)
+                        {
+                            Fill(new Rect(bp.x - 26, bp.y - 11, 52, 3), Ink);
+                            Fill(new Rect(bp.x - 26, bp.y - 11, 52 * Mathf.Clamp01((float)b.Progress), 3), Accent);
+                        }
+                    }
+                }
                 if (b.HasRally && b.Side == PlayerSide && b == _building && _panel == Panel.Facility)
                     Marker(b.Rally, "集结", Jade);
             }
@@ -158,11 +345,14 @@ namespace Zhulu.Presentation
             {
                 Fill(Box, new Color(.15f, .85f, .63f, .15f));
                 Border(Box, Jade, 2f);
-                int count = 0;
-                foreach (var u in State.Units) if (InBox(u)) count++;
-                var r = new Rect(Box.center.x - 31, Box.yMin - 24, 62, 22);
+                int count = 0, boats = 0;
+                foreach (var u in State.Units)
+                    if (InBox(u)) { count++; if (u.Role == UnitRole.Boat) boats++; }
+                float width = boats > 0 && boats < count ? 108 : 62;
+                var r = new Rect(Mathf.Clamp(Box.center.x - width / 2, 0, _width - width),
+                    Mathf.Clamp(Box.yMin - 24, 54, _height - 23), width, 22);
                 Fill(r, Ink, 4);
-                Text(r, count + " 人", 13, Jade);
+                Text(r, ForceSize(count, boats), 13, Jade);
             }
             if (_motion == Motion.Line) Segment(_start, _at, Accent);
             Vector2 previous = _start;
@@ -176,7 +366,7 @@ namespace Zhulu.Presentation
                 previous = at;
                 hasPrevious = true;
             }
-            if (_motion == Motion.Move) Segment(previous, _at, Jade);
+            if (_motion == Motion.Move && hasPrevious) Segment(previous, _at, Jade);
             if (_motion == Motion.Pending && BoxArmed)
                 Border(new Rect(_start.x - 17, _start.y - 17, 34, 34), Jade, 2);
         }

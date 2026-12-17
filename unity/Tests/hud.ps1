@@ -1,10 +1,10 @@
 # Run with pwsh -NoProfile -File unity/Tests/hud.ps1
 # Exercise the real button handlers, layout and economy without an Editor.
-# The small stand-ins below skip rendering, physics and device gestures.
+# Uses geometry and device stand-ins to exercise the real gestures, route, map and HUD paths.
 $ErrorActionPreference = 'Stop'
 $root = Join-Path $PSScriptRoot '../Assets/Scripts'
 $files = @((Get-ChildItem "$root/Simulation" -Recurse -Filter '*.cs').FullName)
-$files += @('Input/Construction.cs','UI/ConstructionHud.cs','UI/BattleActions.cs') |
+$files += @('Input/Construction.cs','UI/ConstructionHud.cs','UI/BattleActions.cs','UI/BattleMap.cs') |
     ForEach-Object { Join-Path "$root/Presentation" $_ }
 $trees = @($files | ForEach-Object {
     [Microsoft.CodeAnalysis.CSharp.CSharpSyntaxTree]::ParseText([IO.File]::ReadAllText($_))
@@ -18,29 +18,64 @@ function Get-HudMembers([string]$path, [string[]]$methods, [switch]$state) {
     foreach ($member in $syntax.GetRoot().Members[0].Members[0].Members) {
         if ($member -is [Microsoft.CodeAnalysis.CSharp.Syntax.MethodDeclarationSyntax]) {
             if ($methods -contains $member.Identifier.ValueText) { $member.ToString() }
-        } elseif ($state -and $member -isnot [Microsoft.CodeAnalysis.CSharp.Syntax.StructDeclarationSyntax]) {
+        } elseif ($state -and ($member -isnot [Microsoft.CodeAnalysis.CSharp.Syntax.StructDeclarationSyntax] -or $member.Identifier.ValueText -in "Pick","Contact")) {
             $member.ToString()
         }
     }
 }
 $members = Get-HudMembers 'Input/RtsInputController.cs' -state -methods @(
-    'Notice','Friendly','Visible','Find','HasWorker','Choose','EndPlan','SetPlan','Send'
+    'ResetBattle','ShowReport','Notice','Friendly','Visible','Find','HasWorker','Choose','EndPlan','SetPlan','Send','SelectedCue',
+    'Direct','Pin','FinishPins','Line','UseGroup','SelectAllArmy','RefreshSelection','Nearest','WaterHit','SelectedBoats','ForceSize','IndexSelection'
 )
-$members += Get-HudMembers 'UI/BattleHud.cs' -methods 'PlanHint','DrawDock','DrawPanel'
+$members += Get-HudMembers 'UI/BattleHud.cs' -methods @(
+    'RefreshBudget','GuildReserve','PlanHint','DrawDock','DrawPanel','DrawSupplies','DrawSelection','DrawHeader','Stat','DrawMessages'
+)
+$members += Get-HudMembers 'Input/RtsGestures.cs' -state -methods @(
+    'Ui','ScreenPoint','Begin','Drag','Release','GrabSite','CancelPointer','InBox','Back','CanOpenSites','TouchFrame'
+)
 
+$han = Get-HudMembers 'Visuals/HanStyle.cs' -state -methods 'Text'
 $driver = @'
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using UnityEngine;
 using Zhulu.Simulation;
 using static Zhulu.Simulation.FordEconomySim;
 
 namespace UnityEngine
 {
+    public enum Phase { Began, Moved, Stationary, Ended, Canceled }
     public class Camera {}
-    public class Texture2D {}
+    public enum TextureFormat { RGBA32 }
+    public enum FilterMode { Point }
+    public enum TextureWrapMode { Clamp }
+    public class Texture2D
+    {
+        public FilterMode filterMode;
+        public TextureWrapMode wrapMode;
+        public Texture2D() {}
+        public Texture2D(int width,int height,TextureFormat format,bool mip) {}
+        public void SetPixels32(Color32[] pixels) {}
+        public void Apply(bool mip,bool discard) {}
+    }
+    public struct Vector3
+    {
+        public float x,y,z;
+        public static Vector3 one => new Vector3(1,1,1);
+        public Vector3(float x,float y,float z) { this.x=x; this.y=y; this.z=z; }
+        public static implicit operator Vector3(Vector2 p) => new Vector3(p.x,p.y,0);
+    }
+    public struct Matrix4x4
+    {
+        public static Matrix4x4 operator *(Matrix4x4 a,Matrix4x4 b)=>a;
+        public static Matrix4x4 TRS(Vector3 p,Quaternion q,Vector3 s)=>default;
+    }
+    public struct Quaternion { public static Quaternion Euler(float x,float y,float z)=>default; }
     public static class GUI
     {
+        public static Matrix4x4 matrix;
+        public static void DrawTexture(Rect rect,Texture2D image) {}
         public static readonly HashSet<int> Portraits = new HashSet<int>();
         public static void DrawTextureWithTexCoords(Rect area, Texture2D texture, Rect uv)
         {
@@ -51,7 +86,17 @@ namespace UnityEngine
         }
     }
     public struct RaycastHit {}
-    public struct Color {}
+    public struct Color32
+    {
+        public Color32(byte a,byte b,byte c,byte d) {}
+        public static implicit operator Color32(Color p)=>default;
+        public static implicit operator Color(Color32 p)=>default;
+    }
+    public struct Color
+    {
+        public Color(float a,float b,float c,float d) {}
+        public static Color Lerp(Color a,Color b,float t)=>a;
+    }
     public enum TextAnchor { MiddleLeft, MiddleRight, MiddleCenter }
     public static class Time { public static float unscaledTime = 20; }
 
@@ -62,16 +107,35 @@ namespace UnityEngine
         public float xMax => x+width;
         public float yMax => y+height;
         public Vector2 center => new Vector2(x+width/2, y+height/2);
-        public bool Contains(Vector2 p) => false;
+        public float xMin=>x;
+        public float yMin=>y;
+        public static Rect MinMaxRect(float a,float b,float c,float d)=>new Rect(a,b,c-a,d-b);
+        public bool Contains(Vector2 p)=>p.x>=x && p.x<xMax && p.y>=y && p.y<yMax;
     }
     public struct Vector2
     {
         public float x, y;
         public Vector2(float a,float b) { x=a; y=b; }
+        public float sqrMagnitude=>x*x+y*y;
+        public float magnitude=>(float)Math.Sqrt(sqrMagnitude);
+        public static float SignedAngle(Vector2 a,Vector2 b)=>0;
+        public static float Dot(Vector2 a,Vector2 b)=>a.x*b.x+a.y*b.y;
+        public static float Distance(Vector2 a,Vector2 b)=>(a-b).magnitude;
+        public static Vector2 operator +(Vector2 a,Vector2 b)=>new Vector2(a.x+b.x,a.y+b.y);
+        public static Vector2 operator -(Vector2 a,Vector2 b)=>new Vector2(a.x-b.x,a.y-b.y);
+        public static Vector2 operator /(Vector2 a,float f)=>new Vector2(a.x/f,a.y/f);
+        public static Vector2 operator *(Vector2 a,float f)=>new Vector2(a.x*f,a.y*f);
+        public static bool operator ==(Vector2 a,Vector2 b)=>a.x==b.x && a.y==b.y;
+        public static bool operator !=(Vector2 a,Vector2 b)=>!(a==b);
     }
     public static class Mathf
     {
+        public const float Rad2Deg=57.29578f;
+        public static float Atan2(float y,float x)=>(float)Math.Atan2(y,x);
+        public static float Max(float a,float b)=>Math.Max(a,b);
+        public static float InverseLerp(float a,float b,float n)=>Clamp01((n-a)/(b-a));
         public static int Clamp(int x,int a,int b) => Math.Clamp(x,a,b);
+        public static float Clamp(float x,float a,float b) => Math.Clamp(x,a,b);
         public static float Clamp01(float x) => Math.Clamp(x,0,1);
         public static float Min(float a,float b) => Math.Min(a,b);
     }
@@ -79,9 +143,20 @@ namespace UnityEngine
 
 namespace Zhulu.Presentation
 {
+    public static class HanStyle { /* label members */ }
+    public static class TerrainMeshBuilder
+    {
+        public const float WaterY = -.35f;
+        public static Vec2 WorldToSim(Vector3 p) => new Vec2(p.x/2,p.z/2);
+    }
     public class RtsCameraController
     {
-        public void Focus(Vec2 p,float x=0) {}
+        public bool IsStrategicZoom;
+        public Vector3 Pivot;
+        public float Distance=45;
+        public void Focus(Vector3 p,float x=0) { Pivot=p; }
+        public int ViewChanges;
+        public void TransformView(Camera c,Vector2 a,Vector2 b,float x,float y) { ViewChanges++; }
         public void ToggleOverview() {}
     }
 
@@ -91,7 +166,10 @@ namespace Zhulu.Presentation
         public RtsCameraController CameraController = new RtsCameraController();
         public Texture2D OrdersArt = new Texture2D();
         public bool Paused, IsPlaying=true, IsNetworked, InRealm;
-        public float TimeScale;
+        public bool LeftHanded, ColorAssist, TutorialEnabled=true, Haptics, DragToMarch;
+        public int Quality;
+        public void FinishTutorial() { TutorialEnabled=false; }
+        public float TimeScale=1;
         public string Issue(SimCommand cmd) => Host.Submit(0,cmd);
         public void ShowMenu() {}
         public void ReturnToRealm() {}
@@ -101,29 +179,43 @@ namespace Zhulu.Presentation
     public sealed partial class RtsInputController
     {
         /* production members */
-        enum Motion { Hud }
-        Motion _motion;
-        string _pressed;
-        Vector2 _at;
-        float _width, _height;
         static Color Jade, Accent, Ink, Danger, Muted, Paper, Stroke, Slate, Pine, Scroll, Seal;
-        Vec2 World(Vec2 p) => p;
-        bool Project(Vec2 p,out Vector2 v) { v=default; return false; }
-        bool Ground(Vector2 p,out Vec2 v)
+        private long _budgetTick = -1;
+        private int _income, _buildingsIncome, _stationsIncome, _guildIncome, _upkeep, _transport, _guildReserve;
+        Vector3 World(Vec2 p) => new Vector3((float)p.X*2,0,(float)p.Y*2);
+        bool Project(Vec2 p,out Vector2 v,float h=0)
         {
-            v=Host.Home(0);
+            v = new Vector2(8*(float)p.X,50+5*(float)p.Y-h*5);
             return true;
         }
-        void UseGroup(int x,bool y) {}
-        void SelectAllArmy() {}
-        void FinishPins() {}
+        bool groundFollowsPointer, groundUnavailable;
+        bool Ground(Vector2 p,out Vec2 v)
+        {
+            v=groundFollowsPointer ? new Vec2(p.x/8,(p.y-50)/5) : Host.Home(0);
+            return !groundUnavailable;
+        }
         void Plate(Rect r) {}
         static void Fill(Rect r,Color c,float n=0) {}
-        void Border(Rect r,Color c) {}
-        void Text(Rect r,string s,int size,Color c,TextAnchor a=TextAnchor.MiddleCenter) {}
+        void Border(Rect r,Color c,float w=1) {}
+        Dictionary<string,string> hints = new Dictionary<string,string>();
+        HashSet<string> rendered = new HashSet<string>();
+        string HudHit(Vector2 p)
+        {
+            for(int i=_buttons.Count-1;i>=0;i--)
+                if(_buttons[i].rect.Contains(p)) return _buttons[i].key;
+            return null;
+        }
+        void Text(Rect r,string s,int size,Color c,TextAnchor a=TextAnchor.MiddleCenter)
+        {
+            Check(r.width>0 && r.height>0,"bad text rect "+s);
+            rendered.Add(s);
+        }
         List<(Rect rect,string key)> _buttons = new List<(Rect,string)>();
         void Button(Rect r,string key,string title,bool selected=false,string hint=null,bool muted=false)
-            => _buttons.Add((r,key));
+        {
+            _buttons.Add((r,key));
+            hints[key]=hint;
+        }
 
         static void Check(bool ok,string reason)
         {
@@ -134,13 +226,20 @@ namespace Zhulu.Presentation
         void Draw()
         {
             _buttons.Clear();
+            hints.Clear();
+            rendered.Clear();
+            RefreshSelection();
+            DrawWorld();
+            DrawHeader();
+            DrawMini();
             DrawDock();
             if (_panel!=Panel.None) DrawPanel();
+            DrawMessages();
             draws++;
             for(int i=0; i<_buttons.Count; i++)
             {
                 var (a,key)=_buttons[i];
-                Check(a.x>=164 && a.xMax<=_width && a.y>=90 && a.yMax<=_height &&
+                Check(a.x>=0 && a.xMax<=_width && a.y>=0 && a.yMax<=_height &&
                     a.width>0 && a.height>0,"outside safe area " + key);
                 for(int j=0; j<i; j++)
                 {
@@ -151,25 +250,423 @@ namespace Zhulu.Presentation
             }
         }
 
-        void Press(string key)
+        void Press(string key,bool hold=false)
         {
             Draw();
             Check(_buttons.Exists(button=>button.key==key),"missing " + key + " on " + _panel);
-            OnButton(key,false);
+            OnButton(key,hold);
         }
 
-        public string Exercise(Era era,float width,float height)
+        void CheckGestures()
         {
+            ResetBattle();
+            Bootstrap.TutorialEnabled=true;
+            Host.CreateMatch(new MatchConfig { Mode=MatchMode.Base, AiMask=0, InitialArmy=2 });
+            State.Units.Clear();
+            var g=Host.SpawnUnit(0,"guard",new Vec2(36,25));
+            var h=Host.SpawnUnit(0,"guard",new Vec2(38,25));
+            var foe=Host.SpawnUnit(1,"guard",new Vec2(65,25));
+            Host.RefreshVision();
+            Check(!DisplayUnit(foe),"enemy markers leaked through fog");
+            Draw();
+            Check(_buttons.Exists(x=>x.key=="skipTutorial"),"no tutorial");
+            Host.Emit(0,"supply","军需告急",Host.Home(0));
+            Host.Emit(0,"cargo","运输完成",Host.Home(0));
+            Host.Emit(1,"lost","敌军私有事件",Host.Home(1));
+            DrawMessages();
+            Check(rendered.Contains("军需告急") && !rendered.Contains("敌军私有事件"),"private notification leaked or hid supply warning");
+            ShowReport("后台战报");
+            Draw();
+            Check(rendered.Contains("后台战报"),"no background report");
+            groundFollowsPointer=true;
+            var start=ScreenPoint(new Vector2(288,175));
+            var goal=ScreenPoint(new Vector2(310,180));
+            // A second contact owns the rest of the gesture, even after the first began over a soldier.
+            Choose(h,false,false);
+            Contact Finger(int id,Phase phase,Vector2 pos) => new Contact { Id=id,State=phase,Pos=pos };
+            foreach(bool classic in new[]{false,true})
+            {
+                Bootstrap.DragToMarch=classic;
+                Time.unscaledTime=0;
+                TouchFrame(1,Finger(1,Phase.Began,start),default);
+                Check(_origin==g.Id,"direct tap was stolen by previous selection");
+                Check(Nearest(new Vector2(295,175),false).Unit==h,"selected unit did not win a close hit");
+                var original=h.Pos;
+                h.Pos=new Vec2(g.Pos.X,g.Pos.Y+1);
+                Check(Nearest(new Vector2(288,175),false).Unit==g,"selected body covered another soldier's foot");
+                h.Pos=original;
+                Time.unscaledTime=.07f;
+                TouchFrame(1,Finger(1,Phase.Moved,goal),default);
+                Check(_motion==(classic ? Motion.Move : Motion.Box),"wrong drag gesture");
+                var second=goal+new Vector2(64,0);
+                int before=Rig.ViewChanges;
+                TouchFrame(2,Finger(1,Phase.Stationary,goal),Finger(2,Phase.Began,second));
+                var shift=new Vector2(20,0);
+                TouchFrame(2,Finger(1,Phase.Moved,goal+shift),Finger(2,Phase.Moved,second+shift));
+                TouchFrame(1,Finger(1,Phase.Ended,goal+shift),default);
+                TouchFrame(0,default,default);
+                Check(Rig.ViewChanges==before+1 && _selected.SequenceEqual(new[]{h.Id}) &&
+                    State.PendingOrders.Count==0,"two-finger pan changed selection or issued an order");
+                Time.unscaledTime=1;
+                Begin(start,true);
+                Time.unscaledTime=1.1f;
+                Release(start+new Vector2(10,0));
+                Check(_notice=="已取消拖动" && _selected.SequenceEqual(new[]{h.Id}) &&
+                    State.PendingOrders.Count==0,"short drag replaced selection");
+            }
+            Bootstrap.DragToMarch=false;
+            Begin(start,true);
+            Release(goal);
+            Check(_selected.Count==2 && State.PendingOrders.Count==0,"fast friendly drag must box-select");
+            var right=ScreenPoint(new Vector2(304,175));
+            Begin(right,true);
+            Release(ScreenPoint(new Vector2(282,180)));
+            Check(_selected.Count==2,"backward box lost the starting soldier");
+            Begin(start,true);
+            Release(right);
+            Check(_selected.Count==2 && State.PendingOrders.Count==0,"horizontal box lost a soldier");
+            Begin(ScreenPoint(new Vector2(261,151)),true);
+            Release(goal);
+            Check(_selected.Count==2 && State.PendingOrders.Count==0,"fast empty-ground drag must box-select");
+            Bootstrap.DragToMarch=true;
+            Time.unscaledTime=0;
+            Begin(start,true);
+            Time.unscaledTime=.17f;
+            Drag(goal);
+            Check(_motion==Motion.Move,"classic quick drag must march");
+            CancelPointer();
+            EndPlan();
+            _selected.Clear();
+            Time.unscaledTime=0;
+            Begin(start,true);
+            Time.unscaledTime=.18f;
+            Drag(goal);
+            Check(_motion==Motion.Box,"box did not arm at 180 ms");
+            Release(goal);
+            Check(_selected.Count==2,"box lost units");
+            Time.unscaledTime=1;
+            Begin(start,true);
+            Time.unscaledTime=1.23f;
+            Release(start);
+            Check(_selected.Count==1 && _selected[0]==g.Id && _panel==Panel.None,"brief tap opened orders");
+            Time.unscaledTime=2;
+            Begin(start,true);
+            Time.unscaledTime=2.5f;
+            Drag(goal);
+            Check(_motion==Motion.Box,"box needs a time window");
+            Release(goal);
+            Check(_selected.Count==2,"late drag lost units");
+            Press("unit/"+g.Id,true);
+            Check(_selected.Count==1 && _selected[0]==h.Id,"individual removal");
+            Press("orders");
+            Draw();
+            foreach(string item in new[]{"station","return","patrol","stop"})
+                Check(_buttons.Exists(b=>b.key==item),"missing quick command "+item);
+            Press("formation");
+            Press("form/7");
+            Check(_formation==FormationKind.Ring,"formation picker");
+            for(int i=0;i<11;i++) Pin(new Vec2(28+i*2,25));
+            Check(State.PendingOrders.Count==0,"early waypoint send");
+            Pin(new Vec2(50,25));
+            Check(State.PendingOrders.Count==1 && State.PendingOrders[0].Command.Points.Length==12,"12 points");
+            Host.Step();
+            Host.CreateMatch(new MatchConfig { Mode=MatchMode.Base, AiMask=0, InitialArmy=2 });
+            ResetBattle();
+            Bootstrap.TutorialEnabled=true;
+            State.Units.Clear();
+            var unit=Host.SpawnUnit(0,"guard",new Vec2(8,25));
+            Host.RefreshVision();
+            Draw();
+            Time.unscaledTime=4;
+            Begin(ScreenPoint(new Vector2(64,175)),true);
+            for(int i=1;i<=11;i++) Drag(ScreenPoint(new Vector2(64+44*i,175)));
+            Release(ScreenPoint(new Vector2(592,175)));
+            Check(State.PendingOrders.Count==1 && State.PendingOrders[0].Command.Points.Length==12,"drag route");
+            Press("g1",true);
+            var camp=State.Buildings.Find(b=>b.Side==0 && b.Kind=="camp");
+            InspectBuilding(camp);
+            Press("train/guard");
+            Check(!Bootstrap.TutorialEnabled,"tutorial didn't finish");
+            EndPlan();
+            Bootstrap.DragToMarch=false;
+            groundFollowsPointer=false;
+            Time.unscaledTime=20;
+        }
+
+        void CheckDenseSelection(Era era)
+        {
+            Host.CreateMatch(new MatchConfig { Mode=MatchMode.Base, AiMask=0, Era=era });
+            ResetBattle();
+            Bootstrap.TutorialEnabled=false;
+            State.Units.Clear();
+            var expected=new List<int>();
+            for(int row=0;row<10;row++)
+                for(int col=0;col<11;col++)
+                {
+                    var pos=new Vec2(21+3*col,12+3*row);
+                    var troop=Host.SpawnUnit(0,"guard",pos);
+                    troop.Pos=pos;
+                    if(row>=3 && row<=4 && col>=3 && col<=6) expected.Add(troop.Id);
+                }
+            Host.RefreshVision();
+            groundFollowsPointer=true;
+            Draw();
+            Begin(ScreenPoint(new Vector2(235,144)),true);
+            Release(ScreenPoint(new Vector2(323,176)));
+            Check(_selected.SequenceEqual(expected) && State.PendingOrders.Count==0,"box did not select exactly 8 of 110");
+            var dest=ScreenPoint(new Vector2(480,175));
+            Begin(dest,true);
+            Release(dest);
+            Check(State.PendingOrders.Count==1 && State.PendingOrders[0].Command.Type==CommandType.Move &&
+                State.PendingOrders[0].Command.UnitIds.SequenceEqual(expected),"tap did not order the selected eight");
+            groundFollowsPointer=false;
+        }
+
+        void CheckDetailedHud(Era era)
+        {
+            Host.CreateMatch(new MatchConfig { Mode=MatchMode.Trade, AiMask=0, InitialArmy=12, Era=era });
+            ResetBattle();
+            Local.Food=80000;
+            Local.Metal=50000;
+            Local.SupplyDebt=19;
+            Local.SupplyTicks=100;
+            Local.Charter="guild";
+            Press("supplies");
+            Draw();
+            Check(rendered.Any(s=>s.Contains("欠付 19") && s.Contains("宽限")) &&
+                rendered.Any(s=>s.Contains("商会均值 40")),"budget detail");
+            Local.SupplyDebt=0;
+            Local.Food=0;
+            Local.GuildNext=State.Tick+300;
+            State.Units.Clear();
+            for(int i=0; i<50; i++) Host.SpawnUnit(0,"guard",Host.Home(0));
+            _budgetTick=-1;
+            Draw();
+            Check(GuildReserve()==20 && rendered.Contains("缺粮风险") &&
+                rendered.Any(s=>s.Contains("预留 20 物资")),"guild average hid a shortfall");
+            for(int i=0; i<5; i++) Host.SpawnUnit(0,"guard",Host.Home(0));
+            Local.Food=10;
+            _budgetTick=-1;
+            Draw();
+            Check(rendered.Any(s=>s.Contains("下次分红前可能欠粮")) &&
+                !rendered.Any(s=>s.Contains("60秒 耗尽")),"negative net masked earlier guild shortfall");
+            Local.Food=80000;
+            Press("close");
+            foreach(string kind in BuildableKinds)
+            {
+                var b=new SimBuilding { Kind=kind, Side=0, Pos=Host.Home(0), Id="hud-"+kind, Ready=true, Hp=100, MaxHp=100 };
+                State.Buildings.Add(b);
+                InspectBuilding(b);
+                _batch=99;
+                bool improve=false;
+                bool training=false;
+                while(true)
+                {
+                    Draw();
+                    improve|=_buttons.Exists(button=>button.key=="improve");
+                    if (hints.ContainsKey("improve"))
+                        Check(hints["improve"]==PriceText(ImprovementCost(kind)),"improvement price "+kind);
+                    training|=_buttons.Exists(button=>button.key.StartsWith("train/"));
+                    if(!_buttons.Exists(button=>button.key=="next"))break;
+                    OnButton("next",false);
+                }
+                Check(improve==(kind!="trap"),"improvement access "+kind);
+                bool expected=Catalog.Values.Any(card=>Available(State,0,card) && CanTrain(kind,card));
+                Check(training==expected,"production access "+kind);
+                EndPlan();
+                State.Buildings.Remove(b);
+            }
+            Host.CreateMatch(new MatchConfig { Mode=MatchMode.Lords, AiMask=0, Era=era });
+            ResetBattle();
+            State.Units.Clear();
+            for(int i=0; i<10; i++) Host.SpawnUnit(0,"guard",Host.Home(0));
+            Local.Food=Host.CostOfRecovery(0);
+            Press("supplies");
+            Draw();
+            Check(Local.Food>0 && rendered.Any(s=>s.Contains("可用军粮不足")) &&
+                rendered.Any(s=>s.Contains("重募农民，军需可用 0")),"worker reserve counted as spendable supply");
+            Host.CreateMatch(new MatchConfig { Mode=MatchMode.Base, Front=true, FrontAttack=4, FrontDefense=4, AiMask=0, Era=era });
+            ResetBattle();
+            Draw();
+            Check(!_buttons.Exists(b=>b.key=="sites" || b.key=="supplies"),"front should use world economy");
+            Host.CreateMatch(new MatchConfig { Mode=MatchMode.Base, AiMask=0, InitialArmy=12, Era=era });
+            ResetBattle();
+            Bootstrap.IsNetworked=true;
+            Draw();
+            Check(!_buttons.Exists(b=>b.key=="pause" || b.key=="speed"),"client can pause LAN");
+            var unit=State.Units.Find(u=>u.Side==0);
+            State.Groups.Add(new SimGroup {Side=0,Slot=0,Ids=new[]{unit.Id}});
+            State.Tick++;
+            Draw();
+            Check(_groups[0].Count==1 && _groups[0][0]==unit.Id,"authoritative group missing");
+        }
+
+        void CheckFleet(Era era)
+        {
+            Host.CreateMatch(new MatchConfig { Mode=MatchMode.Base, Map=MapKind.Ridge, AiMask=0, InitialArmy=12, Era=era });
+            ResetBattle();
+            Press("sites");
+            void ToShipyard()
+            {
+                Draw();
+                while(!_buttons.Exists(b=>b.key=="build/shipyard") && _buttons.Exists(b=>b.key=="next"))
+                { OnButton("next",false); Draw(); }
+                Check(_buttons.Exists(b=>b.key=="build/shipyard"),"missing shipyard");
+            }
+            ToShipyard();
+            Check(rendered.Contains("本图没有通航水域"),"dry map warning");
+            Press("build/shipyard");
+            Check(_panel==Panel.Site && _plan==Plan.Direct,"dry map placement");
+            Host.CreateMatch(new MatchConfig { Mode=MatchMode.Base, Map=MapKind.River, AiMask=0, InitialArmy=12, Era=era });
+            ResetBattle();
+            Press("sites");
+            ToShipyard();
+            Press("build/shipyard");
+            Check(_plan==Plan.Build && _blueprint=="shipyard","shipyard placement missing");
+            EndPlan();
+            groundFollowsPointer=true;
+            State.Units.Clear();
+            Local.Food=20000;
+            Local.Metal=5000;
+            Vec2 Water(int y)
+            {
+                for(int row=y;row<=y+3;row++)
+                    for(int x=18;x<40;x++)
+                        if(Host.Map.TerrainAt(x,row,0)==TerrainType.Water && Host.Map.CanSail(new Vec2(x,row),0))
+                            return new Vec2(x,row);
+                throw new Exception("no water at row "+y);
+            }
+            var first=Water(16);
+            var second=Water((int)first.Y+2);
+            var goal=Water(33);
+            Check(WaterHit(new Vector3((float)first.X*2-5,10+TerrainMeshBuilder.WaterY,(float)first.Y*2),
+                new Vector3(.5f,-1,0),out var at) && Vec2.Distance(first,at)<.001,"ray missed water surface");
+            Check(!WaterHit(new Vector3(8,20,10),new Vector3(0,-1,0),out _),"dry land treated as sea");
+            var dock=new SimBuilding{Kind="shipyard",Pos=new Vec2(first.X-3,first.Y),Side=0,
+                Id="dock",Ready=true,Hp=100,MaxHp=100};
+            State.Buildings.Add(dock);
+            Host.RefreshVision();
+            InspectBuilding(dock);
+            Press("five");
+            Press("train/gunboat");
+            Host.Step();
+            Check(dock.Queue.Count==5,"fleet queue");
+            Press("queue");
+            Draw();
+            Check(rendered.Any(s=>s.Contains("造船队列")),"fleet queue title");
+            Press("facility");
+            Press("rally");
+            Draw();
+            Check(rendered.Any(s=>s.Contains("河道")),"rally help");
+            void Tap(Vec2 p)
+            {
+                Draw();
+                Project(p,out var screen);
+                Time.unscaledTime++;
+                Begin(ScreenPoint(screen),true);
+                Release(ScreenPoint(screen));
+            }
+            Tap(Host.Home(0));
+            Check(!dock.HasRally && _plan==Plan.Rally,"land rally accepted");
+            Tap(goal);
+            Host.Step();
+            Check(dock.HasRally && Vec2.Distance(dock.Rally,goal)<.01,"water rally");
+            var a=Host.SpawnUnit(0,"gunboat",first);
+            var b=Host.SpawnUnit(0,"gunboat",second);
+            var foot=Host.SpawnUnit(0,"guard",new Vec2(first.X-1,first.Y));
+            Host.RefreshVision();
+            Tap(first);
+            Check(_selected.SequenceEqual(new[]{a.Id}),"ship tap");
+            Draw();
+            Time.unscaledTime=90;
+            Begin(ScreenPoint(new Vector2(144,115)),true);
+            Time.unscaledTime=90.2f;
+            Release(ScreenPoint(new Vector2(264,174)));
+            Check(SelectedBoats()==2 && _selected.Count==3,"mixed shore box");
+            Press("orders");
+            Press("next");
+            Press("boats");
+            Check(SelectedBoats()==2 && _selected.Count==2,"naval filter");
+            Tap(goal);
+            Check(State.PendingOrders.Last().Command.Type==CommandType.Move &&
+                State.PendingOrders.Last().Command.UnitIds.Length==2,"fleet move");
+            Host.Step();
+            SelectAllArmy();
+            Tap(goal);
+            Check(State.PendingOrders.Last().Command.UnitIds.Length==3 &&
+                Vec2.Distance(State.PendingOrders.Last().Command.Points.Last(),goal)<.01,"land and water move");
+            Press("orders");
+            Press("next");
+            Press("land");
+            Check(_selected.SequenceEqual(new[]{foot.Id}),"land filter");
+            groundFollowsPointer=false;
+        }
+
+        public string Exercise(Era era,float width,float height,bool left)
+        {
+            _safe=new Rect(0,0,width,height);
+            _scale=1;
             _width=width;
             _height=height;
             Bootstrap=new BattleBootstrap();
             MainCamera=new Camera();
+            Bootstrap.LeftHanded=left;
+            Bootstrap.ColorAssist=left;
+            Time.unscaledTime=20;
             GUI.Portraits.Clear();
             Host.CreateMatch(new MatchConfig { Mode=MatchMode.Lords, Era=era, AiMask=0, Seed=(uint)(width*height) });
             var home=State.Buildings.Find(b=>b.Side==0 && b.Kind=="base");
             var worker=State.Units.Find(u=>u.Side==0 && u.Kind=="builder");
+            Draw();
+            float g3=_buttons.Find(x=>x.key=="g3").rect.x;
+            Check((Mini.x>width/2)==left,"map position");
             Choose(worker,false,true);
+            Draw();
+            groundFollowsPointer=true;
+            Project(home.Pos,out var centerHome);
+            var atHome=ScreenPoint(centerHome);
+            Check(HudHit(centerHome)==null && Nearest(centerHome,false).Building==home,"main base fixture not reachable");
+            Begin(atHome,true);
+            Time.unscaledTime+=.5f;
+            Draw();
+            Check(rendered.Any(t=>t.Contains("松手查看军令")),"long press on main base promised construction");
+            Release(atHome);
+            Check(_panel==Panel.Orders,"hold action disagreed with hint");
+            EndPlan();
+            Draw();
+            foreach(bool noGround in new[]{false,true})
+            {
+                var empty=new Vector2(310,175);
+                groundUnavailable=noGround;
+                Check(HudHit(empty)==null && Nearest(empty,false).Empty,"empty ground fixture obstructed");
+                Begin(ScreenPoint(empty),true);
+                Time.unscaledTime+=.5f;
+                Draw();
+                Check(rendered.Any(t=>t.Contains("松手建造"))==!noGround,"ground construction hint");
+                Release(ScreenPoint(empty));
+                Check(_panel==(noGround ? Panel.Orders : Panel.Site),"ground hold action disagreed with hint");
+                groundUnavailable=false;
+                EndPlan();
+                Draw();
+            }
+            groundFollowsPointer=false;
+            Check(_buttons.Find(x=>x.key=="g3").rect.x==g3,"dock moved");
+            Press("supplies");
+            Draw();
+            Check(rendered.Contains("军需账簿"),"supply panel");
+            Press("close");
             Press("sites");
+            var kinds = new HashSet<string>();
+            while(true)
+            {
+                Draw();
+                foreach(var b in _buttons)
+                    if(b.key.StartsWith("build/"))kinds.Add(b.key.Substring(6));
+                if(!_buttons.Exists(b=>b.key=="next"))break;
+                Press("next");
+            }
+            Check(kinds.SetEquals(BuildableKinds),"unreachable buildings");
+            while(_page>0)Press("prev");
             Press("build/camp");
             Check(HasBuildPreview && !PreviewValid,"occupied starting site");
             Press("done");
@@ -187,7 +684,9 @@ namespace Zhulu.Presentation
             Press("sites");
             Press("build/camp");
             PositionSite(p);
-            Press("done");
+            Press("done",true);
+            Check(_plan==Plan.Build && !_hasPlot && State.PendingOrders[0].Command.Append,"continuous build");
+            Press("close");
             Check(State.PendingOrders.Count==1 && State.PendingOrders[0].Command.UnitIds[0]==worker.Id,
                 "wrong worker assigned");
             Host.Step();
@@ -218,6 +717,23 @@ namespace Zhulu.Presentation
             Host.Step();
             Check(camp.Queue.Count==11,"soldier batch");
             Press("queue");
+            int firstId=camp.Queue[0].Id;
+            int later=camp.Queue[2].Id;
+            Press("prioritize/2/"+later);
+            Host.Step();
+            Check(camp.Queue[0].Id==firstId && camp.Queue[1].Id==later,"order prioritization");
+            if(era==Era.Industry)
+            {
+                Local.Level=2;
+                State.Tick=DispatchOpenTick;
+                State.Points[0].Owner=State.Points[0].Active=0;
+                State.Points[0].Contested=false;
+                Draw();
+                Check(hints["north/0/"+firstId]=="可调度" && hints["south/0/"+firstId]=="需控"+State.Points[2].Name,"wrong station hint");
+                Press("north/0/"+firstId);
+                Host.Step();
+                Check(camp.Queue[0].Site==0,"controlled station order");
+            }
             for(int i=0; i<3; i++) Press("next");
             Press("facility");
             Press("next");
@@ -233,6 +749,11 @@ namespace Zhulu.Presentation
             Check(State.PendingOrders.Count==0,"insufficient budget accepted");
             foreach (int slot in new[] {0,1,2,3,7,8,9,10,11})
                 Check(GUI.Portraits.Contains(slot),"missing portrait "+slot);
+            Local.Food=1000;
+            while(!_buttons.Exists(b=>b.key=="improve") && _buttons.Exists(b=>b.key=="next")) { Press("next"); Draw(); }
+            Press("improve");
+            Host.Step();
+            Check(camp.Level==2,"upgrade missing");
             Bootstrap.OrdersArt=null;
             Draw();
             EndPlan();
@@ -244,11 +765,35 @@ namespace Zhulu.Presentation
             PositionSite(new Vec2(mine.X+1,mine.Y));
             Check(PreviewPosition.Equals(mine),"snap to the mine near the random home");
             Press("close");
-            return era+" "+width+"x"+height+": "+draws+" layouts passed";
+            Choose(State.Units.Find(u=>u.Side==0 && u.Kind=="guard"),false,false);
+            Draw();
+            Check(_buttons.Find(x=>x.key=="g3").rect.x==g3,"soldier dock moved");
+            SelectAllArmy();
+            Press("nextUnits");
+            Press("prevUnits");
+            Rig.IsStrategicZoom=true;
+            Draw();
+            Check(_clusters.Count>0,"strategic markers missing");
+            Rig.IsStrategicZoom=false;
+            foreach(var mode in new[]{MatchMode.Quick,MatchMode.Siege,MatchMode.Survival})
+            {
+                Host.CreateMatch(new MatchConfig { Mode=mode, InitialArmy=36, AiMask=0, Defender=0 });
+                ResetBattle();
+                Draw();
+                if(mode==MatchMode.Survival)Check(rendered.Contains("坚守时间"),"no wave clock");
+                if(mode==MatchMode.Siege)Check(rendered.Contains("45:00"),"no siege clock");
+                if(mode==MatchMode.Quick)Check(rendered.Contains("15:00"),"no quick clock");
+            }
+            CheckGestures();
+            CheckDenseSelection(era);
+            CheckFleet(era);
+            CheckDetailedHud(era);
+            return era+" "+width+"x"+height+" left="+left+": "+draws+" layouts and gesture checks passed";
         }
     }
 }
 '@
+$driver = $driver.Replace('/* label members */', ($han -join [Environment]::NewLine))
 $driver = $driver.Replace('/* production members */', ($members -join [Environment]::NewLine))
 $trees += [Microsoft.CodeAnalysis.CSharp.CSharpSyntaxTree]::ParseText($driver)
 $refs = @(Get-ChildItem "$PSHOME/ref" -Filter '*.dll' | ForEach-Object {
@@ -269,6 +814,8 @@ if (!$result.Success) {
 $buffer.Dispose()
 foreach ($era in 'Kingdom','Industry') {
     foreach ($size in @(@(690,390),@(844,390),@(690,520))) {
-        [Zhulu.Presentation.RtsInputController]::new().Exercise($era,$size[0],$size[1])
+        foreach ($left in $false,$true) {
+            [Zhulu.Presentation.RtsInputController]::new().Exercise($era,$size[0],$size[1],$left)
+        }
     }
 }

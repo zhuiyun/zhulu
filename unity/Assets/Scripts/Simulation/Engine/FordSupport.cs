@@ -26,11 +26,16 @@ namespace Zhulu.Simulation
             foreach (var u in State.Units)
             {
                 u.Guided = 0;
-                u.Prepared = false;
-                u.Stationary = u.Route.Count > 0 || u.Waypoints.Count > u.WaypointIndex ? 0 : u.Stationary + 1;
-                if (u.Side < 2 && u.Hp > 0 && State.Tick - u.LastCombatTick >= 50 && Vec2.Distance(u.Pos, Home(u.Side)) < 9)
-                    u.Hp = Math.Min(u.MaxHp, u.Hp + 0.4);
+                u.Prepared = u.Forged = u.AtClinic = u.InCover = false;
+                bool moving = u.MovedAt > 0 && State.Tick - u.MovedAt <= 1;
+                // Attack-move can retain waypoints for several minutes of stationary fire.
+                u.Stationary = moving ? 0 : Math.Min(1000, u.Stationary + 1);
+                if (!moving) u.RunUp = 0;
             }
+            BuildingSupport();
+            foreach (var u in State.Units)
+                if (u.Side < 2 && u.Hp > 0 && u.Hp < u.MaxHp && (u.AtClinic || u.Role != UnitRole.Boat && Vec2.Distance(u.Pos, Home(u.Side)) < 9))
+                    Recover(u, u.AtClinic ? .4 : .2);
             foreach (var u in State.Units)
             {
                 if (u.Side > 1 || u.Hp <= 0 || !string.IsNullOrEmpty(u.Work)) continue;
@@ -38,8 +43,9 @@ namespace Zhulu.Simulation
                 if (kind != "guide" && kind != "road" && kind != "courier" &&
                     (u.Stationary == 0 || kind != "medic" && kind != "drum" && kind != "wagon" && !(kind == "pike" && industrial))) continue;
                 _nearby.Clear();
-                foreach (var friend in State.Units)
-                    if (friend != u && friend.Side == u.Side && friend.Hp > 0 && Vec2.Distance(u.Pos, friend.Pos) <= 3)
+                Within(_targets, u.Pos, 3);
+                foreach (var friend in _targets)
+                    if (friend != u && friend.Side == u.Side && friend.Hp > 0 && friend.Role != UnitRole.Boat)
                         _nearby.Add(friend);
                 _nearby.Sort((a,b) => {
                     int diff = Vec2.Distance(a.Pos,u.Pos).CompareTo(Vec2.Distance(b.Pos,u.Pos));
@@ -58,25 +64,20 @@ namespace Zhulu.Simulation
                             u.AbilityAt = State.Tick + 240;
                             break;
                         }
-                        if (!industrial && hurt && State.Players[u.Side].Food >= 1)
+                        if (!industrial && hurt && Recover(t, 5))
                         {
-                            State.Players[u.Side].Food--;
-                            t.Hp = Math.Min(t.MaxHp, t.Hp + 5);
                             u.AbilityAt = State.Tick + 10;
                             break;
                         }
                     }
-                    if (kind == "wagon" && hurt && !u.Engaged && (t.Role == UnitRole.Cart) == industrial)
-                    {
-                        t.Hp = Math.Min(t.MaxHp, t.Hp + 0.4);
-                        break;
-                    }
+                    if (kind == "wagon" && u.Stationary >= 20 && hurt && !u.Engaged &&
+                        (t.Role == UnitRole.Cart) == industrial && Recover(t, .4)) break;
                     if (kind == "drum" && !t.Prepared && (t.Role == UnitRole.Bow || t.Role == UnitRole.Guard))
                     {
                         t.Prepared = true;
                         if (++count >= (industrial || u.Kind == "music" ? 1 : 2)) break;
                     }
-                    if (kind == "pike" && t.Kind != "pike" && Vec2.Distance(u.Pos,t.Pos) <= 2)
+                    if (kind == "pike" && industrial && t.Kind != "pike" && Vec2.Distance(u.Pos,t.Pos) <= 2)
                     {
                         t.ProtectedUntil = Math.Max(t.ProtectedUntil, State.Tick + 1);
                         break;

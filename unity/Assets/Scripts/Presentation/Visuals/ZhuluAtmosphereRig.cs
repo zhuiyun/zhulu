@@ -13,7 +13,8 @@ namespace Zhulu.Presentation
         private Vector3 _sunAngle;
         private Color _sunDay, _fogDay;
         private float _lightDay;
-        private bool _dry;
+        public int Detail=2;
+        private bool _dry, _snow;
         private long _lastTick;
         private ParticleSystem _rain;
 
@@ -28,9 +29,9 @@ namespace Zhulu.Presentation
             _rain.Stop(true,ParticleSystemStopBehavior.StopEmittingAndClear);
             var main=_rain.main;
             main.playOnAwake=false;
-            main.startLifetime=.86f;
-            main.startSpeed=23;
-            main.startSize=.085f;
+            main.startLifetime=_snow ? 3.6f : .86f;
+            main.startSpeed=_snow ? 5.6f : 23;
+            main.startSize=_snow ? .16f : .085f;
             main.maxParticles=420;
             main.startColor=new Color(.76f,.91f,1,.46f);
             main.simulationSpace=ParticleSystemSimulationSpace.World;
@@ -39,7 +40,7 @@ namespace Zhulu.Presentation
             area.scale=new Vector3(58,54,.05f);
             var renderer=go.GetComponent<ParticleSystemRenderer>();
             renderer.sharedMaterial=mist;
-            renderer.renderMode=ParticleSystemRenderMode.Stretch;
+            renderer.renderMode=_snow ? ParticleSystemRenderMode.Billboard : ParticleSystemRenderMode.Stretch;
             renderer.velocityScale=.027f;
         }
 
@@ -63,7 +64,10 @@ namespace Zhulu.Presentation
             SunLight.shadowStrength=(.28f+.3f*day)*(1-.58f*rain);
             SunLight.transform.rotation=Quaternion.Euler(_sunAngle.x*(.72f+.28f*Mathf.Abs(altitude)),_sunAngle.y+Mathf.Sin(phase)*38,0);
             RenderSettings.fogColor=Color.Lerp(Color.Lerp(new Color(.14f,.22f,.36f),_fogDay,day),new Color(.83f,.53f,.35f),dusk*.6f);
-            RenderSettings.fogStartDistance=75-32*rain;
+            bool fog=FordGameHost.HeavyFog(tick,seed);
+            RenderSettings.fogStartDistance=fog ? 46 : 75-32*rain;
+            RenderSettings.fogEndDistance=fog ? 162 : 245;
+            SunLight.shadows=Detail==1 ? LightShadows.None : Detail==2 ? LightShadows.Hard : LightShadows.Soft;
             if(_rain==null) return;
             if(rain<=0)
             {
@@ -71,7 +75,7 @@ namespace Zhulu.Presentation
                 return;
             }
             var emission=_rain.emission;
-            emission.rateOverTime=440*rain;
+            emission.rateOverTime=(_snow ? 100 : 420)*rain*(Detail==1 ? .2f : Detail==2 ? .55f : 1f);
             if(!_rain.isPlaying) _rain.Play();
         }
 
@@ -98,6 +102,7 @@ namespace Zhulu.Presentation
 
             switch (map)
             {
+                case MapKind.Qishan:
                 case MapKind.Ridge:
                 case MapKind.Plateau:
                     sunColor = new Color(1.00f, 0.90f, 0.76f);
@@ -156,6 +161,7 @@ namespace Zhulu.Presentation
             _lightDay=SunLight.intensity;
             _fogDay=fogColor;
             _dry=map==MapKind.Oasis;
+            _snow=map==MapKind.Qishan || map==MapKind.Ridge;
             _lastTick=-1;
 
             RenderSettings.ambientMode = UnityEngine.Rendering.AmbientMode.Trilight;

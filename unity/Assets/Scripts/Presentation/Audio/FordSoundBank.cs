@@ -36,6 +36,25 @@ namespace Zhulu.Presentation
             return samples;
         }
 
+        // Keep game state unchanged. Only short order acknowledgements vary
+        // in pitch, once on first use per voice, faction and unit family.
+        public static float[] CommandVoice(byte[] data, int speedPercent)
+        {
+            var pcm = Voice(data);
+            if (pcm == null || speedPercent == 100) return pcm;
+            double ratio = Math.Clamp(speedPercent, 88, 112) / 100.0;
+            int length = Math.Max(1, (int)(pcm.Length / ratio));
+            var voice = new float[length];
+            for (int i = 0; i < length; i++)
+            {
+                double source = i * ratio;
+                int a = (int)source;
+                int b = Math.Min(a + 1, pcm.Length - 1);
+                voice[i] = (float)(pcm[a] + (pcm[b] - pcm[a]) * (source - a));
+            }
+            return voice;
+        }
+
         // Effects are built on first use and cached as short, mono AudioClips.
         public static float[] Effect(string key)
         {
@@ -45,6 +64,8 @@ namespace Zhulu.Presentation
                 "upgraded" or "flag" or "warning" or "dispatch" or "tide" or "capture" or "draw" or "built" => 1.15,
                 "cargo" or "trade" or "guild" => .8,
                 "alert" or "lost" => .62,
+                "shortage" or "hunger" or "desertion" or "wave" or "incoming" => 1.05,
+                "siege" or "snare" or "supply" or "oars" => .8,
                 _ => .46
             };
             var samples = new float[(int)(length * Rate)];
@@ -81,6 +102,12 @@ namespace Zhulu.Presentation
                 case "victory": Chime(294); Chime(392,.13,.2); Chime(494,.13,.4); Chime(588,.13,.6); Chime(784,.13,.8); break;
                 case "defeat": Chime(392); Chime(330,.13,.2); Chime(294,.13,.4); Chime(220,.13,.6); break;
                 case "construct": Tone(370,.13,.17,0,181); Noise(2100,.11,.14,.01); break;
+                case "oars":
+                    Tone(219,.065,.22,0,120);
+                    Noise(840,.17,.58,.04);
+                    Noise(2220,.13,.21,.17);
+                    Noise(1650,.09,.27,.42);
+                    break;
                 case "ford": Noise(1770,.18,.29); Noise(2900,.11,.17,.038); break;
                 case "bridge": Tone(284,.103,.14,0,170); Tone(420,.032,.14,.013,250); break;
                 case "mud": Tone(112,.063,.14,0,67); Noise(475,.25,.24); break;
@@ -89,6 +116,30 @@ namespace Zhulu.Presentation
                 case "horse": Tone(247,.1,.14,0,148); Tone(213,.07,.14,.105,128); break;
                 case "cart": Tone(126,.09,.14,0,76); Noise(550,.16,.35,.055); break;
                 case "drum": Tone(111,.09,.3,0,64); break;
+                case "supply": Chime(494,.08); Chime(660,.10,.17); break;
+                case "shortage": Chime(330,.11); Chime(247,.10,.21); break;
+                case "hunger": case "desertion":
+                    Tone(220,.15,.46,0,147); Tone(196,.14,.46,.26,123);
+                    if (key=="desertion") Tone(147,.18,.43,.58,82);
+                    break;
+                case "wave": case "incoming":
+                    Tone(147,.16,.27,0,82); Tone(147,.16,.27,.22,82);
+                    Tone(key=="wave" ? 294 : 220,.12,.62,.42,392);
+                    break;
+                case "snare": Noise(1700,.18,.28); Tone(290,.16,.31,.04,92); break;
+                case "blade":
+                    Noise(4300,.16,.09); Tone(1594,.09,.34,.015);
+                    Tone(2287,.055,.25,.018); Tone(137,.1,.17,.02,84);
+                    break;
+                case "arrow":
+                    Tone(352,.105,.12,0,574); Noise(3700,.17,.23,.035);
+                    Noise(670,.13,.075,.24); break;
+                case "siege":
+                    Noise(830,.24,.48); Tone(108,.23,.5,0,37); Noise(2600,.14,.44,.22);
+                    Tone(72,.12,.5,.22,32); break;
+                case "charge":
+                    Tone(167,.13,.22,0,78); Tone(145,.12,.19,.095,77);
+                    Noise(2500,.16,.19,.16); Tone(670,.068,.25,.16); break;
                 default: return null;
             }
             return samples;

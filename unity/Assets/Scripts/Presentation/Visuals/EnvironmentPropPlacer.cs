@@ -4,34 +4,35 @@ using Zhulu.Simulation;
 namespace Zhulu.Presentation
 {
     /// <summary>
-    /// Populates the 3D battlefield with realistic bridges, forests, cliff rocks,
-    /// river boulders and distant mountain peaks driven deterministically by the map seed.
+    /// Places the authored landmarks, then fills compatible forest and rock slots.
     /// </summary>
     public static class EnvironmentPropPlacer
     {
-        private static readonly int[] BridgeRows = { 7, 25, 43 };
 
-        public static GameObject Populate(FordMapSim map, ArtCatalog catalog, uint seed, long tick)
+        public static GameObject Populate(FordMapSim map, ArtCatalog catalog, uint seed, long tick,
+            MapKind region = MapKind.Valley)
         {
             var root = new GameObject("EnvironmentProps");
             if (catalog == null) return root;
 
+            var scenery = root.AddComponent<HanScenery>();
+            scenery.Place(region,map,catalog,tick);
             var rng = new System.Random((int)(seed ^ 0x517CC1B7u));
 
-            // 1. Place realistic stone arch bridges on all 6 river crossings
+            // 1. Place realistic stone arch bridges on the simulated river crossings
             if (catalog.StoneArchBridge != null)
             {
-                foreach (int row in BridgeRows)
+                foreach (int row in map.BridgeRows)
                 {
                     foreach (int col in new[] { 27, 57 })
                     {
                         if (map.TerrainAt(col, row, tick) != TerrainType.Bridge) continue;
-                        // The imported arch runs along local X. Its deck is at
-                        // y=0.215 in the middle, with a 1.90 unit span.
-                        Vector3 pos = TerrainMeshBuilder.SimToWorld(map, new Vec2(col, row), tick, -0.86f);
+                        // The path between the parapets occupies only |z| < .15 in
+                        // the source mesh. Its wider masonry base is not walkable.
+                        Vector3 pos = TerrainMeshBuilder.SimToWorld(map, new Vec2(col, row), tick, -0.8f);
                         var bridge = Object.Instantiate(catalog.StoneArchBridge, pos, Quaternion.identity, root.transform);
                         bridge.name = $"Bridge_{col}_{row}";
-                        bridge.transform.localScale = new Vector3(9.5f, 4.2f, 5.8f);
+                        bridge.transform.localScale = new Vector3(10.1f, 3.8f, 18f);
                     }
                 }
             }
@@ -41,6 +42,7 @@ namespace Zhulu.Presentation
             {
                 for (int x = 2; x < FordMapSim.Width - 2; x += 2)
                 {
+                    if (scenery.Occupied(x,y)) continue;
                     TerrainType t = map.TerrainAt(x, y, tick);
                     if (t == TerrainType.Forest && catalog.Trees != null && catalog.Trees.Length > 0 && rng.NextDouble() < 0.68)
                     {
@@ -72,7 +74,8 @@ namespace Zhulu.Presentation
             }
 
             // 3. Distant horizon mountain peaks framing the valley for epic scale
-            if (catalog.MountainPeak != null)
+            if (catalog.MountainPeak != null &&
+                region is MapKind.Ridge or MapKind.Plateau or MapKind.Changban or MapKind.Qishan)
             {
                 Vector3[] peaks =
                 {

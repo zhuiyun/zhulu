@@ -49,14 +49,15 @@ namespace Zhulu.Editor
             GraphicsSettings.defaultRenderPipeline = pipeline;
             QualitySettings.renderPipeline = pipeline;
             AssetDatabase.SaveAssets();
-            // A clean checkout imports GLBs before this first URP setup. Have
+            // A clean checkout imports the models before this first URP setup. Have
             // glTFast rebuild embedded materials with the active pipeline.
             if (changed && AssetDatabase.IsValidFolder("Assets/Art/Imported"))
             {
-                foreach (string guid in AssetDatabase.FindAssets("", new[] { "Assets/Art/Imported" }))
+                foreach (string guid in AssetDatabase.FindAssets("", new[] { "Assets/Art/Imported", "Assets/Art/FieldKit", "Assets/Art/HanGround", "Assets/Art/HanUnits", "Assets/Art/HanBuildings", "Assets/Art/HanScenery" }))
                 {
                     string path = AssetDatabase.GUIDToAssetPath(guid);
-                    if (path.EndsWith(".glb", StringComparison.OrdinalIgnoreCase))
+                    if (path.EndsWith(".glb", StringComparison.OrdinalIgnoreCase) ||
+                        path.EndsWith(".gltf", StringComparison.OrdinalIgnoreCase))
                         AssetDatabase.ImportAsset(path, ImportAssetOptions.ForceUpdate | ImportAssetOptions.ForceSynchronousImport);
                 }
             }
@@ -79,6 +80,22 @@ namespace Zhulu.Editor
                 AssetDatabase.CreateAsset(catalog, CatalogPath);
             }
 
+            var groundAtlas = AssetDatabase.LoadAssetAtPath<Texture2D>("Assets/Art/HanGround/PeachAtlas.png");
+            if(groundAtlas==null) throw new InvalidOperationException("Missing terrain painting");
+            terrainMat.SetTexture("_Atlas", groundAtlas);
+            terrainMat.enableInstancing = waterMat.enableInstancing = true;
+            EditorUtility.SetDirty(terrainMat);
+            EditorUtility.SetDirty(waterMat);
+            catalog.LandTiles = LoadList(
+                "Assets/Art/HanGround/cliff-block-rock.glb",
+                "Assets/Art/HanGround/ground-riveropen.glb",
+                "Assets/Art/HanGround/ground-pathrocks.glb",
+                "Assets/Art/HanGround/path-stone.glb",
+                "Assets/Art/HanGround/platform-grass.glb",
+                "Assets/Art/HanGround/platform-beach.glb",
+                "Assets/Art/HanGround/platform-stone.glb");
+            if(catalog.LandTiles.Length!=7) throw new InvalidOperationException("Incomplete HanGround");
+            catalog.Landmarks=HanSceneryAssets.Load();
             catalog.TerrainMaterial = terrainMat;
             catalog.WaterMaterial = waterMat;
             catalog.UnitInk = CreateOrLoadMaterial("Assets/Art/Materials/ZhuluUnitInk.mat", "Zhulu/URP/UnitInk");
@@ -94,6 +111,31 @@ namespace Zhulu.Editor
             catalog.EastWorkshop = LoadModel("Assets/Art/Imported/east/ancient-chinese-house.glb");
             catalog.EastTower = LoadModel("Assets/Art/Imported/east/chinese-pagoda.glb");
             catalog.EastDecorHouse = LoadModel("Assets/Art/Imported/east/ancient-chinese-house.glb");
+            catalog.Wall = LoadModel("Assets/Art/FieldKit/wall_straight.gltf");
+            catalog.Gate = LoadModel("Assets/Art/FieldKit/wall_straight_gate.gltf");
+            catalog.Palisade = LoadModel("Assets/Art/FieldKit/fence_wood_straight.gltf");
+            catalog.Stakes = LoadModel("Assets/Art/FieldKit/fence_wood_straight_gate.gltf");
+            catalog.Grain = LoadModel("Assets/Art/FieldKit/building_grain.gltf");
+            catalog.Scaffold = LoadModel("Assets/Art/FieldKit/building_scaffolding.gltf");
+            catalog.RockShot = LoadModel("Assets/Art/FieldKit/projectile_catapult.gltf");
+            catalog.Gunboat = LoadModel("Assets/Art/FieldKit/chinese-junk-ship.glb");
+            catalog.Ram = LoadModel("Assets/Art/FieldKit/medieval-battering-ram.glb");
+            catalog.Arrow = LoadModel("Assets/Art/FieldKit/arrow.gltf");
+            catalog.Crossbow = LoadModel("Assets/Art/FieldKit/crossbow_2handed.gltf");
+            catalog.Target = LoadModel("Assets/Art/FieldKit/target.gltf");
+            catalog.Barrel = LoadModel("Assets/Art/FieldKit/barrel.gltf");
+            catalog.Flag = LoadModel("Assets/Art/FieldKit/flag_red.gltf");
+            catalog.Racks = LoadModel("Assets/Art/FieldKit/weaponrack.gltf");
+            catalog.Sack = LoadModel("Assets/Art/FieldKit/sack.gltf");
+            catalog.Ore = LoadModel("Assets/Art/FieldKit/resource_stone.gltf");
+            catalog.Timber = LoadModel("Assets/Art/FieldKit/resource_lumber.gltf");
+            catalog.Cart = LoadModel("Assets/Art/FieldKit/wheelbarrow.gltf");
+            catalog.Arrows = LoadModel("Assets/Art/FieldKit/bucket_arrows.gltf");
+            catalog.Chest = LoadModel("Assets/Art/FieldKit/crate_long_A.gltf");
+            catalog.Well = LoadModel("Assets/Art/FieldKit/building_well_red.gltf");
+            catalog.Tent = LoadModel("Assets/Art/FieldKit/tent.gltf");
+            catalog.StoneFence = LoadModel("Assets/Art/FieldKit/fence_stone_straight.gltf");
+            catalog.Jetty = LoadModel("Assets/Art/FieldKit/building_bridge_B.gltf");
 
             // Archived rigs and buildings stay available to the editor and source
             // validation, but no catalog, scene or player references them.
@@ -118,16 +160,22 @@ namespace Zhulu.Editor
             catalog.Warhorse = LoadModel("Assets/Art/Imported/recruits/warhorse.glb") ?? LoadModel("Assets/Art/Imported/units/horse.glb");
             catalog.Trebuchet = LoadModel("Assets/Art/Imported/recruits/trebuchet.glb");
             catalog.MeleeReference = LoadModel("Assets/Art/Imported/recruits/guard.glb");
+            catalog.Buildings=HanBuildingAssets.Load(catalog);
+            catalog.CombatLibrary = LoadModel("Assets/Art/FieldKit/MotionLibrary.glb");
+            catalog.Troops=HanTroopAssets.Load();
             var motions = new List<ArtCatalog.MotionSet>();
-            foreach (var model in new[] { catalog.EastGuard, catalog.Pikeman, catalog.Bowman,
-                catalog.Worker, catalog.Warhorse, catalog.MeleeReference })
+            var animated = new List<GameObject>{ catalog.EastGuard, catalog.Pikeman, catalog.Bowman,
+                catalog.Worker, catalog.Warhorse, catalog.MeleeReference, catalog.CombatLibrary };
+            animated.AddRange(catalog.Troops.Animated());
+            foreach (var model in animated)
             {
+                if (motions.Exists(s => s.Model == model)) continue;
                 if (model == null) throw new InvalidOperationException("Missing animated GLB. Run unity/sync-assets before importing.");
                 var clips = new List<AnimationClip>();
                 foreach (var asset in AssetDatabase.LoadAllAssetsAtPath(AssetDatabase.GetAssetPath(model)))
                     if (asset is AnimationClip clip) clips.Add(clip);
                 if (clips.Count == 0 && model.GetComponentInChildren<Animation>(true) == null)
-                    Debug.LogWarning("[Zhulu] No animation clips found in " + model.name);
+                    throw new InvalidOperationException("[Zhulu] No animation clips found in " + model.name);
                 motions.Add(new ArtCatalog.MotionSet { Model = model, Clips = clips.ToArray() });
             }
             catalog.Motions = motions.ToArray();
@@ -162,8 +210,8 @@ namespace Zhulu.Editor
             PlayerSettings.companyName = "zhuiyun";
             PlayerSettings.productName = "逐鹿";
             PlayerSettings.SetApplicationIdentifier(UnityEditor.Build.NamedBuildTarget.Android, "com.zhuiyun.zhulu");
-            PlayerSettings.bundleVersion = "0.7.1";
-            PlayerSettings.Android.bundleVersionCode = 10;
+            PlayerSettings.bundleVersion = "0.8.1";
+            PlayerSettings.Android.bundleVersionCode = 12;
             var crest = Brand("ZhuluIcon");
             PlayerSettings.SetIcons(UnityEditor.Build.NamedBuildTarget.Unknown, new[] { crest }, IconKind.Application);
             PlayerSettings.Android.minSdkVersion = AndroidSdkVersions.AndroidApiLevel24;
@@ -187,6 +235,7 @@ namespace Zhulu.Editor
             var bootstrap = hostGo.AddComponent<BattleBootstrap>();
             bootstrap.Catalog = catalog;
             bootstrap.TitleArt = Brand("ZhuluTitle");
+            bootstrap.HomeButtons = Brand("HomeButtons");
             bootstrap.ValleyArt = Brand("PeachValley");
             bootstrap.MapArt = Brand("Provinces");
             bootstrap.OrdersArt = Brand("Orders");
@@ -263,8 +312,14 @@ namespace Zhulu.Editor
             return mat;
         }
 
-        private static GameObject LoadModel(string assetPath) =>
-            AssetDatabase.LoadAssetAtPath<GameObject>(assetPath);
+        private static GameObject LoadModel(string assetPath)
+        {
+            var model = AssetDatabase.LoadAssetAtPath<GameObject>(assetPath);
+            if (assetPath.StartsWith("Assets/Art/FieldKit/", StringComparison.Ordinal) &&
+                (model == null || model.GetComponentInChildren<Renderer>(true) == null))
+                throw new InvalidOperationException("Missing field model or renderer at " + assetPath);
+            return model;
+        }
 
         private static GameObject[] LoadList(params string[] paths)
         {
