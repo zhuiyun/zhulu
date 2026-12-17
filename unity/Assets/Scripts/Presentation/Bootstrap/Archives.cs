@@ -38,7 +38,9 @@ namespace Zhulu.Presentation
                     Debt=automatic ? _debt : 0, Remainder=DailySlot(key) ? 0 : Math.Max(0,_accumulator),
                     WorldFraction=_worldFraction, Background=automatic ? _sleepStart : 0
                 };
-                string context=InRealm ? $"{_realm.Local.Name} · {_realm.Cells.Count} 地区 · {_realm.Time/3600}时{_realm.Time/60%60}分"
+                string terrain=InRealm && _realm.Sandbox ? RealmState.WorldNames[_realm.WorldIndex] :
+                    InRealm ? $"{_realm.Cells.Count} 地区" : "";
+                string context=InRealm ? $"{_realm.Local.Name} · {terrain} · {_realm.Time/3600}时{_realm.Time/60%60}分"
                     : $"{Modes[(int)Host.State.Config.Mode]} · {Host.State.Tick/600:00}:{Host.State.Tick/10%60:00}";
                 _store.Write(key,DateTime.Now.ToString("MM-dd HH:mm")+"    "+context,JsonUtility.ToJson(data));
                 if(automatic)
@@ -74,7 +76,7 @@ namespace Zhulu.Presentation
                     double.IsNaN(data.Remainder) || double.IsInfinity(data.Remainder) || data.Remainder<0)
                     throw new InvalidDataException("存档时间无效");
                 RealmState realm=data.World ? data.Realm : null;
-                if(data.World && (realm?.Cells==null || realm.Powers==null || Array.IndexOf(RealmState.Sizes,realm.Cells.Count)<0 ||
+                if(data.World && (realm?.Cells==null || realm.Powers==null || (realm.Sandbox ? !realm.ValidWorld() : Array.IndexOf(RealmState.Sizes,realm.Cells.Count)<0) ||
                     realm.InBattle!=data.Front || realm.Player<0 || realm.Player>=realm.Powers.Count))
                     throw new InvalidDataException("缺少全境数据");
                 FordGameHost host=null;

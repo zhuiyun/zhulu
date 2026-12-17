@@ -171,6 +171,9 @@ namespace Zhulu.Presentation
             Check(app.IsPlaying,"failed to start battle");
             return app;
         }
+        // No camera or render target exists in the headless recovery driver.
+        private object _worldView;
+        private void ReleaseWorldView() => _worldView=null;
         private static BattleBootstrap World()
         {
             var app=Boot();

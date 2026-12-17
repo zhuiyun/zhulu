@@ -146,6 +146,7 @@ namespace Zhulu.Presentation
 
         private void Leave()
         {
+            ReleaseWorldView();
             ClearRecovery();
             _quickSleeping=_skipResumeDelta=false;
             _sleepStart=0;
@@ -169,6 +170,7 @@ namespace Zhulu.Presentation
         private void Update()
         {
             if(_background) return;
+            if(_page!=Page.World && _worldView!=null) ReleaseWorldView();
             if(IsNetworked) PumpNetwork();
             if(Running && !WaitingForRecoveryChoice)
             {
@@ -281,6 +283,7 @@ namespace Zhulu.Presentation
 
         private void OnDestroy()
         {
+            ReleaseWorldView();
             CloseNetwork();
             ClearScene();
         }

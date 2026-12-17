@@ -49,6 +49,7 @@ namespace Zhulu.Simulation
             if (Jobs.Exists(j=>j.To==at && j.Kind!="move" && j.Kind!="aid")) return "本地正在施工";
             int food, metal, seconds;
             var f=Powers[side];
+            if(Sandbox && !f.Founded) return "请先采集资源，选择空地建城";
             switch (kind)
             {
                 case "relief":
@@ -68,15 +69,24 @@ namespace Zhulu.Simulation
                     food=60; metal=15; seconds=120; break;
                 default: return "未知项目";
             }
-            if (f.Food<food || f.Metal<metal) return "库存不足";
-            f.Food-=food;
-            f.Metal-=metal;
+            if(Sandbox)
+            {
+                string issue=WorldSpend(f,kind,food,metal);
+                if(issue!="") return issue;
+            }
+            else
+            {
+                if (f.Food<food || f.Metal<metal) return "库存不足";
+                f.Food-=food;
+                f.Metal-=metal;
+            }
             Jobs.Add(new RealmJob{Side=side, To=at, Kind=kind, Due=Time+seconds});
             return "";
         }
 
         private bool Protected(int side,Province c) =>
-            c.Id==FrontTo || (c.Owner!=side && (c.Capital || Relation(side,c.Owner)?.Peace>Time));
+            c.Id==FrontTo || (c.Owner!=side && (c.Capital || (Sandbox && c.Site==WorldSite.Clearing)
+                || Relation(side,c.Owner)?.Peace>Time));
 
         static readonly int[] TravelSeconds = {128,164,115,174,152,142,159,133,130,126,110,188};
 
@@ -106,6 +116,7 @@ namespace Zhulu.Simulation
                 {
                     if (i==FrontTo || next[i]>=0) continue;
                     var c=Cells[i];
+                    if (Sandbox && i!=to && c.Owner!=side && !(Relation(side,c.Owner)?.Transit>Time)) continue;
                     if (i!=to && (side!=Player || c.Visible) && c.Owner!=-1 && c.Owner!=side
                         && !(Relation(side,c.Owner)?.Transit>Time)) continue;
                     next[i]=at==from ? i : next[at];
@@ -121,7 +132,10 @@ namespace Zhulu.Simulation
         {
             if (from<0 || to<0 || from>=Cells.Count || to>=Cells.Count || from==to || Cells[from].Owner!=side)
                 return "请选择出发地和目的地";
+            if(Sandbox && !Powers[side].Founded) return "建城后才能出兵";
             var dest=Cells[to];
+            if(Sandbox && dest.Visible && dest.Site==WorldSite.Clearing && !dest.Capital && dest.Owner!=side)
+                return "空地没有驻军，不能作为进攻目标";
             if(count<1 || count>=Cells[from].Garrison) return "出发地至少留守一队";
             if ((side!=Player || dest.Visible) && Protected(side,dest)) return "首府、停战区或接管区不可进军";
             if (front && (InBattle || !Adjacent(from,to) || dest.Owner==Player || !dest.Visible
@@ -177,6 +191,7 @@ namespace Zhulu.Simulation
                 if (Defender>=0) Return(Defender,FrontTo,Defenders,true);
                 c.Owner=Player;
                 c.Garrison=Attackers;
+                if(Sandbox) OnWorldCaptured(c,Defender,Player);
                 Note("进驻"+c.Name);
             }
             else
@@ -230,7 +245,7 @@ namespace Zhulu.Simulation
             var step=Cells[job.Next];
             if (step.Id!=job.To)
             {
-                if (step.Id!=FrontTo && (step.Owner<0 || step.Owner==a || Relation(a,step.Owner)?.Transit>Time))
+                if (step.Id!=FrontTo && ((!Sandbox && step.Owner<0) || step.Owner==a || Relation(a,step.Owner)?.Transit>Time))
                 {
                     job.At=step.Id;
                     int n=Next(a,job.At,job.To);
@@ -253,7 +268,9 @@ namespace Zhulu.Simulation
             else if(job.Number>cell.Garrison)
             {
                 cell.Garrison=job.Number-cell.Garrison;
+                int previous=cell.Owner;
                 cell.Owner=a;
+                if(Sandbox) OnWorldCaptured(cell,previous,a);
             }
             else cell.Garrison-=job.Number;
             if(report)

@@ -31,10 +31,12 @@ namespace Zhulu.Presentation
             new Color32(121, 99, 60, 255), new Color32(100, 70, 86, 255), new Color32(71, 92, 108, 255)
         };
 
-        private Vector2 AtlasPos(int at) => new Vector2(at % _realm.Width + .5f, at / _realm.Width + .5f);
+        private Vector2 AtlasPos(int at) => _realm.Sandbox ? WorldPoint(_realm.Cells[at]) :
+            new Vector2(at % _realm.Width + .5f, at / _realm.Width + .5f);
 
         private void InspectLand(int at)
         {
+            _placingCapital = _pickPower = false;
             _land = at;
             _tab = RealmTab.Land;
             var cell = _realm.Cells[at];
@@ -50,7 +52,8 @@ namespace Zhulu.Presentation
 
         private void ZoomAtlas(float factor, Vector2 offset)
         {
-            float next = Mathf.Clamp(_cellSize * factor, 24, 160);
+            float next = _realm.Sandbox ? Mathf.Clamp(_cellSize * factor, WorldFit, MaxWorldScale)
+                : Mathf.Clamp(_cellSize * factor, 24, 160);
             _atlasCenter += offset * (1f / _cellSize - 1f / next);
             _cellSize = next;
         }
@@ -63,6 +66,7 @@ namespace Zhulu.Presentation
         private void SelectAtlasPosition(Rect viewport, Vector2 p)
         {
             Vector2 cell = _atlasCenter + (p - viewport.center) / _cellSize;
+            if (_realm.Sandbox) { SelectWorldPosition(cell); return; }
             int x = Mathf.FloorToInt(cell.x), y = Mathf.FloorToInt(cell.y);
             int at = y * _realm.Width + x;
             if (x >= 0 && x < _realm.Width && y >= 0 && at < _realm.Cells.Count) InspectLand(at);
@@ -70,6 +74,13 @@ namespace Zhulu.Presentation
 
         private void ClampAtlas()
         {
+            if (_realm.Sandbox)
+            {
+                _cellSize = Mathf.Clamp(_cellSize, WorldFit, MaxWorldScale);
+                _atlasCenter.x = Mathf.Clamp(_atlasCenter.x, 0, 1200);
+                _atlasCenter.y = Mathf.Clamp(_atlasCenter.y, -80, 800);
+                return;
+            }
             _atlasCenter.x = Mathf.Clamp(_atlasCenter.x, .5f, _realm.Width - .5f);
             _atlasCenter.y = Mathf.Clamp(_atlasCenter.y, .5f, _realm.Cells.Count / _realm.Width - .5f);
         }
@@ -195,6 +206,12 @@ namespace Zhulu.Presentation
             AtlasInput(viewport);
             if (Event.current.type != EventType.Repaint) return;
             Box(viewport.x, viewport.y, viewport.width, viewport.height, MapInk);
+            if (_realm.Sandbox)
+            {
+                _worldView ??= new WorldAtlasView(_realm);
+                _worldView.Draw(viewport, _atlasCenter, _cellSize, _land, _originLand, _placingCapital, _candidate);
+                return;
+            }
             GUI.BeginGroup(viewport);
             try
             {
@@ -268,6 +285,7 @@ namespace Zhulu.Presentation
 
         private void DrawDistrict(float x, float y, float width)
         {
+            if (_realm.Sandbox && !_realm.Local.Founded) { DrawWorldStart(x, y, width); return; }
             var c = _realm.Cells[_land];
             var origin = _realm.Cells[_originLand];
             long now = _realm.Time;
@@ -279,6 +297,14 @@ namespace Zhulu.Presentation
             string info = c.Known ? $"{Landforms[(int)c.Terrain]}   {RealmState.Goods[c.Good]} {c.LastLevel}级" +
                 (c.LastRoad ? "   道路" : "") + (!c.Visible ? "   旧报 " + Remaining(Math.Max(1, now - c.Seen)) + "前" : "")
                 : "派遣部队探索，抵达前可能遇阻";
+            if (_realm.Sandbox && c.Known)
+            {
+                info = c.Visible && c.Capital ? "首府" : RealmState.SiteName(c.LastSite);
+                if (c.Visible && c.Owner == _realm.Player)
+                    info += $"    {c.Level}级    民心 {c.Loyalty}" + (c.Loyalty < 30 ? " · 动荡" : "");
+                if (c.LastRoad) info += "    已修路";
+                if (!c.Visible) info += "    旧报 " + Remaining(Math.Max(1, now - c.Seen)) + "前";
+            }
             bool crisis = c.Visible && c.CrisisUntil > now;
             if (crisis) info = Landforms[(int)c.Terrain] + " · " + RealmState.CrisisNames[c.Crisis] +
                 (c.Crisis==1 ? " 减半产粮" : c.Crisis==2 ? " 通行延缓" : " 减半产铁") + " · " + Remaining(c.CrisisUntil-now);
@@ -293,16 +319,20 @@ namespace Zhulu.Presentation
             if (own && _land == _originLand)
             {
                 var job = _realm.Jobs.Find(j => j.Side == _realm.Player && j.To == _land && j.Kind != "move" && j.Kind != "aid");
-                Txt(x, y + 56, width, 27, job == null ? "工程费用  ·  物资 / 金属" :
-                    JobLabel(job.Kind) + "  ·  剩余 " + Remaining(job.Due - now), 14);
-                if (Btn(x, y + 87, col, 43, "征募 +2  ·  30 / 5")) Result(_realm.Build(_land, "raise"), "征募已排期");
-                if (Btn(x + col + 6, y + 87, col, 43, "修路  ·  60 / 20")) Result(_realm.Build(_land, "road"), "开始修路");
-                if (Btn(x, y + 135, col, 43, "矿场  ·  80 / 30")) Result(_realm.Build(_land, "mine"), "矿场升级中");
-                if (Btn(x + col + 6, y + 135, col, 43, crisis ? "赈灾  ·  40 / 5" : "共建  ·  60 / 15"))
+                Txt(x, y + 56, width, 27, job == null ?
+                    (_realm.Sandbox ? WorldIncome(c) : "工程费用  ·  物资 / 金属") :
+                    (_realm.Sandbox && job.Kind == "mine" ? "改良生产" : JobLabel(job.Kind)) + "  ·  剩余 " + Remaining(job.Due - now), 14);
+                if (Btn(x, y + 87, col, 43, ProjectLabel("征募 +2", "raise", "30 / 5"))) Result(_realm.Build(_land, "raise"), "征募已排期");
+                if (Btn(x + col + 6, y + 87, col, 43, ProjectLabel("修路", "road", "60 / 20"))) Result(_realm.Build(_land, "road"), "开始修路");
+                if (Btn(x, y + 135, col, 43, ProjectLabel(_realm.Sandbox ? "改良" : "矿场", "mine", "80 / 30"))) Result(_realm.Build(_land, "mine"), _realm.Sandbox ? "开始改良生产" : "矿场升级中");
+                if (Btn(x + col + 6, y + 135, col, 43,
+                    crisis ? ProjectLabel("赈灾", "relief", "40 / 5") : ProjectLabel("共建", "project", "60 / 15")))
                     Result(_realm.Build(_land, crisis ? "relief" : "project"), crisis ? "已派出赈灾队" : "参加本期共建");
                 if (Btn(x, y + 186, width, 46, _choosingTarget ? "请点地图选择目的地 · 取消" : "调动驻军", true))
                     _choosingTarget = !_choosingTarget;
-                Txt(x, y + 237, width, 24, "相邻可见地区可接管为即时战场", 13);
+                if (_realm.Sandbox && _realm.Local.Capital == c.Id)
+                    GatherRow(x, y + 240, width);
+                else Txt(x, y + 237, width, 24, "相邻可见地区可接管为即时战场", 13);
                 return;
             }
             int max = Math.Max(0, origin.Garrison - 1);
@@ -322,6 +352,7 @@ namespace Zhulu.Presentation
             if (Btn(x + col + 6, y + 139, col, 46, "亲自指挥")) EnterFront(_originLand, _land, _troopCount);
             if (Btn(x, y + 192, col, 43, own ? "改为出发地" : "返回出发地"))
             {
+                _choosingTarget = false;
                 InspectLand(own ? _land : _originLand);
                 _atlasCenter = AtlasPos(_land);
             }
@@ -331,6 +362,7 @@ namespace Zhulu.Presentation
                 _tab = RealmTab.Relations;
             }
             Txt(x, y + 239, width, 24, "至少留守一队 · 亲自指挥需相邻且可见", 13);
+            if (_realm.Sandbox) DrawSiteBenefits(c, x, y + 264, width);
         }
 
         private void CyclePower(int step)
@@ -346,7 +378,18 @@ namespace Zhulu.Presentation
 
         private void DrawRelations(float x, float y, float width)
         {
+            if (_realm.Sandbox && _pickPower) { DrawWorldPowers(x, y, width); return; }
             if (_otherSide == _realm.Player || !_realm.Powers[_otherSide].Active) CyclePower(1);
+            if (_realm.Sandbox && (_otherSide == _realm.Player || !_realm.Powers[_otherSide].Active))
+            {
+                Txt(x, y, width, 43, "暂无可交涉的其他势力", 16);
+                return;
+            }
+            if (_realm.Sandbox && Btn(x, y + 265, width, 42, "查看全部势力"))
+            {
+                _declareAgainst = -1;
+                _pickPower = true;
+            }
             if (Btn(x, y, 54, 43, "上家")) CyclePower(-1);
             if (Btn(x + width - 54, y, 54, 43, "下家")) CyclePower(1);
             var power = _realm.Powers[_otherSide];
@@ -354,7 +397,8 @@ namespace Zhulu.Presentation
             long now = _realm.Time;
             bool allied = _realm.Allied(_realm.Player, _otherSide);
             bool war = pact != null && pact.War > now;
-            Txt(x + 56, y, width - 112, 43, power.Name + (power.Minor ? " · 自治领" : " · 大国"), 16);
+            string trait = _realm.Sandbox ? RealmState.PersonalityName(power.Personality) : power.Minor ? "自治领" : "大国";
+            Txt(x + 56, y, width - 112, 43, power.Name + " · " + trait, 16);
             Txt(x, y + 45, width, 27, war ? "交战中 · 剩余 " + Remaining(pact.War - now) :
                 allied ? "已联合 · 共防时相邻友军自动支援" : "签约 10 金属 / 6 小时 · 停战与通行组成联合", 14);
             float col = (width-6)/2;
@@ -471,23 +515,34 @@ namespace Zhulu.Presentation
         private void DrawRealm()
         {
             if (_realm == null) return;
+            float width = Mathf.Clamp(W * .38f, 348, 454);
+            float x = W - width - 14;
+            var view = new Rect(10, 61, x - 27, H - 154);
+            _worldViewport = view;
             if (_viewingRealm != _realm)
             {
+                ReleaseWorldView();
                 _viewingRealm = _realm;
+                _powerPage = 0;
                 _grabbed = _confirmRetreat = _historyTab = _choosingTarget = false;
                 _newsPage = _otherSide = 0;
                 _showGoals = false;
                 _declareAgainst = -1;
-                _cellSize = _realm.Cells.Count == 6 ? 135 : 85;
-                InspectLand(_realm.Local.Capital);
-                _atlasCenter = AtlasPos(_land);
+                if (_realm.Sandbox) WorldHome();
+                else
+                {
+                    _cellSize = _realm.Cells.Count == 6 ? 135 : 85;
+                    InspectLand(_realm.Local.Capital);
+                    _atlasCenter = AtlasPos(_land);
+                }
             }
             if (_realm.Cells[_originLand].Owner != _realm.Player) _originLand = _realm.Local.Capital;
             if (!_realm.InBattle) _confirmRetreat = false;
             if (Btn(9, 8, 69, 45, "菜单")) { ShowMenu(); return; }
             long time = _realm.Time;
             var local = _realm.Local;
-            Txt(84, 8, W - 421, 45, $"{local.Name}    第 {time / 86400 + 1} 日  {time / 3600 % 24:00}:{time / 60 % 60:00}" +
+            if (_realm.Sandbox) DrawWorldHeader(84, 8, W - 421);
+            else Txt(84, 8, W - 421, 45, $"{local.Name}    第 {time / 86400 + 1} 日  {time / 3600 % 24:00}:{time / 60 % 60:00}" +
                 $"    物资 {local.Food}    金属 {local.Metal}    军需 {_realm.Weight(_realm.Player)}", 16);
             if (Btn(W - 84, 8, 75, 45, Paused ? "继续" : "暂停", Paused))
             {
@@ -514,18 +569,19 @@ namespace Zhulu.Presentation
                     InspectLand(_realm.Topic);
                 }
             }
-            float width = Mathf.Clamp(W * .38f, 348, 454);
-            float x = W - width - 14;
-            var view = new Rect(10, 61, x - 27, H - 154);
             DrawAtlas(view);
             float y = view.yMax + 5;
             if (Btn(10, y, 54, 44, "−")) ZoomAtlas(.8f, Vector2.zero);
             if (Btn(69, y, 54, 44, "＋")) ZoomAtlas(1.25f, Vector2.zero);
-            if (Btn(128, y, 72, 44, "首府"))
+            if (Btn(128, y, 72, 44, _realm.Sandbox && !local.Founded ? "出生地" : "首府"))
             {
-                _choosingTarget = false;
-                InspectLand(local.Capital);
-                _atlasCenter = AtlasPos(_land);
+                if (_realm.Sandbox) WorldHome();
+                else
+                {
+                    _choosingTarget = false;
+                    InspectLand(local.Capital);
+                    _atlasCenter = AtlasPos(_land);
+                }
             }
             if (_confirmRetreat)
             {
@@ -539,6 +595,25 @@ namespace Zhulu.Presentation
                     _notice="已撤回";
                 }
             }
+            else if (_realm.Sandbox)
+            {
+                if (Btn(205, y, 76, 44, _placingCapital ? "回中心" : "全图"))
+                {
+                    if (_placingCapital) BeginSettlement();
+                    else
+                    {
+                        _atlasCenter = new Vector2(600, 400);
+                        _cellSize = WorldFit;
+                    }
+                }
+                if (Btn(286, y, 76, 44, "近看"))
+                {
+                    _atlasCenter = _placingCapital
+                        ? WorldAtlasView.Project(_candidate, _realm.Cells[local.Capital].Elevation) : AtlasPos(_land);
+                    _cellSize = Mathf.Max(_cellSize, _placingCapital ? 16 : 105f / _realm.FoundRadius);
+                }
+                Txt(370, y, view.width - 360, 44, "拖动平移 · 双指缩放", 13);
+            }
             else Txt(207, y, view.width - 203, 44, "拖动地图 · 点选地区 · 金线标记议题区", 13);
             Box(x - 6, 61, width + 12, H - 105, MapInk);
             float step = (width + 4) / 4;
@@ -549,7 +624,7 @@ namespace Zhulu.Presentation
                 {
                     _declareAgainst = -1;
                     _tab = (RealmTab)i;
-                    _choosingTarget = false;
+                    _placingCapital = _pickPower = _choosingTarget = false;
                 }
             }
             switch (_tab)

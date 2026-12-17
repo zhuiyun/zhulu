@@ -201,7 +201,7 @@ namespace Zhulu.Presentation
             }
             if(HomeAction(new Rect(x,y+248,width,56),"九州全境·长局",new Rect(0,327,1254,225)))
             {
-                Reroll(); _page=Page.WorldSetup; _notice="";
+                RerollWorld(); _page=Page.WorldSetup; _notice="";
             }
             if(HomeAction(new Rect(x,y+311,width,56),"局域网对战",new Rect(0,566,1254,227)))
             { _page=Page.Network; _pin=""; _notice=""; }
@@ -281,7 +281,13 @@ namespace Zhulu.Presentation
                 _notice="";
                 return;
             }
-            Txt(x+126,y,447,42,world ? "千川全境   /   议会与征途" : _hosting ? "局域网   /   房主设定" : "遭遇战   /   战场设定",24);
+            if(world)
+            {
+                Txt(x+117,y,138,42,"九州全境",24);
+                if(Btn(x+262,y,151,42,"山河沙盘 · 3D",!_classicRealm)) _classicRealm=false;
+                if(Btn(x+420,y,151,42,"经典分区",_classicRealm)) _classicRealm=true;
+            }
+            else Txt(x+126,y,447,42,_hosting ? "局域网   /   房主设定" : "遭遇战   /   战场设定",24);
             if(Era==Era.Industry) DrawVehicleStyle(x+591,y,244);
             y+=59;
             for(int i=0;i<2;i++) if(Btn(x+i*210,y,204,46,Eras[i],(int)Era==i)) Era=(Era)i;
@@ -289,7 +295,13 @@ namespace Zhulu.Presentation
             else for(int i=0;i<3;i++)
                 if(Btn(x+428+i*138,y,132,46,Levels[i],i==_difficulty)) _difficulty=i;
             y+=55;
-            if(world)
+            bool sandbox=world && !_classicRealm;
+            if(sandbox)
+            {
+                DrawWorldChoices(x,y);
+                y+=220;
+            }
+            else if(world)
             {
                 for(int i=0;i<RealmState.Sizes.Length;i++)
                     if(Btn(x+168*i,y,162,46,RealmState.Sizes[i]+" 地区",_sizeIndex==i)) _sizeIndex=i;
@@ -318,13 +330,22 @@ namespace Zhulu.Presentation
             y+=58;
             Txt(x,y,88,46,"种子");
             _seedField=Field(x+67,y,193,_seedField,10);
-            if(Btn(x+269,y,154,46,"重抽出生点")) Reroll();
-            if(Btn(x+456,y,379,48,world ? "进入全境" : _hosting ? "创建房间" : "进入战场",true))
+            if(Btn(x+269,y,154,46,"重抽出生点"))
+            {
+                if(sandbox) RerollWorld();
+                else Reroll();
+            }
+            if(Btn(x+456,y,379,48,sandbox ? "进入 "+RealmState.WorldNames[_worldIndex] : world ? "进入全境" : _hosting ? "创建房间" : "进入战场",true))
             {
                 if(!uint.TryParse(_seedField,out Seed)) { _notice="请填写有效种子"; return; }
                 if(world)
                 {
-                    _realm=RealmState.Create(Seed,RealmState.Sizes[_sizeIndex],_west,Era,_powers,_difficulty);
+                    if(sandbox)
+                    {
+                        if(!StartWorld()) return;
+                    }
+                    else _realm=RealmState.Create(Seed,RealmState.Sizes[_sizeIndex],_west,Era,_powers,_difficulty);
+                    _notice="";
                     _page=Page.World;
                     PlayerSide=0;
                     AutoSave();
@@ -380,7 +401,7 @@ namespace Zhulu.Presentation
                 "单指拖动框选，双指平移、缩放或旋转。设置可切回拖兵行军。",
                 "点农民选建造，选建筑后点地或拖动，再确认。点主城或兵营选数量，点兵种排队。",
                 "临水处建造船厂，点选艨艟下水。混编军令会按水陆拆分，受损舰船可回港维修。",
-                "全境从己方地区调兵，邻区可接管前线。贸易补给，停战加通行可联合。",
+                "全境点粮、木、铁采集，再选址建城。从己方调兵，相邻可见据点可亲自指挥。",
                 "单机快速遭遇切后台暂停，其他单机局按 1 倍速补算。主动暂停、保存退出停表。联机断线双方等待。",
                 $"离开超过 {ImmediateRecoverySeconds} 秒时，补算前可暂缓推演或放弃剩余后台时间。已推演进度保留。",
                 "War Horse · Plate Armour Knight · Samurai Warrior   /   vinish.dev   /   CC BY 4.0",
