@@ -7,7 +7,7 @@ permissions:
   actions: read
   contents: read
 jobs:
-  play:
+  town:
     runs-on: ubuntu-24.04
     timeout-minutes: 24
     steps:
@@ -16,7 +16,158 @@ jobs:
         with:
           name: zhulu-unity-android-apk
           github-token: ${{ github.token }}
-          run-id: 50036332059
+          run-id: 50037573697
+      - name: Install Google APIs emulator
+        run: |
+          set -e
+          mkdir out
+          sha256sum *.apk |tee out/sha256.txt
+          buildtools=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
+          "$buildtools/apksigner" verify --verbose --print-certs zhulu-unity.apk |tee out/cert.txt
+          "$buildtools/aapt" dump badging zhulu-unity.apk > out/manifest.txt
+          grep -E 'package: name|native-code|targetSdkVersion|sdkVersion' out/manifest.txt
+          sudo chmod 666 /dev/kvm
+          export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$PATH"
+          sdkmanager 'system-images;android-33;google_apis;x86_64' 'emulator' > android.log || { tail -c 1600 android.log; exit 1; }
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/avds"
+          mkdir -p "$ANDROID_AVD_HOME" "$HOME/.android/avd"
+          echo no | avdmanager create avd --name qa --path "$RUNNER_TEMP/qa.avd" -k 'system-images;android-33;google_apis;x86_64' --force
+          echo 'disk.dataPartition.size=6000M' >> "$RUNNER_TEMP/qa.avd/config.ini"
+          avdmanager list avd
+          printf 'avd.ini.encoding=UTF-8\npath=%s\ntarget=android-33\n' "$RUNNER_TEMP/qa.avd" > "$ANDROID_AVD_HOME/qa.ini"
+          "$ANDROID_HOME/emulator/emulator" -list-avds
+          adb start-server
+          "$ANDROID_HOME/emulator/emulator" -avd qa -no-window -no-boot-anim -no-snapshot -no-audio -camera-back none -gpu swiftshader_indirect -feature -Vulkan -memory 4096 -cores 4 -skin 1280x720 -partition-size 6000 >emulator.log 2>&1 &
+          emupid=$!
+          for n in {1..160}; do
+            if [[ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" == "1" ]]; then break; fi
+            if ! kill -0 "$emupid"; then tail -c 1400 emulator.log; exit 1; fi
+            sleep 2
+          done
+          adb shell getprop ro.product.cpu.abilist
+          adb shell settings put secure immersive_mode_confirmations confirmed || :
+          adb shell input keyevent 82
+          adb shell wm size 1280x720
+          adb shell wm density 240
+          adb shell settings put system accelerometer_rotation 0
+          adb shell settings put system user_rotation 0
+          adb shell settings put system screen_off_timeout 1800000
+          adb install --no-incremental -r zhulu-unity.apk
+          adb shell dumpsys package com.zhuiyun.zhulu | grep -E 'versionName|versionCode|primaryCpuAbi'
+      - name: Play on device and collect actual SurfaceFlinger frames
+        run: |
+          set -e
+          export PATH="$ANDROID_HOME/platform-tools:$PATH"
+          pkg=com.zhuiyun.zhulu
+          trap 'adb logcat -d -v threadtime > out/android.log; grep -E "(FATAL EXCEPTION|signal [0-9]+ |(E|W) Unity | ANR in| AndroidRuntime|OutOfMemory)" out/android.log | tail -45 || true; adb shell dumpsys meminfo "$pkg" > out/memory.txt' EXIT
+          adb shell wm size | tee out/resolution.txt
+          adb shell wm density|tee -a out/resolution.txt
+          adb shell getprop ro.product.cpu.abilist |tee -a out/resolution.txt
+          adb logcat -G 12M || :
+          adb logcat -c
+          launch() { adb shell am start -S -W "$(adb shell cmd package resolve-activity --brief "$pkg" | tail -1 | tr -d '\r')"; }
+          shot() { echo "$(date -u +%T) $1" |tee -a out/timeline.txt; adb exec-out screencap -p > "out/$1.png"; adb shell pidof "$pkg"; }
+          tap() { echo "$(date -u +%T) control $1 $2" >> out/timeline.txt; adb shell input swipe "$1" "$2" "$1" "$2" "${4:-150}"; sleep "${3:-3}"; }
+          sample() {
+            layer=$(adb shell dumpsys SurfaceFlinger --list | tr -d '\r' | grep -F "$pkg" | grep 'SurfaceView' | grep -vE 'Background|Bounds|InputSink' | grep -E 'BLAST|SurfaceView' | tail -1 || :)
+            echo "Layer $layer"
+            adb shell dumpsys SurfaceFlinger --list > out/"$1"-layers.txt
+            adb shell dumpsys SurfaceFlinger --latency-clear
+            adb shell dumpsys SurfaceFlinger --timestats -clear -enable >/dev/null || :
+            sleep "${2:-8}"
+            adb shell "dumpsys SurfaceFlinger --latency '$layer'" > out/"$1".tsv
+            adb shell dumpsys SurfaceFlinger --timestats -dump -disable > out/"$1"-stats.txt || :
+            adb shell dumpsys meminfo "$pkg" > out/"$1"-mem.txt
+            for other in $(seq 1 6); do
+              alt=$(tr -d '\r' < "out/$1-layers.txt" |grep -F "$pkg" | grep -E "SurfaceView|GameActivity|PlayerActivity" |sed -n "${other}p")
+              [ -n "$alt" ] || break
+              [[ "$alt" == "$layer" ]] || adb shell "dumpsys SurfaceFlinger --latency '$alt'" > out/"$1-alt$other".tsv
+            done
+            awk '$2+0>0 && $2+0<9e18 {if(!count)first=$2; last=$2; count++} END{if(count>1 && last>first) print count, (count-1)*1000000000/(last-first),"FPS"}' out/"$1".tsv
+          }
+          record() {
+            adb shell screenrecord --size 960x540 --bit-rate 2800000 --time-limit "$2" /sdcard/"$1".mp4 > "out/$1-record.log" 2>&1 &
+            rec=$!
+          }
+          collect() { wait "$rec" || :; adb pull /sdcard/"$1".mp4 "out/$1.mp4" || :; }
+          launch
+          sleep 8
+          shot 01-start
+          sleep 19
+          shot 02-home
+          sample home
+          adb shell input tap 996 321
+          sleep 4
+          shot 02b-tap
+          if cmp -s out/02-home.png out/02b-tap.png; then tap 996 321 3; fi
+          shot 03-setup
+          tap 941 588 6
+          shot 04-loading
+          sleep 30
+          shot 05-entry
+          sample field
+          record construction 31
+          tap 196 59
+          shot 06-select
+          tap 487 411
+          shot 07-train
+          tap 785 411
+          shot 08-build
+          tap 561 311
+          shot 09-barracks
+          tap 771 346
+          shot 10-place
+          tap 1064 632
+          shot 11-confirm
+          tap 1095 59
+          tap 1095 59
+          collect construction
+          sample fast
+          shot 12-fast
+          tap 771 331 2
+          shot 12a-barracks
+          tap 487 411 2
+          shot 12b-train
+          tap 310 300 3
+          shot 12c-recruit
+          tap 1191 59
+          shot 13-pause
+          tap 1191 59
+          adb shell input swipe 600 330 320 455 900
+          sleep 3
+          shot 14-pan
+          tap 88 59
+          shot 15-menu
+          tap 640 488 4
+          shot 16-save
+          tap 888 572 16
+          shot 17-resume
+          sample resume
+          shot 18-restored
+          adb shell input keyevent KEYCODE_HOME
+          sleep 4
+          adb shell am start -W "$(adb shell cmd package resolve-activity --brief "$pkg" | tail -1 | tr -d '\r')"
+          sleep 6
+          shot 19-background
+      - name: Upload device evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: zhulu-device-town
+          path: |
+            out
+            emulator.log
+          retention-days: 7
+  siege:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 24
+    steps:
+      - name: Get APK built by this repository
+        uses: actions/download-artifact@v4
+        with:
+          name: zhulu-unity-android-apk
+          github-token: ${{ github.token }}
+          run-id: 50037573697
       - name: Install Google APIs emulator
         run: |
           set -e
@@ -45,9 +196,7 @@ jobs:
             sleep 2
           done
           adb shell getprop ro.product.cpu.abilist
-          adb shell getprop ro.dalvik.vm.native.bridge
-          adb shell 'ls /system/lib64/ | grep -Ei "translation|houdini"' || :
-          if ! adb shell getprop ro.product.cpu.abilist | grep -q arm64; then echo 'No ARM64 support'; exit 1; fi
+          adb shell settings put secure immersive_mode_confirmations confirmed || :
           adb shell input keyevent 82
           adb shell wm size 1280x720
           adb shell wm density 240
@@ -68,61 +217,84 @@ jobs:
           adb logcat -G 12M || :
           adb logcat -c
           launch() { adb shell am start -S -W "$(adb shell cmd package resolve-activity --brief "$pkg" | tail -1 | tr -d '\r')"; }
-          shot() { echo "$(date -u +%T) $1"; adb exec-out screencap -p > "out/$1.png"; adb shell pidof "$pkg"; }
-          tap() { adb shell input swipe "$1" "$2" "$1" "$2" "${4:-150}"; sleep "${3:-3}"; }
+          shot() { echo "$(date -u +%T) $1" |tee -a out/timeline.txt; adb exec-out screencap -p > "out/$1.png"; adb shell pidof "$pkg"; }
+          tap() { echo "$(date -u +%T) control $1 $2" >> out/timeline.txt; adb shell input swipe "$1" "$2" "$1" "$2" "${4:-150}"; sleep "${3:-3}"; }
           sample() {
-            layer=$(adb shell dumpsys SurfaceFlinger --list | tr -d '\r' | grep -F "$pkg" | grep 'SurfaceView' | grep -vE 'Background|Bounds|InputSink' | tail -1 || :)
+            layer=$(adb shell dumpsys SurfaceFlinger --list | tr -d '\r' | grep -F "$pkg" | grep 'SurfaceView' | grep -vE 'Background|Bounds|InputSink' | grep -E 'BLAST|SurfaceView' | tail -1 || :)
             echo "Layer $layer"
             adb shell dumpsys SurfaceFlinger --list > out/"$1"-layers.txt
             adb shell dumpsys SurfaceFlinger --latency-clear
+            adb shell dumpsys SurfaceFlinger --timestats -clear -enable >/dev/null || :
             sleep "${2:-8}"
             adb shell "dumpsys SurfaceFlinger --latency '$layer'" > out/"$1".tsv
+            adb shell dumpsys SurfaceFlinger --timestats -dump -disable > out/"$1"-stats.txt || :
             adb shell dumpsys meminfo "$pkg" > out/"$1"-mem.txt
+            for other in $(seq 1 6); do
+              alt=$(tr -d '\r' < "out/$1-layers.txt" |grep -F "$pkg" | grep -E "SurfaceView|GameActivity|PlayerActivity" |sed -n "${other}p")
+              [ -n "$alt" ] || break
+              [[ "$alt" == "$layer" ]] || adb shell "dumpsys SurfaceFlinger --latency '$alt'" > out/"$1-alt$other".tsv
+            done
             awk '$2+0>0 && $2+0<9e18 {if(!count)first=$2; last=$2; count++} END{if(count>1 && last>first) print count, (count-1)*1000000000/(last-first),"FPS"}' out/"$1".tsv
           }
+          record() {
+            adb shell screenrecord --size 960x540 --bit-rate 2800000 --time-limit "$2" /sdcard/"$1".mp4 > "out/$1-record.log" 2>&1 &
+            rec=$!
+          }
+          collect() { wait "$rec" || :; adb pull /sdcard/"$1".mp4 "out/$1.mp4" || :; }
           launch
-          sleep 16
-          shot 01-start
-          sleep 20
-          shot 02-home
-          sample home
+          sleep 24
+          shot s01-home
           tap 996 321 4
-          shot 03-setup
-          tap 941 588 12
-          shot 04-loading
-          sleep 36
-          shot 05-entry
-          sample field
-          tap 196 59
-          shot 06-select
-          tap 487 411
-          shot 07-train
-          tap 785 411
-          shot 08-build
-          tap 561 311
-          shot 09-barracks
-          tap 771 346
-          shot 10-place
-          tap 1064 632
-          shot 11-confirm
-          tap 1095 59
-          tap 1095 59
-          sample fast
-          shot 12-fast
+          shot s02-setup
+          tap 739 145 1
+          tap 957 217
+          shot s03-siege
+          tap 941 588 8
+          shot s04-start
+          sleep 19
+          shot s05-hud
+          tap 1078 632 2
+          shot s06-all
+          sample selected 5
+          tap 1078 632 2
+          shot s07-orders
+          tap 487 411 2
+          shot s08-advance
+          tap 278 593 2
+          shot s09-map
+          tap 640 360 2
+          shot s10-attack
+          tap 1095 59 1
+          tap 1095 59 1
+          tap 250 609 2
+          shot s11-enemy
+          sample approach 6
+          shot s12-front
+          tap 1095 59 1
+          sample fight 8
+          record siege 32
+          shot s13-battle
+          sleep 6
+          shot s14-fire
+          sleep 7
+          shot s15-ruin
+          sleep 8
+          shot s15b-ruin
+          collect siege
+          sample end 6
+          shot s16-field
           tap 1191 59
-          shot 13-pause
-          tap 1191 59
-          adb shell input swipe 600 330 320 455 900
-          sleep 3
-          shot 14-pan
-          tap 88 59
-          shot 15-menu
+          shot s17-pause
+          tap 88 59 2
+          shot s18-options
       - name: Upload device evidence
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: zhulu-device-qa
+          name: zhulu-device-siege
           path: |
             out
             emulator.log
           retention-days: 7
+
+
