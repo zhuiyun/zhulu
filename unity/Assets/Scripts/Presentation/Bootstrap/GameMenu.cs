@@ -109,20 +109,20 @@ namespace Zhulu.Presentation
             W=safe.width/scale;
             H=safe.height/scale;
             Matrix4x4 old=GUI.matrix;
-            if(_page==Page.Pause && _realm?.AllAI==true)
+            if(_realm?.Sandbox==true && (_page==Page.Pause || _page==Page.Sound || _page==Page.Help || _page==Page.Slots))
             {
                 var screen=new Rect(0,0,Screen.width,Screen.height);
                 if(_worldView?.DrawPausedFrame(screen)!=true && ValleyArt!=null)
                     GUI.DrawTexture(screen,ValleyArt,ScaleMode.ScaleAndCrop,false);
-                Box(0,0,Screen.width,Screen.height,new Color32(247,214,153,118));
+                Box(0,0,Screen.width,Screen.height,new Color32(247,214,153,39));
             }
             else if(_page!=Page.Battle)
             {
                 if(ValleyArt==null) Box(0,0,Screen.width,Screen.height,Ink);
                 else GUI.DrawTexture(new Rect(0,0,Screen.width,Screen.height),ValleyArt,ScaleMode.ScaleAndCrop,false);
                 if(_page==Page.WorldSetup) DrawCampaignMap(new Rect(0,0,Screen.width,Screen.height));
-                else if(_page==Page.Watch) Box(0,0,Screen.width,Screen.height,new Color32(13,35,44,151));
-                else if(_page!=Page.Home) Box(0,0,Screen.width,Screen.height,new Color32(252,228,184,241));
+                else if(_page==Page.Watch) Box(0,0,Screen.width,Screen.height,new Color32(247,214,153,100));
+                else if(_page!=Page.Home) Box(0,0,Screen.width,Screen.height,new Color32(252,228,184,48));
             }
             GUI.matrix=Matrix4x4.TRS(new Vector3(safe.x,Screen.height-safe.yMax,0),Quaternion.identity,new Vector3(scale,scale,1));
             try
@@ -130,15 +130,20 @@ namespace Zhulu.Presentation
                 if(DrawRecovery()) return;
                 switch(_page)
                 {
-                    case Page.Home: DrawHome(); break;
+                    case Page.Home: KingdomHome(); break;
                     case Page.Watch: case Page.WatchLobby: DrawWatchMenu(); break;
                     case Page.Network: case Page.Lobby: DrawNetwork(); break;
                     case Page.Setup: DrawRoomSetup(); break;
-                    case Page.WorldSetup: DrawCampaignSetup(); break;
+                    case Page.WorldSetup: KingdomSetup(); break;
                     case Page.World: DrawRealm(); break;
-                    case Page.Slots: DrawSlots(); break;
-                    case Page.Pause: case Page.Result: DrawPause(); break;
-                    case Page.Sound: case Page.Help: DrawOptions(); break;
+                    case Page.Slots: EmpireShelf(); break;
+                    case Page.Pause:
+                        if(_realm?.Sandbox==true&&_resume==Page.World) KingdomPause();
+                        else DrawPause();
+                        break;
+                    case Page.Result: DrawPause(); break;
+                    case Page.Sound: EmpireSettings(); break;
+                    case Page.Help: KingdomHelp(); break;
                     case Page.Battle:
                         ChibiTheme.Panel(new Rect(W/2-295,H/2-49,590,98));
                         Txt(W/2-272,H/2-29,400,58,RemoteViewer ? _watchLink.Status : "连接中断，战局暂停，等待重连");
@@ -161,11 +166,10 @@ namespace Zhulu.Presentation
             float x=Mathf.Max(left,(W-width)/2);
             float y=_page==Page.World && !_worldBuildOpen ? 76 : H-38;
             var note=new Rect(x,y,width,32);
-            ChibiTheme.Fill(note,Ink,12);
+
             // Preserve the start of a long storage error, even if its path must be clipped.
             bool longText=_notice.Length*15>width-24;
-            Label(new Rect(x+10,y,width-20,32),_notice,longText ? 13 : 15,ChibiTheme.Porcelain,
-                longText ? TextAnchor.MiddleLeft : TextAnchor.MiddleCenter);
+            HomeCaption(note,_notice,longText ? 13 : 15);
         }
 
         private void HomeCaption(Rect r,string text,int size)
@@ -197,33 +201,6 @@ namespace Zhulu.Presentation
             return click;
         }
 
-        private void DrawHome()
-        {
-            const float width=314;
-            float x=W*.785f-width/2, y=(H-368)/2;
-            var title=new Rect(x-12,y-3,width+24,146);
-            if(TitleArt!=null) GUI.DrawTexture(title,TitleArt,ScaleMode.ScaleToFit,true);
-            else Label(title,"逐  鹿",76,Ink,TextAnchor.MiddleCenter);
-            HomeCaption(new Rect(x,y+145,width,24),"VYING FOR SUPREMACY",16);
-            if(JewelButton(x,y+189,width,68,"开疆立国",true)) OpenCampaignSetup();
-            float half=(width-10)/2;
-            if(JewelButton(x,y+270,half,50,"继续游戏",icon:8)) ContinueCampaign();
-            if(JewelButton(x+half+10,y+270,half,50,"我的存档")) Slots();
-            if(JewelButton(x,y+330,half,50,"局域网对战"))
-            { _page=Page.Network; _pin=""; _notice=""; }
-            if(JewelButton(x+half+10,y+330,half,50,"观战",true,icon:15)) EnterWatchMenu();
-            if(JewelButton(22,H-70,half,48,"玩法说明"))
-            { _previous=Page.Home; _page=Page.Help; _notice=""; }
-            if(JewelButton(32+half,H-70,half,48,"游戏设置",icon:9))
-            { _previous=Page.Home; _page=Page.Sound; _notice=""; }
-            if(Crest!=null)
-            {
-                Plaque(new Rect(22,21,51,51),Gold);
-                GUI.DrawTexture(new Rect(24,23,47,47),Crest);
-                HomeCaption(new Rect(77,33,78,27),"v"+Application.version,15);
-            }
-        }
-
         private void Landscape(Rect rect,int index)
         {
             if(MapArt==null) return;
@@ -247,39 +224,6 @@ namespace Zhulu.Presentation
             _page=Page.World;
             PlayerSide=0;
             if(!_realm.AllAI) AutoSave();
-        }
-
-        private void DrawCampaignSetup()
-        {
-            const int map=RealmState.CampaignWorld;
-            float pad=Mathf.Clamp(W*.024f,18,52), w=Mathf.Clamp(W*.39f,390,560);
-            float x=W-w-pad, left=x-2*pad, y=H*.5f-204;
-            ChibiTheme.Fill(new Rect(x-14,12,w+28,H-24),new Color32(253,223,165,238),24);
-            if(JewelButton(pad,20,110,46,"返回")) { _page=Page.Home; _notice=""; return; }
-            if(_watchOpening && JewelButton(pad+122,20,165,46,"局域网观战",icon:15))
-            { _page=Page.Watch; _notice=""; return; }
-            HomeCaption(new Rect(pad,H*.4f-40,left,78),RealmState.WorldNames[map],52);
-            HomeCaption(new Rect(pad,H*.4f+43,left,36),
-                $"{RealmState.CampaignWidth} × {RealmState.CampaignHeight}   ·   {RealmState.Starts[map]} 家势力开局   ·   上限 {RealmState.Limits[map]} 家",18);
-            HomeCaption(new Rect(pad,H-78,left,37),_watchOpening ? "全势力自主发展   ·   自由拖图查看战局" : "初始物资    粮食 1200    铜钱 860",17);
-            HomeCaption(new Rect(x,y,w,44),_watchOpening ? "全境观战" : "开疆立国",30);
-            float half=(w-8)/2, third=(w-16)/3;
-            for(int i=0;i<Eras.Length;i++)
-                if(JewelButton(x+i*(half+8),y+59,half,46,Eras[i],selected:(int)Era==i)) Era=(Era)i;
-            for(int i=0;i<Levels.Length;i++)
-                if(JewelButton(x+i*(third+8),y+114,third,44,Levels[i],selected:i==_difficulty)) _difficulty=i;
-            if(Era==Era.Industry) DrawVehicleStyle(x,y+165,w);
-            else HomeCaption(new Rect(x,y+165,w,44),_watchOpening ? "AI 自主建城、采集、扩张与交战" : "选择出生点，建造你的主城",16);
-            if(!_watchOpening)
-            {
-                HomeCaption(new Rect(x,y+218,64,46),"名称",17);
-                _worldName=Field(x+70,y+218,w-70,_worldName,16);
-            }
-            else HomeCaption(new Rect(x,y+218,w,46),"本局不会覆盖你的存档",16);
-            HomeCaption(new Rect(x,y+277,64,46),"种子",17);
-            _seedField=Field(x+70,y+277,w-208,_seedField,10);
-            if(JewelButton(x+w-132,y+277,132,46,_watchOpening ? "重抽布局" : "重抽出生点")) RerollWorld();
-            if(JewelButton(x,y+346,w,62,_watchOpening ? "进入全境观战" : "进入万里山河",true,icon:15)) BeginCampaign();
         }
 
         private void DrawPause()
@@ -337,50 +281,5 @@ namespace Zhulu.Presentation
             return true;
         }
 
-        private void DrawOptions()
-        {
-            float x=W/2-414, y=H/2-215;
-            if(Btn(x,y,112,46,"返回")) { _page=_previous; _notice=""; return; }
-            Txt(x+145,y,450,46,_page==Page.Sound ? "声音、画质与操作" : "玩法说明   /   美术鸣谢",26);
-            if(_page==Page.Sound)
-            {
-                float Slider(string name,float top,float value)
-                {
-                    Txt(x,top,220,50,name+"   "+Mathf.RoundToInt(value*100)+"%",19);
-                    return ChibiTheme.Slider(new Rect(x+232,top+3,590,44),value);
-                }
-                _sound.MasterVolume=Slider("主音量",y+48,_sound.MasterVolume);
-                _sound.VoiceVolume=Slider("军令语音",y+100,_sound.VoiceVolume);
-                _sound.MusicVolume=Slider("背景音乐",y+152,_sound.MusicVolume);
-                DrawPreferences(x,y+208);
-                return;
-            }
-            // Campaign help only. LAN training keeps its own internal test entry.
-            string[] guide={
-                "万里山河中有 72 家势力。选择时代和难度，输入名称，重抽出生点可更换开局位置。",
-                "点农民，再点粮食或铜钱，农民会前往采集。双击可选中附近同类。",
-                "点建造，选择建筑后拖动预览，确认选址后自动施工。主城招农民，军营练兵，工坊造器械，医馆招军医。",
-                "拖动地图移动视野，双指缩放。选中军队后点地行军，点敌方据点发起进攻。",
-                "点队卡选兵，双点定位。点「合选」并队。按住警报只看，拖队卡到警报再选支援人数。",
-                "切到后台后按实际离开时间推进。主动暂停或保存退出会停止计时。",
-                $"离开超过 {ImmediateRecoverySeconds} 秒时，补算前可暂缓推演或放弃剩余后台时间。已推演进度保留。",
-                "War Horse · Plate Armour Knight · Samurai Warrior   /   vinish.dev   /   CC BY 4.0",
-                "vinish.dev/free-3d-models/  horses · knights · samurai-and-ninja",
-                "creativecommons.org/licenses/by/4.0/     已调整面数、材质、UV、头身比例、配色和骑乘姿态。",
-                "其他角色与攻城美术    System G6 (Qoma) · mujtaba-io · Mint   /   CC0",
-                "城防与器材    Kay Lousberg (KayKit)   /   CC0　　 字体    霞鹜文楷   /   OFL"
-            };
-            if (_commandDrill)
-            {
-                guide[0]="开场已暂停，点右上角「继续」开战。点队卡选兵，双点定位，点「合选」临时合队。";
-                guide[1]="1 队守桥。拖「伤兵」到后方，剩下的盾卫照常迎敌。拖回原按钮可放弃。";
-                guide[2]="2 队掩护。拖「定点射击」到敌军。骑兵贴近时点「射后退」，再选退路。";
-                guide[3]="3 队支援。按住警报速看，拖 3 队到警报，选择派半队或全部。";
-                guide[4]="再选 1 队，先从 3 队补位，剩余缺额点「补兵」。新兵出营后再点「接应」。";
-                guide[5]="用「军令 → 指挥」查看完整操作。合选 1、2 队后可画线布阵、整阵平移或协同进攻。";
-                guide[6]="演练使用独立战局，退到后台不计时。可在菜单重开，退出不会改变主线存档。";
-            }
-            for(int i=0;i<guide.Length;i++) Txt(x,y+58+i*31,836,31,guide[i],i<7 ? 17 : 15);
-        }
     }
 }

@@ -300,6 +300,7 @@ namespace Zhulu.Presentation
         private void SelectWorldPosition(Vector2 point)
         {
             if (_realm.WatchWorld) { InspectWatchPoint(point); return; }
+            _pendingSite=-1;_gatherPick=false;
             var home=_realm.Cells[_realm.Local.Capital];
             var raw=_worldView?.GroundPoint(point) ?? point+new Vector2(0,.82f*home.Elevation);
             if (_placingCapital)
@@ -364,8 +365,7 @@ namespace Zhulu.Presentation
                 }
                 if (site>=0 && pawn.Kind==WorldPawnKind.Army)
                 {
-                    var target=_realm.Cells[site];
-                    foreach (int id in _worldSelectedPawns) MoveWorldPawn(id,new Vector2(target.X,target.Y),site);
+                    _pendingSite=site;
                 }
                 else
                 {
@@ -386,6 +386,14 @@ namespace Zhulu.Presentation
         private Vector2 WorldMoveTarget(Vector2 point,int index,int count)
         {
             float spacing=1.8f*_realm.WorldUnit;
+            if(_formationKind>0&&count>1)
+            {
+                int cols=_formationKind==2?1:_formationKind==3?count:(int)Math.Ceiling(Math.Sqrt(count));
+                int rows=(count+cols-1)/cols;
+                var delta=new Vector2(index%cols-(cols-1)*.5f,index/cols-(rows-1)*.5f)*spacing;
+                var pos=point+(MapBearing.Inverse(delta)-MapBearing.Inverse(Vector2.zero));
+                return new Vector2(Mathf.Clamp(pos.x,0,_realm.Width-.1f),Mathf.Clamp(pos.y,0,_realm.WorldHeight-.1f));
+            }
             float offset=count>1 ? (index%4-1.5f)*spacing : 0;
             return new Vector2(Mathf.Clamp(point.x+offset,0,_realm.Width-.1f),
                 Mathf.Clamp(point.y+index/4*spacing,0,_realm.WorldHeight-.1f));

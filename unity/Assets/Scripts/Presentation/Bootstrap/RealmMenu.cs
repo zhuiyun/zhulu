@@ -373,13 +373,15 @@ namespace Zhulu.Presentation
 
         private void DrawAtlas(Rect viewport)
         {
-            AtlasInput(viewport);
+            if(!(_realm.Sandbox && Paused && !_realm.WatchWorld)) AtlasInput(viewport);
             if (Event.current.type != EventType.Repaint) return;
             Box(viewport.x, viewport.y, viewport.width, viewport.height, MapInk);
             if (_realm.Sandbox)
             {
                 _worldView ??= new WorldAtlasView(_realm, Catalog);
                 _worldView.HideWatchLabels=_watchClean;
+                _worldView.ShowBuildingNames=_buildingNames;
+                _worldView.PreviewFacing=_detailStep==DetailStep.Facing&&_panelId==_worldBuilding?_facingPreview:-1;
                 _worldView.SetSelections(_worldSelectedPawns,_worldSelectedBuildings);
                 _worldView.Draw(viewport, _atlasCenter, _cellSize, _land, _originLand, _placingCapital && !StrategicView, _candidate, _worldPawn, _realm.Time+_accumulator, _worldBlueprint);
                 return;

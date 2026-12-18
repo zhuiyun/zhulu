@@ -16,6 +16,9 @@ Check ($r.Enlist(0,-1,4,1) -ne '') 'facility bypass'
 Check ($r.Enlist(0,-1,7,99) -ne '') 'overpopulation'
 $r.Local.Coins=5000
 Check ($r.UpgradeTown(0) -eq '') 'level two'
+Check ($r.WallLine($c.X+8,$c.Y,1,0,13) -ne '') 'wall cap'
+Check ($r.WallLine($c.X+8,$c.Y,0,0,2) -ne '') 'wall direction'
+Check ($r.WallLine($c.X+8,$c.Y,1,0,0) -ne '') 'zero wall'
 foreach($kind in [RealmState]::Sites[1..11]){
   $ok=$false
   for($x=-14;$x -le 14 -and !$ok;$x++){for($y=-14;$y -le 14 -and !$ok;$y++){

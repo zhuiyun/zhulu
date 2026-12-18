@@ -23,6 +23,9 @@ namespace Zhulu.Presentation
         private bool _homeInterrupted;
         private int _lastWorldCount=-1, _lastWorldNext=-1;
 
+        private int _formationKind,_pendingSite=-1;
+        private bool _formation,_groups,_gatherPick,_wallChain;
+        private Rect _overlayBlock;
         private bool _ordersOpen;
         private Rect WorldOrderToggle => new Rect(LeftHanded?12:W-100,H-66,88,52);
         private Rect WorldCommandArea => new Rect(LeftHanded?12:W-444,H-202,432,128);
@@ -288,14 +291,15 @@ namespace Zhulu.Presentation
             }
             if(!_ordersOpen) return;
             var r=WorldCommandArea;
-            ChibiTheme.ResourcePlate(r);
+            ChibiTheme.Fill(r,new Color32(171,107,39,255),17);
+            ChibiTheme.Fill(new Rect(r.x+2,r.y+2,r.width-4,r.height-5),new Color32(255,232,187,255),15);
             float pitch=(r.width-12)/4;
             float At(int i)=>r.x+9+pitch*(LeftHanded?3-i%4:i%4);
             bool Key(int i,string text,bool hot=false,bool disabled=false,bool selected=false) =>
                 JewelButton(At(i),r.y+8+60*(i/4),pitch-6,52,text,hot,disabled,selected:selected);
             void Prompt(string text)
             {
-                Label(new Rect(r.x+10,r.y+6,r.width-20,56),text,14,ChibiTheme.Porcelain,TextAnchor.MiddleCenter);
+                Label(new Rect(r.x+10,r.y+6,r.width-20,56),text,14,ChibiTheme.Ink,TextAnchor.MiddleCenter);
             }
             void Done(string error,string success)
             {
@@ -359,7 +363,7 @@ namespace Zhulu.Presentation
                         Done("",slot+" 队恢复整队选择 · 原令不变");
                     }
                 Label(new Rect(LeftHanded?At(6):At(4),r.y+68,pitch*3-6,50),
-                    "点队号恢复外派成员 · 保留原令",14,ChibiTheme.Porcelain,TextAnchor.MiddleCenter);
+                    "点队号恢复外派成员 · 保留原令",14,ChibiTheme.Ink,TextAnchor.MiddleCenter);
                 if(Key(7,"返回")) CloseWorldOrders();
                 return;
             }
@@ -396,7 +400,7 @@ namespace Zhulu.Presentation
             if(merge)
             {
                 Label(new Rect(LeftHanded?At(7):At(4),r.y+68,pitch*4-6,50),
-                    $"已选 {n} 人 · 点队卡增减，完成后下令",14,ChibiTheme.Porcelain,TextAnchor.MiddleCenter);
+                    $"已选 {n} 人 · 点队卡增减，完成后下令",14,ChibiTheme.Ink,TextAnchor.MiddleCenter);
                 return;
             }
             if(n==0)

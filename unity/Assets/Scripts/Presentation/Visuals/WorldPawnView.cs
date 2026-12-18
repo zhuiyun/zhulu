@@ -226,7 +226,7 @@ namespace Zhulu.Presentation
                 if (!OnScreen(ScreenPoint(Project(new Vector2(b.X,b.Y),at.y)),padding)) continue;
                 int first=_used;
                 float size=BuildingScale(b.Kind);
-                Instance(BuildingModel(b.Kind),at,size*(b.Ready || palace ? 1 : .78f),b.Facing*45);
+                Instance(BuildingModel(b.Kind),at,size*(b.Ready || palace ? 1 : .78f),(PreviewFacing>=0&&b.Kind=="stakes"&&_selectedBuildingIds.Contains(b.Id)?PreviewFacing:b.Facing)*45);
                 if (_used>first) _buildingHits.Add(ModelHit(b.Id,_instances[_used-1]));
             }
             foreach (var p in _realm.Pawns)
@@ -267,7 +267,7 @@ namespace Zhulu.Presentation
                     Circle(ScreenPoint(hit.Foot),16*_scale,Jade,2);
                     Circle(ScreenPoint(hit.Foot),8*_scale,Gold,2);
                 }
-                if(b.Ready && _realm.Empire && _selectedBuildingIds.Contains(b.Id))Label(ScreenPoint(hit.Foot)+Vector2.up*42,RealmState.WorldBuildName(b.Kind),Gold,true);
+                if(b.Ready && _realm.Empire && (ShowBuildingNames || _selectedBuildingIds.Contains(b.Id)))Label(ScreenPoint(hit.Foot)+Vector2.up*42,RealmState.WorldBuildName(b.Kind),Gold,true);
                 if (b.Ready) continue;
                 Label(ScreenPoint(hit.Foot)+Vector2.down*16,"施工 "+Math.Max(0,b.Due-_realm.Time)+"秒",Gold);
             }

@@ -210,7 +210,7 @@ namespace Zhulu.Presentation
                 image.ReadPixels(new Rect(0,0,Screen.width,Screen.height),0,0,false);
                 image.Apply(false,false);
                 File.WriteAllBytes(Path.Combine(Application.persistentDataPath,name+".png"),image.EncodeToPNG());
-                if(name=="home-return" || name=="overview" || name=="crossing")
+                if(name=="city-close" || name=="home-return" || name=="overview" || name=="crossing")
                     File.WriteAllBytes(Path.Combine(Application.persistentDataPath,name+".jpg"),image.EncodeToJPG(92));
                 return !checkBattle || CheckWatchPixels(image,name);
             }
@@ -248,6 +248,18 @@ namespace Zhulu.Presentation
             if(_page!=Page.Home || IsNetworked || InRealm)
             { Debug.LogError("MAP_FAIL home"); yield break; }
             CaptureMapFrame("home");
+            OpenSub(Page.Sound);
+            yield return new WaitForEndOfFrame();
+            CaptureMapFrame("settings");
+            ReturnPage();
+            OpenSub(Page.Help);
+            yield return new WaitForEndOfFrame();
+            CaptureMapFrame("guide");
+            ReturnPage();
+            OpenShelf(false);
+            yield return new WaitForEndOfFrame();
+            CaptureMapFrame("slots");
+            ReturnPage();
             OpenCampaignSetup();
             if(_page!=Page.WorldSetup || IsNetworked || InRealm)
             { Debug.LogError("MAP_FAIL setup"); yield break; }
@@ -457,6 +469,33 @@ namespace Zhulu.Presentation
             WorldHome();
             yield return WaitForMapFrame(()=>_worldView.ProbeCity);
             if(!CheckMapShot("home-return",_worldView.ProbeCity)) yield break;
+            var originalScale=_cellSize;
+            var originalFocus=WorldFocus;
+            ZoomAtlas(2.2f,_worldFrame.center-_worldViewport.center);
+            WorldFocus=WorldPoint(_realm.Cells[_realm.Local.Capital]);
+            ClampAtlas();
+            yield return WaitForMapFrame(()=>_worldView.ProbeCity);
+            if(!CheckMapShot("city-close",_worldView.ProbeCity && _cellSize>originalScale*1.5f)) yield break;
+            _cellSize=originalScale;
+            WorldFocus=originalFocus;
+            ClampAtlas();
+            yield return WaitForMapFrame(()=>_worldView.ProbeCity);
+            OpenWorldBuild();
+            yield return new WaitForEndOfFrame();
+            CaptureMapFrame("build-grid");
+            if(!_worldBuildOpen || !_empirePanel || !_empireAtlas || AtlasAccepts(_worldViewport,_worldViewport.center))
+            { Debug.LogError("MAP_FAIL construction UI"); yield break; }
+            OpenWorldBuild();
+            InspectLand(_realm.Local.Capital);
+            _worldSiteSelected=true;
+            yield return new WaitForEndOfFrame();
+            CaptureMapFrame("capital-menu");
+            EmpireClose();
+            ShowMenu();
+            yield return new WaitForEndOfFrame();
+            CaptureMapFrame("pause-menu");
+            _page=_resume;
+            yield return new WaitForEndOfFrame();
             Debug.Log($"MAP_PASS {map} {_worldView.ProbeState}");
             yield return TestSpectator();
         }

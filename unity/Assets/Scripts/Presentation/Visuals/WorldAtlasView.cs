@@ -78,7 +78,8 @@ namespace Zhulu.Presentation
         private Material _previewTint, _previewSource;
         private int _previewHome = -1, _previewRadius = -1, _previewBuildings = -1;
         private GUIStyle _style;
-        internal bool HideWatchLabels;
+        internal bool HideWatchLabels,ShowBuildingNames;
+        internal int PreviewFacing=-1;
         private double _watchMotion;
         private int _used, _signature, _selected, _origin;
         private int _worker = -1;
