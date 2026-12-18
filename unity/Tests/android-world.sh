@@ -8,6 +8,9 @@ adb logcat -c
 collect() {
   adb logcat -d >evidence/logcat.txt || true
   adb exec-out screencap -p >evidence/screen.png || true
+  for view in lobby all west east; do
+    adb pull "/sdcard/Android/data/$pkg/files/watch-$view.png" evidence/ || true
+  done
   for kind in world city; do
     for i in 0 1 2 3 4; do
       adb pull "/sdcard/Android/data/$pkg/files/$kind-$i.png" evidence/ || true
@@ -24,9 +27,13 @@ for attempt in $(seq 1 300); do
     exit 1
   fi
   if grep -q MAP_DONE evidence/logcat.txt; then
-    grep MAP_ evidence/logcat.txt
+    grep -E 'MAP_|WATCH_PASS' evidence/logcat.txt
     collect
     trap - EXIT
+    grep -q 'WATCH_PASS' evidence/logcat.txt
+    for view in lobby all west east; do
+      test -s "evidence/watch-$view.png"
+    done
     for kind in world city; do
       for i in 0 1 2 3 4; do
         test -s "evidence/$kind-$i.png"

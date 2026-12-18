@@ -86,7 +86,74 @@ namespace Zhulu.Presentation
                 Destroy(tex);
                 Debug.Log($"MAP_PASS {i} {_worldView.ProbeState}");
             }
+            // PR-only test. Use the same battle, presenter and loopback protocol
+            // as a real observation. Keep this out of normal release players.
+            Leave();
+            yield return new WaitForSecondsRealtime(1);
+            EnterWatchMenu();
+            yield return new WaitForEndOfFrame();
+            CaptureWatch("lobby");
+            var watch = Config(3);
+            watch.Mode = MatchMode.Points;
+            watch.Map = MapKind.Guandu;
+            watch.InitialArmy = 36;
+            watch.Seed = 2718;
+            BeginAiWatch(watch,false);
+            if (!IsLocalSpectator || !SpectatorOmniscient || Host == null)
+            { Debug.LogError("MAP_FAIL spectator startup "+_notice); yield break; }
+
+            float timeout = Time.realtimeSinceStartup+45;
+            while (Host.State.Tick < 15 && Time.realtimeSinceStartup < timeout) yield return null;
+            Paused = true;
+            long tick = Host.State.Tick;
+            if (tick < 15 || Issue(new SimCommand {Type=CommandType.Stop}) != "观战期间不能下令")
+            { Debug.LogError("MAP_FAIL spectator clock or input"); yield break; }
+            foreach (int view in new[] { -1, 0, 1 })
+            {
+                SetSpectatorPerspective(view);
+                yield return null;
+                yield return new WaitForEndOfFrame();
+                int visible=0;
+                foreach (var u in Host.State.Units)
+                    if (u.Hp>0 && (view<0 || u.Side==view || Host.IsVisible(view,u.Pos))) ++visible;
+                if (tick!=Host.State.Tick || _actors.Count!=visible || visible==0 ||
+                    _visualPerspective!=view || _input.PlayerSide!=System.Math.Max(0,view))
+                { Debug.LogError($"MAP_FAIL spectator view {view} visible {visible} actors {_actors.Count}"); yield break; }
+                CaptureWatch(view<0 ? "all" : view==0 ? "west" : "east");
+            }
+            SetSpectatorPerspective(-1);
+            Paused=false;
+            OpenAudience(WatchAll,watch,"127.0.0.1");
+            using (var audience = new SpectatorLink(false,"127.0.0.1",_watchPin))
+            {
+                timeout = Time.realtimeSinceStartup + 45;
+                bool received = false;
+                while (Time.realtimeSinceStartup < timeout)
+                {
+                    string message = audience.Latest();
+                    if (message != null)
+                    {
+                        var packet=JsonUtility.FromJson<WatchFrame>(message);
+                        if (packet!=null && packet.Count==1 && packet.Started && packet.Playing &&
+                            packet.Policy==WatchAll && packet.Session==_watchId &&
+                            FordGameHost.ValidSpectatorView(packet.State,watch,tick+1,WatchAll))
+                        { received = true; break; }
+                    }
+                    yield return null;
+                }
+                if (!received)
+                { Debug.LogError("MAP_FAIL spectator loopback "+audience.Status); yield break; }
+            }
+            Debug.Log($"WATCH_PASS 3 views, read-only controls, paused tick {tick}, TCP live tick {Host.State.Tick}");
+            Leave();
             Debug.Log("MAP_DONE");
+        }
+
+        private static void CaptureWatch(string view)
+        {
+            var image=ReadFrame();
+            File.WriteAllBytes(Path.Combine(Application.persistentDataPath,"watch-"+view+".png"),image.EncodeToPNG());
+            Destroy(image);
         }
     }
 }

@@ -61,7 +61,7 @@ namespace Zhulu.Presentation
             if (share) OpenAudience(WatchAll, config);
         }
 
-        private void OpenAudience(int policy, MatchConfig config)
+        private void OpenAudience(int policy, MatchConfig config, string bindAddress = "")
         {
             if (policy < WatchAll || policy > 1 || _watchLink != null) return;
             _watchRule = policy;
@@ -70,7 +70,7 @@ namespace Zhulu.Presentation
             _addresses = LanLink.Addresses();
             do { _watchPin = UnityEngine.Random.Range(100000, 1000000).ToString(); }
             while (_watchPin == _pin);
-            _watchLink = new SpectatorLink(true, "", _watchPin);
+            _watchLink = new SpectatorLink(true, bindAddress, _watchPin);
             _sentCount = -1;
             _watchTick = -2;
             _publishAfter = 0;
