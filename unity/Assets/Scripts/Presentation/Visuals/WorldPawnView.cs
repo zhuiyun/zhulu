@@ -267,6 +267,7 @@ namespace Zhulu.Presentation
                     Circle(ScreenPoint(hit.Foot),16*_scale,Jade,2);
                     Circle(ScreenPoint(hit.Foot),8*_scale,Gold,2);
                 }
+                if(b.Ready && _realm.Empire && _selectedBuildingIds.Contains(b.Id))Label(ScreenPoint(hit.Foot)+Vector2.up*42,RealmState.WorldBuildName(b.Kind),Gold,true);
                 if (b.Ready) continue;
                 Label(ScreenPoint(hit.Foot)+Vector2.down*16,"施工 "+Math.Max(0,b.Due-_realm.Time)+"秒",Gold);
             }

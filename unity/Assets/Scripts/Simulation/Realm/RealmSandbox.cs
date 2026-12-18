@@ -253,6 +253,16 @@ namespace Zhulu.Simulation
         void OnWorldCaptured(Province c,int previous,int side)
         {
             if(!Sandbox || side<0 || side==previous) return;
+            if(Empire&&previous>=0&&c.Capital&&Powers[previous].Capital==c.Id)
+            {
+                var conquered=Powers[previous];
+                conquered.Active=false;conquered.Gathering=null;
+                c.Capital=false;
+                foreach(var district in Cells)if(district.Owner==previous)district.Owner=side;
+                Orders.RemoveAll(o=>o.Side==previous);
+                if(c.Site==WorldSite.Clearing)c.Site=WorldSite.City;
+                if(previous==Player||side==Player)Note(conquered.Name+"主城失守");
+            }
             if(previous>=0)
             {
                 RetreatFrom=c.Id;
@@ -264,8 +274,10 @@ namespace Zhulu.Simulation
             var site=c.Site;
             if(site!=WorldSite.Clearing && (uint)site<Spoils.Length)
             {
-                Spoils[(int)site].Give(Powers[side]);
-                if(side==Player) Note("首夺"+c.Name+" · "+RewardText(site));
+                var reward=Spoils[(int)site];
+                if(Empire)reward=new WorldStock(reward.Food,0,0,0,reward.Coins+reward.Wood/2+reward.Iron+reward.Horses*4+reward.Plans*10);
+                reward.Give(Powers[side]);
+                if(side==Player) Note("首夺"+c.Name+" · "+reward.Text());
             }
             if(!IsCamp(site)) return;
             // One pending relocation on the old ruins. Reoccupying these
@@ -289,7 +301,7 @@ namespace Zhulu.Simulation
             if(t==WorldSite.Clearing) value-=13;
             if(!dest.Looted && t==WorldSite.City) value+=5;
             if(f.Food<65 && (t==WorldSite.Farm || t==WorldSite.Village)) value+=13;
-            if(f.Metal<20 && t==WorldSite.Mine && dest.Harvest<MineLimit) value+=11;
+            if((Empire?f.Coins:f.Metal)<20 && t==WorldSite.Mine && dest.Harvest<MineLimit) value+=11;
             switch(f.Personality)
             {
                 case 0: value+=dest.Owner>=0 ? 15 : IsCamp(t) ? 7 : 0; break;

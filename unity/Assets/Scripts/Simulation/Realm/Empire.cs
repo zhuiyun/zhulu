@@ -10,6 +10,49 @@ namespace Zhulu.Simulation
     public sealed partial class RealmState
     {
         public bool Empire;
+        public long AlertUntil;
+        public int AlertCount;
+        public bool EndSeen;
+        public bool WonEmpire => Local.Founded && Local.Active && Powers.FindAll(f=>!f.Minor&&f.Active).Count==1;
+        public int IncomingAt(WorldBuilding tower,int radius)
+        {
+            int total=0;
+            foreach(var job in Jobs)
+            {
+                if(job.Kind!="move"||job.Side==Player||job.To!=Local.Capital)continue;
+                var from=Cells[job.At];var to=Cells[job.Next];
+                float t=MarchProgress(job,Time);
+                float x=from.X+((to.Id==Local.Capital?Local.HomeX:to.X)-from.X)*t;
+                float y=from.Y+((to.Id==Local.Capital?Local.HomeY:to.Y)-from.Y)*t;
+                if((x-tower.X)*(x-tower.X)+(y-tower.Y)*(y-tower.Y)<=radius*radius)total+=job.Number;
+            }
+            return total;
+        }
+        void TowerWatch()
+        {
+            if(!DirectControl||AllAI)return;
+            foreach(var tower in Buildings)
+            {
+                if(tower.Kind!="tower"||!tower.Ready||tower.Health<=0)continue;
+                int incoming=IncomingAt(tower,16);
+                if(incoming==0)continue;
+                if(!tower.Silent&&AlertUntil<=Time){AlertCount=incoming;AlertUntil=Time+12;Note("警戒箭塔 · 敌军来袭 "+incoming+" 人");}
+                RealmJob target=null;int high=int.MinValue;
+                foreach(var job in Jobs)
+                {
+                    if(job.Kind!="move"||job.Side==Player||job.To!=Local.Capital)continue;
+                    var from=Cells[job.At];var to=Cells[job.Next];float t=MarchProgress(job,Time);
+                    float x=from.X+((to.Id==Local.Capital?Local.HomeX:to.X)-from.X)*t-tower.X;
+                    float y=from.Y+((to.Id==Local.Capital?Local.HomeY:to.Y)-from.Y)*t-tower.Y;
+                    float d=x*x+y*y;if(d>64)continue;
+                    var units=Powers[job.Side].Drilled;
+                    int score=-(int)(d*10);
+                    if(units!=null&&(tower.Priority==1&&units[3]>0||tower.Priority==2&&units[4]+units[5]>0))score+=700;
+                    if(score>high){high=score;target=job;}
+                }
+                if(target!=null&&--target.Number<=0)Jobs.Remove(target);
+            }
+        }
         public List<Production> Orders=new List<Production>();
         public static readonly string[] Sites={"base","house","farm","market","camp","workshop","clinic","wall","gate","tower","stakes","trap"};
         public static readonly string[] SiteLabels={"主城","民居","农田","市集","军营","攻城工坊","医馆","城墙","城门","警戒箭塔","拒马","陷阱"};
@@ -98,6 +141,8 @@ namespace Zhulu.Simulation
         {
             if(!Empire)return end;
             foreach(var o in Orders)end=Math.Min(end,o.End);
+            if(DirectControl&&Jobs.Exists(j=>j.Kind=="move"&&j.Side!=Player&&j.To==Local.Capital)&&Buildings.Exists(b=>b.Ready&&b.Kind=="tower"))
+                end=Math.Min(end,Time-Time%2+2);
             return Math.Min(end,Time-Time%60+60);
         }
         bool AdvanceEmpire()
@@ -135,6 +180,7 @@ namespace Zhulu.Simulation
                 }
                 if(human)Note(UnitLabels[o.Unit]+" × "+o.Count+" 已集结");
             }
+            if(Time%2==0&&Jobs.Count>0)TowerWatch();
             if(Time%60!=0)return changed;
             foreach(var f in Powers){Normalize(f);f.FieldCount=0;}
             foreach(var c in Cells)if(c.Owner>=0)Powers[c.Owner].FieldCount+=c.Garrison;
@@ -195,7 +241,7 @@ namespace Zhulu.Simulation
         }
         int Repel(int owner,int attacker,int number)
         {
-            int power=0;var f=Powers[attacker];
+            int power=0;var f=Powers[attacker];Normalize(f);Normalize(Powers[owner]);
             if(owner==Player&&!AllAI)
             {
                 foreach(var b in Buildings)
@@ -203,7 +249,7 @@ namespace Zhulu.Simulation
                     if(!b.Ready||b.Health<=0)continue;
                     switch(b.Kind)
                     {
-                        case "tower": power+=b.Priority==1&&f.Drilled[3]>0?3:2;break;
+                        case "tower":break;
                         case "wall": power++;break;
                         case "gate": power+=b.Shut?3:1;break;
                         case "stakes":power+=f.Drilled[3]>0?3:1;break;

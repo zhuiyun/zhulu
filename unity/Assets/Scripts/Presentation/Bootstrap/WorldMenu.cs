@@ -456,7 +456,7 @@ namespace Zhulu.Presentation
             {
                 var f = _realm.Local;
                 int left = _realm.GatherLeft(i);
-                string title = RealmState.GatherText(i);
+                string title = i==0?"采粮 +40":"铜钱 +15";
                 if (left <= 0) title = title.Substring(0, 2) + " · 已采尽";
                 bool needed = i == 0 ? f.Food < RealmState.FoundFood : i == 1 ? f.Wood < RealmState.FoundWood :
                     f.Metal < RealmState.FoundIron;
@@ -486,7 +486,7 @@ namespace Zhulu.Presentation
             }
 
             Txt(x, y, width, 30, $"出生空地    农民 {f.Workers}    斥候 {f.Scouts}", 18);
-            Label(new Rect(x, y + 31, width, 27), "建城所需    " + RealmState.FoundCost, 16, Gold, TextAnchor.MiddleLeft);
+            Label(new Rect(x, y + 31, width, 27), "建城所需    " + (_realm.Empire?"免费":RealmState.FoundCost), 16, Gold, TextAnchor.MiddleLeft);
             GatherRow(x, y + 65, width);
             if (!_placingCapital)
             {
@@ -559,7 +559,7 @@ namespace Zhulu.Presentation
                 $"{RealmState.WorldNames[_realm.WorldIndex]}   {f.Name}   第 {t / 86400 + 1} 日 {t / 3600 % 24:00}:{t / 60 % 60:00}   势力 {alive} / {_realm.PowerLimit}",
                 16, Gold, TextAnchor.MiddleLeft);
             Txt(x, y + 23, width, 23,
-                $"粮 {f.Food}    木 {f.Wood}    铁 {f.Metal}    马 {f.Horses}    钱 {f.Coins}    图纸 {f.Plans}", 15);
+                $"粮食 {f.Food}    铜钱 {f.Coins}", 15);
         }
 
         private void DrawSiteBenefits(Province c, float x, float y, float width)

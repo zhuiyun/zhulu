@@ -35,7 +35,7 @@ namespace Zhulu.Simulation
             BuildingSupport();
             foreach (var u in State.Units)
                 if (u.Side < 2 && u.Hp > 0 && u.Hp < u.MaxHp && (u.AtClinic || u.Role != UnitRole.Boat && Vec2.Distance(u.Pos, Home(u.Side)) < 9))
-                    Recover(u, u.AtClinic ? .4 : .2);
+                    Recover(u, u.AtClinic || (u.Side==0 && State.Config.Front && State.Config.HasClinic) ? .4 : .2);
             foreach (var u in State.Units)
             {
                 if (u.Side > 1 || u.Hp <= 0 || !string.IsNullOrEmpty(u.Work)) continue;

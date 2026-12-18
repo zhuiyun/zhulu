@@ -287,9 +287,9 @@ namespace Zhulu.Presentation
             Tap(GatherPoint(_realm.Cells[_realm.Local.Capital],2));
             if(_realm.WorkerResource(0)!=2) { Debug.LogError("MAP_FAIL mine "+map+" "+_notice); yield break; }
             var farmer=_realm.Pawn(0);
-            var iron=_realm.Local.Metal;
+            var iron=_realm.Local.Coins;
             var food=_realm.Local.Food;
-            var wood=_realm.Local.Wood;
+            var wood=_realm.Local.Coins;
             SelectWorldPawn(1); GatherResource(0);
             SelectWorldPawn(2); GatherResource(1);
             if(_realm.WorkerResource(1)!=0 || _realm.WorkerResource(2)!=1)
@@ -321,9 +321,9 @@ namespace Zhulu.Presentation
                 if(change<.18f) { Debug.LogError("MAP_FAIL frozen "+clip); yield break; }
             }
             long due=_realm.Local.Gathering[0].Due;
-            if(_realm.Time<due && _realm.Local.Metal==iron) _realm.Advance(due-_realm.Time);
-            if(_realm.Local.Metal<=iron) { Debug.LogError("MAP_FAIL unpaid mining"); yield break; }
-            Debug.Log($"MAP_MINING iron={iron}->{_realm.Local.Metal}");
+            if(_realm.Time<due && _realm.Local.Coins==iron) _realm.Advance(due-_realm.Time);
+            if(_realm.Local.Coins<=iron) { Debug.LogError("MAP_FAIL unpaid trade"); yield break; }
+            Debug.Log($"MAP_TRADE coins={iron}->{_realm.Local.Coins}");
             long finish=System.Math.Max(_realm.Pawn(1).Arrives,_realm.Pawn(2).Arrives)+RealmState.WorkerSeconds;
             if(finish>_realm.Time) _realm.Advance(finish-_realm.Time);
             float foodMotion=0,woodMotion=0;
@@ -339,8 +339,8 @@ namespace Zhulu.Presentation
                 foodMotion=Mathf.Max(foodMotion,Vector3.Distance(firstFood,f));
                 woodMotion=Mathf.Max(woodMotion,Vector3.Distance(firstWood,w));
             }
-            Debug.Log($"MAP_WORK food={food}->{_realm.Local.Food} wood={wood}->{_realm.Local.Wood} motion={foodMotion},{woodMotion}");
-            if(foodMotion<.14f || woodMotion<.14f || food>=_realm.Local.Food || wood>=_realm.Local.Wood)
+            Debug.Log($"MAP_WORK food={food}->{_realm.Local.Food} coins={wood}->{_realm.Local.Coins} motion={foodMotion},{woodMotion}");
+            if(foodMotion<.14f || woodMotion<.14f || food>=_realm.Local.Food || wood>=_realm.Local.Coins)
             { Debug.LogError("MAP_FAIL harvesting"); yield break; }
             _realm.StopPawn(0);
             yield return new WaitForSecondsRealtime(.5f);
@@ -384,7 +384,7 @@ namespace Zhulu.Presentation
             ConfirmSettlement();
             if(_placingCapital || !_realm.Buildings.Exists(b=>b.Kind=="base"))
             { Debug.LogError("MAP_FAIL build "+map); yield break; }
-            _realm.Advance(31);
+            _realm.Advance(System.Math.Max(31,_realm.Buildings.Find(b=>b.Kind=="base").Due-_realm.Time));
             if(!_realm.Local.Founded || _realm.Buildings.Count!=0) { Debug.LogError("MAP_FAIL city "+map); yield break; }
             var city=Pixel(target);
             BeginAtlasDrag(_worldViewport,city);

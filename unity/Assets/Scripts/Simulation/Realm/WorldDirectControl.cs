@@ -237,6 +237,13 @@ namespace Zhulu.Simulation
             int count=0;
             foreach (var q in force) count+=q.Soldiers;
             var dest=Cells[to];
+            if(Empire&&dest.Capital&&dest.Owner>=0)
+            {
+                var fort=Powers[dest.Owner];Normalize(fort);
+                int shield=fort.Infrastructure[7]+fort.Infrastructure[8]+2*fort.Infrastructure[9];
+                int siege=force.FindAll(q=>q.Troop=="ram"||q.Troop=="breaker").Count;
+                dest.Garrison+=Math.Max(0,shield-2*siege);
+            }
             ReinforceBorder(dest,Player,count);
             FrontFrom=from; FrontTo=to; Defender=dest.Owner;
             Attackers=count; Defenders=dest.Garrison;
@@ -245,7 +252,7 @@ namespace Zhulu.Simulation
             foreach (var q in force) Pawns.Remove(q);
             config=new MatchConfig {Front=true,FrontAttack=Attackers,FrontDefense=Defenders,AiMask=2,
                 FrontAssignments=FrontAssignments(force,count),
-                FrontKinds=Empire?FieldKinds(force):null,EnemyKinds=ArmyKinds(Defender,Defenders),
+                HasClinic=Empire&&Built(Player,6)>0,FrontKinds=Empire?FieldKinds(force):null,EnemyKinds=ArmyKinds(Defender,Defenders),
                 Factions=new[]{Local.Name,Defender<0?"地方守军":Powers[Defender].Name},Difficulty=Difficulty,
                 Map=dest.Terrain,Era=Era,Mode=MatchMode.Base,Seed=unchecked(Seed^(uint)(Time+to*17))};
             Observe();

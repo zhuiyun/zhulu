@@ -46,7 +46,7 @@ namespace Zhulu.Simulation
                 Award(TerritoryVictory,"雄踞九州");
             if((Victories & LeagueVictory)==0 && TradeAllies()>=2)
                 Award(LeagueVictory,"诸侯盟主");
-            if(Local.Food>=3000 && Local.Metal>=1200 && Local.RationCarry<100)
+            if(Local.Food>=3000 && (Empire?Local.Coins:Local.Metal)>=1200 && Local.RationCarry<100)
                 Award(ProsperityVictory,"仓廪丰实");
         }
 

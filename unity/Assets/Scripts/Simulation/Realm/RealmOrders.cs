@@ -86,7 +86,7 @@ namespace Zhulu.Simulation
         }
 
         private bool Protected(int side,Province c) =>
-            c.Id==FrontTo || (c.Owner!=side && (c.Capital || (Sandbox && c.Site==WorldSite.Clearing)
+            c.Id==FrontTo || (c.Owner!=side && ((!Empire&&c.Capital) || (Sandbox && c.Site==WorldSite.Clearing && !c.Capital)
                 || Relation(side,c.Owner)?.Peace>Time));
 
         static readonly int[] TravelSeconds = {128,164,115,174,152,142,159,133,130,126,110,188};
@@ -230,6 +230,7 @@ namespace Zhulu.Simulation
 
         private void Finish(RealmJob job)
         {
+            if(Empire&&!Powers[job.Side].Active)return;
             var cell=Cells[job.To];
             int a=job.Side;
             if (job.Kind=="aid")

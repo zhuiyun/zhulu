@@ -68,10 +68,10 @@ namespace Zhulu.Presentation
             var r=new Rect(x,y,w,h);
             bool pressed=ChibiTheme.Tap(r,!disabled,out bool down);
             bool emphasized=active || warm || selected;
-            float shift=ChibiTheme.Control(r,emphasized,down,disabled,warm,selected);
+            float shift=ChibiTheme.Jewel(r,down,emphasized?1:0,disabled,selected);
             var text=new Rect(x,y+shift,w,h-4);
             Label(text,label,Mathf.Min(_page==Page.Home ? (h>60 ? 26 : 20) : 17,Mathf.Max(12,Mathf.FloorToInt((w-10)/Mathf.Max(1,label.Length)))),
-                warm && !disabled ? ChibiTheme.Porcelain : ChibiTheme.Caption(emphasized,disabled),TextAnchor.MiddleCenter,bold:true);
+                !disabled ? ChibiTheme.Porcelain : ChibiTheme.Ink,TextAnchor.MiddleCenter,bold:true);
             if(pressed) SelectCue();
             return pressed;
         }
@@ -114,7 +114,7 @@ namespace Zhulu.Presentation
                 var screen=new Rect(0,0,Screen.width,Screen.height);
                 if(_worldView?.DrawPausedFrame(screen)!=true && ValleyArt!=null)
                     GUI.DrawTexture(screen,ValleyArt,ScaleMode.ScaleAndCrop,false);
-                Box(0,0,Screen.width,Screen.height,new Color32(12,27,31,147));
+                Box(0,0,Screen.width,Screen.height,new Color32(247,214,153,118));
             }
             else if(_page!=Page.Battle)
             {
@@ -122,7 +122,7 @@ namespace Zhulu.Presentation
                 else GUI.DrawTexture(new Rect(0,0,Screen.width,Screen.height),ValleyArt,ScaleMode.ScaleAndCrop,false);
                 if(_page==Page.WorldSetup) DrawCampaignMap(new Rect(0,0,Screen.width,Screen.height));
                 else if(_page==Page.Watch) Box(0,0,Screen.width,Screen.height,new Color32(13,35,44,151));
-                else if(_page!=Page.Home) Box(0,0,Screen.width,Screen.height,new Color32(221,235,222,239));
+                else if(_page!=Page.Home) Box(0,0,Screen.width,Screen.height,new Color32(252,228,184,241));
             }
             GUI.matrix=Matrix4x4.TRS(new Vector3(safe.x,Screen.height-safe.yMax,0),Quaternion.identity,new Vector3(scale,scale,1));
             try
@@ -254,14 +254,14 @@ namespace Zhulu.Presentation
             const int map=RealmState.CampaignWorld;
             float pad=Mathf.Clamp(W*.024f,18,52), w=Mathf.Clamp(W*.39f,390,560);
             float x=W-w-pad, left=x-2*pad, y=H*.5f-204;
-            ChibiTheme.Fill(new Rect(x-14,12,w+28,H-24),new Color32(15,39,48,226),24);
+            ChibiTheme.Fill(new Rect(x-14,12,w+28,H-24),new Color32(253,223,165,238),24);
             if(JewelButton(pad,20,110,46,"返回")) { _page=Page.Home; _notice=""; return; }
             if(_watchOpening && JewelButton(pad+122,20,165,46,"局域网观战",icon:15))
             { _page=Page.Watch; _notice=""; return; }
             HomeCaption(new Rect(pad,H*.4f-40,left,78),RealmState.WorldNames[map],52);
             HomeCaption(new Rect(pad,H*.4f+43,left,36),
                 $"{RealmState.CampaignWidth} × {RealmState.CampaignHeight}   ·   {RealmState.Starts[map]} 家势力开局   ·   上限 {RealmState.Limits[map]} 家",18);
-            HomeCaption(new Rect(pad,H-78,left,37),_watchOpening ? "全势力自主发展   ·   自由拖图查看战局" : "初始物资    粮 1200    木 900    铁 400",17);
+            HomeCaption(new Rect(pad,H-78,left,37),_watchOpening ? "全势力自主发展   ·   自由拖图查看战局" : "初始物资    粮食 1200    铜钱 860",17);
             HomeCaption(new Rect(x,y,w,44),_watchOpening ? "全境观战" : "开疆立国",30);
             float half=(w-8)/2, third=(w-16)/3;
             for(int i=0;i<Eras.Length;i++)
@@ -355,11 +355,11 @@ namespace Zhulu.Presentation
                 DrawPreferences(x,y+208);
                 return;
             }
-            if (DrillEntry(x,y)) return;
+            // Campaign help only. LAN training keeps its own internal test entry.
             string[] guide={
                 "万里山河中有 72 家势力。选择时代和难度，输入名称，重抽出生点可更换开局位置。",
-                "点农民，再点粮草、林场或铁矿，农民会前往采集。双击可选中附近同类。",
-                "点建造，选择建筑后拖动预览，确认选址后自动施工。点主城或兵营可以招募。",
+                "点农民，再点粮食或铜钱，农民会前往采集。双击可选中附近同类。",
+                "点建造，选择建筑后拖动预览，确认选址后自动施工。主城招农民，军营练兵，工坊造器械，医馆招军医。",
                 "拖动地图移动视野，双指缩放。选中军队后点地行军，点敌方据点发起进攻。",
                 "点队卡选兵，双点定位。点「合选」并队。按住警报只看，拖队卡到警报再选支援人数。",
                 "切到后台后按实际离开时间推进。主动暂停或保存退出会停止计时。",

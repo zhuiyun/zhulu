@@ -24,7 +24,7 @@ namespace Zhulu.Simulation
             "clear" => "开垦", "single" => "单个清除", "base" => "主城", "camp" => "兵营", "farm" => "农田", "lumber" => "伐木场",
             "ore" => "铁矿场", "market" => "市集", "stable" => "马场", _ => "建筑" };
         public static string WorldBuildModel(string kind) => kind switch {
-            "wall"=>"Palisade","gate"=>"Pass","house"=>"Village","clinic"=>"Market","tower"=>"Beacon","workshop"=>"Bandits","stakes"=>"Lumber","trap"=>"Ruins",
+            "wall"=>"Palisade","gate"=>"Pass","house"=>"Village","clinic"=>"Oasis","tower"=>"Beacon","workshop"=>"Granary","stakes"=>"Palisade","trap"=>"Ruins",
             "base" => "City", "camp" => "Bandits", "farm" => "Farm", "lumber" => "Lumber",
             "ore" => "Mine", "market" => "Market", "stable" => "Stable", _ => "Village" };
         public static string WorldBuildPurpose(string kind) => kind switch {

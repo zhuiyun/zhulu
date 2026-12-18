@@ -82,7 +82,7 @@ namespace Zhulu.Presentation
             foreach (var q in _realm.Pawns)
             {
                 _realm.PawnPosition(q,_realm.Time,out float x,out float y);
-                if (q.Id==id || (all && q.Kind==p.Kind && (x-cx)*(x-cx)+(y-cy)*(y-cy)<=1600 &&
+                if (q.Id==id || (all && q.Kind==p.Kind && (q.Troop??"guard")==(p.Troop??"guard") && (x-cx)*(x-cx)+(y-cy)*(y-cy)<=1600 &&
                     (_worldView?.PawnVisible(q.Id)??false))) _worldSelectedPawns.Add(q.Id);
             }
             _worldPawn=id; _worldWorker=p.Kind==WorldPawnKind.Farmer ? p.Worker : -1;
@@ -276,7 +276,7 @@ namespace Zhulu.Presentation
                     if(!f.Active) continue;
                     _land=f.Capital;
                     FocusWorldPoint(WorldPoint(_realm.Cells[_land]));
-                    _notice=$"{f.Name}   粮 {f.Food}   木 {f.Wood}   铁 {f.Metal}   驻军 {_realm.Cells[_land].Garrison}";
+                    _notice=$"{f.Name}   粮 {f.Food}   铜钱 {f.Coins}   驻军 {_realm.Cells[_land].Garrison}";
                     break;
                 }
             }
@@ -312,6 +312,19 @@ namespace Zhulu.Presentation
                 ClampAtlas();
             }
             if(_realm.WatchWorld) { DrawWorldWatch(); return; }
+            if(!_realm.EndSeen&&(!_realm.Local.Active||_realm.WonEmpire))
+            {
+                bool won=_realm.Local.Active;
+                Paused=true;
+                bool close=EmpireHeader(won?"统一山河":"主城失守");
+                EmpirePicture(ER(112,118,300,274),won?0:8);
+                ET(430,170,464,60,_realm.Local.Name+" · 第 "+(_realm.Time/86400+1)+" 日",27);
+                ET(430,251,464,48,"占领据点 "+_realm.DistrictsHeld()+" 处",23);
+                if(EB(470,330,370,59,"返回首页",true)){Leave();return;}
+                if(close){_realm.EndSeen=true;if(won)Paused=false;}
+                return;
+            }
+            if(_realm.AlertUntil>_realm.Time)HomeCaption(new Rect(W/2-160,84,320,44),"警戒箭塔 · 敌军来袭 "+_realm.AlertCount+" 人",19);
             EmpireBar();
             float x=W-240;
             if (WorldIconButton(x-59,AtWorldOverview?13:12,AtWorldOverview?"返回":"全图",selected:AtWorldOverview))

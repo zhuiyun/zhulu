@@ -190,11 +190,12 @@ namespace Zhulu.Simulation
                         if(free>relief) { donor=n; relief=free; }
                     }
                     if(donor>=0) Dispatch(a,donor,urgent,Math.Min(urgency+1,relief),false);
+                    if(Empire){if(Built(a,4)>0)Enlist(a,-5,1,2);continue;}
                     if(BuildFor(a,urgent,"raise")=="") continue;
                 }
                 else if(target>=0 && Roll(a,(int)(Time/900),4)<=Difficulty+1 &&
                         Dispatch(a,source,target,send,false)=="") threats[target]+=send;
-                if(f.Minor && Time%3600!=0) continue;
+                if(Empire||f.Minor && Time%3600!=0) continue;
                 if(!f.Project && Time%Session>=10800 && f.Food>100) BuildFor(a,source,"project");
                 else if(Cells[source].Level<2 && f.Food>100) BuildFor(a,source,"mine");
                 else if(!Cells[source].Road && f.Food>140) BuildFor(a,source,"road");

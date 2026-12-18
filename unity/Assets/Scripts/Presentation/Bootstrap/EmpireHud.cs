@@ -7,7 +7,7 @@ namespace Zhulu.Presentation
     {
         Texture2D _empireAtlas,_empirePanel;
         int _unitChoice=-1,_trainCount=1,_queueOffset,_panelId=-99;
-        bool _queueOpen,_training,_towerOptions;
+        bool _queueOpen,_training;
         static readonly Color Brown=new Color32(87,47,17,255);
         static Texture2D EmpireTexture(string name)
         {
@@ -83,7 +83,7 @@ namespace Zhulu.Presentation
         }
         void EmpireClose()
         {
-            _panelId=-99;_queueOpen=_towerOptions=_training=false;
+            _panelId=-99;_queueOpen=_training=false;
             ClearWorldSelection();CancelAtlasInput();
         }
         void EmpireResult(string error,string msg)
@@ -145,7 +145,7 @@ namespace Zhulu.Presentation
         void EmpireDetails(WorldBuilding b)
         {
             int id=b?.Id??-1,k=b==null?0:Array.IndexOf(RealmState.Sites,b.Kind);
-            if(_panelId!=id){_panelId=id;_trainCount=1;_unitChoice=-1;_queueOpen=_towerOptions=_training=false;}
+            if(_panelId!=id){_panelId=id;_trainCount=1;_unitChoice=-1;_queueOpen=_training=false;}
             if(_queueOpen){EmpireQueue();return;}
             if(k==4||k==5||_training){EmpireTrain(k);return;}
             if(EmpireHeader(RealmState.SiteLabels[k]+"管理")){EmpireClose();return;}
