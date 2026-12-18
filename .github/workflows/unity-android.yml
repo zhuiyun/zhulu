@@ -185,7 +185,7 @@ jobs:
           apk=zhulu-unity.apk
           mkdir -p "$RUNNER_TEMP/zhulu-apk-delivery"
           sha256sum "$apk" > "$RUNNER_TEMP/zhulu-apk-delivery/SHA256.txt"
-          split --bytes=32M --numeric-suffixes=1 --suffix-length=2 --additional-suffix=.part "$apk" "$RUNNER_TEMP/zhulu-apk-delivery/Zhulu-0.9.2.apk."
+          split --bytes=32M --numeric-suffixes=1 --suffix-length=2 --additional-suffix=.part "$apk" "$RUNNER_TEMP/zhulu-apk-delivery/Zhulu-0.9.3.apk."
       - name: Upload APK checksum
         uses: actions/upload-artifact@v4
         with:
@@ -196,7 +196,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: zhulu-apk-part-01
-          path: ${{ runner.temp }}/zhulu-apk-delivery/Zhulu-0.9.2.apk.01.part
+          path: ${{ runner.temp }}/zhulu-apk-delivery/Zhulu-0.9.3.apk.01.part
           if-no-files-found: ignore
           compression-level: 0
           retention-days: 3
@@ -204,7 +204,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: zhulu-apk-part-02
-          path: ${{ runner.temp }}/zhulu-apk-delivery/Zhulu-0.9.2.apk.02.part
+          path: ${{ runner.temp }}/zhulu-apk-delivery/Zhulu-0.9.3.apk.02.part
           if-no-files-found: ignore
           compression-level: 0
           retention-days: 3
@@ -212,7 +212,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: zhulu-apk-part-03
-          path: ${{ runner.temp }}/zhulu-apk-delivery/Zhulu-0.9.2.apk.03.part
+          path: ${{ runner.temp }}/zhulu-apk-delivery/Zhulu-0.9.3.apk.03.part
           if-no-files-found: ignore
           compression-level: 0
           retention-days: 3
@@ -220,7 +220,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: zhulu-apk-part-04
-          path: ${{ runner.temp }}/zhulu-apk-delivery/Zhulu-0.9.2.apk.04.part
+          path: ${{ runner.temp }}/zhulu-apk-delivery/Zhulu-0.9.3.apk.04.part
           if-no-files-found: ignore
           compression-level: 0
           retention-days: 3
@@ -228,7 +228,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: zhulu-apk-part-05
-          path: ${{ runner.temp }}/zhulu-apk-delivery/Zhulu-0.9.2.apk.05.part
+          path: ${{ runner.temp }}/zhulu-apk-delivery/Zhulu-0.9.3.apk.05.part
           if-no-files-found: ignore
           compression-level: 0
           retention-days: 3
@@ -236,7 +236,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: zhulu-apk-part-06
-          path: ${{ runner.temp }}/zhulu-apk-delivery/Zhulu-0.9.2.apk.06.part
+          path: ${{ runner.temp }}/zhulu-apk-delivery/Zhulu-0.9.3.apk.06.part
           if-no-files-found: ignore
           compression-level: 0
           retention-days: 3
@@ -244,7 +244,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: zhulu-apk-part-07
-          path: ${{ runner.temp }}/zhulu-apk-delivery/Zhulu-0.9.2.apk.07.part
+          path: ${{ runner.temp }}/zhulu-apk-delivery/Zhulu-0.9.3.apk.07.part
           if-no-files-found: ignore
           compression-level: 0
           retention-days: 3
@@ -252,7 +252,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: zhulu-apk-part-08
-          path: ${{ runner.temp }}/zhulu-apk-delivery/Zhulu-0.9.2.apk.08.part
+          path: ${{ runner.temp }}/zhulu-apk-delivery/Zhulu-0.9.3.apk.08.part
           if-no-files-found: ignore
           compression-level: 0
           retention-days: 3
@@ -260,7 +260,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: zhulu-apk-part-09
-          path: ${{ runner.temp }}/zhulu-apk-delivery/Zhulu-0.9.2.apk.09.part
+          path: ${{ runner.temp }}/zhulu-apk-delivery/Zhulu-0.9.3.apk.09.part
           if-no-files-found: ignore
           compression-level: 0
           retention-days: 3
@@ -268,7 +268,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: zhulu-apk-part-10
-          path: ${{ runner.temp }}/zhulu-apk-delivery/Zhulu-0.9.2.apk.10.part
+          path: ${{ runner.temp }}/zhulu-apk-delivery/Zhulu-0.9.3.apk.10.part
           if-no-files-found: ignore
           compression-level: 0
           retention-days: 3
@@ -276,7 +276,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: zhulu-apk-part-11
-          path: ${{ runner.temp }}/zhulu-apk-delivery/Zhulu-0.9.2.apk.11.part
+          path: ${{ runner.temp }}/zhulu-apk-delivery/Zhulu-0.9.3.apk.11.part
           if-no-files-found: ignore
           compression-level: 0
           retention-days: 3
@@ -284,7 +284,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: zhulu-apk-part-12
-          path: ${{ runner.temp }}/zhulu-apk-delivery/Zhulu-0.9.2.apk.12.part
+          path: ${{ runner.temp }}/zhulu-apk-delivery/Zhulu-0.9.3.apk.12.part
           if-no-files-found: ignore
           compression-level: 0
           retention-days: 3
@@ -292,7 +292,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: zhulu-apk-part-13
-          path: ${{ runner.temp }}/zhulu-apk-delivery/Zhulu-0.9.2.apk.13.part
+          path: ${{ runner.temp }}/zhulu-apk-delivery/Zhulu-0.9.3.apk.13.part
           if-no-files-found: ignore
           compression-level: 0
           retention-days: 3
@@ -300,7 +300,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: zhulu-apk-part-14
-          path: ${{ runner.temp }}/zhulu-apk-delivery/Zhulu-0.9.2.apk.14.part
+          path: ${{ runner.temp }}/zhulu-apk-delivery/Zhulu-0.9.3.apk.14.part
           if-no-files-found: ignore
           compression-level: 0
           retention-days: 3
@@ -308,7 +308,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: zhulu-apk-part-15
-          path: ${{ runner.temp }}/zhulu-apk-delivery/Zhulu-0.9.2.apk.15.part
+          path: ${{ runner.temp }}/zhulu-apk-delivery/Zhulu-0.9.3.apk.15.part
           if-no-files-found: ignore
           compression-level: 0
           retention-days: 3
@@ -316,7 +316,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: zhulu-apk-part-16
-          path: ${{ runner.temp }}/zhulu-apk-delivery/Zhulu-0.9.2.apk.16.part
+          path: ${{ runner.temp }}/zhulu-apk-delivery/Zhulu-0.9.3.apk.16.part
           if-no-files-found: ignore
           compression-level: 0
           retention-days: 3
@@ -324,7 +324,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: zhulu-apk-part-17
-          path: ${{ runner.temp }}/zhulu-apk-delivery/Zhulu-0.9.2.apk.17.part
+          path: ${{ runner.temp }}/zhulu-apk-delivery/Zhulu-0.9.3.apk.17.part
           if-no-files-found: ignore
           compression-level: 0
           retention-days: 3
@@ -332,7 +332,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: zhulu-apk-part-18
-          path: ${{ runner.temp }}/zhulu-apk-delivery/Zhulu-0.9.2.apk.18.part
+          path: ${{ runner.temp }}/zhulu-apk-delivery/Zhulu-0.9.3.apk.18.part
           if-no-files-found: ignore
           compression-level: 0
           retention-days: 3
@@ -340,7 +340,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: zhulu-apk-part-19
-          path: ${{ runner.temp }}/zhulu-apk-delivery/Zhulu-0.9.2.apk.19.part
+          path: ${{ runner.temp }}/zhulu-apk-delivery/Zhulu-0.9.3.apk.19.part
           if-no-files-found: ignore
           compression-level: 0
           retention-days: 3
@@ -348,7 +348,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: zhulu-apk-part-20
-          path: ${{ runner.temp }}/zhulu-apk-delivery/Zhulu-0.9.2.apk.20.part
+          path: ${{ runner.temp }}/zhulu-apk-delivery/Zhulu-0.9.3.apk.20.part
           if-no-files-found: ignore
           compression-level: 0
           retention-days: 3
@@ -356,7 +356,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: zhulu-apk-part-21
-          path: ${{ runner.temp }}/zhulu-apk-delivery/Zhulu-0.9.2.apk.21.part
+          path: ${{ runner.temp }}/zhulu-apk-delivery/Zhulu-0.9.3.apk.21.part
           if-no-files-found: ignore
           compression-level: 0
           retention-days: 3
@@ -364,7 +364,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: zhulu-apk-part-22
-          path: ${{ runner.temp }}/zhulu-apk-delivery/Zhulu-0.9.2.apk.22.part
+          path: ${{ runner.temp }}/zhulu-apk-delivery/Zhulu-0.9.3.apk.22.part
           if-no-files-found: ignore
           compression-level: 0
           retention-days: 3
@@ -372,7 +372,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: zhulu-apk-part-23
-          path: ${{ runner.temp }}/zhulu-apk-delivery/Zhulu-0.9.2.apk.23.part
+          path: ${{ runner.temp }}/zhulu-apk-delivery/Zhulu-0.9.3.apk.23.part
           if-no-files-found: ignore
           compression-level: 0
           retention-days: 3
@@ -380,7 +380,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: zhulu-apk-part-24
-          path: ${{ runner.temp }}/zhulu-apk-delivery/Zhulu-0.9.2.apk.24.part
+          path: ${{ runner.temp }}/zhulu-apk-delivery/Zhulu-0.9.3.apk.24.part
           if-no-files-found: ignore
           compression-level: 0
           retention-days: 3
@@ -388,7 +388,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: zhulu-apk-part-25
-          path: ${{ runner.temp }}/zhulu-apk-delivery/Zhulu-0.9.2.apk.25.part
+          path: ${{ runner.temp }}/zhulu-apk-delivery/Zhulu-0.9.3.apk.25.part
           if-no-files-found: ignore
           compression-level: 0
           retention-days: 3
@@ -396,7 +396,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: zhulu-apk-part-26
-          path: ${{ runner.temp }}/zhulu-apk-delivery/Zhulu-0.9.2.apk.26.part
+          path: ${{ runner.temp }}/zhulu-apk-delivery/Zhulu-0.9.3.apk.26.part
           if-no-files-found: ignore
           compression-level: 0
           retention-days: 3
@@ -404,7 +404,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: zhulu-apk-part-27
-          path: ${{ runner.temp }}/zhulu-apk-delivery/Zhulu-0.9.2.apk.27.part
+          path: ${{ runner.temp }}/zhulu-apk-delivery/Zhulu-0.9.3.apk.27.part
           if-no-files-found: ignore
           compression-level: 0
           retention-days: 3
@@ -412,7 +412,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: zhulu-apk-part-28
-          path: ${{ runner.temp }}/zhulu-apk-delivery/Zhulu-0.9.2.apk.28.part
+          path: ${{ runner.temp }}/zhulu-apk-delivery/Zhulu-0.9.3.apk.28.part
           if-no-files-found: ignore
           compression-level: 0
           retention-days: 3
@@ -420,7 +420,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: zhulu-apk-part-29
-          path: ${{ runner.temp }}/zhulu-apk-delivery/Zhulu-0.9.2.apk.29.part
+          path: ${{ runner.temp }}/zhulu-apk-delivery/Zhulu-0.9.3.apk.29.part
           if-no-files-found: ignore
           compression-level: 0
           retention-days: 3
@@ -428,7 +428,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: zhulu-apk-part-30
-          path: ${{ runner.temp }}/zhulu-apk-delivery/Zhulu-0.9.2.apk.30.part
+          path: ${{ runner.temp }}/zhulu-apk-delivery/Zhulu-0.9.3.apk.30.part
           if-no-files-found: ignore
           compression-level: 0
           retention-days: 3
@@ -436,7 +436,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: zhulu-apk-part-31
-          path: ${{ runner.temp }}/zhulu-apk-delivery/Zhulu-0.9.2.apk.31.part
+          path: ${{ runner.temp }}/zhulu-apk-delivery/Zhulu-0.9.3.apk.31.part
           if-no-files-found: ignore
           compression-level: 0
           retention-days: 3
@@ -444,7 +444,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: zhulu-apk-part-32
-          path: ${{ runner.temp }}/zhulu-apk-delivery/Zhulu-0.9.2.apk.32.part
+          path: ${{ runner.temp }}/zhulu-apk-delivery/Zhulu-0.9.3.apk.32.part
           if-no-files-found: ignore
           compression-level: 0
           retention-days: 3
@@ -456,20 +456,20 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          if gh release view v0.9.2 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            echo 'v0.9.2 already exists. Download the verified APK from this workflow run.'
+          if gh release view v0.9.3 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo 'v0.9.3 already exists. Download the verified APK from this workflow run.'
             exit 0
           fi
           mkdir -p "$RUNNER_TEMP/zhulu-release"
-          cp zhulu-unity.apk "$RUNNER_TEMP/zhulu-release/Zhulu-0.9.2.apk"
-          sha256sum "$RUNNER_TEMP/zhulu-release/Zhulu-0.9.2.apk" | awk '{print $1 "  Zhulu-0.9.2.apk"}' > "$RUNNER_TEMP/zhulu-release/SHA256.txt"
+          cp zhulu-unity.apk "$RUNNER_TEMP/zhulu-release/Zhulu-0.9.3.apk"
+          sha256sum "$RUNNER_TEMP/zhulu-release/Zhulu-0.9.3.apk" | awk '{print $1 "  Zhulu-0.9.3.apk"}' > "$RUNNER_TEMP/zhulu-release/SHA256.txt"
           cat > "$RUNNER_TEMP/zhulu-release/notes.md" <<'NOTES'
-          五张地图补充营地、林地、岩石和岸边植被，保留原可建区域和分块加载。
-          开局镜头覆盖采集点，营地可点选建城，资源名称移到模型上方。
-          Android 正式签名测试包，包名 com.zhuiyun.zhulu，版本 0.9.2 / 20。
+          五张地图加入分块生成的立体道路、山坡、河床、岸滩和岩石，重做营地、粮田、林场与矿洞。
+          修复角色滑行，区分农民采集动作。确认建造前可拖动选址，建成后锁定位置。
+          Android 正式签名测试包，包名 com.zhuiyun.zhulu，版本 0.9.3 / 21。
           旧调试签名包无法直接覆盖安装，请先备份存档。
           NOTES
-          gh release create v0.9.2 "$RUNNER_TEMP/zhulu-release/Zhulu-0.9.2.apk" "$RUNNER_TEMP/zhulu-release/SHA256.txt" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title '逐鹿 0.9.2 · 五地图环境更新' --notes-file "$RUNNER_TEMP/zhulu-release/notes.md" --prerelease
+          gh release create v0.9.3 "$RUNNER_TEMP/zhulu-release/Zhulu-0.9.3.apk" "$RUNNER_TEMP/zhulu-release/SHA256.txt" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title '逐鹿 0.9.3 · 立体地貌与角色动作' --notes-file "$RUNNER_TEMP/zhulu-release/notes.md" --prerelease
 
   android-world-test:
     if: github.event_name == 'pull_request'

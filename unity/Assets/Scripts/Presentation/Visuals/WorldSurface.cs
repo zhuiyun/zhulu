@@ -162,9 +162,17 @@ namespace Zhulu.Presentation
             readonly List<int> _t=new List<int>(12288);
             public DetailBatch(Tile tile,Material material,string name)
             { _tile=tile;_material=material;_name=name; }
+            public void Triangle(Vector3 a,Vector3 b,Vector3 c,Color32 tint)
+            {
+                if(_v.Count>=59998) Flush();
+                int i=_v.Count;
+                _v.Add(a);_v.Add(b);_v.Add(c);
+                _c.Add(tint);_c.Add(tint);_c.Add(tint);
+                _t.Add(i);_t.Add(i+1);_t.Add(i+2);
+            }
             public void Quad(Vector3 a,Vector3 b,Vector3 c,Vector3 d,Color32 tint)
             {
-                if(_v.Count>=60000) Flush();
+                if(_v.Count>=59997) Flush();
                 int i=_v.Count;
                 _v.Add(a);_v.Add(b);_v.Add(c);_v.Add(d);
                 for(int j=0;j<4;j++) _c.Add(tint);
@@ -194,6 +202,68 @@ namespace Zhulu.Presentation
             float x0=id%4*Width,z0=id/4*Depth;
             float unit=Scale/_worldUnit;
             float half=.58f+.28f*unit;
+            // Clip sloping sections along the two grid axes and the actual
+            // terrain diagonal. Interpolate only the road thickness across a
+            // cut, then resample the new vertex from the supporting triangle.
+            // Reuse the scratch polygons for all sections of this tile.
+            var polys=new Vector3[13][];
+            for(int j=0;j<polys.Length;j++) polys[j]=new Vector3[16];
+            float Bed(Vector3 v)=>Apron(tile,id,v.x-x0,-v.z-z0);
+            Vector3 Lift(Vector3 v) {v.y+=Bed(v);return v;}
+            float Axis(Vector3 v,int plane)=>plane==0?v.x:plane==1?-v.z:v.x-v.z;
+            void Split(int depth,int count,int plane,Color32 color)
+            {
+                var p=polys[depth];
+                for(;plane<3 && depth<12;plane++)
+                {
+                    float lo=Axis(p[0],plane),hi=lo;
+                    for(int i=1;i<count;i++)
+                    {
+                        float v=Axis(p[i],plane);
+                        lo=Mathf.Min(lo,v);hi=Mathf.Max(hi,v);
+                    }
+                    float cut=(Mathf.Floor((lo+.001f)/Pitch)+1)*Pitch;
+                    if(hi<=cut+.001f) continue;
+                    for(int side=-1;side<=1;side+=2)
+                    {
+                        var dst=polys[depth+1];
+                        int n=0;
+                        Vector3 prev=p[count-1];float d=(Axis(prev,plane)-cut)*side;
+                        for(int i=0;i<count;i++)
+                        {
+                            float e=(Axis(p[i],plane)-cut)*side;
+                            if((d<0 && e>0)||(d>0 && e<0)) dst[n++]=Vector3.Lerp(prev,p[i],d/(d-e));
+                            if(e>=0) dst[n++]=p[i];
+                            prev=p[i];d=e;
+                        }
+                        if(n>=3) Split(depth+1,n,plane,color);
+                    }
+                    return;
+                }
+                var a=Lift(p[0]);var b=Lift(p[1]);
+                for(int i=2;i<count;i++)
+                {
+                    var c=Lift(p[i]);
+                    batch.Triangle(a,b,c,color);
+                    b=c;
+                }
+            }
+            void Pave(Vector3 a,Vector3 b,Vector3 c,Vector3 d,Color32 color)
+            {
+                // Straight inclines need no subdivision. Split only at changes
+                // in grade large enough to bury a rut or suspend a shoulder.
+                bool Fits(Vector3 point)
+                {
+                    float gap=point.y-Bed(point);
+                    return gap>-.024f && gap<.14f*unit+.016f;
+                }
+                if(Fits((a+c)*.5f) && Fits((a+b+c)*(1f/3)) && Fits((a+c+d)*(1f/3)))
+                { batch.Quad(a,b,c,d,color);return; }
+                var p=polys[0];
+                p[0]=a;p[1]=b;p[2]=c;p[3]=d;
+                for(int j=0;j<4;j++) p[j].y-=Bed(p[j]);
+                Split(0,4,0,color);
+            }
             foreach(var lane in _lanes[id])
             {
                 int n=Mathf.CeilToInt(Vector2.Distance(lane.A,lane.B)/1.18f);
@@ -227,7 +297,7 @@ namespace Zhulu.Presentation
                             var color=k==0 || k==7 ? new Color32(142,109,70,255) :
                                 k==2 || k==5 ? new Color32(174,132,84,255) :
                                 lane.Trail ? new Color32(211,168,107,255) : new Color32(200,161,112,255);
-                            batch.Quad(left[k],right[k],right[k+1],left[k+1],color);
+                            Pave(left[k],left[k+1],right[k+1],right[k],color);
                         }
                     }
                     var tmp=left;left=right;right=tmp;prior=next;
