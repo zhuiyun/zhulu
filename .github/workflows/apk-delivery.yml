@@ -1,0 +1,299 @@
+name: Recover APK delivery
+
+on:
+  push:
+    branches: [fix/apk-delivery-39]
+    paths: ['.github/workflows/apk-delivery.yml']
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: Existing Android build run ID
+        required: true
+        default: '50085441903'
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  recover:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download existing APK without rebuilding
+        uses: actions/download-artifact@v4
+        with:
+          name: zhulu-unity-android-apk
+          run-id: ${{ inputs.run_id || '50085441903' }}
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/source-apk
+      - name: Prepare verified parts in writable temporary directory
+        shell: bash
+        run: |
+          set -euo pipefail
+          apk=$(find "$RUNNER_TEMP/source-apk" -maxdepth 1 -name '*.apk' -print -quit)
+          test -n "$apk"
+          mkdir -p "$RUNNER_TEMP/apk-delivery"
+          sha256sum "$apk" > "$RUNNER_TEMP/apk-delivery/SHA256.txt"
+          split --bytes=32M --numeric-suffixes=1 --suffix-length=2 --additional-suffix=.part "$apk" "$RUNNER_TEMP/apk-delivery/Zhulu-0.9.0.apk."
+      - name: Upload checksum
+        uses: actions/upload-artifact@v4
+        with:
+          name: zhulu-apk-checksum
+          path: ${{ runner.temp }}/apk-delivery/SHA256.txt
+          retention-days: 3
+      - name: Upload part 01
+        uses: actions/upload-artifact@v4
+        with:
+          name: zhulu-apk-part-01
+          path: ${{ runner.temp }}/apk-delivery/Zhulu-0.9.0.apk.01.part
+          if-no-files-found: ignore
+          compression-level: 0
+          retention-days: 3
+      - name: Upload part 02
+        uses: actions/upload-artifact@v4
+        with:
+          name: zhulu-apk-part-02
+          path: ${{ runner.temp }}/apk-delivery/Zhulu-0.9.0.apk.02.part
+          if-no-files-found: ignore
+          compression-level: 0
+          retention-days: 3
+      - name: Upload part 03
+        uses: actions/upload-artifact@v4
+        with:
+          name: zhulu-apk-part-03
+          path: ${{ runner.temp }}/apk-delivery/Zhulu-0.9.0.apk.03.part
+          if-no-files-found: ignore
+          compression-level: 0
+          retention-days: 3
+      - name: Upload part 04
+        uses: actions/upload-artifact@v4
+        with:
+          name: zhulu-apk-part-04
+          path: ${{ runner.temp }}/apk-delivery/Zhulu-0.9.0.apk.04.part
+          if-no-files-found: ignore
+          compression-level: 0
+          retention-days: 3
+      - name: Upload part 05
+        uses: actions/upload-artifact@v4
+        with:
+          name: zhulu-apk-part-05
+          path: ${{ runner.temp }}/apk-delivery/Zhulu-0.9.0.apk.05.part
+          if-no-files-found: ignore
+          compression-level: 0
+          retention-days: 3
+      - name: Upload part 06
+        uses: actions/upload-artifact@v4
+        with:
+          name: zhulu-apk-part-06
+          path: ${{ runner.temp }}/apk-delivery/Zhulu-0.9.0.apk.06.part
+          if-no-files-found: ignore
+          compression-level: 0
+          retention-days: 3
+      - name: Upload part 07
+        uses: actions/upload-artifact@v4
+        with:
+          name: zhulu-apk-part-07
+          path: ${{ runner.temp }}/apk-delivery/Zhulu-0.9.0.apk.07.part
+          if-no-files-found: ignore
+          compression-level: 0
+          retention-days: 3
+      - name: Upload part 08
+        uses: actions/upload-artifact@v4
+        with:
+          name: zhulu-apk-part-08
+          path: ${{ runner.temp }}/apk-delivery/Zhulu-0.9.0.apk.08.part
+          if-no-files-found: ignore
+          compression-level: 0
+          retention-days: 3
+      - name: Upload part 09
+        uses: actions/upload-artifact@v4
+        with:
+          name: zhulu-apk-part-09
+          path: ${{ runner.temp }}/apk-delivery/Zhulu-0.9.0.apk.09.part
+          if-no-files-found: ignore
+          compression-level: 0
+          retention-days: 3
+      - name: Upload part 10
+        uses: actions/upload-artifact@v4
+        with:
+          name: zhulu-apk-part-10
+          path: ${{ runner.temp }}/apk-delivery/Zhulu-0.9.0.apk.10.part
+          if-no-files-found: ignore
+          compression-level: 0
+          retention-days: 3
+      - name: Upload part 11
+        uses: actions/upload-artifact@v4
+        with:
+          name: zhulu-apk-part-11
+          path: ${{ runner.temp }}/apk-delivery/Zhulu-0.9.0.apk.11.part
+          if-no-files-found: ignore
+          compression-level: 0
+          retention-days: 3
+      - name: Upload part 12
+        uses: actions/upload-artifact@v4
+        with:
+          name: zhulu-apk-part-12
+          path: ${{ runner.temp }}/apk-delivery/Zhulu-0.9.0.apk.12.part
+          if-no-files-found: ignore
+          compression-level: 0
+          retention-days: 3
+      - name: Upload part 13
+        uses: actions/upload-artifact@v4
+        with:
+          name: zhulu-apk-part-13
+          path: ${{ runner.temp }}/apk-delivery/Zhulu-0.9.0.apk.13.part
+          if-no-files-found: ignore
+          compression-level: 0
+          retention-days: 3
+      - name: Upload part 14
+        uses: actions/upload-artifact@v4
+        with:
+          name: zhulu-apk-part-14
+          path: ${{ runner.temp }}/apk-delivery/Zhulu-0.9.0.apk.14.part
+          if-no-files-found: ignore
+          compression-level: 0
+          retention-days: 3
+      - name: Upload part 15
+        uses: actions/upload-artifact@v4
+        with:
+          name: zhulu-apk-part-15
+          path: ${{ runner.temp }}/apk-delivery/Zhulu-0.9.0.apk.15.part
+          if-no-files-found: ignore
+          compression-level: 0
+          retention-days: 3
+      - name: Upload part 16
+        uses: actions/upload-artifact@v4
+        with:
+          name: zhulu-apk-part-16
+          path: ${{ runner.temp }}/apk-delivery/Zhulu-0.9.0.apk.16.part
+          if-no-files-found: ignore
+          compression-level: 0
+          retention-days: 3
+      - name: Upload part 17
+        uses: actions/upload-artifact@v4
+        with:
+          name: zhulu-apk-part-17
+          path: ${{ runner.temp }}/apk-delivery/Zhulu-0.9.0.apk.17.part
+          if-no-files-found: ignore
+          compression-level: 0
+          retention-days: 3
+      - name: Upload part 18
+        uses: actions/upload-artifact@v4
+        with:
+          name: zhulu-apk-part-18
+          path: ${{ runner.temp }}/apk-delivery/Zhulu-0.9.0.apk.18.part
+          if-no-files-found: ignore
+          compression-level: 0
+          retention-days: 3
+      - name: Upload part 19
+        uses: actions/upload-artifact@v4
+        with:
+          name: zhulu-apk-part-19
+          path: ${{ runner.temp }}/apk-delivery/Zhulu-0.9.0.apk.19.part
+          if-no-files-found: ignore
+          compression-level: 0
+          retention-days: 3
+      - name: Upload part 20
+        uses: actions/upload-artifact@v4
+        with:
+          name: zhulu-apk-part-20
+          path: ${{ runner.temp }}/apk-delivery/Zhulu-0.9.0.apk.20.part
+          if-no-files-found: ignore
+          compression-level: 0
+          retention-days: 3
+      - name: Upload part 21
+        uses: actions/upload-artifact@v4
+        with:
+          name: zhulu-apk-part-21
+          path: ${{ runner.temp }}/apk-delivery/Zhulu-0.9.0.apk.21.part
+          if-no-files-found: ignore
+          compression-level: 0
+          retention-days: 3
+      - name: Upload part 22
+        uses: actions/upload-artifact@v4
+        with:
+          name: zhulu-apk-part-22
+          path: ${{ runner.temp }}/apk-delivery/Zhulu-0.9.0.apk.22.part
+          if-no-files-found: ignore
+          compression-level: 0
+          retention-days: 3
+      - name: Upload part 23
+        uses: actions/upload-artifact@v4
+        with:
+          name: zhulu-apk-part-23
+          path: ${{ runner.temp }}/apk-delivery/Zhulu-0.9.0.apk.23.part
+          if-no-files-found: ignore
+          compression-level: 0
+          retention-days: 3
+      - name: Upload part 24
+        uses: actions/upload-artifact@v4
+        with:
+          name: zhulu-apk-part-24
+          path: ${{ runner.temp }}/apk-delivery/Zhulu-0.9.0.apk.24.part
+          if-no-files-found: ignore
+          compression-level: 0
+          retention-days: 3
+      - name: Upload part 25
+        uses: actions/upload-artifact@v4
+        with:
+          name: zhulu-apk-part-25
+          path: ${{ runner.temp }}/apk-delivery/Zhulu-0.9.0.apk.25.part
+          if-no-files-found: ignore
+          compression-level: 0
+          retention-days: 3
+      - name: Upload part 26
+        uses: actions/upload-artifact@v4
+        with:
+          name: zhulu-apk-part-26
+          path: ${{ runner.temp }}/apk-delivery/Zhulu-0.9.0.apk.26.part
+          if-no-files-found: ignore
+          compression-level: 0
+          retention-days: 3
+      - name: Upload part 27
+        uses: actions/upload-artifact@v4
+        with:
+          name: zhulu-apk-part-27
+          path: ${{ runner.temp }}/apk-delivery/Zhulu-0.9.0.apk.27.part
+          if-no-files-found: ignore
+          compression-level: 0
+          retention-days: 3
+      - name: Upload part 28
+        uses: actions/upload-artifact@v4
+        with:
+          name: zhulu-apk-part-28
+          path: ${{ runner.temp }}/apk-delivery/Zhulu-0.9.0.apk.28.part
+          if-no-files-found: ignore
+          compression-level: 0
+          retention-days: 3
+      - name: Upload part 29
+        uses: actions/upload-artifact@v4
+        with:
+          name: zhulu-apk-part-29
+          path: ${{ runner.temp }}/apk-delivery/Zhulu-0.9.0.apk.29.part
+          if-no-files-found: ignore
+          compression-level: 0
+          retention-days: 3
+      - name: Upload part 30
+        uses: actions/upload-artifact@v4
+        with:
+          name: zhulu-apk-part-30
+          path: ${{ runner.temp }}/apk-delivery/Zhulu-0.9.0.apk.30.part
+          if-no-files-found: ignore
+          compression-level: 0
+          retention-days: 3
+      - name: Upload part 31
+        uses: actions/upload-artifact@v4
+        with:
+          name: zhulu-apk-part-31
+          path: ${{ runner.temp }}/apk-delivery/Zhulu-0.9.0.apk.31.part
+          if-no-files-found: ignore
+          compression-level: 0
+          retention-days: 3
+      - name: Upload part 32
+        uses: actions/upload-artifact@v4
+        with:
+          name: zhulu-apk-part-32
+          path: ${{ runner.temp }}/apk-delivery/Zhulu-0.9.0.apk.32.part
+          if-no-files-found: ignore
+          compression-level: 0
+          retention-days: 3
