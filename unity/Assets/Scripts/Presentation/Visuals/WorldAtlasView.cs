@@ -302,6 +302,7 @@ namespace Zhulu.Presentation
                 }
             }
             UpdatePreview();
+            _neutralSites.Clear();
             _used=0; _contactCount=0;
             _pawnHits.Clear(); _buildingHits.Clear(); _siteHits.Clear(); _resourceHits.Clear();
             Array.Clear(_workersDrawn,0,_workersDrawn.Length);
@@ -365,6 +366,8 @@ namespace Zhulu.Presentation
                 Instance(model,pos,size,yaw);
                 _detail[c.Id]=_used>before;
                 if (_used>before) _siteHits.Add(ModelHit(c.Id,_instances[_used-1]));
+                if(_used>before && c.Owner<0 && _realm.Sandbox && !founding && _scale*LocalScale>=3)
+                    _neutralSites[c.Id]=_instances[_used-1];
                 if (_scale*size>5f && c.Owner>=0 && _used<144 && !c.Capital)
                 {
                     float x=pos.x-4.6f*size, y=-pos.z+3.8f*size;
@@ -374,6 +377,7 @@ namespace Zhulu.Presentation
             }
             DirectModels();
             if (_realm.WatchWorld && _art.Detailed && !Overview) WatchModels();
+            NeutralModels();
             EndActors();
             for(int i=_used;i<_instances.Count;i++)
             {
@@ -518,7 +522,7 @@ namespace Zhulu.Presentation
             // A moving viewport invalidates stale work before another upload.
             // Labels and gestures remain live even on the low-detail backdrop.
             bool animate=!Overview && _realm.DirectControl && Math.Abs(_clock-_paintClock)>.032 &&
-                (_actors.Count>0 || _realm.Pawns.Exists(p=>p.Arrives>_realm.Time) || _realm.Buildings.Exists(b=>!b.Ready));
+                (_locals.Count>0 || _actors.Count>0 || _realm.Pawns.Exists(p=>p.Arrives>_realm.Time) || _realm.Buildings.Exists(b=>!b.Ready));
             if (_realm.WatchWorld && !Overview && Math.Abs(_clock-_paintClock)>.05) animate=true;
             if (!Overview) sig=unchecked(sig*31+_realm.Pawns.Count*13+_realm.Buildings.Count*7+(int)_realm.Time);
             if (changed || _signature!=sig || request!=_requested || _requestedBearing.Degrees!=Bearing.Degrees || _streamChanged || animate)
@@ -868,7 +872,7 @@ namespace Zhulu.Presentation
             _selected=selected;
             _origin=origin;
             _worker=-1; _pawnSelection=worker;
-            if(_realm.WatchWorld && clock>_clock) _watchMotion+=Time.unscaledDeltaTime;
+            if(clock>_clock) _watchMotion+=Time.unscaledDeltaTime;
             _clock=clock; _blueprint=blueprint;
             _placing=placing;
             _candidate=candidate;
@@ -913,6 +917,8 @@ namespace Zhulu.Presentation
             if (_root!=null) { _root.SetActive(false); Object.Destroy(_root); _root=null; }
             _camera=null;
             _instances.Clear();_renderers.Clear();
+            foreach(var local in _locals.Values) local.Rig.Release();
+            _locals.Clear(); _neutralSites.Clear();
             _actors.Clear();_routes.Clear();
             if(_actorMaterial!=null) Object.Destroy(_actorMaterial);
             _actorMaterial=null;

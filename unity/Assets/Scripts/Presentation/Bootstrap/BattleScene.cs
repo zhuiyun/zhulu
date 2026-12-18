@@ -344,6 +344,7 @@ namespace Zhulu.Presentation
                         if(node.Id==u.ResourceId) { workTarget=node; break; }
                 actor.UpdateVisual(pos,moving && speed>0,selected,zoom,
                     Mathf.Clamp01(Time.unscaledDeltaTime*12),u,detail,speed,s.Tick,RangeTint(u),_crowdMode || distant,workTarget);
+                if(u.Neutral!=NeutralRole.None) actor.GroundNeutral(Host.Map,s.Tick);
             }
             _removeUnits.Clear();
             foreach(var pair in _actors) if(!_shown.Contains(pair.Key)) _removeUnits.Add(pair.Key);

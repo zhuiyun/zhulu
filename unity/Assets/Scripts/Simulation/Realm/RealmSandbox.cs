@@ -298,6 +298,17 @@ namespace Zhulu.Simulation
             var f=Powers[side];
             var t=dest.Site;
             int value=0;
+            if(dest.Owner<0 && dest.Garrison>0)
+            {
+                var lead=WorldNeutrals.Defender(t,0);
+                // Prefer clearing raiders close to home. Avoid costly mountain
+                // attacks with a marginal force, without changing troop costs.
+                if(lead==NeutralRole.OutlawQueen) value+=from.Capital ? 12 : 4;
+                if(lead==NeutralRole.TigerChief) value+=from.Garrison<dest.Garrison+4 ? -10 : 5;
+                if(lead==NeutralRole.Commander && from.Garrison<dest.Garrison+3) value-=6;
+                if(t==WorldSite.Market && f.Coins<40) value+=8;
+                if(t==WorldSite.Ferry && f.Food<65) value+=6;
+            }
             if(t==WorldSite.Clearing) value-=13;
             if(!dest.Looted && t==WorldSite.City) value+=5;
             if(f.Food<65 && (t==WorldSite.Farm || t==WorldSite.Village)) value+=13;

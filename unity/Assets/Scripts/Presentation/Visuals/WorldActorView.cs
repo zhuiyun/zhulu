@@ -171,15 +171,18 @@ namespace Zhulu.Presentation
                 var across=new Vector3(-dir.z,0,dir.x);
                 float t=_realm.MarchProgress(job,_clock);
                 bool clash=job.Next==job.To && job.Side!=target.Owner && target.Garrison>0;
-                float distance=Mathf.Max(0,step.magnitude-6);
+                float stop=6;
+                if(clash && _neutralSites.TryGetValue(target.Id,out var site))
+                    stop=Perimeter(site,-dir)+4.6f*LocalScale;
+                float distance=Mathf.Max(0,step.magnitude-stop);
                 float advance=Mathf.Min(1,t/(clash ? .8f : 1f));
                 var pos=from+dir*(distance*advance);
                 bool contact=clash && t>=.8f;
                 if(!OnScreen(ScreenPoint(Project(new Vector2(pos.x,-pos.z),pos.y)),120) && !clash) continue;
                 int key=-100000-(job.Side*2048+job.At)*8;
                 for(int i=0;i<Math.Min(3,job.Number);i++)
-                    WatchActor(key-i,job.Side,pos+across*((i-1)*2.6f),dir,contact?"Attack":"Walk",ref used);
-                if(clash && t>.6f)
+                    WatchActor(key-i,job.Side,pos+across*((i-1)*2.6f),dir,contact?"Attack":"Walk",ref used,distance*advance);
+                if(clash && t>.6f && !_neutralSites.ContainsKey(target.Id))
                     for(int i=0;i<Math.Min(3,target.Garrison);i++)
                         WatchActor(key-4-i,target.Owner,to-dir*3+across*((i-1)*2.6f),-dir,contact?"Attack":"Idle",ref used);
             }
@@ -199,7 +202,7 @@ namespace Zhulu.Presentation
             }
         }
 
-        private void WatchActor(int id,int side,Vector3 pos,Vector3 direction,string clip,ref int used)
+        private void WatchActor(int id,int side,Vector3 pos,Vector3 direction,string clip,ref int used,float traveled=0)
         {
             if(used>=40 || !OnScreen(ScreenPoint(Project(new Vector2(pos.x,-pos.z),pos.y)),48) ||
                 !_art.ReadyAt(pos.x,-pos.z)) return;
@@ -232,7 +235,7 @@ namespace Zhulu.Presentation
             if(!actor.Model.Has(clip)) clip="Idle";
             actor.Clip=clip;
             float duration=Mathf.Max(.1f,actor.Model.Duration(clip));
-            actor.Model.Sample(clip,Mathf.Repeat((float)(_watchMotion*(clip=="Walk"?1.5:1)/duration)+id%11*.13f,1));
+            actor.Model.Sample(clip,Mathf.Repeat((clip=="Walk" ? traveled/(.72f*scale) : (float)(_watchMotion/duration))+id%11*.13f,1));
             actor.Ground(scale);
             Contact(actor.Model.RestBounds,root);
         }

@@ -1,0 +1,48 @@
+namespace Zhulu.Simulation
+{
+    // Zero is the default in old saves, LAN games and player armies.
+    public enum NeutralRole
+    {
+        None, TigerChief, BanditArcher, OutlawQueen, Raider, Commander, Guard,
+        Merchant, Herbalist, Fisher, Woodcutter, Huntress, Scholar
+    }
+
+    public sealed partial class MatchConfig { public int NeutralSite; }
+    public sealed partial class SimUnit { public NeutralRole Neutral; }
+
+    public static class WorldNeutrals
+    {
+        public static int Token(bool sandbox, Province site) =>
+            sandbox && site.Owner<0 ? 1+(int)site.Site : 0;
+
+        public static NeutralRole Defender(WorldSite site,int slot) => site switch
+        {
+            WorldSite.Mountain or WorldSite.Stronghold => slot==0 ? NeutralRole.TigerChief :
+                slot%3==1 ? NeutralRole.BanditArcher : NeutralRole.Raider,
+            WorldSite.Bandits or WorldSite.Pirates or WorldSite.Uprising or WorldSite.Revolt =>
+                slot==0 ? NeutralRole.OutlawQueen : slot%3==2 ? NeutralRole.BanditArcher : NeutralRole.Raider,
+            WorldSite.City or WorldSite.Pass or WorldSite.Remnants when slot==0 => NeutralRole.Commander,
+            _ => NeutralRole.Guard
+        };
+
+        public static NeutralRole Resident(WorldSite site) => site switch
+        {
+            WorldSite.Market or WorldSite.Mine => NeutralRole.Merchant,
+            WorldSite.Village or WorldSite.Farm or WorldSite.Refugees => NeutralRole.Herbalist,
+            WorldSite.Ferry => NeutralRole.Fisher,
+            WorldSite.Lumber => NeutralRole.Woodcutter,
+            WorldSite.Stable or WorldSite.Nomads => NeutralRole.Huntress,
+            WorldSite.City or WorldSite.Ruins => NeutralRole.Scholar,
+            _ => NeutralRole.None
+        };
+
+        static readonly string[] Titles={"","虎皮寨主","山贼弓手","女匪首","蒙面劫匪","守城统领","持盾枪兵",
+            "行商","采药女","渔翁","樵夫","女猎人","游方谋士"};
+        public static string Title(NeutralRole role) => Titles[(int)role];
+
+        public static string Card(NeutralRole role) => role switch
+        {
+            NeutralRole.BanditArcher => "bow", NeutralRole.Guard => "pike", _ => "guard"
+        };
+    }
+}
