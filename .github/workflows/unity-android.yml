@@ -53,6 +53,9 @@ jobs:
           restore-keys: |
             Library-Android-Textures-v1-
 
+      - name: Recreate IL2CPP intermediate output after restoring the project cache
+        run: rm -rf build/AndroidProject/Library/Bee/artifacts/Android/il2cppOutput
+
       - name: Build Android APK with Unity 6
         uses: game-ci/unity-builder@v4
         env:

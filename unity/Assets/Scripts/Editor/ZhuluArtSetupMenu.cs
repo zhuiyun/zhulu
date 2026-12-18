@@ -343,6 +343,13 @@ namespace Zhulu.Editor
             MobileModelTextures.Validate();
             SaveRoundTrip.Check();
 
+            // Bound the child .NET converter on shared Linux build hosts.
+            if (Application.isBatchMode && Application.platform == RuntimePlatform.LinuxEditor)
+            {
+                System.Environment.SetEnvironmentVariable("DOTNET_PROCESSOR_COUNT","2");
+                System.Environment.SetEnvironmentVariable("DOTNET_EnableDiagnostics","0");
+            }
+
             // Keep one APK for arm64 handsets and native x86_64 Android emulators.
             PlayerSettings.SetScriptingBackend(UnityEditor.Build.NamedBuildTarget.Android, ScriptingImplementation.IL2CPP);
             PlayerSettings.Android.targetArchitectures = AndroidArchitecture.ARM64 | AndroidArchitecture.X86_64;
