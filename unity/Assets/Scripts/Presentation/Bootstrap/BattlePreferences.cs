@@ -37,7 +37,7 @@ namespace Zhulu.Presentation
             bool industrial=HanStyle.IndustrialVehicles;
             string label=industrial ? "火器载具　工业车辆" : "火器载具　国风机关";
             bool canChange=CanChangeVehicleStyle;
-            if(!Btn(x,y,width,44,canChange ? label+"  ⇄" : label,disabled:!canChange,selected:industrial)) return;
+            if(!JewelButton(x,y,width,44,canChange ? label+"  ⇄" : label,disabled:!canChange,selected:industrial)) return;
             HanStyle.IndustrialVehicles=!industrial;
             PlayerPrefs.SetInt(VehicleStyleKey,HanStyle.IndustrialVehicles ? 1 : 0);
             PlayerPrefs.Save();

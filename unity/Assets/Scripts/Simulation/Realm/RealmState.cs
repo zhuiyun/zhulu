@@ -52,6 +52,7 @@ namespace Zhulu.Simulation
     {
         public int Side, From, To, Number, At, Next, Legs;
         public long Due;
+        [NonSerialized] public long LegStart;
         public string Kind;
     }
 
@@ -174,6 +175,20 @@ namespace Zhulu.Simulation
         // UI invalidation only. Never serialize a frame counter in the simulation.
         [NonSerialized] private int _observed;
         public int ObservationVersion => _observed;
+
+        // View-only data never travels in a player save. Keep Player valid for the atlas.
+        [NonSerialized] public bool WatchWorld, AllAI;
+        public struct WorldClash
+        {
+            public int Site, Side, Enemy, Sent, Defenders, Remaining, Owner;
+            public long Tick;
+        }
+        [NonSerialized] public readonly List<WorldClash> Clashes = new List<WorldClash>();
+        public float MarchProgress(RealmJob job,double clock)
+        {
+            long start=job.LegStart>0 ? job.LegStart : job.Due-Leg(Cells[job.Next],job.Side);
+            return (float)Math.Clamp((clock-start)/Math.Max(1,job.Due-start),0,1);
+        }
 
         public void Observe()
         {

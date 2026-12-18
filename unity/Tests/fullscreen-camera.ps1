@@ -150,13 +150,23 @@ namespace Zhulu.Presentation
             {
                 ScreenLayout.Current=safe;
                 var focus=safe.Contains(middle)?middle:safe.center;
+                foreach(bool watching in new[]{false,true})
                 foreach(int side in new[]{0,1})
                 {
-                    rig.ResetView(side);
+                    rig.ResetView(side,watching);
                     Near(Pick(camera,focus),rig.Pivot,"ResetView");
+                    var initial=rig.CaptureView();
                     rig.ToggleOverview();
                     Near(Pick(camera,focus),target,"Overview");
+                    var overview=rig.CaptureView();
+                    rig.Yaw=127;
+                    rig.Focus(new Vector3(30,0,14),29);
                     rig.ToggleOverview();
+                    rig.RestoreView(overview);
+                    rig.ToggleOverview();
+                    Near(Pick(camera,focus),initial.Pivot,"Return from overview after a front visit");
+                    if (rig.Yaw!=initial.Yaw || rig.Distance!=initial.Distance)
+                        throw new Exception("Lost camera rotation or zoom before overview");
                     foreach (float distance in new[]{10f,48f,95f,155f})
                     foreach (float yaw in new[]{0f,90f,195f,350f})
                     {

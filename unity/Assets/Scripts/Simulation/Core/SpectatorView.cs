@@ -212,7 +212,7 @@ namespace Zhulu.Simulation
 
             var ids = new HashSet<int>();
             foreach (var u in view.Units)
-                if (!ids.Add(u.Id) || u.Hp <= 0 || u.Role != FordEconomySim.Catalog[u.Kind].Role(room.Era) ||
+                if (!ids.Add(u.Id) || PrivateOrders(u) || u.Hp <= 0 || u.Role != FordEconomySim.Catalog[u.Kind].Role(room.Era) ||
                     u.MarchRole != u.Role || u.Order != CommandType.Stop || u.Route.Count != 0 || u.Waypoints.Count != 0 ||
                     u.Name?.Length > 64 || u.Work != "build" && u.Work != "gather" && !string.IsNullOrEmpty(u.Work) ||
                     u.TargetId != -1 || u.EnemyId != -1 || !string.IsNullOrEmpty(u.TargetBuildingId) ||

@@ -22,6 +22,32 @@ namespace Zhulu.Presentation
 
         public bool IsStrategicZoom => Distance >= 95f;
 
+        // A temporary peek must preserve the view that ToggleOverview will
+        // return to, even if the player enters overview again while away.
+        internal struct View
+        {
+            internal Vector3 Pivot, PriorPivot;
+            internal float Distance, Yaw, PriorDistance, PriorYaw;
+            internal bool Overview;
+        }
+
+        internal View CaptureView() => new View {
+            Pivot = Pivot, Distance = Distance, Yaw = Yaw, Overview = _overview,
+            PriorPivot = _priorPivot, PriorDistance = _priorDistance, PriorYaw = _priorYaw
+        };
+
+        internal void RestoreView(View view)
+        {
+            Pivot = view.Pivot;
+            Distance = view.Distance;
+            Yaw = view.Yaw;
+            _overview = view.Overview;
+            _priorPivot = view.PriorPivot;
+            _priorDistance = view.PriorDistance;
+            _priorYaw = view.PriorYaw;
+            Apply();
+        }
+
         private void OnEnable()
         {
             _lens = GetComponent<Camera>();
@@ -33,8 +59,11 @@ namespace Zhulu.Presentation
             _lens.backgroundColor = QualitySettings.activeColorSpace == ColorSpace.Linear ? fog.gamma : fog;
         }
 
-        public void ResetView(int side)
+        private bool _spectating;
+
+        public void ResetView(int side, bool spectating = false)
         {
+            _spectating = spectating;
             Yaw = side == 1 ? 180f : 0f;
             Focus(new Vector3(side == 1 ? 138f : 30f, 0f, 50f), 48f);
         }
@@ -108,6 +137,8 @@ namespace Zhulu.Presentation
             Pivot.z = Mathf.Clamp(Pivot.z, 0f, 100f);
             Distance = Mathf.Clamp(Distance, MinDistance, MaxDistance);
             float pitch = Mathf.Lerp(22f, 68f, Mathf.InverseLerp(MinDistance, MaxDistance, Distance));
+            // Raise close spectator shots above cliff faces while preserving the overview.
+            if (_spectating) pitch += 20f * (1f - Mathf.InverseLerp(MinDistance, 95f, Distance));
             Quaternion rotation = Quaternion.Euler(pitch, Yaw, 0f);
             transform.SetPositionAndRotation(Pivot - rotation * Vector3.forward * Distance, rotation);
 

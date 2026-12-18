@@ -119,7 +119,7 @@ namespace Zhulu.Presentation
     public class RtsCameraController
     {
         public Vec2 Pivot;
-        public void ResetView(int side) {}
+        public void ResetView(int side,bool spectating=false) {}
         public void ToggleOverview() {}
         public void Focus(Vec2 p) { Pivot=p; }
     }
@@ -152,6 +152,12 @@ namespace Zhulu.Presentation
 
     public sealed partial class BattleBootstrap
     {
+        static void LoadOpenPlots(RealmState realm)
+        {
+            if(realm.HasCampaignPlots)
+                realm.AttachOpenPlots(System.IO.File.ReadAllBytes(System.IO.Path.Combine(
+                    System.IO.Path.GetDirectoryName(Environment.GetEnvironmentVariable("ZHULU_TEST_MAP")),"OpenPlots.bytes")));
+        }
         private string _seedField;
         private bool _started;
         private string _ip="", _pin="", _addresses="";
@@ -180,6 +186,15 @@ namespace Zhulu.Presentation
             return true;
         }
 
+        private bool _watchClean; private int _marchIndex, _watchSideIndex;
+        private void ClearWorldSelection() {}
+        private void CancelAtlasInput() {}
+        private void HomeCaption(Rect r,string text,int size) {}
+        private bool JewelButton(float x,float y,float w,float h,string label,bool active=false,bool disabled=false,bool warm=false,bool selected=false,int icon=-1) => Btn(x,y,w,h,label,active,disabled,warm,selected);
+        /* DRILL_MENU */
+        private void DrawWatchPause() {}
+        private void DrawAudienceAccess(float x,float y,float w) {}
+        private static string WatchRuleName(int rule) => "";
         private static int checks;
         private static void Check(bool ok,string reason)
         {
@@ -788,6 +803,19 @@ namespace Zhulu.Presentation
             int campaignNext = PlayerPrefs.GetInt("campaign.next", 0);
             string latest = PlayerPrefs.Latest;
             var app=Boot();
+            app._realm=RealmState.CreateWorld(2718,RealmState.CampaignWorld,0,Era.Kingdom,1,
+                System.IO.File.ReadAllBytes(Environment.GetEnvironmentVariable("ZHULU_TEST_MAP")));
+            app._realm.WatchWorld=app._realm.AllAI=true;
+            app._watchRole=WatchRole.Campaign;
+            app._page=Page.World;
+            app.TimeScale=60;
+            app.Frame(20);
+            Check(app.Host==null && app._realm.Time==1200 && app._realm.Clashes.Count>0,"campaign watch clock or combat");
+            app.StageSave(app._realm);
+            Check(!app.AutoSave() && !app.WriteSlot("campaignM0") && SlotStore.Writes==writes,"world spectator touched save");
+            Check(app.Issue(new SimCommand { Type=CommandType.Stop })=="观战期间不能下令","campaign spectator sent order");
+            app.Leave();
+            Check(!app.IsSpectating && app.TimeScale==1 && !app.InRealm,"world observation leaked on exit");
             var cfg=new MatchConfig { Mode=MatchMode.Points, InitialArmy=12, Seed=1401,
                 LayoutVersion=FordGameHost.CurrentLayoutVersion, AiMask=3 };
             app.BeginAiWatch(cfg,false);
@@ -850,6 +878,44 @@ namespace Zhulu.Presentation
                 "watch modified player archives");
         }
 
+        private static void CommandDrill()
+        {
+            int writes=SlotStore.Writes;
+            var latest=PlayerPrefs.Latest;
+            var app=Boot();
+            app._page=Page.Help;
+            app._previous=Page.Home;
+            app.tap="桥头演练 · 单机不存档";
+            Check(app.DrillEntry(W/2-414,H/2-215) && app.tap==null && app._commandDrill &&
+                app.IsPlaying && app.Paused && app.Host.State.Groups.Count(g=>g.Side==0)==3,"drill entry");
+            var original=app.Host;
+            long start=original.State.Tick;
+            app.Frame(.5f);
+            Check(original.State.Tick==start && !app.AutoSave() && !app.WriteSlot("practiceM0"),"drill pause or save");
+            app.Paused=false;
+            app.Frame(.25f);
+            Check(original.State.Tick==start+2,"drill clock");
+            app.Away(400);
+            app.Frame(400);
+            Check(original.State.Tick==start+2 && app._debt==0 && app._sleepStart==0,"drill charged background time");
+            app.ShowMenu();
+            app.tap="重开演练";
+            app.DrawPause();
+            Check(app.tap==null && app.IsPlaying && app.Host!=original && app.Paused &&
+                app.Host.State.Tick==start && !app.controls.Any(x=>x.Text=="保存与读取"),"drill restart");
+            app.ShowMenu();
+            app.tap="结束演练";
+            app.DrawPause();
+            Check(!app._commandDrill && app._page==Page.Home && app.Host==null &&
+                SlotStore.Writes==writes && latest==PlayerPrefs.Latest,"drill wrote player saves");
+            var world=World();
+            world._previous=Page.Pause;
+            world._page=Page.Help;
+            Check(!world.DrillEntry(0,0),"campaign help offered to replace game");
+            world.BeginCommandDrill();
+            Check(world.InRealm && world.Host==null && !world._commandDrill,"drill replaced campaign");
+        }
+
         public static string TestRecovery()
         {
             CampaignSlots();
@@ -866,11 +932,17 @@ namespace Zhulu.Presentation
             MidnightFront();
             Lan();
             Spectators();
-            return "PASS recovery: "+checks+" checks across campaign slots, Quick, clocks, discard, save/restore, realm days, front, LAN and spectators";
+            CommandDrill();
+            return "PASS recovery: "+checks+" checks across campaign slots, Quick, clocks, discard, save/restore, realm days, front, LAN, spectators and command drill";
         }
     }
 }
 '@
+$menu = [Microsoft.CodeAnalysis.CSharp.CSharpSyntaxTree]::ParseText([IO.File]::ReadAllText("$root/Presentation/Bootstrap/GameMenu.cs"))
+$actions = $menu.GetRoot().DescendantNodes() | Where-Object {
+    $_ -is [Microsoft.CodeAnalysis.CSharp.Syntax.MethodDeclarationSyntax] -and $_.Identifier.ValueText -in 'DrillEntry','DrawPause'
+} | ForEach-Object { $_.ToString() }
+$driver=$driver.Replace('/* DRILL_MENU */',($actions -join "`n"))
 $trees = @($files | ForEach-Object {
     [Microsoft.CodeAnalysis.CSharp.CSharpSyntaxTree]::ParseText([IO.File]::ReadAllText($_), $null, $_)
 })

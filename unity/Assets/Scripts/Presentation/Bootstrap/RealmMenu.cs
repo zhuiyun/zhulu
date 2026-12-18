@@ -123,6 +123,7 @@ namespace Zhulu.Presentation
                 cell.x = Mathf.Clamp(cell.x, 0, _realm.Width);
                 if ((cell.y < 0 && cell.y < WorldNorth(cell.x)-epsilon) ||
                     (cell.y > _realm.WorldHeight && cell.y > WorldSouth(cell.x)+epsilon)) return;
+                if (_realm.WatchWorld && _watchClean) { _watchClean=false; return; }
                 if (StrategicView) FocusWorldPoint(cell);
                 else SelectWorldPosition(cell);
                 return;
@@ -308,6 +309,7 @@ namespace Zhulu.Presentation
             if (_realm.Sandbox)
             {
                 _worldView ??= new WorldAtlasView(_realm, Catalog);
+                _worldView.HideWatchLabels=_watchClean;
                 _worldView.SetSelections(_worldSelectedPawns,_worldSelectedBuildings);
                 _worldView.Draw(viewport, _atlasCenter, _cellSize, _land, _originLand, _placingCapital && !StrategicView, _candidate, _worldPawn, _realm.Time+_accumulator, _worldBlueprint);
                 return;

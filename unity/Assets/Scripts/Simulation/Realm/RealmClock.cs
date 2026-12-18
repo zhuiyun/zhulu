@@ -118,7 +118,7 @@ namespace Zhulu.Simulation
             {
                 var f=Powers[a];
                 if(!f.Active || Sandbox && !f.Founded) continue;
-                if(a==Player)
+                if(a==Player && !AllAI)
                 {
                     if(f.DelegateUntil<=Time) { f.Policy=0; continue; }
                     string kind=f.Policy==1 ? (Cells[f.Capital].Level<2 ? "mine":"road") : f.Policy==2 ? "project" : "raise";

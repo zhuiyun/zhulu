@@ -151,7 +151,14 @@ Shader "Zhulu/URP/WorldMap"
                         // Mode 3. Broad grass and rock colors are authored on the terrain.
                         half patchiness=SAMPLE_TEXTURE2D(_Soil,sampler_Soil,uv*.00084).r-.5h;
                         half wet=1-smoothstep(.03,.65,p.surface.x);
-                        detail=1+.33h*mottling+.32h*grit+.23h*patchiness-.16h*wet;
+                        // Mips filter the blade and pebble strokes when zooming out.
+                        half3 marks=SAMPLE_TEXTURE2D(_Soil,sampler_Soil,float2(uv.x+uv.y*.47,uv.y-uv.x*.47)*.068).rgb;
+                        half blades=marks.r-.5h;
+                        half meadow=smoothstep(.76h,.96h,p.surface.z)*(1-smoothstep(3,6,p.surface.x));
+                        half green=meadow*smoothstep(-.18h,.15h,patchiness+mottling*.65h);
+                        rgb*=lerp(half3(1,1,1),half3(.82h,1.13h,.78h),green);
+                        half strokes=(marks.g-.5h)*.55h+marks.b*.12h;
+                        detail=1+.29h*mottling+.24h*grit+.20h*patchiness-.12h*wet+(.21h*blades+strokes)*meadow;
                     }
                     else
                     {
@@ -212,9 +219,9 @@ Shader "Zhulu/URP/WorldMap"
                     {
                         // Match the overview's lit Blender riverbed and silt gradient.
                         // Depth is interpolated on the welded water vertices.
-                        deep=half3(.014h,.069h,.072h);
-                        shoal=half3(.14h,.27h,.20h);
-                        shallow=1-sqrt(saturate(depth*.91));
+                        deep=half3(.016h,.192h,.276h);
+                        shoal=half3(.22h,.60h,.47h);
+                        shallow=1-smoothstep(.02,1.65,depth+.12*(ripple-.5h));
                     }
                     #if defined(UNITY_COLORSPACE_GAMMA)
                         deep=sqrt(deep);shoal=sqrt(shoal);foam=sqrt(foam);
@@ -227,7 +234,8 @@ Shader "Zhulu/URP/WorldMap"
                     half lap=sin(depth*10.5+4.7*ripple+_Time.y*1.95);
                     half wash=(1-smoothstep(.025,.43,depth))*(.27h+.22h*lap+.29h*ripple);
                     half glint=smoothstep(.53,.86,p.surface.x+.34h*(ripple-.5h));
-                    rgb=lerp(rgb,foam,saturate(wash+glint*.21h));
+                    half thread=campaignWater ? (1-smoothstep(.012,.055,abs(depth-.14+.11*(ripple-.5h))))*smoothstep(.38,.74,ripple) : 0;
+                    rgb=lerp(rgb,foam,saturate(wash+glint*.21h+thread*.5h));
                 }
                 return half4(rgb*p.shade,1);
             }

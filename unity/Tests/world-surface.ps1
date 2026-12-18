@@ -1,0 +1,118 @@
+# Compile the actual terrain decoder and local mesh generator without the Unity editor.
+param([string]$ExportDir="")
+$ErrorActionPreference='Stop'
+$root=Join-Path $PSScriptRoot '../Assets'
+$source=Join-Path $root 'Scripts/Presentation/Visuals'
+$probe=@'
+using System;
+using System.IO;
+using System.IO.Compression;
+using System.Collections.Generic;
+using UnityEngine;
+namespace UnityEngine {
+ public record struct Vector2(float x,float y);
+ public record struct Vector3(float x,float y,float z) {
+    public static Vector3 zero=>default;
+    public static Vector3 up=>new(0,1,0);
+    public static Vector3 operator +(Vector3 a,Vector3 b)=>new(a.x+b.x,a.y+b.y,a.z+b.z);
+    public static Vector3 operator -(Vector3 a,Vector3 b)=>new(a.x-b.x,a.y-b.y,a.z-b.z);
+    public static Vector3 operator *(Vector3 a,float b)=>new(a.x*b,a.y*b,a.z*b);
+ }
+ public record struct Vector4(float x,float y,float z,float w) {
+    public static Vector4 operator +(Vector4 a,Vector4 b)=>new(a.x+b.x,a.y+b.y,a.z+b.z,a.w+b.w);
+    public static Vector4 operator /(Vector4 a,float b)=>new(a.x/b,a.y/b,a.z/b,a.w/b);
+ }
+ public record struct Color32(byte r,byte g,byte b,byte a);
+ public record struct RectInt(int xMin,int yMin,int width,int height) {
+    public int xMax=>xMin+width;public int yMax=>yMin+height;
+ }
+ public static class Mathf {
+    public static int Min(int a,int b)=>Math.Min(a,b);
+    public static int FloorToInt(float a)=>(int)Math.Floor(a);
+    public static int CeilToInt(float a)=>(int)Math.Ceiling(a);
+ }
+ public class GameObject { public bool activeSelf=true;public object transform;public void SetActive(bool a)=>activeSelf=a; }
+ public class Material {}
+ public class Mesh {
+    public string name;public Vector3[] vertices,normals;public Color32[] colors32;public Vector2[] uv,uv2;public int[] triangles;
+    public void Clear(){} public void MarkDynamic(){} public void RecalculateNormals(){} public void UploadMeshData(bool b){}
+    public void SetVertices(List<Vector3> v){} public void SetColors(List<Color32> c){} public void SetTriangles(List<int> f,int k){}
+ }
+}
+namespace Zhulu.Simulation { public class WorldBuilding { public string Kind;public int X,Y; } }
+namespace Zhulu.Presentation {
+ internal sealed partial class WorldArt {
+    const int Columns=120,Rows=80,TileCount=16;
+    float Step=5,Width=600,Depth=400,_scale=24,_capitalX=0,_capitalY=0,_avenueLength=0;
+    bool Campaign=true,CapitalBuilt=false,AvenueVisible=false,Detailed=true;
+    int _desired=0;
+    object _root=null;
+    List<object> _permanent=new();
+    Material _detailMaterial=null,_roadPaint=null;
+    Zhulu.Simulation.WorldBuilding _home=new(){X=2348,Y=116};
+    (float xMin,float xMax,float yMin,float yMax,float width,float height,Vector2 center) _view;
+    class PropGroup {}
+    class Tile { public GameObject Root=new(); public Relief Relief; public List<object> Assets=new(); public int DetailFaces=0; }
+    Tile[] _tiles=new Tile[16];
+    int Cell(float x,float y)=>Math.Clamp((int)(x/600),0,3)+4*Math.Clamp((int)(y/400),0,3);
+    bool ReadyAt(float x,float y)=>_tiles[Cell(x,y)]!=null;
+    float Height(float x,float y,float fallback)=>FloorAt(_tiles[Cell(x,y)],x%600,y%400);
+    GameObject Place(object parent,Mesh mesh,Material mat)=>new();
+    static BinaryReader Open(byte[] b,string tag) {
+        var m=new MemoryStream();using var zip=new GZipStream(new MemoryStream(b),CompressionMode.Decompress);
+        zip.CopyTo(m);m.Position=4;return new BinaryReader(m);
+    }
+    void Check(int x,int y,int width,string dest) {
+        _view=(x-width/2,x+width/2,y-width/3,y+width/3,width,width*.65f,new Vector2(x,y));
+        _scale=1120f/width;
+        PrepareGardens(null,x==2348);
+        UpdateMeadow();
+        var d=_garden;
+        if(d.Colors.Count!=d.Points.Count || d.Points.Count>65535 || d.Faces.Count%3!=0) throw new Exception("buffer");
+        foreach(int k in d.Faces) if((uint)k>=d.Points.Count) throw new Exception("index");
+        foreach(var p in d.Points) if(!float.IsFinite(p.x+p.y+p.z)) throw new Exception("position");
+        int count=d.Points.Count; UpdateMeadow();
+        if(_permanent.Count!=2 || count!=d.Points.Count) throw new Exception("cache");
+        if(dest.Length==0)return;
+        using var w=new BinaryWriter(File.Create(Path.Combine(dest,$"{x}-{y}.mesh")));
+        w.Write(count);w.Write(d.Faces.Count);
+        foreach(var p in d.Points){w.Write(p.x);w.Write(p.z);w.Write(p.y);}
+        foreach(var c in d.Colors){w.Write(c.r);w.Write(c.g);w.Write(c.b);}
+        foreach(int k in d.Faces)w.Write(k);
+        Console.WriteLine($"view {x},{y}: {count} vertices, {d.Faces.Count/3} faces");
+    }
+    public static void Run(string path,string dest) {
+        for(int i=0;i<16;i++) {
+            var art=new WorldArt();
+            var r=DecodeRelief(File.ReadAllBytes(Path.Combine(path,$"Relief4_{i}.bytes")),4,i,2);
+            art._tiles[i]=new Tile{Relief=r};art._desired=1<<i;
+            int roadParts=0,roadFaces=0;
+            foreach(var part in r.Parts) {
+                if(part.Normals!=null) {
+                    roadParts++;roadFaces+=part.Faces.Length/3;
+                    foreach(var v in part.Normals)
+                        if(Math.Abs(v.x*v.x+v.y*v.y+v.z*v.z-1)>.001f)throw new Exception("normal");
+                }
+                if(part.Vertices.Length>65535)throw new Exception("16 bit mesh overflow");
+                foreach(int j in part.Faces)if((uint)j>=part.Vertices.Length)throw new Exception("terrain index");
+            }
+            if(roadParts<1 || roadParts>12 || roadFaces<=0) throw new Exception("road bounds");
+            foreach(int width in new[]{16,32,66,80,150})art.Check(i%4*600+300,i/4*400+200,width,"");
+            if(i==3) { art.Check(2348,116,46,dest);art.Check(2259,192,54,dest); }
+            if(i==5)art.Check(833,491,78,dest);
+            if(i==8)art.Check(135,850,76,dest);
+            art._scale=1;art.UpdateMeadow();
+            if(art._grassObject.activeSelf)throw new Exception("visible in overview");
+        }
+    }
+ }
+ public static class TerrainProbe { public static void Run(string path,string dest)=>WorldArt.Run(path,dest); }
+}
+'@
+foreach($n in 'WorldSurface','LandscapeDetail'){
+    $s=[IO.File]::ReadAllText("$source/$n.cs")
+    $probe+="`n"+$s.Substring($s.IndexOf('namespace Zhulu.Presentation'))
+}
+Add-Type -TypeDefinition $probe -CompilerOptions '/nowarn:0649'
+[Zhulu.Presentation.TerrainProbe]::Run("$root/Resources/ZhuluWorld/Stream",$ExportDir)
+Write-Host 'PASS 16 terrain packets, 80 detail views, 16-bit indices, cache reuse and overview culling'

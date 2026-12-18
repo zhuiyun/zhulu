@@ -9,7 +9,7 @@ namespace Zhulu.Presentation
     public sealed partial class BattleBootstrap
     {
         private const int WatchClosed = -2, WatchAll = -1;
-        private enum WatchRole { None, LocalAI, Remote }
+        private enum WatchRole { None, LocalAI, Remote, Campaign }
         private WatchRole _watchRole;
         private SpectatorLink _watchLink;
         private int _watchRule = WatchClosed, _plannedWatch = WatchClosed;

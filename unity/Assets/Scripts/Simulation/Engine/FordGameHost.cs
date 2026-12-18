@@ -48,7 +48,8 @@ namespace Zhulu.Simulation
                 int count = config.Front ? (side == 0 ? config.FrontAttack : config.FrontDefense) : lords ? 4 : config.InitialArmy;
                 SpawnArmy(side, count, lords);
             }
-            if (!config.Front) InitEconomy();
+            if (config.Front) SeedFrontGroups(config.FrontAssignments);
+            else InitEconomy();
             InitScenario();
             RefreshVision();
         }
@@ -62,6 +63,7 @@ namespace Zhulu.Simulation
             // Older save files have no destruction history.
             if (!ValidRuins(state)) state.Ruins = new List<SimRuin>();
             RestoreSiegeSupply();
+            RestoreRosters();
             // Bases in the snapshot are authoritative, even on older fixed-start
             // saves. A LAN guest sees its own base while the other is in fog.
             foreach (var b in state.Buildings)
@@ -252,9 +254,11 @@ namespace Zhulu.Simulation
                 if (State.CommandLog.Count >= 256) State.CommandLog.RemoveAt(0);
                 State.CommandLog.Add(entry);
             }
+            StepTactics();
             StepBattle();
             StepObjectives();
             if (!State.Config.Front) StepEconomy();
+            if (State.Groups.Count > 0) RecordVacancies();
             State.Units.RemoveAll(u => u.Hp <= 0);
             State.Buildings.RemoveAll(b => b.Hp <= 0);
             RefreshVision();

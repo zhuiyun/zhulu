@@ -52,13 +52,50 @@ namespace Zhulu.Simulation
         {
             if (view == null || view.SpectatorMask != 0 || !SameRoom(room, view.Config) ||
                 !ValidWireState(view, room, previousTick)) return false;
+            if (view.PendingOrders?.Count != 0 || view.CommandLog?.Count != 0 || view.PreviousOrders?.Count != 0 ||
+                view.AiMemory?.Count != 0 || !ValidGuestGroups(view)) return false;
             foreach (var e in view.Events) if (e.Side == 0) return false;
+            return true;
+        }
+
+        // Only the player's wing and recruiting tags travel with their units.
+        // Pending maneuvers, per-side counters and undo snapshots stay on the host.
+        private static bool PrivateOrders(SimUnit u) =>
+            u.Detached || u.CrossingOrder || u.ReliefGroup != 0 || u.TacticalTicket != 0 || u.RallyWing != 0 ||
+            u.RallyTarget.X != 0 || u.RallyTarget.Y != 0;
+
+        private static bool ValidGuestGroups(SimState view)
+        {
+            if (view.Groups.Count == 0) return true;
+            if (view.Groups.Count > 10) return false;
+            var friendly = new Dictionary<int, string>();
+            foreach (var u in view.Units)
+                if (u.Side == 1 && u.Hp > 0) friendly[u.Id] = u.Kind;
+            int slots = 0;
+            var members = new HashSet<int>();
+            foreach (var g in view.Groups)
+            {
+                if (g == null || g.Side != 1 || g.Slot < 0 || g.Slot > 9 ||
+                    (slots & (1 << g.Slot)) != 0 || g.RosterRevision < 0 || g.Ids == null) return false;
+                slots |= 1 << g.Slot;
+                members.Clear();
+                foreach (int id in g.Ids)
+                    if (!friendly.ContainsKey(id) || !members.Add(id)) return false;
+                if (g.Roster == null) continue; // Legacy ID-only groups are migrated on restore.
+                foreach (var post in g.Roster)
+                    if (post == null || post.Kind == null || !FordEconomySim.Catalog.ContainsKey(post.Kind) ||
+                        !FordMapSim.IsValid(post.Position) || double.IsNaN(post.Facing) || double.IsInfinity(post.Facing) ||
+                        post.Holder != 0 && (!members.Remove(post.Holder) || friendly[post.Holder] != post.Kind))
+                        return false;
+                if (members.Count != 0) return false;
+            }
             return true;
         }
 
         private static bool ValidWireState(SimState view, MatchConfig room, long previousTick)
         {
-            if (view.Version != 1 ||
+            if (view.Version != 1 || view.TacticalWaits?.Count != 0 || view.LastTacticalTicket?.Length != 2 ||
+                view.LastTacticalTicket[0] != 0 || view.LastTacticalTicket[1] != 0 ||
                 view.Tick < 0 || view.Tick < previousTick || view.Winner < -2 || view.Winner > 1 ||
                 view.Players?.Length != 2 || view.Score?.Length != 2 || view.Points?.Count != 3 ||
                 view.Events == null || view.Units == null || view.Buildings == null || !ValidRuins(view) ||
@@ -78,7 +115,10 @@ namespace Zhulu.Simulation
                     u.Kind == null || !FordEconomySim.Catalog.ContainsKey(u.Kind) ||
                     !(u.MaxHp > 0 && u.Hp >= 0 && u.Hp <= u.MaxHp && u.MaxHp <= double.MaxValue) ||
                     double.IsNaN(u.Facing) || double.IsInfinity(u.Facing) ||
-                    u.Route == null || u.Waypoints == null) return false;
+                    u.Route == null || u.Waypoints == null || u.ReliefGroup < 0 || u.ReliefGroup > 10 ||
+                    u.TacticalTicket < 0 || u.RallyWing < 0 || u.RallyWing > 3 ||
+                    u.RallyWing > 0 && u.TacticalTicket == 0 || !FordMapSim.IsValid(u.RallyTarget) ||
+                    u.Side != 1 && PrivateOrders(u)) return false;
             foreach (var b in view.Buildings)
             {
                 if (b == null || string.IsNullOrEmpty(b.Id) || b.Side < 0 || b.Side > 1 || b.Queue == null ||
@@ -87,10 +127,9 @@ namespace Zhulu.Simulation
                     (b.Kind != "base" && Array.IndexOf(FordEconomySim.BuildableKinds, b.Kind) < 0) ||
                     !(b.MaxHp > 0 && b.Hp >= 0 && b.Hp <= b.MaxHp && b.MaxHp <= double.MaxValue)) return false;
                 foreach (var q in b.Queue)
-                    if (q == null || q.Kind == null || !FordEconomySim.Catalog.ContainsKey(q.Kind)) return false;
+                    if (b.Side != 1 || q == null || q.Kind == null || !FordEconomySim.Catalog.ContainsKey(q.Kind) ||
+                        q.ReliefGroup < 0 || q.ReliefGroup > 10) return false;
             }
-            foreach (var g in view.Groups)
-                if (g == null || g.Side != 1 || g.Slot < 0 || g.Slot > 9 || g.Ids == null) return false;
             foreach (var c in view.Carts) if (c == null || !FordMapSim.IsValid(c.Pos)) return false;
             foreach (var c in view.Camps) if (c == null || !FordMapSim.IsValid(c.Pos)) return false;
             foreach (var r in view.Resources) if (r == null || !FordMapSim.IsValid(r.Pos)) return false;
@@ -98,12 +137,27 @@ namespace Zhulu.Simulation
             return true;
         }
 
+        private static bool ValidSupplyFields(SimCommand cmd)
+        {
+            if (cmd.RosterRevision < 0) return false;
+            if (cmd.Type == CommandType.Replenish)
+            {
+                if (cmd.Count < 1 || cmd.SupplyBuildings?.Length != cmd.Count || cmd.OrderId <= 0) return false;
+                foreach (string id in cmd.SupplyBuildings)
+                    if (string.IsNullOrEmpty(id) || id.Length > 64) return false;
+            }
+            else if (cmd.SupplyBuildings?.Length > 0) return false;
+            if (cmd.Type == CommandType.Reinforce)
+                return cmd.SourceGroup >= 0 && cmd.SourceGroup <= 9 && cmd.SourceGroup != cmd.Slot;
+            return cmd.Type != CommandType.Receive || cmd.SourceGroup == -1;
+        }
+
         public string SubmitGuest(SimCommand cmd)
         {
             const int guest = 1;
             const string invalid = "指令无效";
             const string unavailable = "目标不可用";
-            if (!ValidRoom(State?.Config) || cmd == null || !ValidInput(cmd) ||
+            if (!ValidRoom(State?.Config) || cmd == null || !ValidInput(cmd) || !ValidSupplyFields(cmd) ||
                 cmd.Kind?.Length > 32 || cmd.BuildingId?.Length > 64 || cmd.OrderId < 0) return invalid;
             // Treat stale/hidden IDs alike. A guessed ID must not reveal whether
             // an unseen soldier is alive, or disclose a hidden convoy's route.

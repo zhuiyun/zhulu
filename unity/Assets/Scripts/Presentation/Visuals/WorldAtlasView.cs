@@ -44,6 +44,8 @@ namespace Zhulu.Presentation
         private Material _previewTint, _previewSource;
         private int _previewHome = -1, _previewRadius = -1, _previewBuildings = -1;
         private GUIStyle _style;
+        internal bool HideWatchLabels;
+        private double _watchMotion;
         private int _used, _signature, _selected, _origin;
         private int _worker = -1;
         private readonly bool[] _workersDrawn = new bool[4];
@@ -223,7 +225,7 @@ namespace Zhulu.Presentation
                 Instance(Resources3D[j],new Vector3(x,Height(x,y,c.Elevation),-y),s*(j==1?1.78f:1.93f),j==0 ? -13 : j==1 ? 16 : -10);
                 if (_used>beforeResource) _resourceHits.Add(ModelHit(j,_instances[_used-1]));
             }
-            if (_placing || _realm.DirectControl) return;
+            if (_placing || _realm.DirectControl || _realm.WatchWorld) return;
             int workers=Mathf.Clamp(_realm.Local.Workers,0,4);
             for (int i=0;i<=workers;i++)
             {
@@ -249,8 +251,10 @@ namespace Zhulu.Presentation
                 float padding=Mathf.Max(40,24/_scale);
                 foreach (var c in _realm.Cells)
                 {
-                    if (c.X<_requested.xMin-padding || c.X>_requested.xMax+padding ||
-                        c.Y<_requested.yMin-padding || c.Y>_requested.yMax+padding+64) continue;
+                    var seat=Founder(c);
+                    float sx=seat?.HomeX ?? c.X, sy=seat?.HomeY ?? c.Y;
+                    if (sx<_requested.xMin-padding || sx>_requested.xMax+padding ||
+                        sy<_requested.yMin-padding || sy>_requested.yMax+padding+64) continue;
                     if (OnScreen(ScreenPoint(SitePoint(c)),padding*_scale)) _window.Add(c);
                 }
             }
@@ -259,6 +263,13 @@ namespace Zhulu.Presentation
             _pawnHits.Clear(); _buildingHits.Clear(); _siteHits.Clear(); _resourceHits.Clear();
             Array.Clear(_workersDrawn,0,_workersDrawn.Length);
             Array.Clear(_detail,0,_detail.Length);
+            // Deposits remain at their original coordinates after remote founding.
+            if(_art.Detailed && !Overview && _realm.DirectControl && Exists(_realm.Local.Capital))
+            {
+                var origin=_realm.Cells[_realm.Local.Capital];
+                if(IsHome(origin) && OnScreen(ScreenPoint(Project(new Vector2(origin.X,origin.Y),origin.Elevation)),48*_scale))
+                    HomeDetails(origin,WorldPos(origin));
+            }
             // Near the end of an epic game a full overview could expose 700+ models.
             // Prioritize the local view, then occupied/known places. Distant sites retain pins.
             for(int pass=0;_art.Detailed && pass<2;pass++) foreach(var c in _window)
@@ -271,7 +282,7 @@ namespace Zhulu.Presentation
                 float modelPadding=home ? Mathf.Max(36*sc,40) : 23*sc;
                 if (!OnScreen(pixel,modelPadding*_scale)) continue;
                 var pos=WorldPos(c);
-                if (home) HomeDetails(c,pos);
+                if (home && !_realm.DirectControl) HomeDetails(c,pos);
                 var site=c.Site;
                 bool founding=Founder(c)!=null;
                 if (site==WorldSite.Clearing && !founding)
@@ -318,6 +329,7 @@ namespace Zhulu.Presentation
                 }
             }
             DirectModels();
+            if (_realm.WatchWorld && _art.Detailed && !Overview) WatchModels();
             EndActors();
             for(int i=_used;i<_instances.Count;i++)
             {
@@ -325,6 +337,7 @@ namespace Zhulu.Presentation
                 _instances[i].sharedMesh=null;
             }
             for(int i=_contactCount;i<_contacts.Count;i++) _contacts[i].SetActive(false);
+            _art.PrepareGardens(_realm.Buildings,ShowCamp);
             _art.EndView();
         }
 
@@ -450,6 +463,7 @@ namespace Zhulu.Presentation
             // Labels and gestures remain live even on the low-detail backdrop.
             bool animate=!Overview && _realm.DirectControl && Math.Abs(_clock-_paintClock)>.032 &&
                 (_actors.Count>0 || _realm.Pawns.Exists(p=>p.Arrives>_realm.Time) || _realm.Buildings.Exists(b=>!b.Ready));
+            if (_realm.WatchWorld && !Overview && Math.Abs(_clock-_paintClock)>.05) animate=true;
             if (!Overview) sig=unchecked(sig*31+_realm.Pawns.Count*13+_realm.Buildings.Count*7+(int)_realm.Time);
             if (changed || _signature!=sig || request!=_requested || _streamChanged || animate)
             {
@@ -567,8 +581,8 @@ namespace Zhulu.Presentation
             if (kind==WorldSite.Clearing && own && IsHome(c) && _realm.Buildings.Exists(b=>b.Kind=="base")) return;
             bool outlaws=kind==WorldSite.Mountain || kind==WorldSite.Bandits || kind==WorldSite.Stronghold ||
                 kind==WorldSite.Pirates;
-            Color color=own ? Jade : (outlaws || owner>=0) ? Hostile : Neutral;
-            if (owner>=0 && !own && _realm.Allied(_realm.Player,owner))
+            Color color=_realm.WatchWorld ? WatchColor(owner) : own ? Jade : (outlaws || owner>=0) ? Hostile : Neutral;
+            if (!_realm.WatchWorld && owner>=0 && !own && _realm.Allied(_realm.Player,owner))
                 color=new Color32(150,212,250,255);
             if (c.Id==_realm.FrontTo) color=Hostile;
             if (!_realm.DirectControl && c.Id==_realm.Topic) Circle(p,8,Gold,1.25f);
@@ -629,10 +643,54 @@ namespace Zhulu.Presentation
             _captions.Add(cloth);
         }
 
+        // Use the same legs and arrival times as RealmOrders. No tactical match is created.
+        private Color WatchColor(int side) => side<0 ? Neutral :
+            Color.HSVToRGB(Mathf.Repeat(side*.618034f+.46f,1),.63f,1);
+
+        private void WatchOverlay()
+        {
+            if(Overview) foreach(var f in _realm.Powers)
+            {
+                if(!f.Active) continue;
+                var p=ScreenPoint(SitePoint(_realm.Cells[f.Capital]));
+                if(!OnScreen(p,4)) continue;
+                Circle(p,4,Ink,0);
+                Circle(p,f.Founded ? 3 : 2,WatchColor(_realm.Cells[f.Capital].Owner),0);
+            }
+            foreach(var job in _realm.Jobs)
+            {
+                if(job.Kind!="move") continue;
+                var a=ScreenPoint(SitePoint(_realm.Cells[job.At]));
+                var b=ScreenPoint(SitePoint(_realm.Cells[job.Next]));
+                var point=Vector2.Lerp(a,b,_realm.MarchProgress(job,_clock));
+                if(!OnScreen(point,16)) continue;
+                var color=WatchColor(job.Side);
+                if(!Overview) Line(point,b,1.5f,color);
+                Circle(point,Overview ? 2.5f : 4,color,0);
+                if(!Overview) Label(point+Vector2.down*15,_realm.Powers[job.Side].Name+" · "+job.Number,color);
+            }
+            for(int i=_realm.Clashes.Count-1;i>=0;i--)
+            {
+                var c=_realm.Clashes[i];
+                if(_clock-c.Tick>180) break;
+                var point=ScreenPoint(SitePoint(_realm.Cells[c.Site]));
+                if(!OnScreen(point,20)) continue;
+                Circle(point,Overview ? 6 : 13,Hostile,2);
+                if(!Overview) Label(point+Vector2.up*34,
+                    _realm.Powers[c.Side].Name+(c.Owner==c.Side ? " 攻下 " : " 受阻 ")+c.Sent+" 对 "+c.Defenders,Gold,true);
+            }
+        }
+
         private void Overlay()
         {
             _captions.Clear(); _resourceLabels.Clear(); _campLabels.Clear();
+            if (_realm.WatchWorld && HideWatchLabels) return;
             Province home=Exists(_realm.Local.Capital)?_realm.Cells[_realm.Local.Capital]:null;
+            if (_realm.WatchWorld)
+            {
+                WatchOverlay();
+                if (Overview) return;
+            }
             if (Overview)
             {
                 // Pins for several hundred provinces would cover roads and rivers.
@@ -650,7 +708,7 @@ namespace Zhulu.Presentation
                     Pin(_realm.Cells[_selected],true);
                 return;
             }
-            if (!_placing && !_realm.DirectControl) Connections();
+            if (!_placing && !_realm.DirectControl && !_realm.WatchWorld) Connections();
             if (_realm.DirectControl) DirectOverlay();
             if (home!=null && IsHome(home) && home.ResourceXY!=null && home.ResourceXY.Length>=6)
             {
@@ -667,7 +725,7 @@ namespace Zhulu.Presentation
                             Label(at+Vector2.up*17,"农民 "+(i+1)+(task<0 ? " · 待命" : " · "+ResourceNames[task]),Gold,true);
                         }
                     }
-                if (_placing) HighlightArea(home);
+                if (_placing && !_realm.FreePlacement) HighlightArea(home);
                 if (_placing || _scale*LocalScale>=.75f)
                 {
                     for (int j=0;j<3;j++)
@@ -687,8 +745,11 @@ namespace Zhulu.Presentation
                     Vector2 b=ScreenPoint(Project(_candidate,Height(_candidate.x,_candidate.y,home.Elevation)));
                     Color tint=_valid?Jade:Hostile;
                     float radius=PlacementRadius*_scale;
-                    Circle(a,radius+1,Ink,4);
-                    Circle(a,radius,Gold,2);
+                    if(!_realm.FreePlacement)
+                    {
+                        Circle(a,radius+1,Ink,4);
+                        Circle(a,radius,Gold,2);
+                    }
                     float footprint=(_blueprint=="base"
                         ? (_realm.HasCampaignPlots ? 10f : CapitalSize[_realm.WorldIndex]*5)
                         : _realm.SiteRadius*.22f)*_scale;
@@ -704,6 +765,7 @@ namespace Zhulu.Presentation
             foreach(var cell in _art==null ? _realm.Cells : _window)
                 if (cell.Id!=_selected && cell.Id!=_origin)
                     Pin(cell,false);
+            if(_realm.WatchWorld) return;
             foreach(var job in _realm.Jobs)
             {
                 if(_realm.DirectControl) continue;
@@ -725,7 +787,9 @@ namespace Zhulu.Presentation
             _scale=Mathf.Clamp(scale,.01f,120);
             _selected=selected;
             _origin=origin;
-            _worker=-1; _pawnSelection=worker; _clock=clock; _blueprint=blueprint;
+            _worker=-1; _pawnSelection=worker;
+            if(_realm.WatchWorld && clock>_clock) _watchMotion+=Time.unscaledDeltaTime;
+            _clock=clock; _blueprint=blueprint;
             _placing=placing;
             _candidate=candidate;
             _valid=placing && string.IsNullOrEmpty(_realm.CanBuildWorld(blueprint,(int)candidate.x,(int)candidate.y));

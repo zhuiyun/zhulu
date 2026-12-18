@@ -22,12 +22,24 @@ namespace Zhulu.Simulation
                 if (u.Hp <= 0) continue;
                 if (u.Side < 2 && State.Tick - u.LastCombatTick >= 80 && State.Players[u.Side].Techs.Contains("care"))
                     Recover(u, .15);
+                if (u.Order == CommandType.VolleyRetreat)
+                {
+                    // One chance this tick. Become a normal move even when reloading,
+                    // crowded or out of range. There is never a delayed second shot.
+                    u.Order = CommandType.Move;
+                    if (State.Tick >= u.NextAttackTick)
+                    {
+                        Within(_targets, u.Pos, u.Reach);
+                        var lastShot = BestOpponent(u, _targets, true);
+                        if (lastShot != null) ActAgainst(u, lastShot, null, true);
+                    }
+                }
                 if (AvoidCombat(u))
                 {
                     WalkOrder(u);
                     continue;
                 }
-                if (u.Order == CommandType.Focus && u.Waypoints.Count == 0)
+                if (u.Order == CommandType.Focus || u.Order == CommandType.PinFire)
                 {
                     ActFocus(u);
                     continue;
@@ -114,15 +126,26 @@ namespace Zhulu.Simulation
 
         private SimUnit ClosestOpponent(SimUnit u, double range)
         {
+            Within(_targets, u.Pos, range);
+            return BestOpponent(u, _targets, false);
+        }
+
+        private SimUnit BestOpponent(SimUnit u, List<SimUnit> candidates, bool volley)
+        {
             SimUnit closest = null;
             double best = double.PositiveInfinity;
-            Within(_targets, u.Pos, range);
-            foreach (var t in _targets)
+            foreach (var t in candidates)
             {
                 if (u.Side == t.Side || t.Hp <= 0 || (t.Role == UnitRole.Boat && u.Reach <= 2.1) ||
                     u.Side < 2 && !IsVisible(u.Side, t.Pos)) continue;
                 if (u.Side == 2 && Vec2.Distance(u.Post, t.Pos) > 5) continue;
                 double d = Vec2.Distance(u.Pos, t.Pos);
+                if (volley)
+                {
+                    // Check every visible close threat, not just the preferred target.
+                    if (d <= 2.1) return null;
+                    if (d > u.Reach) continue;
+                }
                 double priority = d + t.Hp/t.MaxHp * 0.3;
                 if (priority > best || priority == best && closest != null && t.Id >= closest.Id) continue;
                 if (d <= u.Reach && !CanStrike(u, t.Pos, u.Reach)) continue;
@@ -132,18 +155,73 @@ namespace Zhulu.Simulation
             return closest;
         }
 
-        private void ActFocus(SimUnit u)
+        // UI estimates are read-only. The tick index is stale between Step calls
+        // and is not built by a LAN guest, so use the visible snapshot instead.
+        public int PreviewVolley(int side, IReadOnlyList<int> ids)
         {
-            SimUnit unit = null;
+            if (State == null || side < 0 || side > 1 || ids == null || ids.Count == 0) return 0;
+            var selected = new HashSet<int>(ids);
+            int count = 0;
+            foreach (var u in State.Units)
+                if (u.Side == side && u.Hp > 0 && u.Role == UnitRole.Bow && selected.Contains(u.Id) &&
+                    State.Tick + 1 >= u.NextAttackTick && BestOpponent(u, State.Units, true) != null) count++;
+            return count;
+        }
+
+        public int PreviewPinFire(int side, IReadOnlyList<int> ids, int targetId, string buildingId)
+        {
+            if (State == null || side < 0 || side > 1 || ids == null || ids.Count == 0) return 0;
+            Vec2 target;
             SimBuilding building = null;
+            if (!string.IsNullOrEmpty(buildingId))
+            {
+                if (State.Config.Front) return 0;
+                building = State.Buildings.Find(item => item.Id == buildingId && item.Side != side && item.Hp > 0);
+                if (building == null) return 0;
+                target = building.Pos;
+            }
+            else
+            {
+                var t = State.Units.Find(item => item.Id == targetId && item.Side != side && item.Hp > 0);
+                if (t == null) return 0;
+                target = t.Pos;
+            }
+            if (!IsVisible(side, target)) return 0;
+            var selected = new HashSet<int>(ids);
+            int count = 0;
+            foreach (var u in State.Units)
+                if (u.Side == side && u.Hp > 0 && u.Role == UnitRole.Bow && selected.Contains(u.Id) &&
+                    CanStrike(u, target, u.Reach + (building == null ? 0 : 1.4), building)) count++;
+            return count;
+        }
+
+        private static void HoldPosition(SimUnit u)
+        {
+            ResetOrder(u);
+            u.Order = CommandType.Guard;
+        }
+
+        private bool VisibleTarget(SimUnit u, out SimUnit unit, out SimBuilding building)
+        {
+            unit = null;
+            building = null;
             if (!string.IsNullOrEmpty(u.TargetBuildingId)) building = State.Buildings.Find(b => b.Id == u.TargetBuildingId && b.Hp > 0);
             else _byId.TryGetValue(u.TargetId, out unit);
+            return unit != null && unit.Side != u.Side && IsVisible(u.Side, unit.Pos) ||
+                   building != null && building.Side != u.Side && IsVisible(u.Side, building.Pos);
+        }
+
+        private void ActFocus(SimUnit u)
+        {
+            bool visible = VisibleTarget(u, out var unit, out var building);
+            bool pinned = u.Order == CommandType.PinFire;
             if (unit?.Role == UnitRole.Boat && u.Reach <= 2.1) { ResetOrder(u); return; }
-            if (unit != null && IsVisible(u.Side, unit.Pos) || building != null && IsVisible(u.Side, building.Pos))
+            if (visible)
             {
                 u.LastSeen = unit != null ? unit.Pos : building.Pos;
-                ActAgainst(u, unit, building);
+                ActAgainst(u, unit, building, pinned);
             }
+            else if (pinned) HoldPosition(u);
             else if (!IsVisible(u.Side, u.LastSeen) && Vec2.Distance(u.Pos, u.LastSeen) > 1) Pursue(u, u.LastSeen);
             else ResetOrder(u);
         }
@@ -177,13 +255,13 @@ namespace Zhulu.Simulation
             else { u.Pursuing = false; u.Route.Clear(); }
         }
 
-        private void ActAgainst(SimUnit u, SimUnit target, SimBuilding building)
+        private void ActAgainst(SimUnit u, SimUnit target, SimBuilding building, bool stay = false)
         {
             Vec2 goal = target != null ? target.Pos : building.Pos;
             double reach = u.Reach + (building == null ? 0 : 1.4);
             if (!CanStrike(u, goal, reach, building))
             {
-                Pursue(u, goal);
+                if (!stay) Pursue(u, goal);
                 return;
             }
             u.Engaged = true;

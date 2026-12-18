@@ -11,6 +11,7 @@ namespace Zhulu.Simulation
             c.UnitIds = (int[])UnitIds?.Clone();
             c.Points = (Vec2[])Points?.Clone();
             c.FormationLine = (Vec2[])FormationLine?.Clone();
+            c.SupplyBuildings = (string[])SupplyBuildings?.Clone();
             return c;
         }
     }
@@ -18,6 +19,7 @@ namespace Zhulu.Simulation
     public sealed partial class SimUnit
     {
         public CommandType Order = CommandType.Stop;
+        public bool Detached;
         public bool FaceOnArrival;
         public double DestinationFacing;
         public Vec2 LastSeen;
@@ -43,6 +45,8 @@ namespace Zhulu.Simulation
     {
         public int Side, Slot;
         public int[] Ids;
+        public int RosterRevision;
+        public List<FormationPost> Roster;
     }
 
     [Serializable]
@@ -58,6 +62,9 @@ namespace Zhulu.Simulation
     public sealed class MarchSnapshot
     {
         public int Id, Side, TargetId, WaypointIndex;
+        public int TacticalTicket, RallyWing;
+        public Vec2 RallyTarget;
+        public bool Detached, CrossingOrder;
         public string BuildingId;
         public CommandType Order;
         public UnitRole MarchRole;
@@ -73,11 +80,15 @@ namespace Zhulu.Simulation
     {
         private static bool ValidInput(SimCommand cmd)
         {
-            if (cmd.Type < CommandType.Move || cmd.Type > CommandType.Demolish ||
+            if (cmd.Type < CommandType.Move || cmd.Type > CommandType.Tactics ||
                 cmd.QuarterTurns < 0 || cmd.QuarterTurns > 3 ||
                 cmd.Formation < FormationKind.Auto || cmd.Formation > FormationKind.Ring ||
                 double.IsNaN(cmd.Facing) || double.IsInfinity(cmd.Facing) ||
+                cmd.SupplyBuildings?.Length > FordEconomySim.BatchSize ||
                 cmd.Points?.Length > 128 || cmd.FormationLine?.Length > 2) return false;
+            if ((cmd.Detach || cmd.Rejoin) && (cmd.Detach && cmd.Rejoin ||
+                cmd.Type != CommandType.Move && cmd.Type != CommandType.Advance && cmd.Type != CommandType.Guard &&
+                cmd.Type != CommandType.Return && cmd.Type != CommandType.Station)) return false;
             if (cmd.Points != null) foreach (var pos in cmd.Points) if (!FordMapSim.IsValid(pos)) return false;
             if (cmd.FormationLine != null) foreach (var pos in cmd.FormationLine) if (!FordMapSim.IsValid(pos)) return false;
             return true;
@@ -85,6 +96,8 @@ namespace Zhulu.Simulation
 
         private string CheckOrder(int side, SimCommand cmd)
         {
+            if (cmd.Type == CommandType.Tactics) return Tactic(side, cmd, false, out _);
+            if (SupplyOrder(cmd.Type)) return SupplyAction(side, cmd, false);
             if (cmd.UnitIds == null || cmd.UnitIds.Length == 0) return "请先选择部队";
             var ids = new HashSet<int>(cmd.UnitIds);
             bool found = false;
@@ -92,8 +105,10 @@ namespace Zhulu.Simulation
             {
                 if (!ids.Contains(u.Id) || u.Hp <= 0) continue;
                 if (u.Side != side) return "只能指挥己方部队";
+                if ((cmd.Type == CommandType.PinFire || cmd.Type == CommandType.VolleyRetreat) &&
+                    u.Role != UnitRole.Bow) return "请只选择弓弩或步枪部队";
                 found = true;
-                if (cmd.Append && u.Waypoints.Count - u.WaypointIndex + (cmd.Points?.Length ?? 0) > 128)
+                if (cmd.Type != CommandType.Group && cmd.Append && u.Waypoints.Count - u.WaypointIndex + (cmd.Points?.Length ?? 0) > 128)
                     return "请等前方路线完成再追加";
             }
             if (!found) return "部队已离场";
@@ -110,6 +125,15 @@ namespace Zhulu.Simulation
                 case CommandType.Station:
                     if (cmd.Slot < 0 || cmd.Slot >= State.Points.Count) return "据点不存在";
                     break;
+                case CommandType.VolleyRetreat:
+                    if (cmd.Append || cmd.Points?.Length != 1 || cmd.FormationLine?.Length > 0 ||
+                        cmd.TargetId > 0 || !string.IsNullOrEmpty(cmd.BuildingId))
+                        return "射后退只需指定一个撤退点";
+                    break;
+                case CommandType.PinFire:
+                    if (cmd.Append || cmd.Points?.Length > 0 || cmd.FormationLine?.Length > 0)
+                        return "定点射击不能附带移动路线";
+                    goto case CommandType.Focus;
                 case CommandType.Focus:
                 case CommandType.Escort:
                     bool escort = cmd.Type == CommandType.Escort;
@@ -130,6 +154,11 @@ namespace Zhulu.Simulation
                             return "水军需用弓弩、投石车或艨艟迎击";
                         if (escort && ids.Count == 1 && ids.Contains(target.Id)) return "不能护卫自己";
                     }
+                    // The target may move between aim, guest delivery and the execution tick.
+                    // Reject a wholly out-of-range salvo before replacing an existing march.
+                    if (cmd.Type == CommandType.PinFire &&
+                        PreviewPinFire(side, cmd.UnitIds, cmd.TargetId, cmd.BuildingId) == 0)
+                        return "目标在射程外，保留原令";
                     break;
                 case CommandType.Convoy:
                     if (!State.Carts.Exists(c => c.Id == cmd.TargetId && (c.Owner == side || IsVisible(side, c.Pos))))
@@ -147,9 +176,11 @@ namespace Zhulu.Simulation
                 // Do not restore spent construction materials or collection jobs.
                 bool working = !string.IsNullOrEmpty(u.Work);
                 State.PreviousOrders.Add(new MarchSnapshot {
-                    Id = u.Id, Side = side, Tick = State.Tick, MarchRole = u.MarchRole, Facing = u.Facing,
+                    Id = u.Id, Side = side, Tick = State.Tick, Detached = u.Detached, MarchRole = u.MarchRole, Facing = u.Facing,
                     Waypoints = working ? new List<Vec2>() : new List<Vec2>(u.Waypoints),
                     WaypointIndex = working ? 0 : u.WaypointIndex, Order = working ? CommandType.Stop : u.Order,
+                    TacticalTicket = working ? 0 : u.TacticalTicket, RallyWing = working ? 0 : u.RallyWing,
+                    RallyTarget = working ? default : u.RallyTarget, CrossingOrder = !working && u.CrossingOrder,
                     TargetId = u.TargetId, BuildingId = u.TargetBuildingId, LastSeen = u.LastSeen,
                     FaceOnArrival = u.FaceOnArrival, DestinationFacing = u.DestinationFacing, Formation = u.Formation
                 });
@@ -171,6 +202,10 @@ namespace Zhulu.Simulation
                 var u = State.Units.Find(t => t.Id == record.Id && t.Side == side && t.Hp > 0);
                 if (u == null || !string.IsNullOrEmpty(u.Work)) continue;
                 ResetOrder(u);
+                // A roster edit can outlive a march. Never make a removed soldier
+                // permanently absent from a group that can no longer recall them.
+                u.Detached = record.Detached && State.Groups.Exists(g => g.Side == side &&
+                    g.Ids != null && Array.IndexOf(g.Ids, u.Id) >= 0);
                 u.MarchRole = record.MarchRole;
                 u.Formation = record.Formation;
                 u.Order = record.Order;
@@ -183,14 +218,23 @@ namespace Zhulu.Simulation
                 u.Facing = record.Facing;
                 u.FaceOnArrival = record.FaceOnArrival;
                 u.DestinationFacing = record.DestinationFacing;
+                RestoreTactic(u, record);
                 restored++;
             }
             State.PreviousOrders.RemoveAll(record => record.Side == side);
             return restored == 0 ? "没有可撤回的命令" : string.Empty;
         }
 
+        private static void ClearTactic(SimUnit u)
+        {
+            u.TacticalTicket = u.RallyWing = 0;
+            u.RallyTarget = default;
+            u.CrossingOrder = false;
+        }
+
         private static void ResetOrder(SimUnit u)
         {
+            ClearTactic(u);
             u.Advance = false;
             u.TargetId = u.EnemyId = -1;
             u.TargetBuildingId = string.Empty;
@@ -213,6 +257,8 @@ namespace Zhulu.Simulation
 
         private string ExecuteOrder(int side, SimCommand cmd, bool manual)
         {
+            if (cmd.Type == CommandType.Tactics) return Tactic(side, cmd, true, out _);
+            if (SupplyOrder(cmd.Type)) return SupplyAction(side, cmd, true);
             string error = CheckOrder(side, cmd);
             if (error.Length != 0) return error;
             var ids = new HashSet<int>(cmd.UnitIds);
@@ -220,12 +266,13 @@ namespace Zhulu.Simulation
                 !(cmd.Type == CommandType.Escort && string.IsNullOrEmpty(cmd.BuildingId) && u.Id == cmd.TargetId));
             if (cmd.Type == CommandType.Group)
             {
-                State.Groups.RemoveAll(g => g.Side == side && g.Slot == cmd.Slot);
-                State.Groups.Add(new SimGroup { Side = side, Slot = cmd.Slot, Ids = members.ConvertAll(u => u.Id).ToArray() });
+                SaveRoster(side, cmd.Slot, members, cmd.Append);
                 return string.Empty;
             }
             if (members.Count == 0) return "部队已离场";
             if (manual) SaveOrders(side, members);
+            if (cmd.Append || cmd.Type == CommandType.Face)
+                foreach (var u in members) ClearTactic(u);
             if (cmd.Type == CommandType.Face)
             {
                 foreach (var u in members) { u.FaceOnArrival = true; u.DestinationFacing = u.Facing = cmd.Facing; }
@@ -255,6 +302,9 @@ namespace Zhulu.Simulation
             foreach (var u in members)
             {
                 if (manual) ReleaseWorker(u);
+                if (cmd.Detach || cmd.Rejoin)
+                    u.Detached = cmd.Detach && State.Groups.Exists(g => g.Side == side && g.Ids != null &&
+                        Array.IndexOf(g.Ids, u.Id) >= 0);
                 if (!append) ResetOrder(u);
                 else
                 {
@@ -280,7 +330,7 @@ namespace Zhulu.Simulation
             for (int p = 0; p < points.Length; p++)
             {
                 Vec2[] slots = Map.ComputeDeployment(members, points[p], slowest, State.Tick, cmd.Formation,
-                    p == points.Length - 1 ? cmd.FormationLine : null);
+                    p == points.Length - 1 ? cmd.FormationLine : null, cmd.Type == CommandType.Move && cmd.Kind == "reverse-line");
                 HashSet<int> berths = null;
                 for (int i = 0; i < members.Count; i++)
                 {
@@ -291,6 +341,9 @@ namespace Zhulu.Simulation
                     member.Waypoints.Add(goal);
                 }
             }
+            if (cmd.Type == CommandType.Move && cmd.FormationLine?.Length == 2 &&
+                (cmd.Kind == "deploy-line" || cmd.Kind == "reverse-line") && !cmd.Append && points.Length == 1)
+                PrepareCrossing(members, points[0]);
             if (cmd.Type == CommandType.Move || members.Count >= 16 &&
                 (cmd.Type == CommandType.Advance || cmd.Type == CommandType.Station || cmd.Type == CommandType.Return))
                 PrepareMarch(members);
@@ -352,8 +405,15 @@ namespace Zhulu.Simulation
         {
             if (u.Pursuing) { u.Pursuing = false; u.Route.Clear(); }
             if (u.WaypointIndex >= u.Waypoints.Count) return;
-            if (u.Route.Count == 0)
-                PlanMarch(u, u.Waypoints[u.WaypointIndex], u.Route);
+            if (u.CrossingOrder && WaitForBridgeExit(u)) return;
+            if (u.Route.Count == 0 && !PlanMarch(u, u.Waypoints[u.WaypointIndex], u.Route) &&
+                (u.Order == CommandType.Focus || u.CrossingOrder || u.TacticalTicket != 0))
+            {
+                if (u.Order != CommandType.Focus) return; // A blocked wing is not ready.
+                // A failed approach must not turn a flank into a frontal attack.
+                HoldPosition(u);
+                return;
+            }
             if (!WalkRoute(u)) return;
             if (++u.WaypointIndex < u.Waypoints.Count) return;
             if (u.FaceOnArrival) u.Facing = u.DestinationFacing;
@@ -365,7 +425,10 @@ namespace Zhulu.Simulation
             }
             u.Waypoints.Clear();
             u.WaypointIndex = 0;
-            if (u.Order == CommandType.Move || u.Order == CommandType.Advance || u.Order == CommandType.Return)
+            if (u.Order == CommandType.Focus && !VisibleTarget(u, out _, out _))
+                HoldPosition(u);
+            if (u.Order == CommandType.Move && u.TacticalTicket > 0) u.Order = CommandType.Guard;
+            else if (u.Order == CommandType.Move || u.Order == CommandType.Advance || u.Order == CommandType.Return)
                 ResetOrder(u);
         }
 

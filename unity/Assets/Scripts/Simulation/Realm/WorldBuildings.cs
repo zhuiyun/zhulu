@@ -41,6 +41,7 @@ namespace Zhulu.Simulation
         {
             if(!IsBuildable(at,x,y)) return HasCampaignPlots
                 ? "请避开王城、道路、资源、水面和陡坡" : "请选择出生地的平坦空地，避开资源和水面";
+            if(FreePlacement && at==Local.Capital && OtherSeatAt(x,y,!Local.Founded)) return "此地已有其他势力";
             if(at!=Local.Capital || !Local.Founded) return "";
             float radius = Math.Max(.65f, SiteRadius * .22f);
             if ((x-Local.HomeX)*(x-Local.HomeX)+(y-Local.HomeY)*(y-Local.HomeY) < radius*radius*4)
@@ -167,7 +168,8 @@ namespace Zhulu.Simulation
             var ids=new HashSet<int>();
             foreach (var b in Buildings)
                 if (b==null || b.Id<0 || b.Id>=NextBuildingId || !ids.Add(b.Id) || b.Due<0 || b.Harvests<0 ||
-                    Array.IndexOf(WorldBuildKinds,b.Kind)<0 || !IsBuildable(Local.Capital,b.X,b.Y) ||
+                    Array.IndexOf(WorldBuildKinds,b.Kind)<0 ||
+                    (!IsBuildable(Local.Capital,b.X,b.Y) && !RetiredPlot(b.X,b.Y,b.Kind=="base")) ||
                     (b.Kind=="base" && (b.Ready || Local.Founded)) ||
                     (!b.Ready && (b.Due<Time || (!b.Automatic && Pawn(b.Worker)?.Order!=WorldPawnOrder.Build)))) return false;
             if(Buildings.FindAll(b=>b.Kind=="base").Count>1) return false;

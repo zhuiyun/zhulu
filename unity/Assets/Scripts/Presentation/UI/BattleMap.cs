@@ -10,7 +10,9 @@ namespace Zhulu.Presentation
         private Texture2D _mapTexture;
         private readonly Color32[] _mapPixels = new Color32[FordMapSim.CellCount];
         private long _mapTick = -1;
-        private Rect Mini => new Rect(Bootstrap.LeftHanded ? _width - 158 : 10, _height - 98, 148, 88);
+        private Rect Mini => Bootstrap.IsSpectating
+            ? new Rect(Bootstrap.LeftHanded ? _width-116 : 8, _height-72, 108, 64)
+            : new Rect(Bootstrap.LeftHanded ? _width - 158 : 10, _height - 98, 148, 88);
         private Color Team(int side)
         {
             // Unlike text on cream controls, the team marks sit on dark bars and terrain.
@@ -105,7 +107,7 @@ namespace Zhulu.Presentation
 
         private void DrawMini()
         {
-            if (!Bootstrap.IsSpectating && _selected.Count==0 && _panel==Panel.None) return;
+            if (!Bootstrap.IsSpectating && _selected.Count==0 && _panel==Panel.None && _plan==Plan.Direct && !ShowDeck) return;
             PaintMap();
             var mini = Mini;
             Plate(new Rect(mini.x - 4, mini.y - 4, mini.width + 8, mini.height + 8));
@@ -324,14 +326,15 @@ namespace Zhulu.Presentation
             foreach (var c in State.Carts)
                 if (Visible(c.Pos)) Marker(c.Pos, c.Name + " " + c.Value, Team(c.Owner));
             foreach (var camp in State.Camps)
-                if (detailed && !camp.Cleared && Visible(camp.Pos)) Marker(camp.Pos, camp.Name, Accent);
+                if (!Bootstrap.IsSpectating && detailed && !camp.Cleared && Visible(camp.Pos)) Marker(camp.Pos, camp.Name, Accent);
             bool worker = HasWorker();
             foreach (var r in State.Resources)
-                if (r.Left > 0 && Visible(r.Pos))
+                if (!Bootstrap.IsSpectating && r.Left > 0 && Visible(r.Pos))
                     Marker(r.Pos, (r.Kind == "ore" ? "矿" : "木") + (worker ? " " + r.Left : ""), Accent, 12);
             foreach (var b in State.Buildings)
             {
                 if (!DisplayBuilding(b)) continue;
+                if (Bootstrap.IsSpectating && b.Kind!="base" && b.Id!=_watchBuilding && b.Hp>=b.MaxHp) continue;
                 string name = (_selectedFacilities.Contains(b.Id)?"✓ ":"")+SiteName(b.Kind);
                 if (!Bootstrap.IsSpectating && b.Side == PlayerSide && detailed)
                 {
@@ -385,6 +388,18 @@ namespace Zhulu.Presentation
                 if (_motion != Motion.Move) Marker(route[i], (i + 1).ToString(), Jade, 0);
                 previous = at;
                 hasPrevious = true;
+            }
+            if (_plan == Plan.Path && _pathTarget != null)
+            {
+                // Only project a live, visible target. Never track it through the fog.
+                var goal = string.IsNullOrEmpty(_pathTarget.BuildingId)
+                    ? State.Units.Find(u => u.Id == _pathTarget.TargetId && u.Hp > 0)?.Pos
+                    : State.Buildings.Find(b => b.Id == _pathTarget.BuildingId && b.Hp > 0)?.Pos;
+                if (goal.HasValue && Visible(goal.Value) && Project(goal.Value, out var end))
+                {
+                    if (hasPrevious) Segment(previous, end, Danger);
+                    Marker(goal.Value, "集火", Danger);
+                }
             }
             if (_motion == Motion.Move && hasPrevious) Segment(previous, _at, Jade);
             if (_motion == Motion.Pending && BoxArmed)

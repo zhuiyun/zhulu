@@ -6,7 +6,7 @@ $ErrorActionPreference = 'Stop'
 $root = Join-Path $PSScriptRoot '../Assets/Scripts/Presentation'
 $menu = [CSharpSyntaxTree]::ParseText([IO.File]::ReadAllText("$root/Bootstrap/GameMenu.cs"))
 $button = $menu.GetRoot().DescendantNodes() | Where-Object {
-    $_ -is [MethodDeclarationSyntax] -and $_.Identifier.ValueText -eq 'Btn'
+    $_ -is [MethodDeclarationSyntax] -and $_.Identifier.ValueText -in 'Btn','JewelButton'
 }
 $probe = @'
 using System;
@@ -56,6 +56,7 @@ namespace UnityEngine
     public struct Color
     {
         public int rgb;
+        public static Color Lerp(Color a,Color b,float t)=>a;
         public static Color white=>new Color{rgb=0xffffff};
         public static implicit operator Color(Color32 c)=>new Color{rgb=(c.r<<16)|(c.g<<8)|c.b};
     }
@@ -110,11 +111,14 @@ namespace Zhulu.Presentation
     public class ControlProbe
     {
         /* button */
+        enum Page {Home,Setup}
+        Page _page=Page.Setup;
+        void HomeCaption(Rect r,string text,int size) { labelY=r.y; }
         int cues;
         float labelY;
         Color caption;
         void SelectCue()=>cues++;
-        void Label(Rect r,string text,int size,Color color,TextAnchor anchor) { labelY=r.y; caption=color; }
+        void Label(Rect r,string text,int size,Color color,TextAnchor anchor,bool bold=false) { labelY=r.y; caption=color; }
         static void Check(bool ok,string why) { if(!ok) throw new Exception(why); }
         static void Pointer(EventType type,float x)
         {
@@ -134,13 +138,13 @@ namespace Zhulu.Presentation
             var p=new ControlProbe();
             p.Button(EventType.MouseDown,20);
             p.Button(EventType.Repaint,20);
-            Check(p.labelY==2 && p.caption.rgb==ChibiTheme.Porcelain.rgb,"missing pressed text shift");
+            Check(Math.Abs(p.labelY-2.64f)<.001f && p.caption.rgb==0x411607,"missing pressed text shift");
             p.Button(EventType.MouseDrag,135);
             p.Button(EventType.Repaint,135);
             Check(p.labelY==0 && !p.Button(EventType.MouseUp,135) && GUIUtility.hotControl==0,"released outside");
             p.Button(EventType.MouseDown,20,true);
             p.Button(EventType.Repaint,20,true);
-            Check(GUI.fills.Count==2 && p.labelY==0 && p.caption.rgb==ChibiTheme.Muted.rgb,"disabled face moves");
+            Check(GUI.fills.Count==4 && p.labelY==0 && p.caption.rgb==0x443124,"disabled face moves");
             Check(!p.Button(EventType.MouseUp,20) && p.cues==0,"enabled during hold");
             p.Button(EventType.MouseDown,20);
             Check(!p.Button(EventType.MouseUp,20,true) && p.cues==0 && GUIUtility.hotControl==0,"disabled during hold");
@@ -151,11 +155,24 @@ namespace Zhulu.Presentation
             Check(p.Button(EventType.MouseUp,20) && p.cues==1,"valid confirmation");
             var r=new Rect(0,0,220,44);
             Pointer(EventType.Repaint,0);
+            ChibiTheme.Control(r);
+            Check(GUI.fills[4]==0xffc966,"ordinary button lost amber face");
+            Pointer(EventType.Repaint,0);
             ChibiTheme.Control(r,selected:true);
-            Check(GUI.fills[1]==0xffc763 && GUI.fills[2]==0x18595b,"selection missing");
+            Check(GUI.fills[3]==0xfff574 && GUI.fills[4]==0xff7e19,"selection missing");
             Pointer(EventType.Repaint,0);
             ChibiTheme.Control(r,warm:true);
-            Check(GUI.fills[2]==0xae3c25,"destructive control not distinct");
+            Check(GUI.fills[4]==0xa92f1a,"destructive control not distinct");
+            Pointer(EventType.Repaint,0);
+            Pointer(EventType.MouseDown,20);
+            Check(!p.JewelButton(0,0,120,44,"观战"),"activated before release");
+            Pointer(EventType.Repaint,20);
+            p.JewelButton(0,0,120,44,"观战");
+            Check(p.labelY==1,"raised label did not move");
+            Pointer(EventType.MouseUp,20);
+            Check(p.JewelButton(0,0,120,44,"观战") && p.cues==2,"spectator button lost press");
+            Pointer(EventType.Repaint,0);
+            Check(ChibiTheme.Jewel(new Rect(0,0,41,39),true,2)==2 && GUI.fills.Count==6 && GUI.fills[1]==0xffc944,"spectator bevel or press missing");
             Pointer(EventType.MouseDown,110);
             float v=ChibiTheme.Slider(r,0);
             Check(v==.5f && GUI.changed && GUIUtility.hotControl!=0,"slider press");
@@ -174,7 +191,7 @@ namespace Zhulu.Presentation
     }
 }
 '@
-$probe=$probe.Replace('/* button */',$button.ToString())
+$probe=$probe.Replace('/* button */',($button -join [Environment]::NewLine))
 $trees=@([CSharpSyntaxTree]::ParseText($probe))
 foreach ($name in 'ChibiTheme','ChibiActionIcons') {
     $trees+=[CSharpSyntaxTree]::ParseText([IO.File]::ReadAllText("$root/UI/$name.cs"))

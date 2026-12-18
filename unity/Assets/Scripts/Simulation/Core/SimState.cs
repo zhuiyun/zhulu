@@ -23,6 +23,8 @@ namespace Zhulu.Simulation
         // A queued unit keeps its identity when an earlier unit leaves the queue.
         public int OrderId;
         public bool Append;
+        // A temporary assignment changes group recall, never the saved roster.
+        public bool Detach, Rejoin;
         public bool HasFacing;
         public double Facing;
     }

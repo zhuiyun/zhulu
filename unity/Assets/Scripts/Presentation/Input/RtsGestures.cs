@@ -71,6 +71,9 @@ namespace Zhulu.Presentation
 
         private void CancelPointer()
         {
+            CancelFrontPeek();
+            _deckWheel = false;
+            _dragMembers.Clear();
             _motion = Motion.Idle;
             _finger = _origin = -1;
             _pressed = null;
@@ -88,6 +91,7 @@ namespace Zhulu.Presentation
                 else Bootstrap.ShowMenu();
                 return;
             }
+            if (_plan == Plan.Direct && _panel == Panel.None && FrontBack()) return;
             if (_panel == Panel.Queue || _panel == Panel.Science || _panel == Panel.Demolish)
             {
                 Open(Panel.Facility);
@@ -130,6 +134,7 @@ namespace Zhulu.Presentation
             _trace.Clear();
             if (_pressed != null)
             {
+                if (!Bootstrap.IsSpectating) DeckBegin(_pressed);
                 _motion = _pressed == "mini" ? Motion.Mini : Motion.Hud;
                 return;
             }
@@ -168,6 +173,9 @@ namespace Zhulu.Presentation
             Vector2 prior = _at;
             _at = Ui(screen);
             float delta = Vector2.Distance(_at, _start);
+            if (_motion == Motion.Hud && !_right && !Bootstrap.IsSpectating)
+                DeckDrag(duration ?? Held, delta);
+            if (_motion == Motion.Pending && _plan == Plan.Tactics && !_right && !Bootstrap.IsSpectating) return;
             if (_motion == Motion.Pending && delta > (_touch ? 9f : 5f))
             {
                 if (Bootstrap.IsSpectating) _motion = Motion.Pan;
@@ -227,7 +235,8 @@ namespace Zhulu.Presentation
             }
             else if (_motion == Motion.Hud)
             {
-                if (hit == _pressed && !_right) OnButton(hit, held);
+                if (!_right && (Bootstrap.IsSpectating || !DeckRelease(hit, held)) && hit == _pressed)
+                    OnButton(hit, held);
             }
             else if (Bootstrap.IsSpectating)
             {
@@ -258,7 +267,7 @@ namespace Zhulu.Presentation
                     if (Ground(_at, out var site)) PositionSite(site);
                     else Notice("请在战场范围内选址");
                 }
-                else if (held && _motion == Motion.Pending && !_right && _plan != Plan.Direct)
+                else if (held && _motion == Motion.Pending && !_right && _plan != Plan.Direct && _plan != Plan.Tactics)
                 {
                     EndPlan();
                     Notice("已取消操作");
@@ -390,6 +399,7 @@ namespace Zhulu.Presentation
             }
             if (_scale <= 0) return;
             RefreshSelection();
+            if (!Bootstrap.IsSpectating) { UpdateDeckFronts(); UpdateTactics(); }
             // Never interpret a tap on an as-yet-unpainted button as a world command.
             if (_buttons.Count == 0 && !Bootstrap.IsSpectating) return;
 #if ENABLE_INPUT_SYSTEM

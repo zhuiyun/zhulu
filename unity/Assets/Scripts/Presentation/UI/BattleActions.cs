@@ -35,7 +35,8 @@ namespace Zhulu.Presentation
 
         private void RemovePin()
         {
-            if (_hasPlot) ClearPlot();
+            if (_pathTarget != null) _pathTarget = null;
+            else if (_hasPlot) ClearPlot();
             else if (_pins.Count > 0) _pins.RemoveAt(_pins.Count - 1);
         }
 
@@ -60,6 +61,7 @@ namespace Zhulu.Presentation
         {
             if (key == null || key == "-") return;
             if (Bootstrap.IsSpectating) { SpectatorButton(key, held); return; }
+            if (DeckButton(key, held)) return;
             switch (key)
             {
                 case "menu": Bootstrap.ShowMenu(); return;
@@ -261,6 +263,10 @@ namespace Zhulu.Presentation
         private string ListOptions()
         {
             _options.Clear();
+            if (_panel == Panel.Deck) return DeckOptions();
+            if (_panel == Panel.Supply) return SupplyOptions();
+            if (_panel == Panel.Fronts) return FrontOptions();
+            if (_panel == Panel.Tactics) return TacticsOptions();
             if (_panel == Panel.Formation)
             {
                 for (int i = 0; i < Formations.Length; i++)
@@ -282,6 +288,7 @@ namespace Zhulu.Presentation
                 Item("guard", "驻守");
                 Item("formation", "阵型 · " + FormationName, "选择阵型");
                 Item("line", "画线列阵");
+                Item("deck/menu", "指挥", "分兵 · 补给 · 协同");
                 Item("focus", "集火");
                 Item("path", "行军", "最多十二个途经点");
                 Item("escort", "护卫友军");
@@ -289,6 +296,9 @@ namespace Zhulu.Presentation
                 Item("follow", "镜头跟随");
                 Item("troops", "全选部队");
                 Item("clear", "取消选择");
+                Item("deck/pick", "混战挑人");
+                Item("deck/teams", "管理编队");
+                Item("front/save", "收藏视角");
                 if (!State.Config.Front && (!Lords || HasWorker())) Item("sites", "建造");
                 if (boats > 0 && boats < _selected.Count)
                 {

@@ -324,7 +324,7 @@ namespace Zhulu.Simulation
         /// cavalry on flanks/mid-front, archers behind, and support/siege in rear.
         /// Supports drawn 2-point battle lines.
         /// </summary>
-        public Vec2[] ComputeDeployment(IReadOnlyList<SimUnit> members, Vec2 goal, UnitRole slowRole, long tick, FormationKind formation, Vec2[] line = null)
+        public Vec2[] ComputeDeployment(IReadOnlyList<SimUnit> members, Vec2 goal, UnitRole slowRole, long tick, FormationKind formation, Vec2[] line = null, bool reverseFront = false)
         {
             int n = members.Count;
             if (n == 0) return Array.Empty<Vec2>();
@@ -348,8 +348,8 @@ namespace Zhulu.Simulation
                         land.Add(unit);
                     }
                 }
-                var wet = ComputeDeployment(ships, goal, UnitRole.Boat, tick, formation, line);
-                var dry = ComputeDeployment(land, goal, slowRole, tick, formation, line);
+                var wet = ComputeDeployment(ships, goal, UnitRole.Boat, tick, formation, line, reverseFront);
+                var dry = ComputeDeployment(land, goal, slowRole, tick, formation, line, reverseFront);
                 var combined = new Vec2[n];
                 int w=0, d=0;
                 for (int i=0; i<n; i++) combined[i] = members[i].Role == UnitRole.Boat ? wet[w++] : dry[d++];
@@ -375,6 +375,14 @@ namespace Zhulu.Simulation
             double space = drawn
                 ? Math.Clamp(lineLen / Math.Max(1, Math.Min(n, 18) - 1), 1.2, 1.9)
                 : formation == FormationKind.Loose ? 2.55 : formation == FormationKind.Compact ? 1.2 : 1.45;
+            // The first wave must leave enough space for the next one to pass
+            // between its occupied slots after it fans out at the bridge exit.
+            if (drawn && n >= 8 && vessels == 0)
+            {
+                double largest = .355;
+                for (int i=0;i<n;i++) largest = Math.Max(largest, FordGameHost.BodyRadius(members[i].Role));
+                space = Math.Max(space, largest * 4 + .18);
+            }
             int across = drawn
                 ? Math.Clamp((int)Math.Round(lineLen / space) + 1, 2, Math.Min(n, 18))
                 : formation == FormationKind.Line ? widthLimit
@@ -389,6 +397,7 @@ namespace Zhulu.Simulation
                 double ly = (line[1].Y - line[0].Y) / lineLen;
                 double nx = -ly, ny = lx;
                 if (nx * (goal.X - ox) + ny * (goal.Y - oy) < 0.0) { nx = -nx; ny = -ny; }
+                if (reverseFront) { nx = -nx; ny = -ny; }
                 fx = dir * nx;
                 fy = ny;
             }
@@ -399,8 +408,18 @@ namespace Zhulu.Simulation
                 fy = len > Eps ? (goal.Y - oy) / len : 0.0;
             }
 
+            // A short front rank must not be padded with archers. Centre the
+            // remaining melee units on the drawn line and start ranged behind.
+            int front = n;
+            if (drawn)
+            {
+                front = 0;
+                while (front < n && TacticalTier(members[orderIdx[front]].Role) < 2) front++;
+            }
+            int rowsAhead = (front + across - 1) / across;
+            int Rank(int j) => j < front ? j / across : rowsAhead + (j - front) / across;
             double centerRow = 0.0;
-            for (int j = 0; j < n; j++) centerRow += (j / across) / (double)n;
+            for (int j = 0; j < n; j++) centerRow += Rank(j) / (double)n;
 
             // Reuse the role sort for front ranks and outer guards in a ring.
             int ringStart=0, ringSize=0;
@@ -411,9 +430,10 @@ namespace Zhulu.Simulation
             for (int slot = 0; slot < n; slot++)
             {
                 int idx = orderIdx[slot];
-                int row = slot / across;
-                int rowWidth = Math.Min(across, n - row * across);
-                double lateral = (slot % across - (rowWidth - 1) * 0.5) * space;
+                int row = Rank(slot);
+                int inBand = slot < front ? slot : slot - front;
+                int rowWidth = Math.Min(across, (slot < front ? front : n - front) - (inBand / across) * across);
+                double lateral = (inBand % across - (rowWidth - 1) * 0.5) * space;
                 double forward = (centerRow - row) * space;
                 if (!drawn && n > 1)
                 {

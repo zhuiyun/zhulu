@@ -130,6 +130,7 @@ namespace Zhulu.Simulation
 
         // Keep automatic targeting and physical contact subject to the same order.
         static bool AvoidCombat(SimUnit u) => u.Order == CommandType.Move ||
+            u.Order == CommandType.Focus && u.Waypoints.Count > 0 ||
             u.Order == CommandType.Return || !string.IsNullOrEmpty(u.Work);
 
         // Only the owner can pass through an unlocked gate. Stakes keep their original

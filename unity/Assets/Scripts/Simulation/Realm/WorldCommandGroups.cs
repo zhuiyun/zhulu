@@ -1,0 +1,125 @@
+using System;
+using System.Collections.Generic;
+
+namespace Zhulu.Simulation
+{
+    public sealed partial class RealmState
+    {
+        // Groups store identity only. Saving a selection never moves a soldier.
+        public string SaveWorldGroup(int slot,IReadOnlyList<int> selected,bool append)
+        {
+            if(!DirectControl || InBattle || slot<1 || slot>3 || selected==null || selected.Count==0)
+                return "请先选中军队";
+            var members=new HashSet<int>(selected);
+            int eligible=0;
+            foreach(var p in Pawns)
+                if(members.Contains(p.Id) && PawnSoldiers(p)>0) eligible++;
+            if(eligible!=members.Count) return "选兵已变化，请重新选择";
+            foreach(var p in Pawns)
+            {
+                if(members.Contains(p.Id)) { p.CommandGroup=slot; p.Detached=false; }
+                else if(!append && p.CommandGroup==slot) { p.CommandGroup=0; p.Detached=false; }
+            }
+            return "";
+        }
+
+        // Temporary detachments stay on the original roster. Rejoining only
+        // restores card selection; it must never interrupt an active march.
+        public void RejoinWorldGroup(int slot)
+        {
+            if(slot<1 || slot>3) return;
+            foreach(var p in Pawns) if(p.CommandGroup==slot) p.Detached=false;
+        }
+
+        // Preview and commit use the same ordered membership. Keep nearby recruits together.
+        public int[] PlanWorldGroups()
+        {
+            if(!DirectControl || InBattle) return Array.Empty<int>();
+            var open=new bool[] {false,true,true,true};
+            var ids=new List<int>();
+            foreach(var p in Pawns)
+            {
+                if(p.CommandGroup!=0) open[p.CommandGroup]=false;
+                else if(p.Order==WorldPawnOrder.Idle && PawnSoldiers(p)>0) ids.Add(p.Id);
+            }
+            int slots=0;
+            for(int slot=1;slot<=3;slot++) if(open[slot]) slots++;
+            if(slots==0 || ids.Count==0) return Array.Empty<int>();
+            var plan=new int[ids.Count*2];
+            int i=0;
+            for(int slot=1;slot<=3;slot++)
+            {
+                if(!open[slot]) continue;
+                int size=(ids.Count-i+slots-1)/slots;
+                for(int j=0;j<size;j++,i++)
+                {
+                    plan[2*i]=ids[i];
+                    plan[2*i+1]=slot;
+                }
+                slots--;
+            }
+            return plan;
+        }
+
+        public string ApplyWorldGroups(int[] preview)
+        {
+            int[] current=PlanWorldGroups();
+            if(preview==null || preview.Length==0 || preview.Length!=current.Length)
+                return "空位或空闲士兵已变化，请重新分队";
+            var assignments=new Dictionary<int,int>();
+            for(int i=0;i<current.Length;i+=2)
+            {
+                if(preview[i]!=current[i] || preview[i+1]!=current[i+1]) return "分队名单已变化，请重新确认";
+                assignments.Add(current[i],current[i+1]);
+            }
+            foreach(var p in Pawns)
+                if(assignments.TryGetValue(p.Id,out int slot)) p.CommandGroup=slot;
+            return "";
+        }
+
+        // Validate ALL endpoints and paths before reserving troops or replacing any orders.
+        // Rendering supplies routes, since only the atlas has the detailed terrain.
+        public string MarchWorldFormation(IReadOnlyList<int> selected,float[][] routes)
+        {
+            if(!DirectControl || Paused || InBattle) return "请先继续游戏";
+            if(selected==null || selected.Count==0 || selected.Count!=routes?.Length)
+                return "请先选中军队";
+            var members=new Dictionary<int,WorldPawn>();
+            foreach(var pawn in Pawns) members.Add(pawn.Id,pawn);
+            var force=new WorldPawn[selected.Count];
+            var lengths=new float[selected.Count];
+            var mobilized=new Dictionary<int,int>();
+            for(int i=0;i<selected.Count;i++)
+            {
+                if(!members.TryGetValue(selected[i],out var p) || PawnSoldiers(p)<=0)
+                    return "军队成员已变化，请重新选兵";
+                members.Remove(selected[i]);
+                force[i]=p;
+                if(p.Soldiers==0)
+                {
+                    mobilized.TryGetValue(p.Site,out int reserved);
+                    if(reserved+1>=Cells[p.Site].Garrison) return "驻军人数已变化";
+                    mobilized[p.Site]=reserved+1;
+                }
+                var path=routes[i];
+                if(path==null || path.Length<4) return "部分站位不可达，请更换落点";
+                PawnPosition(p,Time,out float sx,out float sy);
+                float tx=path[path.Length-2], ty=path[path.Length-1];
+                CapitalApproach(ref tx,ref ty);
+                string issue=ValidateWorldRoute(path,sx,sy,tx,ty,out lengths[i]);
+                if(issue!="") return issue;
+            }
+            foreach(var pair in mobilized) Cells[pair.Key].Garrison-=pair.Value;
+            for(int i=0;i<force.Length;i++)
+            {
+                var p=force[i];
+                var path=routes[i];
+                if(p.Soldiers==0) p.Soldiers=1;
+                SendPawn(p,path[path.Length-2],path[path.Length-1],WorldPawnOrder.Move);
+                ApplyWorldRoute(p,path,lengths[i]);
+            }
+            Observe();
+            return "";
+        }
+    }
+}

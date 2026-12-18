@@ -13,7 +13,7 @@ namespace Zhulu.Simulation
     {
         Move, Advance, Stop, Patrol, Guard, Escort, Focus, Return, Build, Train, Upgrade, Research, Group,
         Gather, Rally, Cancel, Charter, Station, Face, Undo, Convoy, Dispatch, Prioritize, Improve,
-        SetGate, Demolish
+        SetGate, Demolish, Replenish, Reinforce, Receive, PinFire, VolleyRetreat, Tactics
     }
 
     [Serializable]

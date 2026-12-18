@@ -8,8 +8,11 @@ function Members($file,$names) {
         if(($node -is [MethodDeclarationSyntax] -or $node -is [PropertyDeclarationSyntax]) -and $names -contains $node.Identifier.ValueText) { $node.ToString() }
     }
 }
-$controls=Members 'Bootstrap/WorldHud' @('WorldContext','WorldBuildPanel','AtlasAccepts','DoubleWorldTap','SelectWorldPawn')
-$controls+=Members 'Bootstrap/WorldMenu' @('WorldFit','FrameHome','WorldFocus','FitWorld','ResizeAtlas','AtWorldOverview','StrategicView','ToggleWorldOverview','FocusWorldPoint','RememberWorldView','WorldPoint','GatherPoint','WorldMoveTarget')
+$controls=Members 'Bootstrap/WorldHud' @('WorldContext','WorldBuildPanel','AtlasAccepts','DoubleWorldTap','SelectWorldPawn','ClearWorldSelection')
+$deck=[CSharpSyntaxTree]::ParseText([IO.File]::ReadAllText("$scripts/Presentation/Bootstrap/WorldCommandDeck.cs"))
+$deckClass=$deck.GetRoot().DescendantNodes() | Where-Object { $_ -is [ClassDeclarationSyntax] -and $_.Identifier.ValueText -eq 'BattleBootstrap' }
+$controls+=@($deckClass.Members|ForEach-Object { $_.ToString() })
+$controls+=Members 'Bootstrap/WorldMenu' @('WorldFit','FrameHome','WorldFocus','FitWorld','ResizeAtlas','AtWorldOverview','StrategicView','ToggleWorldOverview','FocusWorldPoint','RememberWorldView','WorldPoint','GatherPoint','WorldMoveTarget','MoveWorldPawn')
 $controls+=Members 'Bootstrap/RealmMenu' @('ClampAtlas','SetPreviewCell','ZoomAtlas','WorldNorth','WorldSouth','SelectAtlasPosition','BeginAtlasDrag','ContinueAtlasDrag','CancelAtlasInput','AtlasTouch','AtlasInput')
 $project=Members 'Visuals/WorldAtlasView' @('Project')
 $pick=Members 'Visuals/WorldPawnView' @('Pick','PickPawn')
@@ -23,6 +26,12 @@ using System.IO;
 using System.IO.Compression;
 using Zhulu.Simulation;
 namespace UnityEngine {
+    public enum TextAnchor { MiddleCenter }
+    public static class ChibiTheme {
+        public const int Ink=0, Gold=1;
+        public static void Panel(Rect r){}
+        public static void Fill(Rect r,int color,float radius){}
+    }
     public enum TouchPhase { Began, Moved, Ended, Canceled }
     public struct Touch {
         public static List<Touch> activeTouches=new();
@@ -43,6 +52,7 @@ namespace UnityEngine {
     public struct Vector2 {
         public float x,y;
         public Vector2(float a,float b) {x=a;y=b;}
+        public static Vector2 zero=>new Vector2(0,0);
         public static Vector2 one=>new Vector2(1,1);
         public static float Distance(Vector2 a,Vector2 b)=>(float)Math.Sqrt((a-b).sqrMagnitude);
         public float sqrMagnitude=>x*x+y*y;
@@ -77,6 +87,7 @@ namespace Zhulu.Presentation {
     using UnityEngine;
     public class WorldHudProbe {
         RealmState _realm,_viewingRealm;
+        bool _watchClean;
         class WorldAtlasView {
             const float Slope=.82f;
             public const float OverviewScale=1.25f;
@@ -96,6 +107,7 @@ namespace Zhulu.Presentation {
                 int n=input.ReadUInt16();
                 for(int i=0;i<n;i++) heights[(input.ReadUInt16()*2,input.ReadUInt16()*2)]=input.ReadInt16()/256f;
             }
+            public float[] Route(WorldPawn p,Vector2 v)=>v.x<0?null:new[]{p.X,p.Y,v.x,v.y};
             public bool PawnVisible(int id)=>id!=3;
             public Vector2 SitePoint(Province c)=>Project(new Vector2(c.X,c.Y),c.Elevation);
             public Vector2 ResourcePoint(Province c,int i)
@@ -125,6 +137,23 @@ namespace Zhulu.Presentation {
         string _notice;
         List<int> _worldSelectedPawns=new(),_worldSelectedBuildings=new();
         void SelectCue() {}
+        bool LeftHanded;
+        string click;
+        float cardX;
+        bool Btn(float x,float y,float w,float h,string label,bool active=false,bool disabled=false,bool warm=false,bool selected=false)
+        {
+            Check(x>=0 && x+w<=W && y>=70 && y+h<=H && h>=48 && w>=48,"unsafe deck target");
+            if(label.StartsWith("1队")) cardX=x;
+            if(label!=click || disabled) return false;
+            click=null;
+            return true;
+        }
+        void Press(string key)
+        {
+            click=key; DrawWorldOrders(); Check(click==null,"unreachable order "+key);
+        }
+        void Label(Rect r,string label,int size,int color,TextAnchor align) {}
+        void Result(string e,string ok) { _notice=e==""?ok:e; }
         struct Hit {public int Id; public Rect Bounds,Body;}
         bool _placing;
         List<Hit> _pawnHits=new(),_buildingHits=new(),_siteHits=new(),_resourceHits=new(),_campLabels=new(),_resourceLabels=new();
@@ -271,6 +300,96 @@ namespace Zhulu.Presentation {
             Check((WorldFocus-keep).sqrMagnitude<.0001f && (_candidate-keep).sqrMagnitude>4 && _orders==2,"drag did not move preview exclusively");
             _placingCapital=false;
         }
+        void CheckWorldGroups()
+        {
+            W=920; H=490;
+            ResizeAtlas(new Rect(0,0,W,H));
+            ResetWorldCommands(); ClearWorldSelection();
+            _cellSize=6;
+            Event.current=new Event{type=EventType.Repaint};
+            var c=_realm.Cells[_realm.Local.Capital];
+            Check(!_realm.Local.Founded && !WorldCardsVisible,"cards covered workers");
+            Check(_realm.PlaceWorldBuilding("base",c.X,c.Y)=="","cannot place test city");
+            _worldBuilding=_realm.Buildings.Find(b=>b.Kind=="base").Id;
+            _worldSelectedBuildings.Add(_worldBuilding);
+            RefreshWorldRoster();
+            Check(_worldBuilding>=0 && !WorldCardsVisible,"construction panel lost selection");
+            _realm.Advance(30);
+            RefreshWorldRoster();
+            Check(_worldBuilding<0 && _worldSelectedBuildings.Count==0,"completed scaffold hides army cards");
+            Check(WorldCardsVisible && !AtlasAccepts(_worldViewport,WorldCommandArea.center),"cards leaked to map");
+            Check(AtlasAccepts(_worldViewport,_worldFrame.center),"deck covered play area");
+            Press("快速分队");
+            Check(!AtlasAccepts(_worldViewport,_worldFrame.center),"split confirmation allowed map orders");
+            Press("保存");
+            DrawWorldOrders();
+            Check(cardX<W/2,"normal handedness");
+            LeftHanded=true; DrawWorldOrders();
+            Check(cardX>W/2,"left hand deck did not mirror");
+            LeftHanded=false;
+            WorldFocus=new Vector2(250,250);
+            Time.realtimeSinceStartupAsDouble=15;
+            Press("1队 · 2");
+            Check(_worldSelectedPawns.Count==2 && (WorldFocus-new Vector2(250,250)).sqrMagnitude<.01f,"first tap must only select");
+            Time.realtimeSinceStartupAsDouble+=.2;
+            Press("1队 · 2");
+            Check((WorldFocus-new Vector2(250,250)).sqrMagnitude>1,"double tap failed to focus");
+            Press("合选"); Press("2队 · 2"); Press("3队 · 1"); Press("3队 · 1"); Press("完成");
+            Check(_worldSelectedPawns.Count==4 && new HashSet<int>(_worldSelectedPawns).Count==4,"merge duplicates or toggle failed");
+            Press("半队 2");
+            Check(_worldSelectedPawns.Count==2 && c.Garrison==6,"half selection should not mobilize anyone");
+            var assigned=_realm.Pawn(_worldPawn);
+            Check(!assigned.Detached,"preselection detached a soldier");
+            MoveWorldPawn(assigned.Id,new Vector2(-1,c.Y));
+            Check(!assigned.Detached && c.Garrison==6,"blocked march detached a soldier");
+            MoveWorldPawn(assigned.Id,new Vector2(c.X+18,c.Y+12));
+            Check(assigned.Detached && c.Garrison==5,"march did not detach its subject");
+            Press("1队 1·派1"); Check(!_worldSelectedPawns.Contains(assigned.Id),"team command recalled detached member");
+            Press("军令"); Press("归队"); Press("1队 · 1");
+            Press("1队 · 2"); Check(_worldSelectedPawns.Contains(assigned.Id),"explicit rejoin failed");
+            Press("军令"); Press("存入 3 队"); Press("追加");
+            Press("3队 · 3"); Check(_worldSelectedPawns.Count==3,"append failed");
+            int leader=_worldPawn;
+            WorldFocus=new Vector2(250,250);
+            float scale=_cellSize;
+            Time.realtimeSinceStartupAsDouble+=1;
+            HandleWorldHome(false,true,true,false);
+            Time.realtimeSinceStartupAsDouble+=.4;
+            HandleWorldHome(false,true,false,false);
+            Check(_peekScale>0 && !AtlasAccepts(_worldViewport,_worldFrame.center),"peek leaks commands");
+            Check(!HandleWorldHome(true,false,false,false) && (WorldFocus-new Vector2(250,250)).sqrMagnitude<.01f &&
+                _cellSize==scale && leader==_worldPawn && _worldSelectedPawns.Count==3,"long press did not restore camera and selection");
+            HandleWorldHome(false,true,true,false);
+            Time.realtimeSinceStartupAsDouble+=.4;
+            HandleWorldHome(false,true,false,false);
+            HandleWorldHome(false,true,false,true);
+            Check(!HandleWorldHome(true,false,false,false) && _worldBackScale==0 && _peekScale==0 &&
+                (WorldFocus-new Vector2(250,250)).sqrMagnitude<.01f,"canceled hold became a visit");
+            HandleWorldHome(false,true,true,false);
+            Check(HandleWorldHome(true,false,false,false),"short tap did not open city");
+            ClearWorldSelection(); FrameHome(c);
+            Check(!HandleWorldHome(true,false,false,false) && _worldSelectedPawns.Count==3 && leader==_worldPawn &&
+                (WorldFocus-new Vector2(250,250)).sqrMagnitude<.01f,"return to front failed");
+            Press("平移"); PreviewWorldShift(new Vector2(c.X+18,c.Y+14),false);
+            Press("返回"); Check(c.Garrison==5,"preview changed garrison");
+            Press("平移"); PreviewWorldShift(new Vector2(c.X+18,c.Y+14),false); Press("移动");
+            Check(c.Garrison==3 && _realm.Pawn(leader).Order==WorldPawnOrder.Move,"move confirmation did not mobilize selected group");
+            Press("军令"); Press("驻守");
+            Check(_realm.Pawn(leader).Order==WorldPawnOrder.Idle,"hold command not executed");
+            Press("回营"); Press("回营");
+            Check(_realm.Pawn(leader).Order==WorldPawnOrder.Move && c.Garrison==3,"rally double-counted soldiers");
+            _realm.Pawns.Remove(_realm.Pawn(leader));
+            RefreshWorldRoster();
+            Check(_worldSelectedPawns.Count==2 && _worldPawn!=leader,"consumed pawn kept control of group");
+            Press("军令"); Press("清选");
+            Check(_worldSelectedPawns.Count==0 && _worldPawn==-1,"clear failed");
+            Press("招募"); Press("招募 +2");
+            Check(_realm.Jobs.Exists(j=>j.Kind=="raise" && j.Side==_realm.Player),"recruit unreachable");
+            _placingCapital=true;
+            Check(!WorldCardsVisible,"build preview must own bottom bar");
+            _placingCapital=false;
+            ClearWorldSelection(); ResetWorldCommands();
+        }
         void CheckOpening()
         {
             var c=_realm.Cells[_realm.Local.Capital];
@@ -298,6 +417,13 @@ namespace Zhulu.Presentation {
             var t=new WorldHudProbe();
             t._worldView.Load(overview);
             t._realm=RealmState.CreateWorld(0,RealmState.CampaignWorld,0,0,1,map); t._realm.EnableDirectControl();
+            t._realm.WatchWorld=true;
+            Check(t.AtlasAccepts(t._worldViewport,new Vector2(400,25)) &&
+                !t.AtlasAccepts(t._worldViewport,new Vector2(1030,25)),"spectator touch targets");
+            t._watchClean=true;
+            t.SelectAtlasPosition(t._worldViewport,t._worldViewport.center);
+            Check(!t._watchClean && t._orders==0,"restoring spectator HUD sent an order");
+            t._realm.WatchWorld=false;
             Time.realtimeSinceStartupAsDouble=10;
             t.SelectWorldPawn(0);
             Check(t._worldSelectedPawns.Count==1 && t._worldWorker==0,"single click selects one farmer");
@@ -330,6 +456,7 @@ namespace Zhulu.Presentation {
             t._worldBuildOpen=false;
             t.CheckEdges(2400,1600);
             t.CheckGestures();
+            t.CheckWorldGroups();
             t._orders=0;
             for(uint seed=0;seed<12;seed++) {
                 t._realm=RealmState.CreateWorld(seed,RealmState.CampaignWorld,0,0,1,map);
@@ -354,4 +481,4 @@ if (!$result.Success) { $result.Diagnostics|Where-Object Severity -eq 'Error'|Fo
 [void][Reflection.Assembly]::Load($buffer.ToArray()); $buffer.Dispose()
 [Zhulu.Presentation.WorldHudProbe]::Run([IO.File]::ReadAllBytes("$scripts/../Resources/ZhuluWorld/Map4.bytes"),
     [IO.File]::ReadAllBytes("$scripts/../Resources/ZhuluWorld/Stream/Overview4.bytes"))
-Write-Host 'PASS picking, HUD input, 72 opening and placement views, 480 new/legacy drag destinations, pointer, touch, pinch, safe full map and march bounds'
+Write-Host 'PASS 3 group cards, merge/half, peek, regroup, rally controls, march, recruitment, picking, HUD input, 72 opening and placement views, 480 new/legacy drag destinations, pointer, touch, pinch, safe full map and march bounds'

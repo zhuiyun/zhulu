@@ -1,3 +1,4 @@
+using UnityEngine;
 using Zhulu.Simulation;
 
 namespace Zhulu.Presentation
@@ -45,7 +46,7 @@ namespace Zhulu.Presentation
         private void DrawRoomSetup()
         {
             float x=W/2-420, y=H/2-234;
-            if(Btn(x,y,98,42,"返回"))
+            if(JewelButton(x,y,98,42,"返回"))
             {
                 _page=_aiSetup ? Page.Watch : Page.Network;
                 _aiSetup=false;
@@ -55,45 +56,45 @@ namespace Zhulu.Presentation
             Txt(x+126,y,447,42,_aiSetup ? "观战   /   双方 AI 设定" : "局域网   /   房主设定",24);
             if(Era==Era.Industry) DrawVehicleStyle(x+591,y,244);
             y+=59;
-            for(int i=0;i<Eras.Length;i++) if(Btn(x+i*210,y,204,46,Eras[i],selected:(int)Era==i)) Era=(Era)i;
+            for(int i=0;i<Eras.Length;i++) if(JewelButton(x+i*210,y,204,46,Eras[i],selected:(int)Era==i)) Era=(Era)i;
             if(_hosting)
             {
-                if(Btn(x+428,y,410,46,"观战权限  ·  "+WatchRuleName(_plannedWatch)+"  ⇄",selected:_plannedWatch!=WatchClosed))
+                if(JewelButton(x+428,y,410,46,"观战权限  ·  "+WatchRuleName(_plannedWatch)+"  ⇄",selected:_plannedWatch!=WatchClosed))
                     _plannedWatch=_plannedWatch==1 ? WatchClosed : _plannedWatch+1;
             }
             else for(int i=0;i<Levels.Length;i++)
-                if(Btn(x+428+i*138,y,132,46,Levels[i],selected:i==_difficulty)) _difficulty=i;
+                if(JewelButton(x+428+i*138,y,132,46,Levels[i],selected:i==_difficulty)) _difficulty=i;
             y+=55;
             for(int i=0;i<Modes.Length;i++)
-                if(Btn(x+i*120,y,115,44,Modes[i],selected:(int)Mode==i))
+                if(JewelButton(x+i*120,y,115,44,Modes[i],selected:(int)Mode==i))
                 {
                     Mode=(MatchMode)i;
                     _switchDefender=false;
                 }
             for(int i=0;i<Maps.Length;i++)
-                if(Btn(x+i%6*140,y+50+i/6*50,135,46,Maps[i],selected:(int)Map==i)) Map=(MapKind)i;
+                if(JewelButton(x+i%6*140,y+50+i/6*50,135,46,Maps[i],selected:(int)Map==i)) Map=(MapKind)i;
             float row=y+151;
             if(_aiSetup)
             {
                 Txt(x,row,196,43,"西岸 AI    对    东岸 AI",16);
-                if(Btn(x+199,row,246,43,_shareAi ? "局域网共享 · 全图" : "仅本机观看",selected:_shareAi))
+                if(JewelButton(x+199,row,246,43,_shareAi ? "局域网共享 · 全图" : "仅本机观看",selected:_shareAi))
                     _shareAi=!_shareAi;
             }
             else Txt(x,row,435,43,"西岸房主    对    东岸访客",16);
             if(Mode==MatchMode.Lords) Txt(x+463,row,195,43,"双方各 4 名农民");
-            else if(Btn(x+453,row,196,43,"初始兵力  "+Army[_armyIndex]+" 人 / 方")) _armyIndex=(_armyIndex+1)%Army.Length;
+            else if(JewelButton(x+453,row,196,43,"初始兵力  "+Army[_armyIndex]+" 人 / 方")) _armyIndex=(_armyIndex+1)%Army.Length;
             if(Mode==MatchMode.Siege || Mode==MatchMode.Survival)
             {
-                if(Btn(x+655,row,179,43,DefendingSide==0 ? "西岸守城 ⇄" : "东岸守城 ⇄")) _switchDefender=!_switchDefender;
+                if(JewelButton(x+655,row,179,43,DefendingSide==0 ? "西岸守城 ⇄" : "东岸守城 ⇄")) _switchDefender=!_switchDefender;
             }
-            else if(_aiSetup && Btn(x+655,row,179,43,"双方方略  "+Doctrines[_personality]))
+            else if(_aiSetup && JewelButton(x+655,row,179,43,"双方方略  "+Doctrines[_personality]))
                 _personality=(_personality+1)%Doctrines.Length;
             Txt(x,y+196,838,27,Objectives[(int)Mode],15);
             y+=246;
             Txt(x,y,88,46,"种子");
             _seedField=Field(x+67,y,193,_seedField,10);
-            if(Btn(x+269,y,154,46,"重抽出生点")) Reroll();
-            if(Btn(x+456,y,379,48,_aiSetup ? "开始 AI 观战" : "创建房间",true))
+            if(JewelButton(x+269,y,154,46,"重抽出生点")) Reroll();
+            if(JewelButton(x+456,y,379,48,_aiSetup ? "开始 AI 观战" : "创建房间",true))
             {
                 if(!uint.TryParse(_seedField,out Seed)) { _notice="请填写有效种子"; return; }
                 if(_aiSetup) BeginAiWatch(Config(3), _shareAi);
@@ -108,23 +109,9 @@ namespace Zhulu.Presentation
 
         private void EnterWatchMenu()
         {
-            _page = Page.Watch;
-            _notice = "";
-            _shareAi = _hosting = _aiSetup = false;
-        }
-
-        private void AiPreset(MapKind map, MatchMode mode, int army)
-        {
-            Reroll();
-            var config = Config(3);
-            config.Seed = uint.Parse(_seedField);
-            config.Map = map;
-            config.Mode = mode;
-            config.Era = Era.Kingdom;
-            config.InitialArmy = army;
-            config.Difficulty = config.Defender = 1;
-            config.Personality = 0;
-            BeginAiWatch(config, _shareAi);
+            _shareAi=_hosting=_aiSetup=false;
+            _notice="";
+            OpenCampaignSetup(true);
         }
 
         private void BeginGrandBattle() => BeginAiWatch(FordGameHost.GrandBattle(), _shareAi);
@@ -132,13 +119,14 @@ namespace Zhulu.Presentation
         private void DrawWatchMenu()
         {
             float x = W/2-400, y = H/2-222;
-            if (Btn(x,y,100,44,"返回"))
+            if (JewelButton(x,y,100,44,"返回"))
             {
                 if (RemoteViewer) { CloseAudience(); _watchRole=WatchRole.None; EnterWatchMenu(); }
-                else Leave();
+                else { _page=Page.WorldSetup; _notice=""; }
                 return;
             }
-            Txt(x+119,y,415,44,_page==Page.WatchLobby ? "局域网观战" : "观战",27);
+            if(_page==Page.WatchLobby) Txt(x+119,y,415,44,"局域网观战",27);
+            else HomeCaption(new Rect(x+125,y,420,44),"局域网观战",30);
             if (_page == Page.WatchLobby)
             {
                 Txt(x,y+105,800,42,_watchLink.Status,23);
@@ -151,37 +139,13 @@ namespace Zhulu.Presentation
                 return;
             }
 
-            if (Btn(x+562,y,238,44,_shareAi ? "AI 局共享 · 全图" : "AI 局仅本机",_shareAi))
-                _shareAi = !_shareAi;
-            Txt(x,y+49,800,32,_shareAi ? "AI 自动对战    同网朋友可凭观战码加入，联机固定 1 倍。" :
-                "AI 自动对战    选一场直接观看，或自定义地图、玩法和难度。",17);
-            if (Btn(x,y+85,192,52,"建城  ·  涿郡桃溪",true))
-            { AiPreset(MapKind.Valley,MatchMode.Lords,4); return; }
-            if (Btn(x+202,y+85,192,52,"会战  ·  官渡粮道",true))
-            { AiPreset(MapKind.Guandu,MatchMode.Points,36); return; }
-            if (Btn(x+404,y+85,192,52,"攻城  ·  剑阁雄关",true))
-            { AiPreset(MapKind.Ridge,MatchMode.Siege,12); return; }
-            if (Btn(x+606,y+85,194,52,"自定义 AI 对战"))
-            {
-                Reroll();
-                _aiSetup = true;
-                _page = Page.Setup;
-                _notice = "";
-                return;
-            }
-
-            if (Btn(x,y+146,398,56,"大会战  ·  200 对 200",true))
-            { BeginGrandBattle(); return; }
-            Txt(x+416,y+146,384,56,"汉中台地  ·  破城决胜  ·  1 倍速",17);
-
-            Txt(x,y+211,800,32,"局域网观战",23);
-            Txt(x,y+244,356,33,"房主的 IPv4 地址");
-            Txt(x+370,y+244,216,33,"六位观战码");
-            _ip = Field(x,y+282,350,_ip,15);
-            _watchPin = Field(x+370,y+282,215,_watchPin,6);
-            if (Btn(x+605,y+281,195,49,"加入观战",true)) JoinAudience();
-            Txt(x,y+335,800,35,"使用同版本和可信 Wi-Fi。观战码与参战码不同，观众中途进出不影响比赛。",16);
-            Txt(x,y+375,800,32,"单指拖图，双指缩放和旋转，双击单位跟随。战况变化时可开启自动导播。",15);
+            ChibiTheme.Panel(new Rect(x,y+90,800,220));
+            Txt(x+23,y+113,350,32,"房主的 IPv4 地址");
+            Txt(x+382,y+113,190,32,"六位观战码");
+            _ip=Field(x+23,y+157,335,_ip,15);
+            _watchPin=Field(x+382,y+157,183,_watchPin,6);
+            if(JewelButton(x+586,y+155,190,50,"加入观战",true)) JoinAudience();
+            Txt(x+23,y+235,755,36,"请使用同版本和可信 Wi-Fi。观战码与参战码不同，退出观战不影响对局。",16);
         }
 
         private void DrawAudienceAccess(float x, float y, float width)
@@ -190,7 +154,7 @@ namespace Zhulu.Presentation
                 ? $"观战码  {_watchPin}   ·   观众 {_watchLink.Count}/{SpectatorLink.Capacity}"
                 : _watchLink.Status;
             Txt(x,y,width-132,46,status,16);
-            if (!Btn(x+width-126,y,126,46,"关闭观战")) return;
+            if (!JewelButton(x+width-126,y,126,46,"关闭观战")) return;
             CloseAudience();
             if (IsNetworked && _link.Server) _link.Send("V");
         }
@@ -208,7 +172,7 @@ namespace Zhulu.Presentation
                 Txt(x,y+95,590,44,state.ResultReason,21);
                 Txt(x,y+148,590,40,$"用时  {time}     西岸  {state.Score[0]}     东岸  {state.Score[1]}",18);
                 Txt(x,y+196,590,48,Maps[(int)state.Config.Map]+"  ·  "+Modes[(int)state.Config.Mode]+"  ·  种子 "+state.Config.Seed);
-                if (IsLocalSpectator && Btn(x,y+263,590,52,"按原设置再看一局",true))
+                if (IsLocalSpectator && JewelButton(x,y+263,590,52,"按原设置再看一局",true))
                 {
                     var config=state.Config;
                     bool share=Broadcasting;
@@ -216,7 +180,7 @@ namespace Zhulu.Presentation
                     BeginAiWatch(config,share);
                     return;
                 }
-                if (Btn(x,y+333,590,52,"返回观战大厅")) { Leave(); EnterWatchMenu(); }
+                if (JewelButton(x,y+333,590,52,"返回观战大厅")) { Leave(); EnterWatchMenu(); }
                 return;
             }
 
@@ -231,10 +195,10 @@ namespace Zhulu.Presentation
                 for(int i=0;!grand && i<3;i++)
                 {
                     int speed=1<<i;
-                    if(Btn(x+i*200,y+122,190,49,speed+" 倍速",TimeScale==speed && !Paused))
+                    if(JewelButton(x+i*200,y+122,190,49,speed+" 倍速",TimeScale==speed && !Paused))
                     { TimeScale=speed; Paused=false; _page=Page.Battle; return; }
                 }
-                if(Btn(x,y+188,590,49,"暂停推演，查看战场",Paused))
+                if(JewelButton(x,y+188,590,49,"暂停推演，查看战场",Paused))
                 { Paused=true; _page=Page.Battle; return; }
             }
             else if (Broadcasting)
@@ -247,10 +211,10 @@ namespace Zhulu.Presentation
                 Txt(x,y+118,590,44,"观众 "+_watchCount+"/"+SpectatorLink.Capacity+"   ·   "+WatchRuleName(_watchRule));
                 Txt(x,y+178,590,44,_remotePlaying ? "比赛继续进行，退出观战不会影响其他人。" : "等待房主恢复比赛。");
             }
-            if(Btn(x,y+263,590,52,CanControlSpectatorTime ? "继续推演" : "返回战场",true))
+            if(JewelButton(x,y+263,590,52,CanControlSpectatorTime ? "继续推演" : "返回战场",true))
             { Paused=false; _page=Page.Battle; _notice=""; }
-            if(Btn(x,y+330,284,52,"声音与画质")) { _previous=Page.Pause; _page=Page.Sound; }
-            if(Btn(x+301,y+330,289,52,Broadcasting ? "结束共享对战" : "退出观战")) Leave();
+            if(JewelButton(x,y+330,284,52,"声音与画质")) { _previous=Page.Pause; _page=Page.Sound; }
+            if(JewelButton(x+301,y+330,289,52,Broadcasting ? "结束共享对战" : "退出观战")) Leave();
         }
     }
 }

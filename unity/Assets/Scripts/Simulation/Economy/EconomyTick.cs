@@ -409,6 +409,7 @@ namespace Zhulu.Simulation
             }
             b.Queue.RemoveAt(0);
             var u = SpawnUnit(b.Side, q.Kind, exit);
+            u.ReliefGroup = q.ReliefGroup;
             if (b.HasRally) OrderMove(b.Side, new [] {u.Id}, b.Rally);
             string note = site >= 0 ? " · " + State.Points[site].Name + "交付" : q.Site >= 0 ? " · 改回原营地" : "";
             Emit(b.Side, "trained", c.Name(State.Config.Era) + "就绪" + note, exit);

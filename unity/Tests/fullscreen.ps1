@@ -125,6 +125,14 @@ namespace Zhulu.Presentation
         FullscreenProbe Bootstrap=>this;
         void ResetBattle() {}
         void RefreshSelection() {}
+        // The command deck itself runs in hud.ps1. Model an active drag here
+        // so a safe-area revision must cancel it before the new hit map is used.
+        bool _deckWheel;
+        readonly List<int> _dragMembers = new List<int>();
+        void DeckBegin(string key) { _dragMembers.Add(1); }
+        void CancelFrontPeek() {}
+        void UpdateDeckFronts() {}
+        void UpdateTactics() {}
         int _cases,_screenRevision=-1,_finger;
         bool _multi,_pinching;
         Rect _safe;
@@ -204,8 +212,10 @@ namespace Zhulu.Presentation
             _finger=4;
             _pinching=_multi=true;
             _buttons.Add((default,"stale"));
+            _deckWheel=true;
+            _dragMembers.Add(1);
             Update();
-            Check(_motion==Motion.Idle && _finger<0 && !_multi && !_pinching && _buttons.Count==0,
+            Check(_motion==Motion.Idle && _finger<0 && !_multi && !_pinching && _buttons.Count==0 && !_deckWheel && _dragMembers.Count==0,
                   $"{name}: stale input after resize");
             Check(_safe==safe && _screenRevision==ScreenLayout.Revision,$"{name}: stale battle layout");
             width=_width; height=_height;

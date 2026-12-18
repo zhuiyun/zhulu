@@ -262,16 +262,22 @@ namespace Zhulu.Simulation
             int quantity = cmd.Count == 0 ? 1 : cmd.Count;
             error = Budget(p, card, apply, count: quantity);
             if (!apply || error != "") return error;
+            QueueTraining(b, card, p, quantity);
+            return "";
+        }
+
+        void QueueTraining(SimBuilding b, UnitCard card, PlayerState p, int quantity, int reliefGroup = 0)
+        {
             double seconds = TrainingWork(b, card, p);
             double wallTime = seconds / TrainingRate(b);
             // Charge the batch atomically, but preserve individual cancellation,
             // rally and railway delivery semantics for each order.
             for (int i = 0; i < quantity; i++)
                 b.Queue.Add(new SimProduction {
-                    Id = b.NextProductionId++, Kind = key, FoodPaid = card.FoodCost, MetalPaid = card.MetalCost,
+                    Id = b.NextProductionId++, Kind = card.Kind, ReliefGroup = reliefGroup,
+                    FoodPaid = card.FoodCost, MetalPaid = card.MetalCost,
                     TotalSeconds = seconds, WorkSeconds = seconds, LeftSeconds = wallTime
                 });
-            return "";
         }
 
         bool OpenStation(int side, int index) => ControlsStation(State, side, index);

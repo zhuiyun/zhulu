@@ -198,8 +198,7 @@ namespace Zhulu.Simulation
                 if(Local.Founded)
                 {
                     var c=Cells[Local.Capital];
-                    int i=Local.HomeX-c.X+CampaignRadius,j=Local.HomeY-c.Y+CampaignRadius;
-                    if((uint)i>=PalaceRows || (uint)j>=PalaceRows || (CampaignPlots[j]&(1<<i))==0) return false;
+                    if(!PalacePlot(c,Local.HomeX,Local.HomeY) && !RetiredPlot(Local.HomeX,Local.HomeY,true)) return false;
                 }
             }
             return ValidPawns() && ValidBuildings();

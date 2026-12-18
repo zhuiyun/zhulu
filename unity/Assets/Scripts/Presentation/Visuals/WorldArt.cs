@@ -361,7 +361,7 @@ namespace Zhulu.Presentation
 
         public void EndView()
         {
-            if (Campaign) DrawCampaign();
+            if (Campaign) { DrawCampaign(); UpdateMeadow(); }
             // Scene props share a small reusable pool. No object is created for
             // a hidden decoration, and inactive filters don't pin evicted meshes.
             for (int order=0;!Campaign && order<TileCount && order<TileLimit;order++)

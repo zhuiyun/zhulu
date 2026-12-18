@@ -15,13 +15,11 @@ namespace Zhulu.Presentation
         internal static readonly Color Pine = new Color32(21, 99, 75, 255);
         internal static readonly Color Danger = new Color32(157, 49, 32, 255);
         static readonly Color Jade = new Color32(24, 89, 91, 255);
-        static readonly Color JadeEdge = new Color32(15, 57, 63, 255);
-        static readonly Color Cinnabar = new Color32(174, 60, 37, 255);
-        static readonly Color RedEdge = new Color32(122, 45, 31, 255);
-        static readonly Color Selection = new Color32(255, 199, 99, 255);
-        static readonly Color Disabled = new Color32(207, 217, 210, 255);
-        static readonly Color DisabledEdge = new Color32(119, 139, 137, 255);
-        static readonly Color Shadow = new Color32(11, 38, 41, 65);
+        static readonly Color Cocoa = new Color32(81, 36, 18, 255);
+        static readonly Color Amber = new Color32(255, 201, 102, 255);
+        static readonly Color Tangerine = new Color32(255, 144, 35, 255);
+        static readonly Color Vermilion = new Color32(169, 47, 26, 255);
+        static readonly Color Shadow = new Color32(50, 19, 9, 94);
         static Texture2D _icons;
 
         internal static void Fill(Rect r, Color color, float radius = 14)
@@ -63,32 +61,66 @@ namespace Zhulu.Presentation
         }
 
         internal static Color Caption(bool active = false, bool disabled = false) =>
-            disabled ? Muted : active ? Porcelain : Ink;
+            disabled ? new Color32(68, 49, 36, 255) : active ? new Color32(65, 22, 7, 255) : Cocoa;
 
-        // Keep all targets stationary. Move their contents by the returned amount only.
+        // Only the lacquer and caption travel. Keep hit targets fixed.
         internal static float Control(Rect r, bool active = false, bool down = false,
             bool disabled = false, bool warm = false, bool selected = false)
         {
-            float shift = down && !disabled ? 2 : 0;
+            float depth = Mathf.Min(4, r.height * .08f);
+            float shift = down && !disabled ? depth * .75f : 0;
             if (Event.current.type != EventType.Repaint) return shift;
-            bool dark = !disabled && (active || selected || warm);
-            Color rim = disabled ? DisabledEdge : !dark ? Edge : warm ? RedEdge : JadeEdge;
-            Color fill = disabled ? Disabled : !dark ? Cream : down ? rim : warm ? Cinnabar : Jade;
-            float radius = Mathf.Min(16, Mathf.Min(r.width, r.height) * .32f);
-            if (!disabled) Fill(new Rect(r.x, r.y + 3, r.width, r.height), Shadow, radius);
-            bool ring = selected && !disabled;
-            Fill(r, ring ? Selection : rim, radius);
-            float pad = ring ? 2.5f : 1.5f;
-            var face = new Rect(r.x + pad, r.y + pad + shift, r.width - 2 * pad,
-                r.height - 2 * pad - (disabled ? 0 : 2) - shift);
-            Fill(face, fill, radius - pad);
+            float radius = Mathf.Min(21, Mathf.Min(r.width, r.height) * .39f);
+            Color face = disabled ? new Color32(185, 159, 126, 255) :
+                warm ? Vermilion : selected ? new Color32(255, 126, 25, 255) : active ? Tangerine : Amber;
+            Color baseTone = disabled ? new Color32(109, 80, 54, 255) :
+                warm || selected || active ? new Color32(158, 53, 12, 255) : new Color32(178, 91, 26, 255);
+            if (!disabled) Fill(new Rect(r.x, r.y + 2, r.width, r.height), Shadow, radius);
+            Fill(r, Cocoa, radius);
+            Fill(new Rect(r.x+1.6f,r.y+1.6f,r.width-3.2f,r.height-3.2f),baseTone,radius-1.6f);
+            var top = new Rect(r.x+2,r.y+2+shift,r.width-4,r.height-4-depth);
+            float rim = selected && !disabled ? 3 : 1.3f;
+            Fill(top, disabled ? face : selected ? new Color32(255,245,116,255) :
+                new Color32(255,220,122,255),radius-2);
+            var inner = new Rect(top.x+rim,top.y+rim,top.width-2*rim,top.height-2*rim);
+            Fill(inner, shift>0 ? Color.Lerp(face,baseTone,.18f) : face,radius-2-rim);
             if (!disabled)
             {
-                float shine = dark ? 2 : Mathf.Min(10, face.height * .24f);
-                Fill(new Rect(face.x + 4, face.y + (dark ? 1 : 2), face.width - 8, shine),
-                    new Color32(255, 253, 232, (byte)(down ? 30 : dark ? 92 : 135)), shine * .5f);
+                float sheen = inner.height*.41f;
+                Fill(new Rect(inner.x+2,inner.y+1,inner.width-4,sheen),
+                    new Color32(255,239,153,(byte)(down ? 27 : warm ? 40 : 79)),sheen*.5f);
+                Fill(new Rect(inner.x+radius*.55f,inner.y+2,Mathf.Min(28,inner.width*.23f),2.5f),
+                    new Color32(255,251,208,194),1.25f);
             }
             return shift;
+        }
+
+        // Gold lip, enamel face and a fixed lower rim. Only the face sinks on press.
+        internal static float Jewel(Rect r, bool down, int tone, bool disabled = false, bool selected = false)
+        {
+            if (disabled) return Control(r, disabled:true);
+            float shift = down ? 2 : 0;
+            if (Event.current.type != EventType.Repaint) return shift;
+            float radius = Mathf.Min(22, r.height * .46f);
+            Color32 shade = tone == 1 ? new Color32(152,42,13,255) : tone == 2 ?
+                new Color32(18,65,136,255) : new Color32(5,82,83,255);
+            Color32 face = tone == 1 ? new Color32(219,69,24,255) : tone == 2 ?
+                new Color32(30,120,197,255) : new Color32(5,144,141,255);
+            Fill(r, new Color32(75,34,16,255), radius);
+            r = new Rect(r.x+1.5f,r.y+1+shift,r.width-3,r.height-4-shift);
+            Fill(r, selected ? Porcelain : new Color32(255,201,68,255), radius-1);
+            r = new Rect(r.x+2,r.y+2,r.width-4,r.height-4);
+            Fill(r, shade, radius-3);
+            Fill(new Rect(r.x+1,r.y+1,r.width-2,r.height-4),face,radius-4);
+            Fill(new Rect(r.x+5,r.y+1,r.width-10,r.height*.36f),new Color32(255,245,198,52),radius-5);
+            Fill(new Rect(r.x+10,r.y+1,r.width-20,1.5f),new Color32(255,251,213,160),1);
+            return shift;
+        }
+
+        internal static void ResourcePlate(Rect r)
+        {
+            Fill(r, new Color32(248,183,77,238), 14);
+            Fill(new Rect(r.x+1.5f,r.y+1.5f,r.width-3,r.height-3),new Color32(70,40,24,255),13);
         }
 
         // No raised edges on static resource readouts and save-slot rows.

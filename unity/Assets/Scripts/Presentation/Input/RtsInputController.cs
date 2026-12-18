@@ -23,8 +23,8 @@ namespace Zhulu.Presentation
         private bool Active => Bootstrap != null && Bootstrap.IsPlaying && Bootstrap.Host?.State != null
             && MainCamera != null && Rig != null && State.Winner == -2;
 
-        private enum Plan { Direct, Advance, Line, Path, Patrol, Escort, Station, Face, Focus, Build, Rally }
-        private enum Panel { None, Orders, Site, Facility, Science, Queue, Formation, Supplies, Demolish }
+        private enum Plan { Direct, Advance, Line, Path, Patrol, Escort, Station, Face, Focus, Build, Rally, Fronts, Tactics, Wounded, PinFire, Volley, PickOne }
+        private enum Panel { None, Orders, Site, Facility, Science, Queue, Formation, Supplies, Demolish, Deck, Fronts, Tactics, Supply }
         private Plan _plan;
         private Panel _panel;
         private SimBuilding _building;
@@ -61,6 +61,7 @@ namespace Zhulu.Presentation
             CancelPointer();
             _oldHost = Bootstrap?.Host;
             ResetSpectator();
+            ResetDeck();
             _reportUntil = 0;
             EndPlan();
             _selected.Clear();
@@ -166,10 +167,12 @@ namespace Zhulu.Presentation
                 {
                     var cmd = pending.Command;
                     if (pending.Side != PlayerSide || cmd.Type != CommandType.Group || cmd.Slot < 0 || cmd.Slot >= _groups.Length) continue;
+                    foreach (var group in _groups) group.RemoveAll(id => Array.IndexOf(cmd.UnitIds,id)>=0);
                     _groups[cmd.Slot].Clear();
                     _groups[cmd.Slot].AddRange(cmd.UnitIds);
                 }
             }
+            RefreshDetachments();
             _selectedFacilities.RemoveWhere(id=>!State.Buildings.Exists(b=>b.Id==id && b.Side==PlayerSide && b.Hp>0));
             if (_building != null)
                 _building = State.Buildings.Find(b => b.Id == _building.Id && b.Side == PlayerSide && b.Hp > 0);
@@ -179,7 +182,7 @@ namespace Zhulu.Presentation
             if (_plan == Plan.Build && _hasPlot && State.Tick != _validatedTick)
                 ValidateSite();
             if (_selected.Count == 0 && (_panel == Panel.Orders || _panel == Panel.Formation ||
-                (_plan != Plan.Direct && _plan != Plan.Build && _plan != Plan.Rally))) EndPlan();
+                (_plan != Plan.Direct && _plan != Plan.Build && _plan != Plan.Rally && _plan != Plan.PickOne && _plan != Plan.Fronts && _plan != Plan.Tactics))) EndPlan();
             if (_follow >= 0)
             {
                 var watched = Find(_follow);
@@ -214,9 +217,9 @@ namespace Zhulu.Presentation
             _selected.Clear();
             if (Bootstrap?.Host?.State == null) return;
             foreach (var unit in State.Units)
-                if (Friendly(unit) && !Worker(unit)) _selected.Add(unit.Id);
+                if (Friendly(unit) && !Worker(unit) && !_deckAway.Contains(unit.Id)) _selected.Add(unit.Id);
             if (_selected.Count == 0)
-                foreach (var unit in State.Units) if (Friendly(unit)) _selected.Add(unit.Id);
+                foreach (var unit in State.Units) if (Friendly(unit) && Worker(unit) && !_deckAway.Contains(unit.Id)) _selected.Add(unit.Id);
             if (_selected.Count != 0) SelectedCue();
         }
 
@@ -248,27 +251,8 @@ namespace Zhulu.Presentation
 
         private void UseGroup(int index, bool save)
         {
-            var group = _groups[index];
-            EndPlan();
-            if (save)
-            {
-                if (_selected.Count == 0) { Notice("先选择要编入的部队"); return; }
-                if (!Send(new SimCommand { Type = CommandType.Group, Slot = index, UnitIds = _selected.ToArray() }, "已保存编队")) return;
-                group.Clear();
-                group.AddRange(_selected);
-                Notice("编队 " + (index + 1) + " 已保存 · " + ForceSize(group.Count, SelectedBoats()));
-                return;
-            }
-            group.RemoveAll(id => !_living.ContainsKey(id));
-            if (group.Count == 0) { Notice("先选人，再长按数字保存编队"); return; }
-            _selected.Clear();
-            _selected.AddRange(group);
-            SelectedCue();
-            _noticeUntil = 0f;
-            if (_lastGroup == index && Time.unscaledTime - _recallTime < .35f && Find(group[0]) is SimUnit leader)
-                Rig.Focus(World(leader.Pos));
-            _lastGroup = index;
-            _recallTime = Time.unscaledTime;
+            if (save) { RequestGroup(index); return; }
+            RecallGroup(index);
         }
 
         private struct Pick
@@ -295,6 +279,8 @@ namespace Zhulu.Presentation
         private Pick Nearest(Vector2 pointer, bool issuing)
         {
             Pick pick = default;
+            bool enemiesOnly = _plan == Plan.Focus || _plan == Plan.PinFire ||
+                _motion == Motion.Hud && _pressed == "deck/pin";
             bool preferSelected = _touch && !issuing && _plan == Plan.Direct && _selected.Count != 0;
             if (issuing || preferSelected) IndexSelection();
             // A tap with an army selected must still leave room to move between ranks.
@@ -329,7 +315,7 @@ namespace Zhulu.Presentation
             // Prioritize vessels under the finger over nearby shore labels.
             // A mixed force can aim at open water without opening a friendly shipyard.
             bool sail = false, deepWater = false;
-            if (_plan == Plan.Direct && Host.Map.HasWater && Ground(pointer, out var surface) &&
+            if (!enemiesOnly && _plan == Plan.Direct && Host.Map.HasWater && Ground(pointer, out var surface) &&
                 Host.Map.CanWalk(surface.X, surface.Y, UnitRole.Boat, State.Tick))
             {
                 int boats = SelectedBoats();
@@ -342,13 +328,13 @@ namespace Zhulu.Presentation
                 }
                 if (pick.Unit != null) return pick;
             }
-            if (_plan == Plan.Direct && !sail || _plan == Plan.Station)
+            if (!enemiesOnly && _plan == Plan.Direct && !sail || _plan == Plan.Station)
             {
                 foreach (var q in State.Points)
                     if (Visible(q.Pos) && Better(q.Pos, 0, -20)) pick = new Pick { Point = q };
             }
             if (_plan == Plan.Station) return pick;
-            if (_plan == Plan.Direct && !sail)
+            if (!enemiesOnly && _plan == Plan.Direct && !sail)
             {
                 foreach (var c in State.Carts)
                     if (Visible(c.Pos) && Better(c.Pos, 0, -20)) pick = new Pick { Cart = c };
@@ -358,13 +344,13 @@ namespace Zhulu.Presentation
             }
             if (!sail && _plan != Plan.Escort && !State.Config.Front)
                 foreach (var b in State.Buildings)
-                    if (DisplayBuilding(b) && (b.Side != PlayerSide || _plan != Plan.Focus) && Better(b.Pos, 3.5f, -BuildingLabelHeight(b)))
+                    if (DisplayBuilding(b) && (b.Side != PlayerSide || !enemiesOnly) && Better(b.Pos, 3.5f, -BuildingLabelHeight(b)))
                         pick = new Pick { Building = b };
             foreach (var u in State.Units)
             {
                 if (u.Hp <= 0 || (issuing && _overlaySelection.Contains(u.Id))) continue;
                 if (sail && deepWater && u.Role != UnitRole.Boat) continue;
-                if (Friendly(u) ? _plan == Plan.Focus : _plan == Plan.Escort || !Visible(u.Pos)) continue;
+                if (Friendly(u) ? enemiesOnly : _plan == Plan.Escort || !Visible(u.Pos)) continue;
                 if (Better(u.Pos, Rig.IsStrategicZoom || u.Role == UnitRole.Boat ? 2.8f : 1.65f,
                     selected: preferSelected && _overlaySelection.Contains(u.Id))) pick = new Pick { Unit = u };
             }
@@ -373,6 +359,8 @@ namespace Zhulu.Presentation
 
         private void EndPlan()
         {
+            _deckMerge = false;
+            _pathTarget = null;
             _selectedFacilities.Clear();
             _panel = Panel.None;
             _plan = Plan.Direct;
@@ -416,11 +404,11 @@ namespace Zhulu.Presentation
                     label = "演练完成 · " + label;
                 }
             }
-            if (motion)
-            {
-                EndPlan();
-                _undoThrough = State.Tick + 30;
-            }
+            if (motion) EndPlan();
+            // Subset orders carry explicit IDs. They still use the normal march history.
+            if (motion || cmd.Type == CommandType.Move || cmd.Type == CommandType.Guard ||
+                cmd.Type == CommandType.PinFire || cmd.Type == CommandType.VolleyRetreat ||
+                cmd.Type == CommandType.Tactics) _undoThrough = State.Tick + 30;
             else if (cmd.Type == CommandType.Undo) _undoThrough = -1;
             Notice(Bootstrap.Paused && cmd.Type != CommandType.Undo ? "已排入命令 · 继续后执行" : label);
             return true;
@@ -431,11 +419,18 @@ namespace Zhulu.Presentation
             if (!Ground(a, out Vec2 from) || !Ground(b, out Vec2 to)) { Notice("在地形上拖出阵线"); return; }
             if (Vec2.Distance(from, to) < 1.2) { Notice("阵线太短，拖远一些"); return; }
             Vec2 mid = new Vec2((from.X + to.X) / 2, (from.Y + to.Y) / 2);
-            Send(new SimCommand { Type = CommandType.Move, FormationLine = new[] { from, to }, Points = new[] { mid } }, "画线列阵", true);
+            PreviewTacticalLine(from, to, mid);
         }
 
         private void Pin(Vec2 point)
         {
+            if (_plan == Plan.Path)
+            {
+                if (_pathTarget != null) { Notice("先退一步取消末尾目标"); return; }
+                if (_pins.Count == MaxPins) { Notice("路点已满，点敌军或确认出发"); return; }
+                if (_pins.Count == 0 || Vec2.Distance(_pins[_pins.Count - 1], point) >= .25) _pins.Add(point);
+                return;
+            }
             if (_pins.Count > 0 && Vec2.Distance(point, _pins[_pins.Count - 1]) < 1.25) { FinishPins(); return; }
             if (_pins.Count >= MaxPins) _pins.RemoveAt(_pins.Count - 1);
             _pins.Add(point);
@@ -445,6 +440,12 @@ namespace Zhulu.Presentation
         private void FinishPins()
         {
             if (_pins.Count == 0) { Notice("先指定一个地点"); return; }
+            if (_plan == Plan.Path && _pathTarget != null)
+            {
+                _pathTarget.Points = _pins.ToArray();
+                Send(_pathTarget, "沿路线接敌", true);
+                return;
+            }
             bool patrol = _plan == Plan.Patrol;
             Send(new SimCommand { Type = patrol ? CommandType.Patrol : CommandType.Move, Points = _pins.ToArray() },
                 patrol ? "开始巡逻" : "按路线行军", true);
@@ -474,7 +475,11 @@ namespace Zhulu.Presentation
                 if (Send(new SimCommand { Type = CommandType.Rally, BuildingId = _building.Id, Points = new[] { point } }, "已设集结点")) EndPlan();
                 return;
             }
+            if (_plan == Plan.Fronts) { FrontPoint(point); return; }
+            if (_plan == Plan.Tactics) { TacticsPoint(point); return; }
+            if (_plan == Plan.PickOne) { DeckCandidates(pointer); return; }
             if (_selected.Count == 0) return;
+            if (DeckTarget(point, hit)) return;
             if (_plan == Plan.Patrol || _plan == Plan.Path) { Pin(point); return; }
             if (_plan == Plan.Line) { Notice("按住地面拖出一条阵线"); return; }
             if (_plan == Plan.Face)

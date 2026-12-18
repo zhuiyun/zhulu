@@ -80,12 +80,11 @@ namespace Zhulu.Simulation
 
     public sealed partial class RealmState
     {
-        public string SetPawnRoute(int id,float[] route)
+        private string ValidateWorldRoute(float[] route,float sx,float sy,float tx,float ty,out float length)
         {
-            var p=Pawn(id);
-            if(p==null || route==null || route.Length<4 || route.Length>2048 || route.Length%2!=0) return "没有可通行的路线";
+            length=0;
+            if(route==null || route.Length<4 || route.Length>2048 || route.Length%2!=0) return "没有可通行的路线";
             bool palace=CapitalLocation(out int cx,out int cy);
-            float length=0;
             for(int i=0;i<route.Length;i+=2)
             {
                 if(!Finite(route[i]) || !Finite(route[i+1]) || route[i]<0 || route[i]>=Width || route[i+1]<0 || route[i+1]>=WorldHeight) return "路线超出地图";
@@ -95,14 +94,28 @@ namespace Zhulu.Simulation
                 float dx=route[i]-route[i-2],dy=route[i+1]-route[i-1];
                 length+=(float)Math.Sqrt(dx*dx+dy*dy);
             }
-            if(Math.Abs(route[0]-p.FromX)>.1f || Math.Abs(route[1]-p.FromY)>.1f ||
-                Math.Abs(route[route.Length-2]-p.ToX)>.1f || Math.Abs(route[route.Length-1]-p.ToY)>.1f) return "路线起终点已变化";
+            if(Math.Abs(route[0]-sx)>.1f || Math.Abs(route[1]-sy)>.1f ||
+                Math.Abs(route[route.Length-2]-tx)>.1f || Math.Abs(route[route.Length-1]-ty)>.1f) return "路线起终点已变化";
+            return "";
+        }
+
+        public string SetPawnRoute(int id,float[] route)
+        {
+            var p=Pawn(id);
+            if(p==null) return "没有可通行的路线";
+            string error=ValidateWorldRoute(route,p.FromX,p.FromY,p.ToX,p.ToY,out float length);
+            if(error!="") return error;
+            ApplyWorldRoute(p,route,length);
+            return "";
+        }
+
+        private void ApplyWorldRoute(WorldPawn p,float[] route,float length)
+        {
             long old=p.Arrives;
             p.Route=route;p.RouteLength=length;
             p.Arrives=p.Started+Math.Max(1,(long)Math.Ceiling(length/PawnSpeed(p)));
             if(p.Order==WorldPawnOrder.Gather) Local.Gathering[p.Worker].Due=p.Arrives+WorkerSeconds;
-            if(p.Order==WorldPawnOrder.Build) foreach(var b in Buildings) if(!b.Ready && b.Worker==id) b.Due+=p.Arrives-old;
-            return "";
+            if(p.Order==WorldPawnOrder.Build) foreach(var b in Buildings) if(!b.Ready && b.Worker==p.Id) b.Due+=p.Arrives-old;
         }
     }
 }

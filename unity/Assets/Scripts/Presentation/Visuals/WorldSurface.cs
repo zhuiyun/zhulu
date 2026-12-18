@@ -25,7 +25,7 @@ namespace Zhulu.Presentation
         sealed class Part
         {
             public string Name;
-            public Vector3[] Vertices;
+            public Vector3[] Vertices,Normals;
             public int[] Faces;
             public Color32[] Colors;
             public Vector2[] Uv,Depth;
@@ -140,6 +140,30 @@ namespace Zhulu.Presentation
                     depth[j]=new Vector2(-SampleBed(result.Bed,x/1.25f,y/1.25f),0);
                 }
                 if(layer==2) result.Road=new RoadSurface(vertices,faces,x0,y0,6.25f*scale);
+                // Share campaign road vertices so the rut and shoulder tones
+                // interpolate across the lane. Keep the original collision triangles.
+                if(layer==2 && scale==2 && n<65535)
+                {
+                    var road=new Part{Name=Layers[layer]+" "+tile,Vertices=vertices,
+                        Faces=new int[faces*3],Colors=new Color32[n]};
+                    var sums=new Vector4[n];
+                    for(int j=0;j<faces;j++)
+                    {
+                        ushort a=r.ReadUInt16(),b=r.ReadUInt16(),c=r.ReadUInt16();
+                        if(a>=n || b>=n || c>=n) throw new InvalidDataException("道路索引越界");
+                        var tint=new Vector4(r.ReadByte(),r.ReadByte(),r.ReadByte(),1);
+                        sums[a]+=tint; sums[b]+=tint; sums[c]+=tint;
+                        result.Road.Add(j,a,b,c);
+                        road.Faces[3*j]=a; road.Faces[3*j+1]=c; road.Faces[3*j+2]=b;
+                    }
+                    for(int j=0;j<n;j++)
+                    {
+                        var c=sums[j]/Math.Max(1f,sums[j].w);
+                        road.Colors[j]=new Color32((byte)c.x,(byte)c.y,(byte)c.z,255);
+                    }
+                    SplitRoads(result,road,x0,y0);
+                    continue;
+                }
                 // Split only flat-colored layers. Keep the water vertices welded
                 // to preserve smooth normals and the crests at the wet margin.
                 int batch=water ? faces : 20000;
@@ -172,6 +196,216 @@ namespace Zhulu.Presentation
             return result;
         }
 
+        // Compute normals on the welded surface first. Vertices shared by two
+        // renderers must retain exactly the same lighting at a culling boundary.
+        static void SplitRoads(Relief result,Part road,float x0,float y0)
+        {
+            const int cols=4,rows=3;
+            var pos=road.Vertices;
+            var normal=new Vector3[pos.Length];
+            var bins=new List<int>[cols*rows];
+            var f=road.Faces;
+            for(int j=0;j<f.Length;j+=3)
+            {
+                int a=f[j],b=f[j+1],c=f[j+2];
+                var p=pos[a];var u=pos[b]-p;var v=pos[c]-p;
+                var cross=new Vector3(u.y*v.z-u.z*v.y,u.z*v.x-u.x*v.z,u.x*v.y-u.y*v.x);
+                normal[a]+=cross;normal[b]+=cross;normal[c]+=cross;
+                int x=Math.Clamp((int)((p.x-x0)*cols/600),0,cols-1);
+                int y=Math.Clamp((int)((-p.z-y0)*rows/400),0,rows-1);
+                (bins[x+cols*y]??=new List<int>()).Add(j);
+            }
+            for(int i=0;i<normal.Length;i++)
+            {
+                var v=normal[i];
+                float d=(float)Math.Sqrt(v.x*v.x+v.y*v.y+v.z*v.z);
+                normal[i]=d>1e-9f ? v*(1/d) : Vector3.up;
+            }
+            var index=new int[pos.Length];
+            var used=new int[pos.Length];
+            for(int k=0;k<bins.Length;k++)
+            {
+                var bin=bins[k];
+                if(bin==null) continue;
+                var faces=new int[3*bin.Count];
+                int n=0,at=0;
+                foreach(int j in bin)
+                for(int t=j;t<j+3;t++)
+                {
+                    int source=f[t];
+                    if(index[source]==0)
+                    {
+                        used[n]=source;
+                        index[source]=++n;
+                    }
+                    faces[at++]=index[source]-1;
+                }
+                var part=new Part{Name=road.Name+"."+k,Faces=faces,Vertices=new Vector3[n],
+                    Normals=new Vector3[n],Colors=new Color32[n]};
+                for(int j=0;j<n;j++)
+                {
+                    int source=used[j];
+                    part.Vertices[j]=pos[source];
+                    part.Normals[j]=normal[source];
+                    part.Colors[j]=road.Colors[source];
+                    index[source]=0;
+                }
+                result.Parts.Enqueue(part);
+            }
+        }
+
+        // A single, reusable mesh follows the camera. World-cell seeds keep the
+        // same clump in place as neighbouring cells enter and leave the view.
+        Mesh _grassMesh;
+        GameObject _grassObject;
+        readonly LandscapeDetail _garden=new LandscapeDetail();
+        RectInt _grassWindow;
+        int _grassTiles, _gardenSignature;
+        Vector3 _grassCapital;
+        readonly List<Vector2> _plots=new List<Vector2>(64);
+        int _plotSignature;
+        bool _campVisible;
+        void CampWalk()
+        {
+            if(!_campVisible || _home==null || !ReadyAt(_home.X,_home.Y)) return;
+            float x=_home.X,y=_home.Y+2.10f;
+            if(x<_view.xMin-8 || x>_view.xMax+8 || y<_view.yMin-8 || y>_view.yMax+8)return;
+            // Look for the nearest public path in front of the camp door.
+            float best=40,tx=0,ty=0;
+            for(int j=0;j<=12;j++)
+            for(int i=-12;i<=12;i++)
+            {
+                float a=x+i*.5f,b=y+j*.5f,d=(i*i+j*j)*.25f;
+                if(d>=best || a<0 || b<0 || a>=4*Width || b>=4*Depth || !ReadyAt(a,b)) continue;
+                if(_tiles[Cell(a,b)].Relief.Road.Sample(a,-b,-100)<-99) continue;
+                best=d;tx=a;ty=b;
+            }
+            if(best<1 || best>=40) return;
+            int steps=(int)Math.Ceiling(Math.Sqrt(best)/.49);
+            for(int j=2;j<steps;j++)
+            {
+                float a=x+(tx-x)*j/steps,b=y+(ty-y)*j/steps;
+                float h=Height(a,b,0);
+                if(h<.2f || Math.Abs(h-Height(x,y,0))>.15f || WalkingHeight(a,b,h)>h+.015f) break;
+                _garden.Paver(new Vector3(a,h,-b),.46f,LandscapeDetail.Hash(j,0));
+            }
+        }
+
+        internal void PrepareGardens(List<Zhulu.Simulation.WorldBuilding> buildings,bool camp)
+        {
+            if(!Campaign) return;
+            _plots.Clear();
+            _campVisible=camp;
+            _plotSignature=camp?19:17;
+            void Include(int x,int y)
+            {
+                if(x<_view.xMin-16 || x>_view.xMax+16 || y<_view.yMin-16 || y>_view.yMax+32) return;
+                _plots.Add(new Vector2(x,y));
+                _plotSignature=unchecked(_plotSignature*31+x+y*2400);
+            }
+            if(camp && _home!=null) Include(_home.X,_home.Y);
+            if(buildings!=null)
+                foreach(var b in buildings) if(b.Kind!="base") Include(b.X,b.Y);
+        }
+
+        void UpdateMeadow()
+        {
+            if(_scale<7 || !Detailed)
+            {
+                if(_grassObject!=null) _grassObject.SetActive(false);
+                return;
+            }
+            int ready=0;
+            for(int i=0;i<TileCount;i++)
+                if((_desired&(1<<i))!=0 && _tiles[i]!=null && _tiles[i].Root.activeSelf) ready|=1<<i;
+            int cx=Mathf.FloorToInt(_view.center.x/8)*8, cy=Mathf.FloorToInt(_view.center.y/8)*8;
+            int rx=Mathf.Min(132,Mathf.CeilToInt(_view.width/16)*8+12);
+            int ry=Mathf.Min(84,Mathf.CeilToInt(_view.height/16)*8+16);
+            var window=new RectInt(cx-rx,cy-ry,rx*2,ry*2);
+            var capital=CapitalBuilt ? new Vector3(_capitalX,_capitalY,_avenueLength) : Vector3.zero;
+            bool compact=_scale<16;
+            int signature=unchecked(_plotSignature*2+(compact?1:0));
+            if(_grassObject!=null)
+            {
+                _grassObject.SetActive(true);
+                if(_grassWindow.Equals(window) && ready==_grassTiles && _grassCapital==capital &&
+                    _gardenSignature==signature) return;
+            }
+            else
+            {
+                _grassMesh=new Mesh{name="野花、芦苇、卵石与屋前石径"};
+                _grassMesh.MarkDynamic();
+                _grassObject=Place(_root,_grassMesh,_detailMaterial);
+                _permanent.Add(_grassMesh);
+                _permanent.Add(_grassObject);
+            }
+            _grassWindow=window; _grassTiles=ready; _grassCapital=capital; _gardenSignature=signature;
+            _garden.Clear();
+            CampWalk();
+            foreach(var p in _plots)
+            {
+                if(_garden.Points.Count>8000) break;
+                if(_campVisible && _home!=null && p.x==_home.X && p.y==_home.Y)
+                {
+                    for(int k=0;k<18;k++)
+                    {
+                        float gx=p.x+(k%2==0?-1:1)*(2.14f+(k%3)*.16f),gy=p.y-1.25f+(k/2)*.42f;
+                        if(gy>p.y+1.59f || !ReadyAt(gx,gy) || gx<0 || gy<0 || gx>=4*Width || gy>=4*Depth) continue;
+                        float bed=Height(gx,gy,0);
+                        if(bed>.18f && WalkingHeight(gx,gy,bed)<=bed+.01f)
+                            _garden.Cluster(new Vector3(gx,bed-.012f,-gy),LandscapeDetail.Hash(k,781),false,false,false);
+                    }
+                }
+                for(int j=0;j<3;j++)
+                for(int i=-1;i<=1;i++)
+                {
+                    float x=p.x+i*.47f,y=p.y+1.06f+j*.47f;
+                    if(!ReadyAt(x,y) || x<0 || y<0 || x>=4*Width || y>=4*Depth) continue;
+                    float h=Height(x,y,0);
+                    if(h<.14f || Math.Abs(Height(x+.35f,y,h)-h)>.06f ||
+                        Math.Abs(Height(x,y+.35f,h)-h)>.06f || WalkingHeight(x,y,h)>h+.01f) continue;
+                    _garden.Paver(new Vector3(x,h,-y),.47f,LandscapeDetail.Hash(i,j));
+                }
+            }
+            // Bound both sampling work and the 16-bit mesh, even on wide tablets.
+            int step=compact ? 2 : 1;
+            int cells=window.width*window.height/(step*step);
+            int threshold=Math.Min(580,(compact?2500:1440)*1024/Math.Max(cells,1));
+            for(int j=window.yMin;j<window.yMax;j+=step)
+            for(int i=window.xMin;i<window.xMax;i+=step)
+            {
+                uint seed=LandscapeDetail.Hash(i,j);
+                if(((seed>>6)&1023)>=threshold || _garden.Points.Count>64000) continue;
+                float x=i+((seed>>16)&255)*.0039f, y=j+((seed>>24)&255)*.0039f;
+                if(x<0 || y<0 || x>=4*Width || y>=4*Depth) continue;
+                int id=Cell(x,y);
+                if((ready&(1<<id))==0) continue;
+                if(CapitalBuilt && Math.Abs(x-_capitalX)<10 && y>_capitalY-9 &&
+                    y<_capitalY+Math.Max(11f,_avenueLength) && (y<_capitalY+11 || Math.Abs(x-_capitalX)<4)) continue;
+                bool clear=true;
+                foreach(var plot in _plots)
+                    if(Math.Abs(x-plot.x)<1.15f && y>plot.y-1.1f && y<plot.y+2.28f) { clear=false;break; }
+                if(!clear || (_campVisible && _home!=null && Math.Abs(x-_home.X)<3.75f &&
+                    y>_home.Y+1.68f && y<_home.Y+2.52f)) continue;
+                var tile=_tiles[id];
+                float u=x-id%4*Width,v=y-id/4*Depth;
+                float h=FloorAt(tile,u,v);
+                if(h<-.025f || h>12 || tile.Relief.Road.Sample(x,-y,-100)>-99 || Height(x,y,h)>h+.02f) continue;
+                float grade=Math.Max(Math.Abs(FloorAt(tile,u+.5f,v)-h),Math.Abs(FloorAt(tile,u,v+.5f)-h));
+                if(grade>.34f) continue;
+                bool shore=h<.38f,slope=grade>.115f || h>6;
+                // Cluster wildflowers into patches, leaving open paths through the meadow.
+                if(!shore && !slope && (LandscapeDetail.Hash(i>>2,j>>2)&7)<3 && (seed&3)!=0) continue;
+                _garden.Cluster(new Vector3(x,h-.018f,-y),seed,shore,slope,compact);
+            }
+            _grassMesh.Clear();
+            if(_garden.Points.Count==0) return;
+            _grassMesh.SetVertices(_garden.Points);
+            _grassMesh.SetColors(_garden.Colors);
+            _grassMesh.SetTriangles(_garden.Faces,0);
+            _grassMesh.RecalculateNormals();
+        }
+
         void UploadPart(Tile tile,Material material)
         {
             var part=tile.Relief.Parts.Dequeue();
@@ -181,7 +415,8 @@ namespace Zhulu.Presentation
             if(part.Colors!=null) m.colors32=part.Colors;
             if(part.Uv!=null) { m.uv=part.Uv; m.uv2=part.Depth; }
             m.triangles=part.Faces;
-            m.RecalculateNormals();
+            if(part.Normals!=null) m.normals=part.Normals;
+            else m.RecalculateNormals();
             m.UploadMeshData(true);
             if (Campaign && part.Name.StartsWith("驿道",StringComparison.Ordinal)) material=_roadPaint;
             Place(tile.Root.transform,m,material);

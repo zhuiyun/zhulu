@@ -40,7 +40,7 @@ namespace Zhulu.Presentation
         private SlotStore _store;
         private string _notice="";
         private double _accumulator, _debt, _worldFraction;
-        private bool _background, _quickSleeping, _skipResumeDelta;
+        private bool _background, _quickSleeping, _skipResumeDelta, _commandDrill;
         private long _sleepStart;
         private double _sleepClock;
         private float _autoAt;
@@ -97,7 +97,7 @@ namespace Zhulu.Presentation
             _input.PlayerSide=side;
             _input.ResetBattle();
             _sound.ResetMatch();
-            CameraController.ResetView(side);
+            CameraController.ResetView(side,IsSpectating);
             CameraController.Focus(TerrainMeshBuilder.SimToWorld(host.Map,host.Home(side),host.State.Tick));
             if(IsSpectating) CameraController.ToggleOverview();
             TimeScale=1;
@@ -119,6 +119,24 @@ namespace Zhulu.Presentation
             OpenBattle(host,side);
             if(InRealm) _realm.UpdateFront(host.State);
             if(!IsNetworked && !IsSpectating) AutoSave();
+        }
+
+        // Standalone practice never takes over a running campaign or opens a network room.
+        private void BeginCommandDrill()
+        {
+            if (InRealm || IsNetworked || IsSpectating || _background) return;
+            if (_commandDrill ? _page!=Page.Pause : _page!=Page.Help || _previous!=Page.Home || Host!=null) return;
+            var host=new FordGameHost();
+            host.CreateCommandDrill();
+            _commandDrill=true;
+            Paused=true;
+            _worldFraction=_accumulator=_debt=0;
+            ClearRecovery();
+            OpenBattle(host,0);
+            var lead=host.State.Groups.Find(g=>g.Side==0 && g.Slot==0);
+            var shield=host.State.Units.Find(u=>lead?.Ids!=null && Array.IndexOf(lead.Ids,u.Id)>=0);
+            if(shield!=null) CameraController.Focus(TerrainMeshBuilder.SimToWorld(host.Map,shield.Pos,host.State.Tick));
+            _input.ShowReport("演练已暂停 · 点 1 队拖走伤兵，2 队定点射击，3 队分兵。点右上角「继续」开战。");
         }
 
         private void EnterFront(int from,int to,int count)
@@ -157,7 +175,7 @@ namespace Zhulu.Presentation
         {
             ReleaseWorldView();
             ClearRecovery();
-            _quickSleeping=_skipResumeDelta=false;
+            _commandDrill=_quickSleeping=_skipResumeDelta=false;
             _sleepStart=0;
             CloseNetwork();
             ResetWatch();
@@ -243,9 +261,9 @@ namespace Zhulu.Presentation
                     long seconds=(long)(_accumulator+1e-9);
                     _accumulator=Math.Max(0,_accumulator-seconds);
                     _realm.Advance(seconds,StageSave);
-                    if (_realm.DirectControl && !_realm.InBattle)
+                    if (_realm.DirectControl && !_realm.InBattle && !_realm.WatchWorld)
                     {
-                        var pawn = _realm.Pawns.Find(p => p.Order == WorldPawnOrder.Attack && p.Arrives <= _realm.Time);
+                        var pawn = _realm.ReadyPawnBattle();
                         if (pawn != null)
                         {
                             _notice = _realm.OpenPawnBattle(pawn.Id, out var battle);
@@ -254,7 +272,7 @@ namespace Zhulu.Presentation
                     }
                 }
                 if(_catchingUp && _debt<=0) EndRecovery();
-                if(!IsNetworked && !IsSpectating && Active && Time.realtimeSinceStartup>=_autoAt) AutoSave();
+                if(!_commandDrill && !IsNetworked && !IsSpectating && Active && Time.realtimeSinceStartup>=_autoAt) AutoSave();
             }
             if(Broadcasting) PublishWatch();
             _skipResumeDelta=false;
@@ -285,6 +303,11 @@ namespace Zhulu.Presentation
             {
                 if(_scene!=null && _scene.activeSelf) _scene.SetActive(false);
                 UpdateMobilePower(false);
+            }
+            if (_commandDrill)
+            {
+                if (!background) _skipResumeDelta=true;
+                return;
             }
             _watchLink?.Suspend(background);
             if(IsSpectating)

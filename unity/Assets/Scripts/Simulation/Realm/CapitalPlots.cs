@@ -61,13 +61,77 @@ namespace Zhulu.Simulation
             return Math.Max(12,length);
         }
 
+        // Two immutable one-bit planes, shared with the renderer through the
+        // realm instance. Reattach from Resources on restore, never serialize them.
+        [NonSerialized] private byte[] _openPlots;
+        public bool FreePlacement => HasCampaignPlots && _openPlots!=null;
+        const int PlaneBytes=CampaignWidth*CampaignHeight/8;
+
+        public void AttachOpenPlots(byte[] data)
+        {
+            const int end=4+2*PlaneBytes;
+            if(data==null || data.Length<end || data[0]!='Z' || data[1]!='O' || data[2]!='P' ||
+                !(data[3]=='1' && data.Length==end || data[3]=='2' && data.Length>=end+4 &&
+                  (data.Length-end)%4==0 && BitConverter.ToInt32(data,end)==(data.Length-end-4)/4))
+                throw new InvalidDataException("全境地块数据无效");
+            _openPlots=data;
+        }
+
+        // Roads were widened after the first free-placement build. Retired
+        // centres are for validation and completion only, never new orders.
+        bool RetiredPlot(int x,int y,bool palace)
+        {
+            if(!FreePlacement || _openPlots[3]!='2' ||
+                (uint)x>=CampaignWidth || (uint)y>=CampaignHeight) return false;
+            int bit=y*CampaignWidth+x+(palace?0:CampaignWidth*CampaignHeight);
+            const int start=8+2*PlaneBytes;
+            int lo=0,hi=(_openPlots.Length-start)/4;
+            while(lo<hi)
+            {
+                int mid=lo+(hi-lo)/2;
+                int old=BitConverter.ToInt32(_openPlots,start+mid*4);
+                if(old==bit) return true;
+                if(old<bit) lo=mid+1; else hi=mid;
+            }
+            return false;
+        }
+
+        bool TerrainAllows(int x,int y,bool palace)
+        {
+            if(!FreePlacement || (uint)x>=CampaignWidth || (uint)y>=CampaignHeight) return false;
+            int bit=y*CampaignWidth+x;
+            return (_openPlots[4+(palace?0:PlaneBytes)+(bit>>3)] & (1<<(bit&7)))!=0;
+        }
+
+        bool PalacePlot(Province c,int x,int y)
+        {
+            if(TerrainAllows(x,y,true)) return true;
+            // Retain the original graded sites and saved coordinates.
+            int i=x-c.X+CampaignRadius,j=y-c.Y+CampaignRadius;
+            return (uint)i<PalaceRows && (uint)j<PalaceRows && (CampaignPlots[j]&(1<<i))!=0;
+        }
+
+        bool OtherSeatAt(int x,int y,bool palace)
+        {
+            int gap=palace?14:4;
+            foreach(var f in Powers)
+            {
+                if(f==Local || !f.Active) continue;
+                var origin=Cells[f.Capital];
+                int cx=f.Founded?f.HomeX:origin.X,cy=f.Founded?f.HomeY:origin.Y;
+                if(Math.Abs(x-cx)<=gap && Math.Abs(y-cy)<=gap) return true;
+            }
+            return false;
+        }
+
         bool CampaignPlot(Province c,int x,int y)
         {
             int dx=x-c.X, dy=y-c.Y, radius=BuildRadius;
-            if(Math.Abs(dx)>radius || Math.Abs(dy)>radius || dx*dx+dy*dy>radius*radius) return false;
+            if(!Local.Founded) return PalacePlot(c,x,y);
             int i=dx+radius,j=dy+radius;
-            if(!Local.Founded) return (CampaignPlots[j] & (1<<i))!=0;
-            if((CampaignPlots[PalaceRows+2*j+i/32] & (1<<(i%32)))==0) return false;
+            bool original=(uint)i<TownRows && (uint)j<TownRows && dx*dx+dy*dy<=radius*radius &&
+                (CampaignPlots[PalaceRows+2*j+i/32] & (1<<(i%32)))!=0;
+            if(!original && !TerrainAllows(x,y,false)) return false;
             int ax=Math.Abs(x-Local.HomeX), south=y-Local.HomeY;
             // Include building clearance around towers, steps and the road shoulders.
             if(ax<=10 && south>=-9 && south<=11) return false;

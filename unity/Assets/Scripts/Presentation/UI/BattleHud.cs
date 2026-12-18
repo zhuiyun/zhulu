@@ -94,7 +94,7 @@ namespace Zhulu.Presentation
         {
             active |= selected || warm;
             r = ButtonFace(r, key, active, muted, warm, selected);
-            var primary = ChibiTheme.Caption(active, muted);
+            var primary = warm && !muted ? ChibiTheme.Porcelain : ChibiTheme.Caption(active, muted);
             if (hint == null) Text(r, title, 14, primary);
             else
             {
@@ -116,6 +116,7 @@ namespace Zhulu.Presentation
                 richText = false
             };
             _textStyle.font = GameSkin.Font;
+            _textStyle.fontStyle = Bootstrap.IsSpectating ? FontStyle.Bold : FontStyle.Normal;
             Matrix4x4 old = GUI.matrix;
             Color original = GUI.color;
             GUI.color = Color.white;
@@ -125,9 +126,12 @@ namespace Zhulu.Presentation
             {
                 if (Bootstrap.IsSpectating) { DrawSpectatorHud(); return; }
                 DrawWorld();
+                DrawTactics();
                 DrawHeader();
                 DrawMini(); // Shown only with a unit, building or temporary menu.
                 DrawDock();
+                DrawDeckFronts();
+                DrawDeckGesture();
                 if (_panel != Panel.None) DrawPanel();
                 DrawMessages();
             }
@@ -223,6 +227,13 @@ namespace Zhulu.Presentation
         {
             return _plan switch
             {
+                Plan.Fronts => "点地面分兵 · 预览后派出",
+                Plan.Tactics => TacticsHint(),
+                Plan.Wounded => "点安全位置 · 只撤已选伤兵",
+                Plan.PinFire => "点可见敌人 · 只射击不追击",
+                Plan.Volley => "点撤退地点 · 确认射击人数",
+                Plan.PickOne => "点重叠的友军 · 按血量挑选",
+                Plan.Path when _pathTarget != null => $"路点 {_pins.Count} · 末尾集火",
                 Plan.Advance => "点地面 · 进攻移动",
                 Plan.Line => "拖出一条阵线",
                 Plan.Path => $"逐点行军   {_pins.Count}/{MaxPins}",
@@ -238,7 +249,7 @@ namespace Zhulu.Presentation
 
         private void DrawDock()
         {
-            if (_selected.Count == 0 && _plan == Plan.Direct && _panel == Panel.None) return;
+            if (_selected.Count == 0 && _plan == Plan.Direct && _panel == Panel.None && !ShowDeck) { DrawDeckFlag(); return; }
             float y = _height - 54;
             float left = Bootstrap.LeftHanded ? 7 : 164;
             float right = _width - (Bootstrap.LeftHanded ? 164 : 7);
@@ -257,55 +268,7 @@ namespace Zhulu.Presentation
                 Text(new Rect(left, y, right - left, 45), PlanHint(), 14, Accent);
                 return;
             }
-            bool selected = _selected.Count > 0;
-            bool labor = selected && HasWorker() && !State.Config.Front;
-            bool canBuild = labor || (!State.Config.Front && !Lords && !selected);
-            // Four fixed areas preserve muscle memory even when build/stop changes.
-            bool mirrored = Bootstrap.LeftHanded;
-            Rect Slot(float offset, float width) =>
-                new Rect(mirrored ? left + offset : right - offset - width, y, width, 45);
-            if (canBuild) Button(Slot(0, 60), "sites", "建造", labor);
-            else if (selected) Button(Slot(0, 60), "stop", "停止");
-            else if (State.Config.Front) Button(Slot(0, 60), "overview", "全景");
-            else Button(Slot(0, 60), "home", "主城");
-            Button(Slot(64, 60), selected ? "orders" : "troops", selected ? "军令" : "全选", !labor);
-            if (selected) Button(Slot(128, 45), "clear", "取消");
-            else if (!State.Config.Front) Button(Slot(128, 45), "overview", "全景");
-            for (int i = 0; i < 3; i++)
-            {
-                var r = Slot(177 + (mirrored ? i : 2 - i) * 48, 44);
-                var group = Button(r, "g" + (i + 1), (i + 1).ToString());
-                if (_groups[i].Count > 0) Fill(new Rect(group.x + 8, group.yMax - 6, 28, 2), Jade, 1);
-            }
-            if (_selected.Count > 1 && _panel == Panel.None) DrawSelection(left, right, y);
-            if (mirrored) left += 321;
-            else right -= 321;
-            var box = new Rect(left, y, right - left, 45);
-            Plate(box);
-            if (!selected)
-            {
-                Text(new Rect(left, y, box.width, 23), Bootstrap.DragToMarch ? "拖兵行军 · 按住再拖框选" : "点选士兵 · 单指拖动框选", 13, Ink);
-                Text(new Rect(left, y + 21, box.width, 22), "双指平移、缩放和旋转", 11, Muted);
-                return;
-            }
-            var u = Find(_selected[0]);
-            if (u == null) return;
-            int boats = SelectedBoats();
-            string title = _selected.Count == 1 ? $"{u.Name}   {Math.Ceiling(u.Hp)}/{Math.Ceiling(u.MaxHp)}" : "已选 " + ForceSize(_selected.Count, boats) + "  ·  " + FormationName;
-            string detail;
-            if (_follow >= 0) detail = "跟随中 · 移动镜头解除";
-            else if (boats > 0 && boats < _selected.Count) detail = "水陆混编 · 军令可分选";
-            else if (boats > 0) detail = _selected.Count > 1 ? "点水面航行 · 陆军可占点" :
-                $"军需 {GetCard(State, u.Kind)?.Upkeep(State.Config.Era) ?? 0}/分 · 点水面航行";
-            else if (_selected.Count > 1) detail = labor ? "含农民 · 长按头像移出" : "点头像单选 · 长按移出";
-            else if (Lords && Worker(u))
-                detail = u.Work == "gather" ? "采集 · " + (u.LoadKind == "ore" ? "矿石 " : "木材 ") + u.Load :
-                    u.Work == "build" ? "施工中" : "点林地或矿脉采集";
-            else if (State.Config.Front) detail = "粮草由全境补给";
-            else detail = $"基础军需 {GetCard(State, u.Kind)?.Upkeep(State.Config.Era) ?? 0}/分 · 双击同兵种";
-            if (_selected.Count == 1 && Portrait(new Rect(left + 4, y + 3, 39, 39), u.Kind)) left += 44;
-            Text(new Rect(left, y, right - left, 23), title, title.Length > 17 ? 11 : 13, Jade);
-            Text(new Rect(left, y + 21, right - left, 22), detail, 11, Muted);
+            DrawCommandDeck(left, right, y);
         }
 
         private void DrawSelection(float left, float right, float y)
@@ -388,7 +351,8 @@ namespace Zhulu.Presentation
             if (_panel == Panel.Queue && _building != null) { DrawQueue(_building); return; }
             string title = ListOptions();
             bool recruits = _panel == Panel.Facility && Production(_building);
-            int size = recruits ? 6 : 9;
+            bool picking = _panel == Panel.Deck && _deckPage == DeckPage.Candidates;
+            int size = recruits ? 6 : picking ? CandidatePageSize : 9;
             int pages = Math.Max(1, (_options.Count + size - 1) / size);
             _page = Mathf.Clamp(_page, 0, pages - 1);
             int first = _page * size;
@@ -431,6 +395,17 @@ namespace Zhulu.Presentation
                 var item = _options[first + i];
                 var rect = new Rect(pane.x + 7 + i % 3 * cell, pane.y + 53 + (i / 3 + (recruits ? 1 : 0)) * row, cell - 4, row - 5);
                 if (item.Key.StartsWith("train/", StringComparison.Ordinal)) RecruitButton(item, rect);
+                else if (picking && Find(_deckIds[first+i]) is SimUnit person)
+                {
+                    var face = ButtonFace(rect, item.Key);
+                    float side = Mathf.Min(36, face.height - 6);
+                    var icon = new Rect(face.x + 4, face.y + 3, side, side);
+                    if (!Portrait(icon, person.Kind)) Stamp(icon, person.Name.Substring(0, 1));
+                    float x = icon.xMax + 2, w = face.xMax - x - 2;
+                    Text(new Rect(x, face.y, w, face.height * .52f), item.Title, 12, Ink);
+                    Text(new Rect(x, face.y + face.height * .5f, w, face.height * .46f),
+                        item.Hint, 11, Injured(person) ? Danger : Jade);
+                }
                 else Button(rect, item.Key, item.Title, hint: item.Hint, muted: item.Muted, selected: item.Selected);
             }
         }
@@ -444,7 +419,7 @@ namespace Zhulu.Presentation
             if (_panel == Panel.None && _plan != Plan.Build && (waiting != 0 || State.Tick <= _undoThrough))
                 Button(new Rect(Bootstrap.LeftHanded ? 7 : _width - 73, 59, 66, 43), "undo", "撤销");
             string msg = t < _noticeUntil ? _notice : null;
-            if (string.IsNullOrEmpty(msg) && Bootstrap.Paused) msg = $"已暂停 · {waiting} 条待执行";
+            if (string.IsNullOrEmpty(msg) && Bootstrap.Paused && (waiting>0 || t>=_reportUntil)) msg = $"已暂停 · {waiting} 条待执行";
             if (_motion == Motion.Pending && BoxArmed)
                 msg = Held < .42f ? "已就绪 · 拖动框选" :
                     CanOpenSites(out _) ? "拖动框选 · 松手建造" :
@@ -486,7 +461,7 @@ namespace Zhulu.Presentation
                 string task = (_lessons & 1) == 0 ? (Bootstrap.DragToMarch ? "点选己方角色，或按住再拖动框选" : "点选己方角色，或单指拖动框选") :
                     (_lessons & 2) == 0 ? "选中部队后点一块空地移动" :
                     (_lessons & 4) == 0 ? (Lords ? "点主城，选数量后点农民加入队列" : "点己方兵营，选择数量并招募士兵") :
-                    "选择同队士兵，长按下方数字编队";
+                    "选中部队，长按下方空队卡保存";
                 var lesson = new Rect(_width / 2 - 202, 58, 404, 48);
                 Plate(lesson);
                 Text(new Rect(lesson.x + 6, 58, 322, 48), "演练 · " + task, 13, Ink);

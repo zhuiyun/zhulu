@@ -33,7 +33,7 @@ namespace Zhulu.Presentation
 
         private bool WriteSlot(string key,int autoIndex=-1)
         {
-            if(IsSpectating || IsNetworked || (InRealm ? !Campaign(_realm) : Host==null)) return false;
+            if(_commandDrill || IsSpectating || IsNetworked || (InRealm ? !Campaign(_realm) : Host==null)) return false;
             bool automatic=autoIndex>=0;
             try
             {
@@ -61,7 +61,7 @@ namespace Zhulu.Presentation
 
         private bool AutoSave()
         {
-            if (IsSpectating || IsNetworked) return false;
+            if (_commandDrill || IsSpectating || IsNetworked) return false;
             _autoAt=Time.realtimeSinceStartup+90;
             int n=PlayerPrefs.GetInt(Prefix+".next",0)%3;
             return WriteSlot(Prefix+"A"+n,n);
@@ -123,6 +123,7 @@ namespace Zhulu.Presentation
                 double.IsNaN(data.Remainder) || double.IsInfinity(data.Remainder) || data.Remainder<0)
                 throw new InvalidDataException("存档时间无效");
             RealmState realm=data.World ? data.Realm : null;
+            if(realm!=null) LoadOpenPlots(realm);
             if(data.World && (realm?.Cells==null || realm.Powers==null || !realm.ValidWorld() ||
                 realm.InBattle!=data.Front || realm.Player<0 || realm.Player>=realm.Powers.Count))
                 throw new InvalidDataException("缺少全境数据");

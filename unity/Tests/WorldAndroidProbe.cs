@@ -446,6 +446,32 @@ namespace Zhulu.Presentation
             EnterWatchMenu();
             yield return new WaitForEndOfFrame();
             CaptureWatch("lobby");
+            if(_page!=Page.WorldSetup || !_watchOpening) { Debug.LogError("MAP_FAIL wrong spectator entry"); yield break; }
+            _seedField="2718";
+            BeginCampaign();
+            if(!IsSpectating || Host!=null || _page!=Page.World || _realm?.WatchWorld!=true ||
+                !_realm.AllAI || _realm.DirectControl || _realm.Powers.Count!=72 || !_realm.HasCampaignPlots)
+            { Debug.LogError("MAP_FAIL spectator must share campaign atlas"); yield break; }
+            // Advance while the actual world clock is running, then freeze the shot.
+            Paused=false;
+            _realm.Advance(900-_realm.Time);
+            Paused=true;
+            yield return new WaitForEndOfFrame();
+            WatchNextConflict();
+            yield return new WaitForSecondsRealtime(1);
+            yield return new WaitForEndOfFrame();
+            if(_worldView==null || !_worldView.HasArt || !CaptureWatch("world-march")) yield break;
+            Paused=false;
+            _realm.Advance(300);
+            Paused=true;
+            if(_realm.Clashes.Count==0) { Debug.LogError("MAP_FAIL no campaign battle"); yield break; }
+            ToggleWorldOverview();
+            yield return new WaitForSecondsRealtime(1);
+            yield return new WaitForEndOfFrame();
+            if(!CaptureWatch("world-overview")) yield break;
+            Leave();
+            yield return null;
+            // The separate LAN transport still needs its own read-only checks.
             var watch = WatchConfig();
             watch.Mode = MatchMode.Points;
             watch.Map = MapKind.Guandu;

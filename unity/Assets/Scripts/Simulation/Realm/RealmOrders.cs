@@ -153,7 +153,7 @@ namespace Zhulu.Simulation
                 Observe();
             }
             else Jobs.Add(new RealmJob{Side=side, From=from, At=from, Next=first, To=to,
-                Number=count, Kind="move", Due=Time+Leg(Cells[first],side)});
+                Number=count, Kind="move", LegStart=Time, Due=Time+Leg(Cells[first],side)});
             return "";
         }
 
@@ -186,6 +186,7 @@ namespace Zhulu.Simulation
             if (!InBattle || state?.Config.Front!=true || (!withdraw && state.Winner==-2)) return;
             UpdateFront(state);
             var c=Cells[FrontTo];
+            int destination=FrontTo;
             if(!withdraw && state.Winner==0 && Attackers>0)
             {
                 if (Defender>=0) Return(Defender,FrontTo,Defenders,true);
@@ -196,21 +197,24 @@ namespace Zhulu.Simulation
             }
             else
             {
-                Return(Player,FrontFrom,Attackers,false);
+                destination=Return(Player,FrontFrom,Attackers,false);
                 c.Garrison=Defenders;
                 Note("撤回 "+Attackers+" 队，前线结算完毕");
             }
             FrontFrom=FrontTo=Defender=-1;
+            int firstNewPawn=NextPawnId;
             SyncWorldArmies();
+            RestoreFrontGroups(state,destination,firstNewPawn);
             Attackers=Defenders=AttackWeight=DefenseWeight=0;
             Observe();
             CheckMilestones();
         }
 
-        private void Return(int side,int at,int number,bool capital)
+        private int Return(int side,int at,int number,bool capital)
         {
             int home=capital || Cells[at].Owner!=side ? Powers[side].Capital : at;
             Cells[home].Garrison+=number;
+            return home;
         }
 
         private void Finish(RealmJob job)
@@ -253,6 +257,7 @@ namespace Zhulu.Simulation
                     if(n>=0 && ++job.Legs<=Cells.Count)
                     {
                         job.Next=n;
+                        job.LegStart=Time;
                         job.Due=Time+Leg(Cells[n],a);
                         Jobs.Add(job);
                         return;
@@ -265,6 +270,7 @@ namespace Zhulu.Simulation
             if (Protected(a,cell)) { Return(a,job.From,job.Number,false); return; }
             bool report=a==Player || cell.Owner==Player;
             ReinforceBorder(cell,a,job.Number);
+            int enemy=cell.Owner, defense=cell.Garrison;
             if (cell.Owner==a) cell.Garrison+=job.Number;
             else if(job.Number>cell.Garrison)
             {
@@ -274,6 +280,12 @@ namespace Zhulu.Simulation
                 if(Sandbox) OnWorldCaptured(cell,previous,a);
             }
             else cell.Garrison-=job.Number;
+            if(WatchWorld && enemy!=a && defense>0)
+            {
+                if(Clashes.Count>=64) Clashes.RemoveAt(0);
+                Clashes.Add(new WorldClash { Site=cell.Id, Side=a, Enemy=enemy, Sent=job.Number,
+                    Defenders=defense, Remaining=cell.Garrison, Owner=cell.Owner, Tick=Time });
+            }
             if(report)
             {
                 Note(cell.Name+" · 调动结束，驻军 "+cell.Garrison);

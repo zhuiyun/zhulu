@@ -94,3 +94,52 @@ $failed=$false
 try { $legacy.InstallCampaignPlots($corrupt) } catch { $failed=$true }
 Check ($failed -and !$legacy.HasCampaignPlots) 'invalid data partially installed'
 Write-Host 'PASS 12 campaign layouts, gate/worker routes, displaced city, cancellation, extension and save replay'
+$openMap=[IO.File]::ReadAllBytes("$assets/Resources/ZhuluWorld/OpenPlots.bytes")
+# Pick a legal remote centre at least 300 units from spawn. Test both stages of a save.
+foreach ($seed in 0..11) {
+    $r=NewCampaign $seed
+    $r.AttachOpenPlots($openMap)
+    $c=$r.Cells[$r.Local.Capital]
+    $found=$false
+    for($at=4;$at -lt 480004;$at++) {
+        if(!$openMap[$at]) {continue}
+        for($bit=0;$bit -lt 8;$bit++) {
+            if(!($openMap[$at] -band (1 -shl $bit))) {continue}
+            $pos=($at-4)*8+$bit; $x=$pos%2400; $y=[int][math]::Floor($pos/2400)
+            if([math]::Abs($x-$c.X)+[math]::Abs($y-$c.Y) -lt 300) {continue}
+            if($r.CanFound($x,$y) -eq '') { $found=$true;break }
+        }
+        if($found) {break}
+    }
+    Check ($found -and $r.CanFound(-1,0) -ne '' -and $r.CanFound(0,0) -ne '') 'invalid site selection'
+    Check ($r.PlaceWorldBuilding('base',$x,$y) -eq '') "remote build failed $seed"
+    $r=Load (Save $r); $r.AttachOpenPlots($openMap)
+    Check ($r.ValidWorld()) 'remote construction rejected on reload'
+    $r.Advance(30)
+    Check ($r.Local.Founded -and $r.Local.HomeX -eq $x -and $r.Local.HomeY -eq $y) 'remote capital shifted'
+    $farm=$false
+    for($i=100;$i -lt 2300;$i++) {
+        if([math]::Abs($i-$c.X) -lt 50 -or [math]::Abs($i-$x) -lt 50) { continue }
+        if($r.CanBuildWorld('farm',$i,800) -eq '') { $farm=$true;break }
+    }
+    Check ($farm -and $r.PlaceWorldBuilding('farm',$i,800) -eq '') 'remote farm rejected'
+    Check ($r.CanBuildWorld('camp',$i,800) -ne '') 'overlapping building accepted'
+    $r=Load (Save $r); $r.AttachOpenPlots($openMap)
+    Check ($r.ValidWorld()) 'remote town rejected on reload'
+}
+Write-Host 'PASS 12 remote capitals and farms, occupied ground, bounds and save/load'
+# Recreate a v1 site that is now part of a new road shoulder.
+$r=NewCampaign 1
+$r.AttachOpenPlots($openMap)
+Check ($r.CanFound(1168,30) -ne '') 'retired road centre allowed for a new order'
+$old=[byte[]]::new(960004)
+[Array]::Copy($openMap,$old,960004)
+$old[3]=49
+$old[4+(30*2400+1168)/8]=1
+$r.AttachOpenPlots($old)
+Check ($r.PlaceWorldBuilding('base',1168,30) -eq '') 'v1 fixture failed'
+$r=Load (Save $r); $r.AttachOpenPlots($openMap)
+Check ($r.ValidWorld()) 'v1 construction rejected after road upgrade'
+$r.Advance(30)
+Check ($r.Local.Founded -and $r.ValidWorld() -and $r.Local.HomeX -eq 1168) 'legacy city lost'
+Write-Host 'PASS old road shoulder: preserve existing construction but refuse new orders'

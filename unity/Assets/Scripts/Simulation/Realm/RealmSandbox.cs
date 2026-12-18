@@ -136,8 +136,15 @@ namespace Zhulu.Simulation
             if(!f.Active || c.Owner!=side || c.Site!=WorldSite.Clearing || c.Id==FrontTo) return "此地不能建城";
             if(!prepaid && (f.Food<FoundFood || f.Wood<FoundWood || f.Metal<FoundIron))
                 return side==Player ? FoundShortage() : "建城需要 "+FoundCost;
-            if(!IsBuildable(c.Id,x,y))
-                return "请在出生空地内选址，避开资源、水面与陡坡";
+            if(!IsBuildable(c.Id,x,y) && !(prepaid && side==Player && RetiredPlot(x,y,true)))
+                return "请为城墙和南门留足平地，避开水面、山岩和资源";
+            if(FreePlacement && side==Player && !prepaid && OtherSeatAt(x,y,true)) return "此地已有其他势力";
+            if(FreePlacement && side!=Player)
+            {
+                if(CapitalLocation(out int cx,out int cy) && Math.Abs(x-cx)<=14 && Math.Abs(y-cy)<=14)
+                    return "此地已有主城";
+                if(Buildings.Exists(b=>Math.Abs(x-b.X)<=4 && Math.Abs(y-b.Y)<=4)) return "此地已有建筑";
+            }
             return "";
         }
 
@@ -152,7 +159,7 @@ namespace Zhulu.Simulation
             f.Founded=true; f.FoundedAt=Time; f.HomeX=x; f.HomeY=y;
             c.Capital=true; c.Garrison=6; c.Loyalty=100;
             c.Name=CapitalTitle(f.Name);
-            if(side!=Player) for(int i=0;i<Math.Min(4,f.Workers);i++) AssignWorkerFor(side,i,i%3);
+            if(side!=Player || AllAI) for(int i=0;i<Math.Min(4,f.Workers);i++) AssignWorkerFor(side,i,i%3);
             if(side==Player)
             {
                 if(!prepaid) ReserveCapital(x,y);
@@ -167,7 +174,7 @@ namespace Zhulu.Simulation
         {
             for(int side=0;side<Powers.Count;side++)
             {
-                if(side==Player || !Powers[side].Active) continue;
+                if((side==Player && !AllAI) || !Powers[side].Active) continue;
                 var f=Powers[side];
                 var c=Cells[f.Capital];
                 if(c.Site!=WorldSite.Clearing) continue;

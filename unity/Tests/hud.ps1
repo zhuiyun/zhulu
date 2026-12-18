@@ -6,6 +6,12 @@ $root = Join-Path $PSScriptRoot '../Assets/Scripts'
 $files = @((Get-ChildItem "$root/Simulation" -Recurse -Filter '*.cs').FullName)
 $files += @('Input/Construction.cs','UI/ConstructionHud.cs','UI/BattleActions.cs','UI/BattleMap.cs','UI/SpectatorHud.cs','Input/SpectatorCamera.cs') |
     ForEach-Object { Join-Path "$root/Presentation" $_ }
+$files += @((Get-ChildItem "$root/Presentation/Input" -Filter 'Deck*.cs').FullName)
+$files += Join-Path $root 'Presentation/UI/CommandDeck.cs'
+$files += Join-Path $PSScriptRoot 'DeckFrontsProbe.cs'
+$files += Join-Path $PSScriptRoot 'DeckPlayProbe.cs'
+$files += Join-Path $PSScriptRoot 'DeckSupplyProbe.cs'
+$files += Join-Path $PSScriptRoot 'DeckTacticsProbe.cs'
 $trees = @($files | ForEach-Object {
     [Microsoft.CodeAnalysis.CSharp.CSharpSyntaxTree]::ParseText([IO.File]::ReadAllText($_))
 })
@@ -156,6 +162,8 @@ namespace Zhulu.Presentation
         public static readonly Dictionary<Rect,(bool active,bool down,bool disabled,bool warm,bool selected)> Faces = new();
         public static readonly Dictionary<int,Rect> Icons = new();
         public static void Icon(Rect r,int index) => Icons[index]=r;
+        public static float Jewel(Rect r,bool down,int tone,bool disabled=false,bool selected=false)
+            => Control(r,true,down,disabled,false,selected);
         public static float Control(Rect r,bool active=false,bool down=false,bool disabled=false,bool warm=false,bool selected=false)
         {
             Faces[r]=(active,down,disabled,warm,selected);
@@ -173,12 +181,16 @@ namespace Zhulu.Presentation
     {
         public bool IsStrategicZoom;
         public Vector3 Pivot;
-        public float Distance=45;
-        public void Focus(Vector3 p,float x=0) { Pivot=p; }
+        public float Distance=45, Yaw;
+        private bool overview;
+        public struct View { public Vector3 Pivot; public float Distance,Yaw; public bool Overview; }
+        public View CaptureView() => new View { Pivot=Pivot,Distance=Distance,Yaw=Yaw,Overview=overview };
+        public void RestoreView(View view) { Pivot=view.Pivot; Distance=view.Distance; Yaw=view.Yaw; overview=view.Overview; }
+        public void Focus(Vector3 p,float x=0) { Pivot=p; if(x>0) Distance=x; overview=false; }
         public int ViewChanges;
         public void TransformView(Camera c,Vector2 a,Vector2 b,float x,float y) { ViewChanges++; }
         public int Overviews;
-        public void ToggleOverview() { Overviews++; }
+        public void ToggleOverview() { Overviews++; overview=!overview; }
         public void Pan(float dx, float dy) { ViewChanges++; }
     }
 
@@ -279,6 +291,8 @@ namespace Zhulu.Presentation
                 DrawHeader();
                 DrawMini();
                 DrawDock();
+                DrawDeckFronts();
+                DrawDeckGesture();
                 if (_panel!=Panel.None) DrawPanel();
                 DrawMessages();
             }
@@ -327,10 +341,15 @@ namespace Zhulu.Presentation
             Draw();
             Check(_buttons.Any(x=>x.key=="mini") && !_buttons.Any(x=>new[]{"sites","orders","train","troops","undo","speed","pause","home","g1"}.Contains(x.key)),
                 "spectator exposed player actions");
+            Check(!_buttons.Any(x=>x.key.StartsWith("event/")) && HudHit(new Vector2(_width/2,_height-30))==null,"watch feed or dock blocked free pan");
+            Press("watchStats");
+            Draw();
             Check(_buttons.Count(x=>x.key.StartsWith("event/"))==2,"private event in watch feed");
+            Press("watchStats");
+            Draw();
             Check(Target("menu").Contains(ChibiTheme.Icons[9].center) && ChibiTheme.Faces[Target("watchAuto")].selected,
                 "spectator missing menu icon or director highlight");
-            CheckPress("watchWest", BankName(0));
+            CheckPress("watchWest", BankName(0)+" 1");
             void Tap(Vector2 p, float hold=.08f)
             {
                 var at=ScreenPoint(p);
@@ -411,7 +430,12 @@ namespace Zhulu.Presentation
             Bootstrap.SpectatorPlaying=true;
             Press("watchStats");
             Draw();
+            Check(!_buttons.Any(x=>x.key.StartsWith("event/")) && HudHit(new Vector2(_width/2,_height-30))==null,"watch feed or dock blocked free pan");
+            Press("watchStats");
+            Draw();
             Check(_buttons.Count(x=>x.key.StartsWith("event/"))==1,"other bank event disclosed");
+            Press("watchStats");
+            Draw();
             east.Pos=new Vec2(37,29);
             Host.RefreshVision();
             Project(east.Pos,out var contact);
@@ -468,6 +492,8 @@ namespace Zhulu.Presentation
             State.Config=FordGameHost.GrandBattle();
             Host.Emit(0,"trained","招募完成",west.Pos);
             Host.Emit(0,"built","兵营建成",west.Pos);
+            Draw();
+            Press("watchStats");
             Draw();
             Check(rendered.Contains("可见交战 1") && _buttons.Count(x=>x.key.StartsWith("event/"))==1,"grand battle exposed a hidden fighter or flooded the feed");
             Bootstrap.CanSwitchPerspective=true;
@@ -1244,6 +1270,11 @@ namespace Zhulu.Presentation
             CheckDenseSelection(era);
             CheckFleet(era);
             CheckDetailedHud(era);
+            CheckCommandDeck(era);
+            CheckDeckFronts(era);
+            CheckDeckSupply(era);
+            CheckDeckTactics(era);
+            if (era==Era.Kingdom) { CheckBridgeDrill(false); CheckBridgeDrill(true); }
             CheckSpectator(era);
             return era+" "+width+"x"+height+" left="+left+": "+draws+" layouts and gesture checks passed";
         }

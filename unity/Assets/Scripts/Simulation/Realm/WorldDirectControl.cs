@@ -10,6 +10,9 @@ namespace Zhulu.Simulation
     public sealed class WorldPawn
     {
         public int Id, Worker = -1, Site = -1, TargetSite = -1, Soldiers;
+        // 0 is unassigned, including saves made before persistent army cards.
+        public int CommandGroup;
+        public bool Detached;
         public WorldPawnKind Kind;
         public WorldPawnOrder Order;
         public float X, Y, FromX, FromY, ToX, ToY;
@@ -146,7 +149,11 @@ namespace Zhulu.Simulation
             RouteAroundCapital(p);
         }
 
-        double PawnSpeed(WorldPawn p) => (p.Kind==WorldPawnKind.Scout?5:p.Kind==WorldPawnKind.Farmer?3:2.5)*WorldUnit;
+        double PawnSpeed(WorldPawn p)
+        {
+            double pace = p.Kind == WorldPawnKind.Scout ? 5 : p.Kind == WorldPawnKind.Farmer ? 3 : 2.5;
+            return pace * WorldUnit * (Width == CampaignWidth ? 1.5 : 1.0);
+        }
 
         public string MovePawn(int id, float x, float y, int target = -1)
         {
@@ -196,6 +203,20 @@ namespace Zhulu.Simulation
             return "";
         }
 
+        // A straggler only holds up the army marching to the same target.
+        public WorldPawn ReadyPawnBattle()
+        {
+            if (!DirectControl || Paused || InBattle) return null;
+            HashSet<int> waiting=null;
+            foreach (var p in Pawns)
+                if (p.Order==WorldPawnOrder.Attack && p.Arrives>Time)
+                    (waiting??=new HashSet<int>()).Add(p.TargetSite);
+            foreach (var p in Pawns)
+                if (p.Order==WorldPawnOrder.Attack && p.Soldiers>0 && waiting?.Contains(p.TargetSite)!=true)
+                    return p;
+            return null;
+        }
+
         // Use the existing battle simulation when an army reaches its attack target.
         // No numerical auto-resolution or dispatch-result screen for player orders.
         public string OpenPawnBattle(int id, out MatchConfig config)
@@ -220,6 +241,7 @@ namespace Zhulu.Simulation
             dest.Garrison=0;
             foreach (var q in force) Pawns.Remove(q);
             config=new MatchConfig {Front=true,FrontAttack=Attackers,FrontDefense=Defenders,AiMask=2,
+                FrontAssignments=FrontAssignments(force,count),
                 Factions=new[]{Local.Name,Defender<0?"地方守军":Powers[Defender].Name},Difficulty=Difficulty,
                 Map=dest.Terrain,Era=Era,Mode=MatchMode.Base,Seed=unchecked(Seed^(uint)(Time+to*17))};
             Observe();
@@ -267,6 +289,7 @@ namespace Zhulu.Simulation
             var ids = new HashSet<int>();
             foreach (var p in Pawns)
                 if (p == null || !ids.Add(p.Id) || p.Id < 0 || p.Id >= NextPawnId || (uint)p.Kind > 2 || (uint)p.Order > 5 ||
+                    (uint)p.CommandGroup > 3 || (p.Detached && p.CommandGroup==0) || (p.CommandGroup != 0 && p.Kind != WorldPawnKind.Army) ||
                     !Finite(p.X) || !Finite(p.Y) || !Finite(p.FromX) || !Finite(p.FromY) || !Finite(p.ToX) || !Finite(p.ToY) ||
                     p.ToX < 0 || p.ToX >= Width || p.ToY < 0 || p.ToY >= WorldHeight || p.Arrives < p.Started || p.Soldiers < 0 ||
                     (uint)p.Site >= Cells.Count || p.TargetSite < -1 || p.TargetSite >= Cells.Count ||

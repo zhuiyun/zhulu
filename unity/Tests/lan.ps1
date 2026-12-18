@@ -38,11 +38,120 @@ function Receive-Frame([LanLink]$link, [switch]$Snapshot) {
     throw "Missing TCP frame ($($link.Status))"
 }
 
+# Use a typed field-only JSON round trip. Casting from a hashtable alone can
+# hide missing public fields/array mappings in the new command payloads.
+function Send-Deck([SimCommand]$cmd) {
+    $body = [Text.Json.JsonSerializer]::Serialize($cmd, [SimCommand], $wireOptions)
+    Assert-Lan ($guest.Send('C' + $body)) "send $($cmd.Type)"
+    $packet = Receive-Frame $server
+    Assert-Lan ($packet -ceq ('C' + $body)) "wire $($cmd.Type)"
+    [Text.Json.JsonSerializer]::Deserialize($packet.Substring(1), [SimCommand], $wireOptions)
+}
+
+function Test-Deck {
+    $wireOptions = [Text.Json.JsonSerializerOptions]::new()
+    $wireOptions.IncludeFields = $true
+    $wireOptions.IgnoreReadOnlyProperties = $true
+    $battle = [FordGameHost]::new()
+    $battle.CreateMatch([MatchConfig]@{Mode='Points';InitialArmy=12;AiMask=0})
+    $st = $battle.State
+    $guards = @($st.Units.Where({$_.Side -eq 1 -and $_.Kind -eq 'guard'}))
+    $archer = $st.Units.Where({$_.Side -eq 1 -and $_.Kind -eq 'bow'})[0]
+    $enemy = $st.Units[0]
+    $ids = @($guards[0].Id, $guards[1].Id)
+    $st.Players[1].Food = 900
+    Assert-Lan ([int][CommandType]::Demolish -eq 25) 'legacy command ordinals changed'
+    Assert-Lan ($battle.SubmitGuest([SimCommand]@{Type='Group';Slot=0;UnitIds=$ids}) -eq '') 'first guest roster'
+    $battle.Step()
+    $detach = Send-Deck ([SimCommand]@{Type='Guard';UnitIds=@($ids[0]);Detach=$true})
+    Assert-Lan ($detach.Detach -and !$detach.Rejoin -and $battle.SubmitGuest($detach) -eq '') 'guest detachment'
+    $detach.Rejoin = $true
+    Assert-Lan ($battle.SubmitGuest($detach) -ne '') 'conflicting detachment flags accepted'
+    $guards[1].Hp = 0
+    $battle.Step()
+    $balance = $battle.PreviewReinforcements(1,0)[0]
+    Assert-Lan ($guards[0].Detached -and $balance.Active -eq 1 -and $balance.Needed -eq 1) 'detached guest charged twice'
+    [SimCommand]$recruit = $null
+    Assert-Lan ($battle.PreviewReplenish(1,0,'guard',1,[ref]$recruit) -eq '') 'replacement preview'
+    $order = Send-Deck $recruit
+    Assert-Lan ($order.RosterRevision -eq $recruit.RosterRevision -and $order.SupplyBuildings.Count -eq 1) 'missing order details'
+    $order.SupplyBuildings[0] = $st.Buildings[0].Id
+    Assert-Lan ($battle.SubmitGuest($order) -ne '') 'guest selected a host producer'
+    $order.SupplyBuildings = @($recruit.SupplyBuildings[0])
+    Assert-Lan ($battle.SubmitGuest($order) -eq '' -and $battle.SubmitGuest($order) -ne '') 'duplicate reservation'
+    $battle.Step()
+    Assert-Lan ($battle.SubmitGuest($order) -ne '') 'stale replacement accepted after execution'
+    $projection = $battle.GuestView()
+    $server.Publish([Text.Json.JsonSerializer]::Serialize($projection, [SimState], $wireOptions))
+    $view = [Text.Json.JsonSerializer]::Deserialize((Receive-Frame $guest -Snapshot), [SimState], $wireOptions)
+    Assert-Lan ([FordGameHost]::ValidGuestView($view,$st.Config,$st.Tick)) 'fresh deck snapshot rejected'
+    $client = [FordGameHost]::new()
+    $client.Restore($view)
+    $balance = $client.PreviewReinforcements(1,0)[0]
+    Assert-Lan ($view.Units.Where({$_.Detached}).Count -eq 1 -and $balance.Training -eq 1 -and
+        $balance.Needed -eq 0) 'guest lost pending replacements or detached unit'
+    $view.Groups[0].Roster[0].Holder = $enemy.Id
+    Assert-Lan (![FordGameHost]::ValidGuestView($view,$st.Config,0)) 'invalid roster holder accepted'
+    $join = Send-Deck ([SimCommand]@{Type='Guard';UnitIds=@($ids[0]);Rejoin=$true})
+    Assert-Lan ($battle.SubmitGuest($join) -eq '') 'guest rejoin'
+    $battle.Step()
+    Assert-Lan (!$guards[0].Detached) 'rejoined unit still detached'
+    # An arrival waits for its owner's explicit handoff. Reuse the actual
+    # guest view when planning both the handoff and a transfer from reserves.
+    $producer = $st.Buildings.Where({$_.Id -eq $order.SupplyBuildings[0]})[0]
+    $producer.Queue[0].WorkSeconds = .02
+    $battle.Step()
+    $client.Restore($battle.GuestView())
+    $receive = Send-Deck ($client.PreviewTransfer(1,0,-1))
+    Assert-Lan ($receive.Type -eq 'Receive' -and $battle.SubmitGuest($receive) -eq '') 'guest arrival handoff'
+    Assert-Lan ($battle.SubmitGuest([SimCommand]@{Type='Group';Slot=2;UnitIds=@($guards[2].Id)}) -eq '') 'guest reserves'
+    $battle.Step()
+    $guards[0].Hp = 0
+    $battle.Step()
+    $client.Restore($battle.GuestView())
+    $fill = Send-Deck ($client.PreviewTransfer(1,0,2))
+    Assert-Lan ($fill.Type -eq 'Reinforce' -and $battle.SubmitGuest($fill) -eq '') 'guest reserve transfer'
+    $battle.Step()
+    Assert-Lan ($battle.PreviewReinforcements(1,0)[0].Active -eq 2 -and
+        [FordGameHost]::ValidGuestView($battle.GuestView(),$st.Config,0)) 'restored roster after two transfers'
+    $duplicate = [SimCommand]@{Type='Tactics';Kind='shift';UnitIds=@($archer.Id,$archer.Id);Points=@($archer.Pos)}
+    Assert-Lan ($battle.SubmitGuest($duplicate) -ne '') 'duplicate tactical IDs accepted'
+    $shift = Send-Deck ([SimCommand]@{Type='Tactics';Kind='shift';UnitIds=@($archer.Id);Points=@($archer.Pos)})
+    Assert-Lan ($battle.SubmitGuest($shift) -eq '') 'guest formation command rejected'
+    $battle.Step()
+    $pin = Send-Deck ([SimCommand]@{Type='PinFire';UnitIds=@($archer.Id);TargetId=$enemy.Id})
+    $reason = $battle.SubmitGuest($pin)
+    $pin.TargetId = 1000000
+    Assert-Lan ($reason -ne '' -and $battle.SubmitGuest($pin) -eq $reason) 'hidden and absent pin targets distinguishable'
+    $volley = Send-Deck ([SimCommand]@{Type='VolleyRetreat';UnitIds=@($archer.Id);Points=@($battle.Home(1))})
+    Assert-Lan ($battle.SubmitGuest($volley) -eq '') 'guest volley retreat'
+    $battle.Step()
+    $enemy.Pos = $archer.Pos
+    $enemy.Detached = $enemy.CrossingOrder = $true
+    $enemy.ReliefGroup = 1
+    $enemy.TacticalTicket = $st.LastTacticalTicket[0] = 8
+    $enemy.RallyWing = 2
+    $enemy.RallyTarget = $battle.Home(0)
+    $st.TacticalWaits.Add([TacticalWait]@{Side=0;Ticket=8})
+    $battle.RefreshVision()
+    $projection = $battle.GuestView()
+    $public = $projection.Units.Where({$_.Id -eq $enemy.Id})[0]
+    Assert-Lan ($null -ne $public -and !$public.Detached -and !$public.ReliefGroup -and !$public.CrossingOrder -and
+        !$public.RallyWing -and !$public.TacticalTicket -and !$projection.LastTacticalTicket[0] -and
+        !$projection.TacticalWaits.Count -and [FordGameHost]::ValidGuestView($projection,$st.Config,0)) 'opponent tactical state leaked'
+    $public.Detached = $true
+    Assert-Lan (![FordGameHost]::ValidGuestView($projection,$st.Config,0)) 'private opponent tag accepted'
+    $watch = $battle.SpectatorView(-1)
+    Assert-Lan ([FordGameHost]::ValidSpectatorView($watch,$st.Config,0,-1)) 'spectator projection leaked private orders'
+    $watch.Units.Where({$_.Id -eq $archer.Id})[0].ReliefGroup = 1
+    Assert-Lan (![FordGameHost]::ValidSpectatorView($watch,$st.Config,0,-1)) 'private spectator tag accepted'
+}
+
 $loopback = '127.0.0.1'
 $code = [string](Get-Random -Minimum 100000 -Maximum 1000000)
 $server = $guest = $denied = $other = $null
 try {
-    Assert-Lan ([LanLink]::Protocol -eq 'ZL084') 'ruleset handshake'
+    Assert-Lan ([LanLink]::Protocol -eq 'ZL085') 'ruleset handshake'
     foreach ($mode in [Enum]::GetValues([MatchMode])) {
         foreach ($map in [Enum]::GetValues([MapKind])) {
             $check = [FordGameHost]::new()
@@ -71,12 +180,12 @@ try {
     $server = [LanLink]::new($true, $loopback, $code)
     Wait-Lan { $server.Status -like '等待*' -or $server.Status -like '网络不可用*' } 'start server'
     Assert-Lan ($server.Status -like '等待*') "port already in use or blocked — $($server.Status)"
-    # An older client would show different upgrade prices and opening budgets.
+    # The previous release cannot decode tactical orders or project the new roster.
     $old = [Net.Sockets.TcpClient]::new($loopback, [LanLink]::Port)
     try {
         $old.ReceiveTimeout = 4000
         $stream = $old.GetStream()
-        $hello = [Text.Encoding]::UTF8.GetBytes("ZL08 $code " + [Guid]::NewGuid().ToString('N'))
+        $hello = [Text.Encoding]::UTF8.GetBytes("ZL084 $code " + [Guid]::NewGuid().ToString('N'))
         $size = [BitConverter]::GetBytes([Net.IPAddress]::HostToNetworkOrder([int]$hello.Length))
         $stream.Write($size,0,$size.Length)
         $stream.Write($hello,0,$hello.Length)
@@ -102,6 +211,7 @@ try {
     Assert-Lan ($guest.Send('R') -and $server.Send('R')) 'send ready'
     Assert-Lan ((Receive-Frame $server) -eq 'R' -and (Receive-Frame $guest) -eq 'R') 'both ready'
 
+    Test-Deck
     $worker = $s.Units | Where-Object Side -eq 1 | Select-Object -First 1
     $hidden = $s.Units[0]
     $move = [SimCommand]@{Type='Move';UnitIds=@($worker.Id);Points=@([Vec2]::new(72,24))}
@@ -243,7 +353,7 @@ try {
         Wait-Lan { $server.Online -and $guest.Online -and $guest.Epoch -gt $epoch } 'resume during transfer'
         Assert-Lan ($guest.Send('R') -and (Receive-Frame $server) -eq 'R') 'fresh command after repeated pause'
     }
-    Write-Output 'PASS LAN: 7 modes x 12 maps, version and snapshot checks, loopback TCP, order privacy, attack animation, guest supply, reconnect'
+    Write-Output 'PASS LAN: 7 modes x 12 maps, version and snapshot checks, loopback TCP, command deck, order privacy, attack animation, guest supply, reconnect'
 }
 finally {
     foreach ($link in $other,$denied,$guest,$server) { if ($null -ne $link) { $link.Dispose() } }

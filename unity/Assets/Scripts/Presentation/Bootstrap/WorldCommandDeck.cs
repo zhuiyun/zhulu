@@ -1,0 +1,415 @@
+using System;
+using System.Collections.Generic;
+using UnityEngine;
+using Zhulu.Simulation;
+
+namespace Zhulu.Presentation
+{
+    public sealed partial class BattleBootstrap
+    {
+        private enum WorldAction { Normal, Merge, Orders, Store, Split, Recruit, Shift, ConfirmShift, Rally, Rejoin }
+        private WorldAction _worldAction;
+        private readonly int[] _worldCounts=new int[4], _worldHighlights=new int[4];
+        private readonly int[] _worldAway=new int[4];
+        private readonly HashSet<int> _worldHalf=new HashSet<int>();
+        private readonly HashSet<int> _worldMemberSet=new HashSet<int>();
+        private int _worldStoreSlot;
+        private int[] _worldSplit;
+        private Vector2[] _worldTargets;
+        private readonly List<int> _worldBackIds=new List<int>();
+        private float _peekScale, _worldBackScale;
+        private Vector2 _peekFocus, _worldBackFocus;
+        private double _peekSince=-1;
+        private bool _homeInterrupted;
+        private int _lastWorldCount=-1, _lastWorldNext=-1;
+
+        private Rect WorldCommandArea => new Rect((W-Mathf.Min(W-24,960))*.5f,H-74,Mathf.Min(W-24,960),66);
+        private bool WorldCardsVisible => !_worldBuildOpen && !_placingCapital && !_worldSiteSelected &&
+            _worldBuilding<0 && !_realm.InBattle && !StrategicView && _realm.Powers.Count>0 && _realm.Local.Founded &&
+            (_worldPawn<0 || _realm.Pawn(_worldPawn)?.Kind==WorldPawnKind.Army);
+
+        private bool WorldControlsBlock(Vector2 point) =>
+            _peekScale>0 || (WorldCardsVisible && (WorldCommandArea.Contains(point) ||
+            _worldAction==WorldAction.Store || _worldAction==WorldAction.Split ||
+            _worldAction==WorldAction.Recruit || _worldAction==WorldAction.Rally));
+
+        private void CloseWorldOrders()
+        {
+            _worldAction=WorldAction.Normal;
+            _worldHalf.Clear();
+            _worldSplit=null;
+            _worldTargets=null;
+        }
+
+        private void ResetWorldCommands()
+        {
+            CloseWorldOrders();
+            _worldBackIds.Clear();
+            _peekScale=_worldBackScale=0;
+            _peekSince=-1;
+            _homeInterrupted=false;
+            _lastWorldCount=_lastWorldNext=-1;
+        }
+
+        // The long press borrows the camera, never the selection. The ordinary
+        // tap retains the old city action, with a separate one-tap return point.
+        private bool HandleWorldHome(bool click,bool down,bool pressed,bool interrupted)
+        {
+            double now=Time.realtimeSinceStartupAsDouble;
+            if(pressed && down)
+            {
+                _homeInterrupted=false;
+                if(!_worldBuildOpen && !_placingCapital && _worldAction==WorldAction.Normal && _worldBackScale==0)
+                    _peekSince=now;
+            }
+            // Sliding off, extra touches and system cancellation own the whole
+            // press. A later mouse-up on the same button must not jump to town.
+            if(interrupted || (!down && !click && _peekSince>=0)) _homeInterrupted=true;
+            if(interrupted || !down)
+            {
+                _peekSince=-1;
+                if(_peekScale>0)
+                {
+                    _cellSize=_peekScale;
+                    WorldFocus=_peekFocus;
+                    _peekScale=0;
+                    CancelAtlasInput();
+                    ClampAtlas();
+                    return false;
+                }
+            }
+            if(_homeInterrupted) return false;
+            if(down && _peekSince>=0 && now-_peekSince>=.30 && _peekScale==0)
+            {
+                _peekFocus=WorldFocus;
+                _peekScale=_cellSize;
+                FrameHome(_realm.Cells[_realm.Local.Capital]);
+            }
+            if(!click) return false;
+            CloseWorldOrders();
+            if(_worldBackScale>0)
+            {
+                ClearWorldSelection();
+                _cellSize=_worldBackScale;
+                WorldFocus=_worldBackFocus;
+                _worldBackScale=0;
+                foreach(int id in _worldBackIds)
+                    if(_realm.Pawn(id)!=null) _worldSelectedPawns.Add(id);
+                _worldBackIds.Clear();
+                SyncWorldLeader();
+                ClampAtlas();
+                return false;
+            }
+            if(_realm.Local.Founded && !_placingCapital && !_worldBuildOpen)
+            {
+                _worldBackScale=_cellSize;
+                _worldBackFocus=WorldFocus;
+                _worldBackIds.Clear();
+                _worldBackIds.AddRange(_worldSelectedPawns);
+            }
+            return true;
+        }
+
+        // Opening a real battle consumes the marching pawns. Preserve surviving
+        // members on return without ever reusing their departed leader's ID.
+        private void RefreshWorldRoster()
+        {
+            // When construction finishes the palace becomes a site. A
+            // selected scaffold must not keep hiding the new army cards.
+            if(_worldBuilding>=0 && !_realm.Buildings.Exists(b=>b.Id==_worldBuilding))
+            {
+                _worldBuilding=-1;
+                _worldSelectedBuildings.Clear();
+            }
+            if(_lastWorldCount==_realm.Pawns.Count && _lastWorldNext==_realm.NextPawnId) return;
+            _lastWorldCount=_realm.Pawns.Count;
+            _lastWorldNext=_realm.NextPawnId;
+            if(_worldSelectedPawns.Count==0) return;
+            _worldMemberSet.Clear();
+            foreach(var p in _realm.Pawns) _worldMemberSet.Add(p.Id);
+            if(_worldSelectedPawns.RemoveAll(id=>!_worldMemberSet.Contains(id))==0) return;
+            CloseWorldOrders();
+            SyncWorldLeader();
+        }
+
+        private void SyncWorldLeader()
+        {
+            _worldPawn=_worldSelectedPawns.Count>0?_worldSelectedPawns[0]:-1;
+            var p=_realm.Pawn(_worldPawn);
+            _worldWorker=p?.Kind==WorldPawnKind.Farmer?p.Worker:-1;
+        }
+
+        private void FocusWorldLeader()
+        {
+            var p=_realm.Pawn(_worldPawn);
+            if(p==null || _worldView==null) return;
+            _realm.PawnPosition(p,_realm.Time,out float x,out float y);
+            _cellSize=Mathf.Max(_cellSize,Mathf.Min(_worldFrame.width,_worldFrame.height)/48f);
+            WorldFocus=_worldView.PreviewFoot(new Vector2(x,y));
+            ClampAtlas();
+        }
+
+        private void ReadWorldCards()
+        {
+            Array.Clear(_worldCounts,0,_worldCounts.Length);
+            Array.Clear(_worldHighlights,0,_worldHighlights.Length);
+            Array.Clear(_worldAway,0,_worldAway.Length);
+            _worldMemberSet.Clear();
+            foreach(int id in _worldSelectedPawns) _worldMemberSet.Add(id);
+            foreach(var p in _realm.Pawns)
+            {
+                if(_realm.PawnSoldiers(p)==0) continue;
+                if(p.Detached) { _worldAway[p.CommandGroup]++; continue; }
+                _worldCounts[p.CommandGroup]++;
+                if(_worldMemberSet.Contains(p.Id)) _worldHighlights[p.CommandGroup]++;
+            }
+        }
+
+        private void PickWorldGroup(int slot)
+        {
+            _worldHalf.Clear();
+            bool merge=_worldAction==WorldAction.Merge;
+            bool locate=!merge && DoubleWorldTap(slot,2);
+            if(!merge) _worldSelectedPawns.Clear();
+            _worldMemberSet.Clear();
+            foreach(int id in _worldSelectedPawns) _worldMemberSet.Add(id);
+            bool remove=merge && _worldHighlights[slot]==_worldCounts[slot];
+            foreach(var p in _realm.Pawns)
+            {
+                if(p.CommandGroup!=slot || p.Detached || _realm.PawnSoldiers(p)==0) continue;
+                if(remove) _worldMemberSet.Remove(p.Id);
+                else if(_worldMemberSet.Add(p.Id)) _worldSelectedPawns.Add(p.Id);
+            }
+            if(remove) _worldSelectedPawns.RemoveAll(id=>!_worldMemberSet.Contains(id));
+            SyncWorldLeader();
+            if(locate) FocusWorldLeader();
+            _notice="已选 "+_worldSelectedPawns.Count+" 人"+(merge?" · 点其他队卡增减，点完成退出":" · 再点队卡定位");
+        }
+
+        private void ChooseIdleArmy()
+        {
+            _worldHalf.Clear();
+            var army=_realm.Pawns.FindAll(p=>!p.Detached && p.Order==WorldPawnOrder.Idle && _realm.PawnSoldiers(p)>0);
+            if(army.Count==0) { _notice="当前没有空闲士兵"; return; }
+            _worldSelectedPawns.Clear();
+            foreach(var p in army) _worldSelectedPawns.Add(p.Id);
+            SyncWorldLeader();
+            _notice="已选空闲士兵 "+army.Count+" 人";
+        }
+
+        private void PickWorldHalf()
+        {
+            int count=_worldSelectedPawns.Count;
+            if(count<2) return;
+            int chosen=(count+1)/2;
+            _worldSelectedPawns.RemoveRange(chosen,count-chosen);
+            _worldHalf.Clear();
+            _worldHalf.UnionWith(_worldSelectedPawns);
+            SyncWorldLeader();
+            _notice="选中 "+chosen+" 人 · 点地面出发，其余 "+(count-chosen)+" 人保留原令";
+        }
+
+        private void MarkWorldAssignment(WorldPawn p)
+        {
+            if(p!=null && _worldHalf.Remove(p.Id) && p.CommandGroup!=0)
+                p.Detached=true;
+        }
+
+        private void PreviewWorldSplit()
+        {
+            _worldSplit=_realm.PlanWorldGroups();
+            if(_worldSplit.Length==0) { _notice="需要空队位和未编队的空闲士兵"; return; }
+            _worldAction=WorldAction.Split;
+        }
+
+        private void PreviewWorldShift(Vector2 raw,bool rally)
+        {
+            int count=_worldSelectedPawns.Count;
+            if(count==0) { CloseWorldOrders(); return; }
+            var points=new Vector2[count];
+            Vector2 center=Vector2.zero;
+            for(int i=0;i<count;i++)
+            {
+                var p=_realm.Pawn(_worldSelectedPawns[i]);
+                if(_realm.PawnSoldiers(p)==0)
+                {
+                    _notice="军队已变化，请重新选择";
+                    CloseWorldOrders();
+                    return;
+                }
+                _realm.PawnPosition(p,_realm.Time,out float x,out float y);
+                points[i]=new Vector2(x,y);
+                center+=points[i];
+            }
+            center=center/count;
+            for(int i=0;i<count;i++)
+                points[i]=rally ? WorldMoveTarget(raw,i,count) : points[i]+(raw-center);
+            _worldTargets=points;
+            _worldAction=rally?WorldAction.Rally:WorldAction.ConfirmShift;
+            _notice=rally?"全队回到主城外集结":"金点为各人落位 · 点其他位置可调整阵心";
+        }
+
+        private void MarchWorldArmy()
+        {
+            int count=_worldSelectedPawns.Count;
+            if(_worldTargets==null || _worldTargets.Length!=count) { CloseWorldOrders(); return; }
+            var routes=new float[count][];
+            for(int i=0;i<count;i++)
+            {
+                var p=_realm.Pawn(_worldSelectedPawns[i]);
+                if(p==null) break;
+                routes[i]=_worldView?.Route(p,_worldTargets[i]);
+                if(routes[i]==null) break;
+            }
+            string error=_realm.MarchWorldFormation(_worldSelectedPawns,routes);
+            if(error=="" && _worldHalf.Count>0)
+                foreach(int id in _worldSelectedPawns) MarkWorldAssignment(_realm.Pawn(id));
+            _notice=error==""?"已派出 "+count+" 人":error+" · 全队保留原令";
+            if(error=="" || _worldAction==WorldAction.Rally) CloseWorldOrders();
+        }
+
+        private void DrawWorldOrders()
+        {
+            if(!WorldCardsVisible || _peekScale>0) return;
+            var r=WorldCommandArea;
+            ChibiTheme.Panel(r);
+            float pitch=(r.width-8)/8;
+            float At(int i)=>r.x+7+pitch*(LeftHanded?7-i:i);
+            bool Key(int i,string text,bool hot=false,bool disabled=false,bool selected=false) =>
+                Btn(At(i),r.y+7,pitch-6,52,text,hot,disabled,selected:selected);
+            void Prompt(string text)
+            {
+                float x=LeftHanded?At(4):At(0);
+                Label(new Rect(x+6,r.y+5,5*pitch-18,54),text,16,ChibiTheme.Ink,TextAnchor.MiddleCenter);
+            }
+            void Done(string error,string success)
+            {
+                CloseWorldOrders();
+                _notice=error==""?success:error;
+            }
+            ReadWorldCards();
+            int n=_worldSelectedPawns.Count;
+            if(_worldAction==WorldAction.Store)
+            {
+                int slot=_worldStoreSlot;
+                Prompt("编队 "+slot+" · 在队 "+_worldCounts[slot]+"，外派 "+_worldAway[slot]+"，选中 "+n+" 人，转入后离开原队");
+                if(Key(5,"追加",true)) Done(_realm.SaveWorldGroup(slot,_worldSelectedPawns,true),"已加入 "+slot+" 队");
+                if(Key(6,"替换")) Done(_realm.SaveWorldGroup(slot,_worldSelectedPawns,false),"已保存 "+slot+" 队");
+                if(Key(7,"返回")) CloseWorldOrders();
+                return;
+            }
+            if(_worldAction==WorldAction.Split)
+            {
+                int a=0,b=0,c=0;
+                for(int i=1;i<_worldSplit.Length;i+=2)
+                    switch(_worldSplit[i]) {case 1:a++;break;case 2:b++;break;case 3:c++;break;}
+                Prompt($"空闲军队 · 1 队 +{a} 人    2 队 +{b} 人    3 队 +{c} 人");
+                if(Key(5,"保存",true)) Done(_realm.ApplyWorldGroups(_worldSplit),"已分队 · 点击队卡选中，再点定位");
+                if(Key(7,"返回")) CloseWorldOrders();
+                return;
+            }
+            if(_worldAction==WorldAction.Recruit)
+            {
+                Prompt("主城招募 2 人 · "+_realm.BuildCostText(_realm.Player,"raise"));
+                if(Key(5,"招募 +2",true))
+                {
+                    CloseWorldOrders();
+                    Result(_realm.Build(_realm.Local.Capital,"raise"),"新兵训练中 · 完成后在主城待命");
+                }
+                if(Key(7,"返回")) CloseWorldOrders();
+                return;
+            }
+            if(_worldAction==WorldAction.Shift || _worldAction==WorldAction.ConfirmShift || _worldAction==WorldAction.Rally)
+            {
+                bool home=_worldAction==WorldAction.Rally;
+                if(_worldTargets!=null && !home && Event.current.type==EventType.Repaint)
+                    foreach(var target in _worldTargets)
+                    {
+                        var p=_worldViewport.center+(_worldView.PreviewFoot(target)-_atlasCenter)*_cellSize;
+                        if(p.x<7 || p.x>W-7 || p.y<76 || p.y>r.y-8) continue;
+                        ChibiTheme.Fill(new Rect(p.x-6,p.y-6,12,12),ChibiTheme.Ink,6);
+                        ChibiTheme.Fill(new Rect(p.x-4,p.y-4,8,8),ChibiTheme.Gold,4);
+                    }
+                Prompt(home?$"召回 {n} 人 · 主城外集结":$"平移 {n} 人 · 点地面指定阵心，保持相对站位");
+                if(Key(5,home?"回营":"移动",true,_worldTargets==null)) MarchWorldArmy();
+                if(Key(7,"返回")) CloseWorldOrders();
+                return;
+            }
+            if(_worldAction==WorldAction.Rejoin)
+            {
+                for(int slot=1;slot<=3;slot++)
+                    if(Key(slot-1,slot+"队 · "+_worldAway[slot],disabled:_worldAway[slot]==0))
+                    {
+                        _realm.RejoinWorldGroup(slot);
+                        Done("",slot+" 队恢复整队选择 · 原令不变");
+                    }
+                Label(new Rect(LeftHanded?At(6):At(3),r.y+7,pitch*4-6,50),
+                    "点队号恢复外派成员 · 保留原令",16,ChibiTheme.Ink,TextAnchor.MiddleCenter);
+                if(Key(7,"返回")) CloseWorldOrders();
+                return;
+            }
+            if(_worldAction==WorldAction.Orders)
+            {
+                for(int slot=1;slot<=3;slot++)
+                    if(Key(slot-1,"存入 "+slot+" 队",disabled:n==0))
+                    { _worldStoreSlot=slot; _worldAction=WorldAction.Store; }
+                if(Key(3,"快速分队")) PreviewWorldSplit();
+                bool away=_worldAway[1]+_worldAway[2]+_worldAway[3]>0;
+                if(Key(4,away?"归队":"招募")) _worldAction=away?WorldAction.Rejoin:WorldAction.Recruit;
+                if(Key(5,"驻守",disabled:n==0))
+                {
+                    foreach(int id in _worldSelectedPawns) _realm.StopPawn(id);
+                    Done("","所选军队已原地驻守");
+                }
+                if(Key(6,"清选",disabled:n==0)) ClearWorldSelection();
+                if(Key(7,"返回")) CloseWorldOrders();
+                return;
+            }
+            bool merge=_worldAction==WorldAction.Merge;
+            for(int slot=1;slot<=3;slot++)
+            {
+                int count=_worldCounts[slot];
+                bool active=count>0 && _worldHighlights[slot]==count;
+                int away=_worldAway[slot];
+                string group=away>0?$"{slot}队 {count}·派{away}":slot+"队 · "+(count==0?"空":count.ToString());
+                if(!Key(slot-1,group,active,count==0&&away==0&&(n==0||merge),active)) continue;
+                if(count==0 && away>0) _worldAction=WorldAction.Rejoin;
+                else if(count==0) { _worldStoreSlot=slot; _worldAction=WorldAction.Store; }
+                else PickWorldGroup(slot);
+            }
+            if(Key(3,merge?"完成":"合选",merge)) _worldAction=merge?WorldAction.Normal:WorldAction.Merge;
+            if(merge)
+            {
+                Label(new Rect(LeftHanded?At(7):At(4),r.y+7,pitch*4-6,50),
+                    $"已选 {n} 人 · 点队卡增减，完成后下令",16,ChibiTheme.Ink,TextAnchor.MiddleCenter);
+                return;
+            }
+            if(n==0)
+            {
+                if(Key(4,"选空闲")) ChooseIdleArmy();
+                if(Key(5,"快速分队",true)) PreviewWorldSplit();
+                if(Key(6,"招募")) _worldAction=WorldAction.Recruit;
+            }
+            else
+            {
+                if(n>1)
+                {
+                    if(Key(4,"半队 "+((n+1)/2))) PickWorldHalf();
+                    if(Key(5,"平移")) _worldAction=WorldAction.Shift;
+                }
+                else
+                {
+                    int slot=_realm.Pawn(_worldPawn)?.CommandGroup??0;
+                    if(Key(4,slot>0?"选同队":"选空闲")) { if(slot>0) PickWorldGroup(slot); else ChooseIdleArmy(); }
+                    if(Key(5,"定位")) FocusWorldLeader();
+                }
+                if(Key(6,"回营"))
+                {
+                    var f=_realm.Local;
+                    PreviewWorldShift(new Vector2(f.HomeX,f.HomeY+(_realm.HasCampaignPlots?11.75f:_realm.SiteRadius)),true);
+                }
+            }
+            if(Key(7,"军令",true)) _worldAction=WorldAction.Orders;
+        }
+    }
+}

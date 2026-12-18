@@ -14,6 +14,7 @@ namespace Zhulu.Presentation
             public double Clock, Seen;
             public Transform Left, Right;
             public float Ankle;
+            public int WatchSide=int.MinValue;
             public string Clip;
 
             public Actor(HanModelInstance model)
@@ -138,6 +139,90 @@ namespace Zhulu.Presentation
             actor.Ground(size);
             _pawnHits.Add(ModelHit(pawn.Id,actor.Model.RestBounds,root));
             if(moving && _selectedPawnIds.Contains(pawn.Id)) DrawRoute(pawn,x,y);
+        }
+
+        // Render only visible representatives of actual strategic orders. Negative
+        // keys keep them out of the player's pawn registry and picking tables.
+        private void WatchModels()
+        {
+            int used=0;
+            foreach(var job in _realm.Jobs)
+            {
+                if(job.Kind!="move" || used>=36) continue;
+                var from=WorldPos(_realm.Cells[job.At]);
+                var target=_realm.Cells[job.Next];
+                var to=WorldPos(target);
+                var step=to-from;
+                step.y=0;
+                if(step.sqrMagnitude<.01f) continue;
+                var dir=step.normalized;
+                var across=new Vector3(-dir.z,0,dir.x);
+                float t=_realm.MarchProgress(job,_clock);
+                bool clash=job.Next==job.To && job.Side!=target.Owner && target.Garrison>0;
+                float distance=Mathf.Max(0,step.magnitude-6);
+                float advance=Mathf.Min(1,t/(clash ? .8f : 1f));
+                var pos=from+dir*(distance*advance);
+                bool contact=clash && t>=.8f;
+                if(!OnScreen(ScreenPoint(Project(new Vector2(pos.x,-pos.z),pos.y)),120) && !clash) continue;
+                int key=-100000-(job.Side*2048+job.At)*8;
+                for(int i=0;i<Math.Min(3,job.Number);i++)
+                    WatchActor(key-i,job.Side,pos+across*((i-1)*2.6f),dir,contact?"Attack":"Walk",ref used);
+                if(clash && t>.6f)
+                    for(int i=0;i<Math.Min(3,target.Garrison);i++)
+                        WatchActor(key-4-i,target.Owner,to-dir*3+across*((i-1)*2.6f),-dir,contact?"Attack":"Idle",ref used);
+            }
+            foreach(var c in _window)
+            {
+                if(used>=40 || c.Owner<0 || c.Owner==_realm.Player && _realm.DirectControl) continue;
+                var f=Founder(c);
+                if(f?.Gathering==null) continue;
+                for(int i=0;i<f.Gathering.Length;i++)
+                {
+                    int resource=f.Gathering[i]?.Resource ?? -1;
+                    if((uint)resource>=3) continue;
+                    var spot=new Vector3(c.ResourceXY[resource*2],0,-c.ResourceXY[resource*2+1]);
+                    var dir=i%2==0 ? Vector3.right : Vector3.left;
+                    WatchActor(-1-c.Owner*5-i,c.Owner,spot-dir*2,dir,"Gather",ref used);
+                }
+            }
+        }
+
+        private void WatchActor(int id,int side,Vector3 pos,Vector3 direction,string clip,ref int used)
+        {
+            if(used>=40 || !OnScreen(ScreenPoint(Project(new Vector2(pos.x,-pos.z),pos.y)),48) ||
+                !_art.ReadyAt(pos.x,-pos.z)) return;
+            used++;
+            pos.y=_art.WalkingHeight(pos.x,-pos.z,pos.y);
+            if(!_actors.TryGetValue(id,out var actor))
+            {
+                string key=clip=="Gather" ? "C_farmer" : "K_guard";
+                var model=_actorMaterial==null || _missingActors.Contains(key) ? null :
+                    HanModelInstance.Create(key,_root.transform,_actorMaterial);
+                if(model==null)
+                {
+                    _missingActors.Add(key);
+                    Instance(clip=="Gather" ? "Farmer" : "Guard",pos,LocalScale*1.6f);
+                    return;
+                }
+                model.Root.layer=AtlasLayer;
+                actor=new Actor(model);
+                _actors[id]=actor;
+            }
+            _actorsSeen.Add(id);
+            actor.Seen=_clock;
+            if(actor.WatchSide!=side) { actor.Model.SetTeam(WatchColor(side)); actor.WatchSide=side; }
+            var root=actor.Model.Root.transform;
+            actor.Model.Root.SetActive(true);
+            float scale=4.6f*LocalScale/Mathf.Max(.1f,actor.Model.RestBounds.size.y);
+            root.localScale=Vector3.one*scale;
+            root.localPosition=pos-Vector3.up*(actor.Model.RestBounds.min.y*scale);
+            root.localRotation=Quaternion.LookRotation(direction,Vector3.up);
+            if(!actor.Model.Has(clip)) clip="Idle";
+            actor.Clip=clip;
+            float duration=Mathf.Max(.1f,actor.Model.Duration(clip));
+            actor.Model.Sample(clip,Mathf.Repeat((float)(_watchMotion/duration)+id%11*.13f,1));
+            actor.Ground(scale);
+            Contact(actor.Model.RestBounds,root);
         }
 
         void EndActors()
