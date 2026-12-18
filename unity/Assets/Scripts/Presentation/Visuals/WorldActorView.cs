@@ -175,7 +175,7 @@ namespace Zhulu.Presentation
                 float advance=Mathf.Min(1,t/(clash ? .8f : 1f));
                 var pos=from+dir*(distance*advance);
                 bool contact=clash && t>=.8f;
-                if(!OnScreen(ScreenPoint(Projected(new Vector2(pos.x,-pos.z),pos.y)),120) && !clash) continue;
+                if(!OnScreen(ScreenPoint(Project(new Vector2(pos.x,-pos.z),pos.y)),120) && !clash) continue;
                 int key=-100000-(job.Side*2048+job.At)*8;
                 for(int i=0;i<Math.Min(3,job.Number);i++)
                     WatchActor(key-i,job.Side,pos+across*((i-1)*2.6f),dir,contact?"Attack":"Walk",ref used);
@@ -201,7 +201,7 @@ namespace Zhulu.Presentation
 
         private void WatchActor(int id,int side,Vector3 pos,Vector3 direction,string clip,ref int used)
         {
-            if(used>=40 || !OnScreen(ScreenPoint(Projected(new Vector2(pos.x,-pos.z),pos.y)),48) ||
+            if(used>=40 || !OnScreen(ScreenPoint(Project(new Vector2(pos.x,-pos.z),pos.y)),48) ||
                 !_art.ReadyAt(pos.x,-pos.z)) return;
             used++;
             pos.y=_art.WalkingHeight(pos.x,-pos.z,pos.y);
