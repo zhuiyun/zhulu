@@ -1,7 +1,12 @@
 name: Unity - Build Android APK
 
 on:
-  workflow_dispatch: {}
+  workflow_dispatch:
+    inputs:
+      verify_signing_only:
+        description: '仅在 master 试签临时 APK，不构建 Unity 或发布'
+        type: boolean
+        default: false
   pull_request:
     branches: [ master, main ]
     paths:
@@ -20,9 +25,9 @@ env:
 jobs:
   build-android:
     name: Build Zhulu Unity Android APK
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    if: ${{ !inputs.verify_signing_only && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
     permissions:
-      contents: write
+      contents: read
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -70,19 +75,111 @@ jobs:
           buildName: zhulu-unity
           buildMethod: Zhulu.Editor.ZhuluArtSetupMenu.BuildAndroidCI
 
-      - name: Upload Android APK artifact
+      - name: Upload signing input on master or test APK on other refs
         uses: actions/upload-artifact@v4
         with:
+          name: ${{ github.ref == 'refs/heads/master' && 'zhulu-signing-input' || 'zhulu-unity-android-apk' }}
+          path: build/Android/zhulu-unity.apk
+          retention-days: ${{ github.ref == 'refs/heads/master' && 1 || 14 }}
+          compression-level: 0
+          if-no-files-found: error
+
+      - name: Upload texture conversion audit
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: zhulu-android-texture-audit
+          path: build/AndroidProject/Assets/Art/MobileTextures/manifest.json
+          if-no-files-found: warn
+          retention-days: 14
+
+  sign-android:
+    name: Sign and verify Android APK
+    needs: build-android
+    if: >-
+      !cancelled() && github.ref == 'refs/heads/master' &&
+      (github.event_name == 'push' || github.event_name == 'workflow_dispatch') &&
+      (needs.build-android.result == 'success' || inputs.verify_signing_only)
+    runs-on: ubuntu-latest
+    environment: android-signing
+    permissions: {}
+    steps:
+      - name: Download this build's APK
+        if: ${{ !inputs.verify_signing_only }}
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: zhulu-signing-input
+          path: input
+
+      - name: Select Android build tools and check input
+        shell: bash
+        env:
+          VERIFY_ONLY: ${{ inputs.verify_signing_only }}
+        run: |
+          set -euo pipefail
+          tools=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
+          test -x "$tools/apksigner"
+          echo "BUILD_TOOLS=$tools" >> "$GITHUB_ENV"
+          if [[ "$VERIFY_ONLY" == true ]]; then
+            mkdir input
+            printf '%s\n' '<manifest package="com.zhuiyun.zhulu.signingtest"><application/></manifest>' > AndroidManifest.xml
+            platform=$(find "$ANDROID_HOME/platforms" -name android.jar | sort -V | tail -1)
+            "$tools/aapt2" link -I "$platform" --manifest AndroidManifest.xml --min-sdk-version 24 -o input/zhulu-unity.apk
+          else
+            "$tools/aapt" dump badging input/zhulu-unity.apk > badging.txt
+            grep -q "^package: name='com\.zhuiyun\.zhulu' " badging.txt
+          fi
+
+      - name: Sign with the Zhulu release key and verify the pinned certificate
+        shell: bash
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          CERT_SHA256: 30ce07fab8fa07d5d4d019fc1bd698bffa89c5b150ba267892b72d414e19b48a
+        run: |
+          set -euo pipefail
+          umask 077
+          : "${KEYSTORE_BASE64:?Missing ANDROID_KEYSTORE_BASE64}" "${KEYSTORE_PASSWORD:?Missing ANDROID_KEYSTORE_PASSWORD}"
+          keystore=$(mktemp "$RUNNER_TEMP/zhulu.XXXXXX")
+          trap 'rm -f "$keystore"' EXIT
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$keystore"
+          unset KEYSTORE_BASE64
+          "$BUILD_TOOLS/apksigner" sign --ks "$keystore" --ks-type PKCS12 --ks-key-alias zhulu \
+            --ks-pass env:KEYSTORE_PASSWORD --key-pass env:KEYSTORE_PASSWORD --v4-signing-enabled false \
+            --out zhulu-unity.apk input/zhulu-unity.apk
+          unset KEYSTORE_PASSWORD
+          "$BUILD_TOOLS/apksigner" verify --verbose --print-certs zhulu-unity.apk | tee verification.txt
+          grep -Fxq 'Number of signers: 1' verification.txt
+          grep -Fxq "Signer #1 certificate SHA-256 digest: $CERT_SHA256" verification.txt
+
+      - name: Upload verified Android APK
+        if: ${{ !inputs.verify_signing_only }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
           name: zhulu-unity-android-apk
-          path: build/Android/*.apk
+          path: zhulu-unity.apk
+          compression-level: 0
           if-no-files-found: error
           retention-days: 14
+
+  deliver-android:
+    needs: [build-android, sign-android]
+    if: >-
+      !cancelled() && needs.build-android.result == 'success' &&
+      (github.ref != 'refs/heads/master' || needs.sign-android.result == 'success')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: zhulu-unity-android-apk
 
       - name: Prepare verified APK delivery parts
         shell: bash
         run: |
           set -euo pipefail
-          apk=$(find build/Android -maxdepth 1 -name '*.apk' -print -quit)
+          apk=zhulu-unity.apk
           mkdir -p "$RUNNER_TEMP/zhulu-apk-delivery"
           sha256sum "$apk" > "$RUNNER_TEMP/zhulu-apk-delivery/SHA256.txt"
           split --bytes=32M --numeric-suffixes=1 --suffix-length=2 --additional-suffix=.part "$apk" "$RUNNER_TEMP/zhulu-apk-delivery/Zhulu-0.9.2.apk."
@@ -349,15 +446,6 @@ jobs:
           compression-level: 0
           retention-days: 3
 
-      - name: Upload texture conversion audit
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: zhulu-android-texture-audit
-          path: build/AndroidProject/Assets/Art/MobileTextures/manifest.json
-          if-no-files-found: warn
-          retention-days: 14
-
       - name: Publish merged APK
         if: github.event_name == 'push' && github.ref == 'refs/heads/master'
         env:
@@ -365,14 +453,18 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          if gh release view v0.9.2 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo 'v0.9.2 already exists. Download the verified APK from this workflow run.'
+            exit 0
+          fi
           mkdir -p "$RUNNER_TEMP/zhulu-release"
-          apk=$(find build/Android -maxdepth 1 -name '*.apk' -print -quit)
-          cp "$apk" "$RUNNER_TEMP/zhulu-release/Zhulu-0.9.2.apk"
+          cp zhulu-unity.apk "$RUNNER_TEMP/zhulu-release/Zhulu-0.9.2.apk"
           sha256sum "$RUNNER_TEMP/zhulu-release/Zhulu-0.9.2.apk" | awk '{print $1 "  Zhulu-0.9.2.apk"}' > "$RUNNER_TEMP/zhulu-release/SHA256.txt"
           cat > "$RUNNER_TEMP/zhulu-release/notes.md" <<'NOTES'
           五张地图补充营地、林地、岩石和岸边植被，保留原可建区域和分块加载。
           开局镜头覆盖采集点，营地可点选建城，资源名称移到模型上方。
-          Android Debug 签名测试包，包名 com.zhuiyun.zhulu，版本 0.9.2 / 20。
+          Android 正式签名测试包，包名 com.zhuiyun.zhulu，版本 0.9.2 / 20。
+          旧调试签名包无法直接覆盖安装，请先备份存档。
           NOTES
           gh release create v0.9.2 "$RUNNER_TEMP/zhulu-release/Zhulu-0.9.2.apk" "$RUNNER_TEMP/zhulu-release/SHA256.txt" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title '逐鹿 0.9.2 · 五地图环境更新' --notes-file "$RUNNER_TEMP/zhulu-release/notes.md" --prerelease
 

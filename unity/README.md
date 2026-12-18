@@ -155,10 +155,18 @@ pwsh -NoProfile -File unity/Tests/scale.ps1
 
 [Android 构建流程](../.github/workflows/unity-android.yml) 先同步素材和运行上述常规测试，再由 `Zhulu.Editor.ZhuluArtSetupMenu.BuildAndroidCI` 生成场景、执行 Unity 存读检查和构建。需要配置仓库已有工作流使用的 `UNITY_LICENSE`、`UNITY_EMAIL`、`UNITY_PASSWORD`。构建产物名为 `zhulu-unity-android-apk`。
 
+### Android 自动签名
+
+`master` 上的推送构建和手动构建会使用固定发布证书。下载 **`zhulu-unity-android-apk`**，分片、校验和及新建的预发布版本均来自同一份已验签 APK。已有的同名预发布版本不会被覆盖。`zhulu-signing-input` 是保留一天的中间文件。PR 和其他分支只生成调试签名包。
+
+签名任务使用仅允许 `master` 分支的 GitHub 环境 `android-signing`。其中 `ANDROID_KEYSTORE_BASE64` 是 PKCS#12 文件的 Base64 编码，`ANDROID_KEYSTORE_PASSWORD` 是密钥库和别名 `zhulu` 共用的密码。请在仓库外妥善备份原文件和密码。工作流校验证书 SHA-256，密钥缺失或指纹不符会阻止交付。
+
+在 Actions 中选择 **Unity - Build Android APK → Run workflow**，选中 `master` 和 `verify_signing_only` 可试签临时 APK，不运行 Unity，也不上传或发布安装包。
+
 ## 已知边界
 
 - 云端构建产出同一份 APK，包含 ARM64 和 x86_64，供手机与模拟器分别原生运行。
-- Unity 0.8.6 的 Android 内部版本号为 17，0.8.5 使用 16，0.8.4 使用 15，0.8.3 使用 14，0.8.2 使用 13，0.8.1 使用 12，0.8.0 使用 11，0.7.1 使用 10，0.7.0 使用 9，0.6.0 使用 8，旧版 0.5.2 使用 7。覆盖安装还需要与原包相同的签名证书。云端默认调试签名与本机旧包不同，原版 WebView 存档也不会自动转入 Unity。请保留旧版存档。
+- Unity 0.8.6 的 Android 内部版本号为 17，0.8.5 使用 16，0.8.4 使用 15，0.8.3 使用 14，0.8.2 使用 13，0.8.1 使用 12，0.8.0 使用 11，0.7.1 使用 10，0.7.0 使用 9，0.6.0 使用 8，旧版 0.5.2 使用 7。覆盖安装还需要与原包相同的签名证书。首次从旧调试包切换到正式签名包需先备份存档，再卸载旧包并安装新包。原版 WebView 存档不会自动转入 Unity。
 
 - 素材同步按美术目录筛选 31 个 GLB，包含候选模型。FieldKit 另随工程附带 23 个 glTF 和 3 个 GLB，来源见[美术与字体说明](../docs/22-unity-080.md)。旧版原型使用的 units/knight.glb 有不兼容的动画数据，保留在原工程中。士兵和建筑使用现有美术模型，战场地表按模拟数据摆放外部地块。每个年代的 28 个兵种主体互异，跨年代共用 14 个主体，部分动作共用。人物调整头身比例、面部和阵营染色，建筑调整比例和屋瓦色调。部分西式模型仍在使用。具体来源和改动见[兵种美术](../preview/assets/recruits/README.md)、[单位授权](../preview/assets/units/LICENSE.md)及[建筑说明](../preview/assets/east/README.md)。语音取自现有离线语音库，发行前仍需核实授权。
 - C# 模拟、资源检查、输入分支编译和本机回环可在无 Unity 环境下验证。实际导入、材质、动作、中文字体、触控手感、安卓打包、系统后台回收和两台设备网络行为仍需用 Unity 6 与目标设备验收。
