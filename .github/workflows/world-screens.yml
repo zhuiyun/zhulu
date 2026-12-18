@@ -36,7 +36,7 @@ jobs:
           shot() { adb exec-out screencap -p > "shots/$1.png"; }
           tap() { adb shell input swipe "$1" "$2" "$1" "$2" 220; }
           for i in 2 0 1 3 4; do
-            adb shell am start -S -W -n "$activity" -a android.intent.action.MAIN -c android.intent.category.LAUNCHER
+            adb shell am start -S -W -n "$activity" -a android.intent.action.MAIN -c android.intent.category.LAUNCHER --es unity "-force-gles30"
             sleep 12
             adb shell dumpsys window windows > shots/windows-$i.txt
             if grep -qi 'mCurrentFocus.*Immersive' shots/windows-$i.txt; then tap 889 360; fi
@@ -48,7 +48,7 @@ jobs:
             sleep 3
             shot choose-$i
             tap 941 591
-            sleep 18
+            sleep 22
             shot open-$i
             sleep 8
             shot map-$i
@@ -62,7 +62,7 @@ jobs:
           arch: x86_64
           profile: pixel_5
           ram-size: 4096M
-          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot -feature -Vulkan
           script: bash capture.sh
       - uses: actions/upload-artifact@v4
         if: always()
