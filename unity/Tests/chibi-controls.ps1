@@ -138,13 +138,13 @@ namespace Zhulu.Presentation
             var p=new ControlProbe();
             p.Button(EventType.MouseDown,20);
             p.Button(EventType.Repaint,20);
-            Check(Math.Abs(p.labelY-2.64f)<.001f && p.caption.rgb==0x411607,"missing pressed text shift");
+            Check(Math.Abs(p.labelY-2f)<.001f && p.caption.rgb==ChibiTheme.Porcelain.rgb && GUI.fills.Count==6 && GUI.fills[3]==0xe06606,"missing pressed text shift");
             p.Button(EventType.MouseDrag,135);
             p.Button(EventType.Repaint,135);
             Check(p.labelY==0 && !p.Button(EventType.MouseUp,135) && GUIUtility.hotControl==0,"released outside");
             p.Button(EventType.MouseDown,20,true);
             p.Button(EventType.Repaint,20,true);
-            Check(GUI.fills.Count==4 && p.labelY==0 && p.caption.rgb==0x443124,"disabled face moves");
+            Check(GUI.fills.Count==4 && p.labelY==0 && p.caption.rgb==ChibiTheme.Ink.rgb,"disabled face moves");
             Check(!p.Button(EventType.MouseUp,20) && p.cues==0,"enabled during hold");
             p.Button(EventType.MouseDown,20);
             Check(!p.Button(EventType.MouseUp,20,true) && p.cues==0 && GUIUtility.hotControl==0,"disabled during hold");

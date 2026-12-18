@@ -89,7 +89,11 @@ namespace Zhulu.Simulation
         int Built(int a,int k)
         {
             if(k==0)return Powers[a].Founded?1:0;
-            if(a!=Player||AllAI)return Powers[a].Infrastructure[k];
+            if(a!=Player||AllAI)
+            {
+                var buildings=Powers[a].Infrastructure;
+                return buildings==null||k>=buildings.Length?0:buildings[k];
+            }
             int n=0;
             foreach(var b in Buildings)if(b.Ready&&b.Kind==Sites[k]&&b.Health>0)n++;
             return n;

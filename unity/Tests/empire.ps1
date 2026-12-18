@@ -44,4 +44,6 @@ $ai=[RealmState]::CreateWorld(9,4,0,0,1,$map)
 $ai.AllAI=$ai.WatchWorld=$true
 $ai.EnableEmpire();$ai.Advance(1800)
 Check ($ai.ValidWorld() -and $ai.Local.Founded -and $ai.Local.Infrastructure[4] -gt 0 -and ($ai.Local.Drilled|Measure-Object -Sum).Sum -gt 0) 'AI'
+$ai.Advance(21600)
+Check ($ai.ValidWorld() -and $ai.Time -eq 23400) 'late AI faction initialization'
 'PASS 12 buildings, 7 military units, 2 resources, farmer, queue persistence, AI'
