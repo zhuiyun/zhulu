@@ -76,19 +76,30 @@ class CampaignPackets(unittest.TestCase):
                         if x > hi[0]: hi[0] = x
                         if y > hi[1]: hi[1] = y
                         if z > hi[2]: hi[2] = z
+                    # A warped summit contour can flip cap triangles and leave
+                    # black wedges on the snow even when the indices are valid.
+                    summit = {}
+                    if group=='Ridges' and not key.endswith(('Mid','Far')):
+                        summit = {i:(v[0],v[2]) for i,v in enumerate(VERTEX.iter_unpack(raw)) if v[1]==hi[1]}
                     used = bytearray(vertices)
                     for a, b, c in struct.iter_unpack('<III', pack.take(indices*4)):
                         if max(a, b, c) >= vertices or a == b or b == c or a == c:
                             self.fail(f'Invalid triangle in {key}')
+                        if a in summit and b in summit and c in summit:
+                            x,z = summit[a]
+                            u,v = summit[b]
+                            r,s = summit[c]
+                            self.assertGreater((v-z)*(r-x)-(u-x)*(s-z), 0, key)
                         used[a] = used[b] = used[c] = 1
                     self.assertTrue(all(used), key)
                     meshes[key] = (indices//3, lo, hi)
                 self.assertEqual(pack.at, len(pack.data))
                 if group in UNIQUE:
-                    self.assertEqual(set(meshes), {group})
+                    self.assertEqual(set(meshes), {group, 'baseFar'} if group=='Village' else {group})
                 if group == 'base':
                     triangles, lo, hi = meshes[group]
                     self.assertGreater(triangles, 300_000)
+                    near_bounds = lo + hi
                     self.assertTrue(-9.5 < lo[0] < -9 and 9 < hi[0] < 9.5)
                     self.assertTrue(11 < hi[1] < 12 and -11 < lo[2] < -10)
                 elif group == 'Avenue':
@@ -98,6 +109,9 @@ class CampaignPackets(unittest.TestCase):
                     self.assertTrue(-31 < lo[2] < -30 and -10 < hi[2] < -9)
                 elif group == 'Village':
                     self.assertLess(meshes[group][2][1], 6)
+                    faces, lo, hi = meshes['baseFar']
+                    self.assertTrue(20_000 < faces < 35_000)
+                    self.assertEqual(lo + hi, near_bounds)
                 elif group in ('Canopy', 'Ridges'):
                     for key, (tris, lo, hi) in meshes.items():
                         if key.endswith(('Far', 'Mid')):
@@ -106,6 +120,15 @@ class CampaignPackets(unittest.TestCase):
                         self.assertTrue(far < meshes[key+'Mid'][0] < tris, key)
                         # Zooming out must not shift the canopy or sink a ridge.
                         for a, b in zip(lo + hi, start + end):
+                            self.assertAlmostEqual(a, b, places=3, msg=key)
+
+                elif group == 'Herbs':
+                    for key, (faces, lo, hi) in meshes.items():
+                        if not key.endswith('Mid'):
+                            continue
+                        near, low, high = meshes[key[:-3]]
+                        self.assertLess(faces, near, key)
+                        for a, b in zip(low + high, lo + hi):
                             self.assertAlmostEqual(a, b, places=3, msg=key)
 
     def check_decks(self, pack, bridges, count, tile):
@@ -210,10 +233,13 @@ class CampaignPackets(unittest.TestCase):
         self.assertFalse(landmarks, f'Missing landmarks: {landmarks}')
         references = set(counts)
         for group, key in counts:
-            if group in ('Canopy', 'Ridges'):
+            if group in ('Canopy', 'Ridges') or (group=='Herbs' and not key.startswith('Field')):
                 references.add((group, key+'Mid'))
             if group in ('Canopy', 'Ridges') or key.startswith('Field'):
                 references.add((group, key+'Far'))
+        for key in ('Food', 'Wood', 'Ore'):
+            self.assertNotIn(('Herbs', key), counts)
+            references.add(('Herbs', key))
         self.assertEqual(references, expected)
         self.assertGreater(sum(counts.values()), 160_000)
         self.assertEqual({k:n for (g,k),n in counts.items() if g == 'Bridges'

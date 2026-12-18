@@ -90,7 +90,7 @@ namespace Zhulu.Presentation
             float mid=_width*.5f;
             DrawBank(new Rect(mid-191,5,114,37),0,west);
             DrawBank(new Rect(mid+77,5,114,37),1,east);
-            Fill(new Rect(mid-74,5,148,37),new Color32(20,37,43,200),14);
+            Fill(new Rect(mid-74,5,148,37),ChibiTheme.LagoonPanel,14);
             Text(new Rect(mid-73,5,146,18),goal,11,ChibiTheme.Porcelain);
             Text(new Rect(mid-73,22,146,19),$"{status}   {time / 60:00}:{time % 60:00}",13,ChibiTheme.Porcelain);
         }
@@ -163,7 +163,7 @@ namespace Zhulu.Presentation
             float width=Mathf.Min(240,_width-361);
             float center=Mathf.Clamp(_width/2,start+width/2,_width-(Bootstrap.LeftHanded ? 126 : 235)-width/2);
             var tag=new Rect(center-width/2,y+7,width,26);
-            Fill(tag,new Color32(20,37,43,200),12);
+            Fill(tag,ChibiTheme.LagoonPanel,12);
             Text(tag,detail,12,ChibiTheme.Porcelain);
         }
 
@@ -177,7 +177,7 @@ namespace Zhulu.Presentation
             if (inspected.HasValue && Project(inspected.Value, out var at))
             {
                 Border(new Rect(at.x - 14, at.y - 14, 28, 28), Ink, 3);
-                Border(new Rect(at.x - 13, at.y - 13, 26, 26), ChibiTheme.Cream, 2);
+                Border(new Rect(at.x - 13, at.y - 13, 26, 26), ChibiTheme.SeaGlass, 2);
             }
             var west = ObserveForce(0);
             var east = ObserveForce(1);

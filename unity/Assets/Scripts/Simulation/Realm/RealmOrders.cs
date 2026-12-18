@@ -62,6 +62,7 @@ namespace Zhulu.Simulation
                     if (Cells[at].Level>=2) return "矿场已升级";
                     food=80; metal=30; seconds=90; break;
                 case "raise":
+                    if(Empire)return "请在军营选择兵种";
                     if (f.RationCarry>=100) return "军粮尚未结清";
                     food=30; metal=5; seconds=45; break;
                 case "project":
@@ -85,43 +86,53 @@ namespace Zhulu.Simulation
         }
 
         private bool Protected(int side,Province c) =>
-            c.Id==FrontTo || (c.Owner!=side && (c.Capital || (Sandbox && c.Site==WorldSite.Clearing)
+            c.Id==FrontTo || (c.Owner!=side && ((!Empire&&c.Capital) || (Sandbox && c.Site==WorldSite.Clearing && !c.Capital)
                 || Relation(side,c.Owner)?.Peace>Time));
 
         static readonly int[] TravelSeconds = {128,164,115,174,152,142,159,133,130,126,110,188};
 
         private int Leg(Province c,int side)
         {
-            if (side==Player && !c.Visible) return 150;
+            if (side==Player && !c.Visible) return Sandbox ? 100 : 150;
             int travel=TravelSeconds[(int)c.Terrain];
             if (c.Crisis==2 && c.CrisisUntil>Time) travel=travel*3/2;
             if(c.Road) travel=travel*(Era==Era.Industry ? 45 : 68)/100;
             if(Relation(side,c.Owner)?.Transit>Time) travel=travel*7/10;
-            return travel;
+            return Sandbox ? (travel*2+2)/3 : travel;
         }
 
         // Use public geography only when plotting a route into the fog.
         private int Next(int side,int from,int to)
         {
+            // Leg costs depend on the destination. A direct link is always optimal.
             if (Adjacent(from,to)) return to;
             var next=new int[Cells.Count];
             Array.Fill(next,-1);
-            var queue=new Queue<int>();
-            queue.Enqueue(from);
+            var distance=new int[Cells.Count];
+            Array.Fill(distance,int.MaxValue);
+            var queue=new SortedSet<(int Seconds,int Id)>();
+            queue.Add((0,from));
+            distance[from]=0;
             next[from]=from;
             while(queue.Count!=0)
             {
-                int at=queue.Dequeue();
+                var first=queue.Min;
+                queue.Remove(first);
+                int at=first.Id;
+                if(at==to) return next[at];
                 foreach(int i in Neighbors(at))
                 {
-                    if (i==FrontTo || next[i]>=0) continue;
+                    if (i==FrontTo || distance[i]<=first.Seconds) continue;
                     var c=Cells[i];
                     if (Sandbox && i!=to && c.Owner!=side && !(Relation(side,c.Owner)?.Transit>Time)) continue;
                     if (i!=to && (side!=Player || c.Visible) && c.Owner!=-1 && c.Owner!=side
                         && !(Relation(side,c.Owner)?.Transit>Time)) continue;
+                    int eta=first.Seconds+Leg(c,side);
+                    if(eta>=distance[i]) continue;
+                    if(distance[i]!=int.MaxValue) queue.Remove((distance[i],i));
+                    distance[i]=eta;
                     next[i]=at==from ? i : next[at];
-                    if(i==to) return next[i];
-                    queue.Enqueue(i);
+                    queue.Add((eta,i));
                 }
             }
             return -1;
@@ -219,6 +230,7 @@ namespace Zhulu.Simulation
 
         private void Finish(RealmJob job)
         {
+            if(Empire&&!Powers[job.Side].Active)return;
             var cell=Cells[job.To];
             int a=job.Side;
             if (job.Kind=="aid")
@@ -271,6 +283,7 @@ namespace Zhulu.Simulation
             bool report=a==Player || cell.Owner==Player;
             ReinforceBorder(cell,a,job.Number);
             int enemy=cell.Owner, defense=cell.Garrison;
+            if(Empire && a!=enemy && enemy>=0 && cell.Id==Powers[enemy].Capital)job.Number=Repel(enemy,a,job.Number);
             if (cell.Owner==a) cell.Garrison+=job.Number;
             else if(job.Number>cell.Garrison)
             {

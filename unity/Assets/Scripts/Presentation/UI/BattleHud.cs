@@ -431,7 +431,7 @@ namespace Zhulu.Presentation
                 int second = Math.Min(limit, _report.Length - first);
                 float wReport = Math.Min(_width - 165, 26 + first * 13);
                 var notice = new Rect((_width - wReport) / 2, 58, wReport, second > 0 ? 52 : 31);
-                Fill(notice, ChibiTheme.Cream, 12);
+                Fill(notice, ChibiTheme.SeaGlass, 12);
                 Text(new Rect(notice.x, 60, notice.width, 26), _report.Substring(0, first), 13, Ink);
                 if (second > 0) Text(new Rect(notice.x, 83, notice.width, 23), _report.Substring(first, second), 13, Accent);
                 return;
@@ -471,7 +471,7 @@ namespace Zhulu.Presentation
             if (string.IsNullOrEmpty(msg)) return;
             float w = Mathf.Clamp(msg.Length * 14f + 25, 96, _width - 165);
             var rect = new Rect((_width - w) / 2, 58, w, 31);
-            Fill(rect, ChibiTheme.Cream, 12);
+            Fill(rect, ChibiTheme.SeaGlass, 12);
             Text(rect, msg, 13, Ink);
         }
     }

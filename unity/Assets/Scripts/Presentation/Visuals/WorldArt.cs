@@ -52,7 +52,8 @@ namespace Zhulu.Presentation
         private readonly short[] _low=new short[61*41];
         private Material _land;
         private Site[] _sites;
-        private Rect _view;
+        private Rect _view, _projectedView;
+        private AtlasBearing _bearing;
         private float _scale;
         private int _detailCount, _clock, _visible, _desired, _resident, _used;
         private int _lastTick=-1;
@@ -287,8 +288,12 @@ namespace Zhulu.Presentation
 
         // Order the 4 x 4 grid by distance to the actual viewport. The top edge
         // of the highest peaks projects over 42 units north of its footprint.
-        public void BeginView(Rect view,float pixelsPerUnit)
+        public void BeginView(Rect screen,float pixelsPerUnit,AtlasBearing bearing)
         {
+            _bearing=bearing;
+            _projectedView=screen;
+            var span=bearing.Span(screen.width,screen.height);
+            var view=new Rect(bearing.Inverse(screen.center)-span*.5f,span);
             _queue.Clear();
             _wanted.Clear();
             _clock++;
@@ -299,7 +304,13 @@ namespace Zhulu.Presentation
             for(int i=0;i<TileCount;i++)
             {
                 float x=(i%4)*Width, y=(i/4)*Depth;
-                bool visible=view.Overlaps(new Rect(x,y-48,Width,Depth+50));
+                var projected=bearing.Forward(new Vector2(x+Width*.5f,y+Depth*.5f));
+                var bounds=bearing.Span(Width,Depth);
+                // Separating axes of the rotated frustum and the tile. Expand
+                // toward the terrain under elevated peaks, even facing south.
+                bool visible=view.Overlaps(new Rect(x-48,y-48,Width+96,Depth+96)) &&
+                    screen.Overlaps(new Rect(projected.x-bounds.x*.5f,projected.y-bounds.y*.5f-48,
+                        bounds.x,bounds.y+50));
                 if (visible) _visible|=1<<i;
                 // At close range a bridge end can be the only visible part of a
                 // neighbour. Allow two more units north for its projected height,
@@ -343,7 +354,19 @@ namespace Zhulu.Presentation
         public Mesh MeshFor(string id)
         {
             if (!Detailed || string.IsNullOrEmpty(id)) return null;
-            if (Campaign && (id=="base" || id=="Village")) return CampaignMesh(id,id);
+            if (Campaign && id=="base")
+            {
+                // Keep the fitted high-detail roof, wall, stair and gate meshes at close range.
+                // While a zoom requests another bundle, keep the current silhouette on screen.
+                bool near=_scale>=9f;
+                var keep=near ? CampaignMesh("base","base") : CampaignMesh("Village","baseFar");
+                if (keep!=null) return keep;
+                _campaignMeshes.TryGetValue(near ? "baseFar" : "base",out var previous);
+                return previous;
+            }
+            if (Campaign && id=="Village") return CampaignMesh(id,id);
+            // Deposits are dynamic. Reuse the plant bundle without baking them into tile scatter.
+            if (Campaign && (id=="Food" || id=="Wood" || id=="Ore")) return CampaignMesh("Herbs",id);
             bool first=!_wanted.Contains(id);
             if (first)
             {
@@ -377,8 +400,9 @@ namespace Zhulu.Presentation
                     float span=size*12;
                     bool bridge=prop.Id=="Bridge" || prop.Id=="ArchBridge";
                     if (!bridge && span*_scale<11) continue;
-                    var point=WorldAtlasView.Project(new Vector2(prop.Position.x,-prop.Position.z),prop.Position.y);
-                    if (!_view.Overlaps(new Rect(point.x-span,point.y-span,span*2,span*2))) continue;
+                    var point=_bearing.Forward(new Vector2(prop.Position.x,-prop.Position.z));
+                    point.y-=.82f*prop.Position.y;
+                    if (!_projectedView.Overlaps(new Rect(point.x-span,point.y-span,span*2,span*2))) continue;
                     var mesh=MeshFor(prop.Id);
                     if (mesh==null) continue;
                     var extent=mesh.bounds.size;

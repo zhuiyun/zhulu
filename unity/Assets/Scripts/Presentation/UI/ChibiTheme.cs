@@ -8,12 +8,16 @@ namespace Zhulu.Presentation
     {
         internal static readonly Color Ink = new Color32(26, 56, 57, 255);
         internal static readonly Color Porcelain = new Color32(255, 251, 229, 255);
-        internal static readonly Color Cream = new Color32(241, 248, 235, 248);
+        internal static readonly Color SeaGlass = new Color32(137, 218, 193, 255);
+        internal static readonly Color PageGold = new Color32(245, 199, 126, 245);
+        internal static readonly Color Lagoon = new Color32(13, 96, 101, 255);
+        internal static readonly Color Veil = new Color32(12, 99, 111, 158);
+        internal static readonly Color LagoonPanel = new Color32(13, 96, 101, 242);
         internal static readonly Color Edge = new Color32(63, 108, 105, 255);
-        internal static readonly Color Muted = new Color32(67, 91, 89, 255);
-        internal static readonly Color Gold = new Color32(128, 74, 20, 255);
-        internal static readonly Color Pine = new Color32(21, 99, 75, 255);
-        internal static readonly Color Danger = new Color32(157, 49, 32, 255);
+        internal static readonly Color Muted = new Color32(34, 73, 69, 255);
+        internal static readonly Color Gold = new Color32(112, 57, 16, 255);
+        internal static readonly Color Pine = new Color32(12, 77, 67, 255);
+        internal static readonly Color Danger = new Color32(135, 37, 23, 255);
         static readonly Color Jade = new Color32(24, 89, 91, 255);
         static readonly Color Cocoa = new Color32(81, 36, 18, 255);
         static readonly Color Amber = new Color32(255, 201, 102, 255);
@@ -71,7 +75,7 @@ namespace Zhulu.Presentation
             float shift = down && !disabled ? depth * .75f : 0;
             if (Event.current.type != EventType.Repaint) return shift;
             float radius = Mathf.Min(21, Mathf.Min(r.width, r.height) * .39f);
-            Color face = disabled ? new Color32(185, 159, 126, 255) :
+            Color face = disabled ? new Color32(204, 157, 100, 255) :
                 warm ? Vermilion : selected ? new Color32(255, 126, 25, 255) : active ? Tangerine : Amber;
             Color baseTone = disabled ? new Color32(109, 80, 54, 255) :
                 warm || selected || active ? new Color32(158, 53, 12, 255) : new Color32(178, 91, 26, 255);
@@ -102,13 +106,13 @@ namespace Zhulu.Presentation
             float shift = down ? 2 : 0;
             if (Event.current.type != EventType.Repaint) return shift;
             float radius = Mathf.Min(22, r.height * .46f);
-            Color32 shade = tone == 1 ? new Color32(152,42,13,255) : tone == 2 ?
-                new Color32(18,65,136,255) : new Color32(5,82,83,255);
-            Color32 face = tone == 1 ? new Color32(219,69,24,255) : tone == 2 ?
-                new Color32(30,120,197,255) : new Color32(5,144,141,255);
+            Color32 shade = tone == 1 ? new Color32(158,61,3,255) : tone == 2 ?
+                new Color32(18,65,136,255) : new Color32(4,68,49,255);
+            Color32 face = tone == 1 ? new Color32(224,102,6,255) : tone == 2 ?
+                new Color32(30,120,197,255) : new Color32(11,117,79,255);
             Fill(r, new Color32(75,34,16,255), radius);
             r = new Rect(r.x+1.5f,r.y+1+shift,r.width-3,r.height-4-shift);
-            Fill(r, selected ? Porcelain : new Color32(255,201,68,255), radius-1);
+            Fill(r, selected ? new Color32(255,235,102,255) : new Color32(255,201,68,255), radius-1);
             r = new Rect(r.x+2,r.y+2,r.width-4,r.height-4);
             Fill(r, shade, radius-3);
             Fill(new Rect(r.x+1,r.y+1,r.width-2,r.height-4),face,radius-4);
@@ -120,22 +124,22 @@ namespace Zhulu.Presentation
         internal static void ResourcePlate(Rect r)
         {
             Fill(r, new Color32(248,183,77,238), 14);
-            Fill(new Rect(r.x+1.5f,r.y+1.5f,r.width-3,r.height-3),new Color32(70,40,24,255),13);
+            Fill(new Rect(r.x+1.5f,r.y+1.5f,r.width-3,r.height-3),Lagoon,13);
         }
 
         // No raised edges on static resource readouts and save-slot rows.
         internal static void Info(Rect r)
         {
             float radius = Mathf.Min(11, r.height * .5f);
-            Fill(r, new Color32(44, 84, 81, 230), radius);
-            Fill(new Rect(r.x + 1, r.y + 1, r.width - 2, r.height - 2), Cream, radius - 1);
+            Fill(r, new Color32(19, 111, 104, 250), radius);
+            Fill(new Rect(r.x + 1, r.y + 1, r.width - 2, r.height - 2), SeaGlass, radius - 1);
         }
 
         internal static void Panel(Rect r)
         {
-            Fill(new Rect(r.x, r.y + 4, r.width, r.height), new Color32(12, 40, 43, 72), 22);
-            Fill(r, Edge, 22);
-            Fill(new Rect(r.x + 2, r.y + 2, r.width - 4, r.height - 4), Cream, 20);
+            Fill(new Rect(r.x, r.y + 4, r.width, r.height), new Color32(16, 106, 103, 84), 22);
+            Fill(r, Amber, 22);
+            Fill(new Rect(r.x + 2, r.y + 2, r.width - 4, r.height - 4), SeaGlass, 20);
         }
 
         internal static float Slider(Rect r, float value)
@@ -164,11 +168,11 @@ namespace Zhulu.Presentation
             {
                 float mid = r.center.y, dx = Mathf.Clamp01(value) * travel;
                 Fill(new Rect(start - 6, mid - 6, travel + 12, 12), Edge, 6);
-                Fill(new Rect(start - 4, mid - 4, travel + 8, 8), Cream, 4);
+                Fill(new Rect(start - 4, mid - 4, travel + 8, 8), SeaGlass, 4);
                 Fill(new Rect(start - 4, mid - 4, dx + 8, 8), Jade, 4);
                 var thumb = new Rect(r.x + dx, mid - size * .5f, size, size);
                 float offset = Control(thumb, true, GUIUtility.hotControl == id);
-                Fill(new Rect(start + dx - 4, mid - 5 + offset, 8, 8), Porcelain, 4);
+                Fill(new Rect(start + dx - 4, mid - 5 + offset, 8, 8), Amber, 4);
             }
             return value;
         }

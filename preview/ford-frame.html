@@ -40,21 +40,21 @@
 </section>
 <div id="realm" hidden></div><div id="lan" hidden></div>
 <style>
-html.ford-body,html.ford-body body{display:block;margin:0;height:100%;overflow:hidden;min-height:0;color-scheme:dark;background:#10211e}
+html.ford-body,html.ford-body body{display:block;margin:0;height:100%;overflow:hidden;min-height:0;color-scheme:dark;background:#0d6065}
 #ford,#realm,#lan{position:fixed;inset:0;overflow:hidden;color:#faf2d6;font:15px/1.5 "Microsoft YaHei","PingFang SC",sans-serif}
 #ford [hidden],#ford[hidden],#realm[hidden],#lan[hidden],html.ford-body #tworivers{display:none!important}
 #ford *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
-#ford{--ivory:#f3e6c7;--accent:#edcc88;--line:#ac9b6d67;--bg:rgba(11,33,32,.96);--bar:58px;user-select:none}
-#ford button,#ford input,#ford select{font:inherit;color:inherit;border:1px solid var(--line);border-radius:3px;min-height:48px;background:#173633;cursor:pointer;padding:7px 13px;touch-action:manipulation}
+#ford{--ivory:#f3e6c7;--accent:#edcc88;--line:#ac9b6d67;--bg:rgba(13,96,101,.98);--bar:58px;user-select:none}
+#ford button,#ford input,#ford select{font:inherit;color:inherit;border:1px solid var(--line);border-radius:3px;min-height:48px;background:#0a706e;cursor:pointer;padding:7px 13px;touch-action:manipulation}
 #ford button{white-space:nowrap}
-#ford button:hover,#ford select:hover{background:#254944;border-color:#ecd39a}
-#ford button:active,#ford button.active{background:#486150;color:#ffe8ae;border-color:var(--accent)}
+#ford button:hover,#ford select:hover{background:#087a75;border-color:#ecd39a}
+#ford button:active,#ford button.active{background:#b7461b;color:#ffe8ae;border-color:var(--accent)}
 #ford button.gold{background:linear-gradient(120deg,#f3d99f,#ddb368);color:#232315;font-weight:700;border-color:#ffde9a}
 #ford button:disabled{opacity:.54;cursor:default}
 #ford .fv-stage,#ford .fv-stage canvas,#ford .fv-play,#ford .fv-lobby,#ford .fv-dialog{position:absolute;inset:0;width:100%;height:100%;touch-action:none}
 #ford .fv-play{pointer-events:none}
 #ford .fv-play>*{pointer-events:auto}
-#ford .fv-lobby{display:flex;align-items:center;background:linear-gradient(90deg,#091e1d 0%,#0b211feb 21%,#0b211f93 38%,#0b211f00 68%),linear-gradient(0deg,#071b1bbf,transparent 23%)}
+#ford .fv-lobby{display:flex;align-items:center;background:linear-gradient(90deg,#0b585e 0%,#0b6062eb 21%,#0b606293 38%,#0b606200 68%),linear-gradient(0deg,#0c6467bf,transparent 23%)}
 #ford .fv-start{margin-left:7%;width:clamp(295px,29vw,394px);color:var(--ivory)}
 #ford .fv-mark{display:flex;gap:12px;align-items:center;font:600 14px serif;letter-spacing:.25em;color:var(--accent)}
 #ford .fv-mark:after{content:'';height:1px;flex:1;background:linear-gradient(90deg,var(--line),transparent)}
@@ -62,7 +62,7 @@ html.ford-body,html.ford-body body{display:block;margin:0;height:100%;overflow:h
 #ford .fv-english{font:12px Georgia,serif;color:#ebcd94;letter-spacing:.31em}
 #ford .fv-intro{margin:6vh 0 14px;letter-spacing:.1em;font-size:14px}
 #ford .fv-start-grid{display:grid;grid-template-columns:1fr 1fr;gap:9px}
-#ford .fv-start-grid button:not(.gold){background:#132e2cda;font-size:15px;letter-spacing:.04em}
+#ford .fv-start-grid button:not(.gold){background:#086d6cf5;font-size:15px;letter-spacing:.04em}
 #ford .fv-start-grid button:first-child,#ford .fv-start-grid button:nth-child(2){grid-column:span 2}
 #ford .fv-start-grid button:first-child{font-size:18px;display:flex;justify-content:space-between;align-items:center;padding:12px 20px}
 #ford .fv-caption{position:absolute;bottom:5%;right:4%;border-right:2px solid var(--accent);text-align:right;padding-right:16px;color:#f3e7c8;font:20px/1.55 KaiTi,serif;text-shadow:1px 1px 4px #0a100d}
@@ -83,14 +83,14 @@ html.ford-body,html.ford-body body{display:block;margin:0;height:100%;overflow:h
 #ford .fv-score>span{text-align:center;line-height:1.2}
 #ford .fv-score small{font-size:11px;line-height:1.4}
 #ford .fv-clock{color:#e5d8bb;letter-spacing:.07em;border:0;background:none}
-#ford .fv-event{background:#102622dd;box-shadow:0 2px 6px #17202140}
-#ford .fv-event,#ford .fv-hint{position:absolute;left:50%;transform:translateX(-50%);text-align:center;background:#0d2421ed;max-width:65%;border:1px solid var(--line);color:#ffe1a8}
+#ford .fv-event{background:#0c6167dd;box-shadow:0 2px 6px #17202140}
+#ford .fv-event,#ford .fv-hint{position:absolute;left:50%;transform:translateX(-50%);text-align:center;background:#0d6065ed;max-width:65%;border:1px solid var(--line);color:#ffe1a8}
 #ford .fv-event{top:calc(var(--bar) + 6px);white-space:normal}
 #ford .fv-hint{bottom:7px;border-radius:4px;padding:6px 14px;pointer-events:none}
 #ford .fv-hint:empty{display:none}
 #ford .fv-mini{position:absolute;width:156px;left:10px;bottom:10px;box-shadow:0 3px 12px #0c1819aa;border:2px solid #b5af86;border-radius:2px;cursor:crosshair;touch-action:none}
 #ford .fv-quick{position:absolute;right:10px;bottom:10px;display:flex;gap:6px;z-index:4}
-#ford .fv-quick button{min-height:40px;padding:5px 11px;font-size:13px;background:#112926d9;box-shadow:0 2px 10px #09151399}
+#ford .fv-quick button{min-height:40px;padding:5px 11px;font-size:13px;background:#08716ed9;box-shadow:0 2px 10px #09151399}
 #ford .fv-net{margin-left:4px;font-size:12px;font-weight:600}
 #ford .fv-net.pos{color:#94ebb2}
 #ford .fv-net.neg{color:#ff8f7a}
@@ -101,7 +101,7 @@ html.ford-body,html.ford-body body{display:block;margin:0;height:100%;overflow:h
 #ford .fv-hint{z-index:3}
 #ford .fv-play{touch-action:auto}
 #ford .fv-event{max-width:48%;font-size:12px;pointer-events:none;padding:5px 10px;min-height:26px}
-#ford .fv-dialog{background:#08181896;display:grid;place-items:center;z-index:20;touch-action:pan-y}
+#ford .fv-dialog{background:#09757a96;display:grid;place-items:center;z-index:20;touch-action:pan-y}
 #ford .fv-box{width:min(510px,96%);max-height:94%;padding:23px}
 #ford h2{font:600 21px serif;letter-spacing:.07em;margin:0;color:var(--accent)}
 #ford h3{font-size:14px;font-weight:400;color:#dfc691;margin:13px 0 7px}
@@ -143,7 +143,7 @@ html.ford-body,html.ford-body body{display:block;margin:0;height:100%;overflow:h
 @media(max-height:319px){#ford h1{display:none}#ford .fv-intro{margin:2px 0}}
 @media(max-width:610px){
  #ford .fv-start{width:90%}
- #ford .fv-lobby{background:linear-gradient(0deg,#0b211f,#0b211f50)}
+ #ford .fv-lobby{background:linear-gradient(0deg,#0b6062,#0b606250)}
  #ford .fv-sheet{width:78%;max-height:55%}
  #ford .fv-budget{gap:4px;font-size:13px}
  #ford .fv-menu,#ford .fv-caption{font-size:0}

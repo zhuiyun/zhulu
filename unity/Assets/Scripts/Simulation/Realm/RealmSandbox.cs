@@ -118,6 +118,7 @@ namespace Zhulu.Simulation
                 c.OpeningHarvest=new[]{OpeningUsed(c,0),OpeningUsed(c,1),OpeningUsed(c,2)};
             c.OpeningHarvest[resource]++;
             if(resource==0) f.Food+=40;
+            else if(Empire) f.Coins+=15;
             else if(resource==1) f.Wood+=30;
             else f.Metal+=15;
             if(side==Player && announce) Note(GatherText(resource)+" · 剩余 "+GatherLeft(resource)+" 次");
@@ -134,7 +135,7 @@ namespace Zhulu.Simulation
             if(f.Founded || c.Capital) return "已选定首府";
             if(!prepaid && side==Player && Buildings!=null && Buildings.Exists(b=>b.Kind=="base" && !b.Ready)) return "主城正在建设";
             if(!f.Active || c.Owner!=side || c.Site!=WorldSite.Clearing || c.Id==FrontTo) return "此地不能建城";
-            if(!prepaid && (f.Food<FoundFood || f.Wood<FoundWood || f.Metal<FoundIron))
+            if(!Empire && !prepaid && (f.Food<FoundFood || f.Wood<FoundWood || f.Metal<FoundIron))
                 return side==Player ? FoundShortage() : "建城需要 "+FoundCost;
             if(!IsBuildable(c.Id,x,y) && !(prepaid && side==Player && RetiredPlot(x,y,true)))
                 return "请为城墙和南门留足平地，避开水面、山岩和资源";
@@ -155,8 +156,14 @@ namespace Zhulu.Simulation
             if(problem!="") return problem;
             var f=Powers[side];
             var c=Cells[f.Capital];
-            if(!prepaid) { f.Food-=FoundFood; f.Wood-=FoundWood; f.Metal-=FoundIron; }
+            if(!Empire&&!prepaid) { f.Food-=FoundFood; f.Wood-=FoundWood; f.Metal-=FoundIron; }
             f.Founded=true; f.FoundedAt=Time; f.HomeX=x; f.HomeY=y;
+            if(CanOpenLand && (side!=Player || !prepaid))
+            {
+                var keys=new System.Collections.Generic.List<int>();
+                var plan=Survey("base",x,y,keys);
+                if(!LandReserved(keys)) FinishLand(keys,plan.Wood,side);
+            }
             c.Capital=true; c.Garrison=6; c.Loyalty=100;
             c.Name=CapitalTitle(f.Name);
             if(side!=Player || AllAI) for(int i=0;i<Math.Min(4,f.Workers);i++) AssignWorkerFor(side,i,i%3);
@@ -178,7 +185,7 @@ namespace Zhulu.Simulation
                 var f=Powers[side];
                 var c=Cells[f.Capital];
                 if(c.Site!=WorldSite.Clearing) continue;
-                if(!f.Founded && f.Food>=FoundFood && f.Wood>=FoundWood && f.Metal>=FoundIron)
+                if(!f.Founded && (Empire || f.Food>=FoundFood && f.Wood>=FoundWood && f.Metal>=FoundIron))
                 {
                     int radius=FoundRadius;
                     for(int n=0; n<12 && !f.Founded; n++)
@@ -229,6 +236,7 @@ namespace Zhulu.Simulation
         string WorldSpend(RealmPower f,string kind,int food,int metal)
         {
             if(!f.Founded) return "请先采集资源并选址建城";
+            if(Empire){if(f.Food<food||f.Coins<metal)return "粮食或铜钱不足"; f.Food-=food;f.Coins-=metal;return "";}
             var cost=Quote(f,kind,food,metal);
             if(f.Food<cost.Food || f.Metal<cost.Iron) return "库存不足，需要 "+cost.Text();
             f.Food-=cost.Food; f.Metal-=cost.Iron; f.Wood-=cost.Wood;
@@ -245,6 +253,16 @@ namespace Zhulu.Simulation
         void OnWorldCaptured(Province c,int previous,int side)
         {
             if(!Sandbox || side<0 || side==previous) return;
+            if(Empire&&previous>=0&&c.Capital&&Powers[previous].Capital==c.Id)
+            {
+                var conquered=Powers[previous];
+                conquered.Active=false;conquered.Gathering=null;
+                c.Capital=false;
+                foreach(var district in Cells)if(district.Owner==previous)district.Owner=side;
+                Orders.RemoveAll(o=>o.Side==previous);
+                if(c.Site==WorldSite.Clearing)c.Site=WorldSite.City;
+                if(previous==Player||side==Player)Note(conquered.Name+"主城失守");
+            }
             if(previous>=0)
             {
                 RetreatFrom=c.Id;
@@ -256,8 +274,10 @@ namespace Zhulu.Simulation
             var site=c.Site;
             if(site!=WorldSite.Clearing && (uint)site<Spoils.Length)
             {
-                Spoils[(int)site].Give(Powers[side]);
-                if(side==Player) Note("首夺"+c.Name+" · "+RewardText(site));
+                var reward=Spoils[(int)site];
+                if(Empire)reward=new WorldStock(reward.Food,0,0,0,reward.Coins+reward.Wood/2+reward.Iron+reward.Horses*4+reward.Plans*10);
+                reward.Give(Powers[side]);
+                if(side==Player) Note("首夺"+c.Name+" · "+reward.Text());
             }
             if(!IsCamp(site)) return;
             // One pending relocation on the old ruins. Reoccupying these
@@ -281,7 +301,7 @@ namespace Zhulu.Simulation
             if(t==WorldSite.Clearing) value-=13;
             if(!dest.Looted && t==WorldSite.City) value+=5;
             if(f.Food<65 && (t==WorldSite.Farm || t==WorldSite.Village)) value+=13;
-            if(f.Metal<20 && t==WorldSite.Mine && dest.Harvest<MineLimit) value+=11;
+            if((Empire?f.Coins:f.Metal)<20 && t==WorldSite.Mine && dest.Harvest<MineLimit) value+=11;
             switch(f.Personality)
             {
                 case 0: value+=dest.Owner>=0 ? 15 : IsCamp(t) ? 7 : 0; break;
@@ -312,7 +332,7 @@ namespace Zhulu.Simulation
                         if(++c.Harvest==MineLimit && c.Owner==Player) Note(c.Name+"的矿藏已采尽");
                     }
                     break;
-                case WorldSite.Stable: food=2; if(Time%900==0) f.Horses++; break;
+                case WorldSite.Stable: food=2; if(Time%900==0){if(Empire)coins+=4;else f.Horses++;} break;
                 case WorldSite.Lumber: wood=6; break;
                 case WorldSite.Market: coins=6; break;
                 case WorldSite.Ferry: food=2; coins=3; break;
@@ -324,6 +344,7 @@ namespace Zhulu.Simulation
                 food+=2; iron+=iron/2; wood+=wood/2; coins+=coins/2;
             }
             f.Food+=c.Crisis==1 ? food/2 : food;
+            if(Empire){coins+=wood+iron;wood=iron=0;}
             f.Metal+=c.Crisis==3 ? iron/2 : iron;
             f.Wood+=c.Crisis==3 ? wood/2 : wood;
             f.Coins+=c.Crisis==2 ? coins/2 : coins;

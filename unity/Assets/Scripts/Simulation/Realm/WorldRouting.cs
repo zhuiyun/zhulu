@@ -20,7 +20,31 @@ namespace Zhulu.Simulation
             int start=Math.Clamp((int)(sy/spacing),0,height-1)*width+Math.Clamp((int)(sx/spacing),0,width-1);
             int end=Math.Clamp((int)(ty/spacing),0,height-1)*width+Math.Clamp((int)(tx/spacing),0,width-1);
             if (!walkable(tx,ty)) return null;
-            if (start==end) return new[]{sx,sy,tx,ty};
+            // Check the actual segment, including off-centre endpoints. On a
+            // shortcut keep the same diagonal corner rule as the grid search.
+            bool Clear(float ax,float ay,float bx,float by,bool shortcut)
+            {
+                float dx=bx-ax,dy=by-ay;
+                int steps=2*Math.Max(1,(int)Math.Ceiling(Math.Sqrt(dx*dx+dy*dy)/spacing));
+                int px=(int)(ax/spacing),py=(int)(ay/spacing);
+                for(int i=1;i<=steps;i++)
+                {
+                    float t=(float)i/steps;
+                    float x=i==steps?bx:ax+dx*t,y=i==steps?by:ay+dy*t;
+                    if(i<steps && !walkable(x,y)) return false;
+                    if(!shortcut) continue;
+                    int nx=(int)(x/spacing),ny=(int)(y/spacing);
+                    if(nx!=px && ny!=py &&
+                       (!walkable(Centre(nx,worldWidth),Centre(py,worldHeight)) ||
+                        !walkable(Centre(px,worldWidth),Centre(ny,worldHeight)))) return false;
+                    px=nx;py=ny;
+                }
+                return true;
+            }
+            if(Clear(sx,sy,tx,ty,true)) return new[]{sx,sy,tx,ty};
+            if(start==end) return null;
+            float X(int id) => id==start?sx:id==end?tx:Centre(id%width,worldWidth);
+            float Y(int id) => id==start?sy:id==end?ty:Centre(id/width,worldHeight);
             var open=new SortedSet<(int F,int H,int Id)>();
             var cost=new Dictionary<int,int>();
             var parent=new Dictionary<int,int>();
@@ -41,11 +65,12 @@ namespace Zhulu.Simulation
             }
             cost[start]=0; open.Add((H(start),H(start),start));
             int visits=0;
-            while (open.Count>0 && visits++<12000)
+            while (open.Count>0 && visits<12000)
             {
                 var item=open.Min; open.Remove(item);
                 int at=item.Id;
                 if (!closed.Add(at)) continue;
+                visits++;
                 if (at==end)
                 {
                     var cells=new List<int>{end};
@@ -55,7 +80,10 @@ namespace Zhulu.Simulation
                     for(int i=1;i<cells.Count-1;i++)
                     {
                         int last=cells[i-1],next=cells[i+1],current=cells[i];
-                        if(current-last==next-current) continue;
+                        // Preserve endpoint bends and partial edge cells.
+                        if(i>1 && i<cells.Count-2 && current-last==next-current &&
+                           (last%width==next%width || last%width<width-1 && next%width<width-1) &&
+                           (last/width==next/width || last/width<height-1 && next/width<height-1)) continue;
                         route.Add(Centre(current%width,worldWidth));route.Add(Centre(current/width,worldHeight));
                     }
                     route.Add(tx);route.Add(ty);
@@ -69,8 +97,11 @@ namespace Zhulu.Simulation
                     if(closed.Contains(next) || !Can(next)) continue;
                     if(dx!=0 && dy!=0 && (!Can(y*width+x+dx) || !Can((y+dy)*width+x))) continue;
                     int g=cost[at]+(dx!=0 && dy!=0?1414:1000);
-                    if(cost.TryGetValue(next,out int old) && g>=old) continue;
+                    bool seen=cost.TryGetValue(next,out int old);
+                    if(seen && g>=old) continue;
+                    if(!Clear(X(at),Y(at),X(next),Y(next),false)) continue;
                     int h=H(next);
+                    if(seen) open.Remove((old+h,h,next));
                     cost[next]=g;parent[next]=at;open.Add((g+h,h,next));
                 }
             }
@@ -115,7 +146,7 @@ namespace Zhulu.Simulation
             p.Route=route;p.RouteLength=length;
             p.Arrives=p.Started+Math.Max(1,(long)Math.Ceiling(length/PawnSpeed(p)));
             if(p.Order==WorldPawnOrder.Gather) Local.Gathering[p.Worker].Due=p.Arrives+WorkerSeconds;
-            if(p.Order==WorldPawnOrder.Build) foreach(var b in Buildings) if(!b.Ready && b.Worker==p.Id) b.Due+=p.Arrives-old;
+            if(p.Order==WorldPawnOrder.Build) foreach(var b in Buildings) if(!b.Ready && b.Worker==p.Id) { b.Due+=p.Arrives-old; if(b.ClearDue>0) b.ClearDue+=p.Arrives-old; }
         }
     }
 }

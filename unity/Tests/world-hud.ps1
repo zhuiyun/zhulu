@@ -8,13 +8,16 @@ function Members($file,$names) {
         if(($node -is [MethodDeclarationSyntax] -or $node -is [PropertyDeclarationSyntax]) -and $names -contains $node.Identifier.ValueText) { $node.ToString() }
     }
 }
-$controls=Members 'Bootstrap/WorldHud' @('WorldContext','WorldBuildPanel','AtlasAccepts','DoubleWorldTap','SelectWorldPawn','ClearWorldSelection')
+$controls=Members 'Bootstrap/WorldHud' @('ShowNorth','NorthButton','DrawWorldContext','WorldContext','WorldBuildPanel','AtlasAccepts','DoubleWorldTap','SelectWorldPawn','ClearWorldSelection')
 $deck=[CSharpSyntaxTree]::ParseText([IO.File]::ReadAllText("$scripts/Presentation/Bootstrap/WorldCommandDeck.cs"))
 $deckClass=$deck.GetRoot().DescendantNodes() | Where-Object { $_ -is [ClassDeclarationSyntax] -and $_.Identifier.ValueText -eq 'BattleBootstrap' }
 $controls+=@($deckClass.Members|ForEach-Object { $_.ToString() })
-$controls+=Members 'Bootstrap/WorldMenu' @('WorldFit','FrameHome','WorldFocus','FitWorld','ResizeAtlas','AtWorldOverview','StrategicView','ToggleWorldOverview','FocusWorldPoint','RememberWorldView','WorldPoint','GatherPoint','WorldMoveTarget','MoveWorldPawn')
-$controls+=Members 'Bootstrap/RealmMenu' @('ClampAtlas','SetPreviewCell','ZoomAtlas','WorldNorth','WorldSouth','SelectAtlasPosition','BeginAtlasDrag','ContinueAtlasDrag','CancelAtlasInput','AtlasTouch','AtlasInput')
-$project=Members 'Visuals/WorldAtlasView' @('Project')
+$controls+=Members 'Bootstrap/WorldMenu' @('MapBearing','WorldFit','FrameHome','WorldFocus','FitWorld','ResizeAtlas','AtWorldOverview','StrategicView','ToggleWorldOverview','FocusWorldPoint','RememberWorldView','WorldPoint','GatherPoint','WorldMoveTarget','MoveWorldPawn')
+$controls+=Members 'Bootstrap/RealmMenu' @('ClampAtlas','SetPreviewCell','ZoomAtlas','TurnAtlas','TwistAtlas','SelectAtlasPosition','BeginAtlasDrag','ContinueAtlasDrag','CancelAtlasInput','AtlasTouch','AtlasInput')
+$atlasTree=[CSharpSyntaxTree]::ParseText([IO.File]::ReadAllText("$scripts/Presentation/Visuals/WorldAtlasView.cs"))
+$bearing=($atlasTree.GetRoot().DescendantNodes() | Where-Object { $_ -is [StructDeclarationSyntax] -and $_.Identifier.ValueText -eq 'AtlasBearing' }).ToString()
+$project=Members 'Visuals/WorldAtlasView' @('Project','PreviewFoot')
+$project+=Members 'Visuals/WorldPawnView' @('GroundPoint')
 $pick=Members 'Visuals/WorldPawnView' @('Pick','PickPawn')
 $source=@'
 #define ENABLE_INPUT_SYSTEM
@@ -26,10 +29,14 @@ using System.IO;
 using System.IO.Compression;
 using Zhulu.Simulation;
 namespace UnityEngine {
-    public enum TextAnchor { MiddleCenter }
+    public enum TextAnchor { MiddleCenter, MiddleLeft }
+    public struct Color32 {
+        public Color32(byte r,byte g,byte b,byte a) {}
+        public static implicit operator int(Color32 c)=>0;
+    }
     public static class ChibiTheme {
-        public const int Ink=0, Gold=1;
-        public static void Panel(Rect r){}
+        public const int Ink=0, Gold=1, Porcelain=2;
+        public static void ResourcePlate(Rect r){}
         public static void Fill(Rect r,int color,float radius){}
     }
     public enum TouchPhase { Began, Moved, Ended, Canceled }
@@ -66,6 +73,7 @@ namespace UnityEngine {
     public struct Rect {
         public float x,y,width,height;
         public Rect(float a,float b,float c,float d) {x=a;y=b;width=c;height=d;}
+        public float xMax=>x+width;
         public Vector2 center=>new Vector2(x+width/2,y+height/2);
         public static bool operator ==(Rect a,Rect b)=>a.x==b.x && a.y==b.y && a.width==b.width && a.height==b.height;
         public static bool operator !=(Rect a,Rect b)=>!(a==b);
@@ -91,9 +99,11 @@ namespace Zhulu.Presentation {
         class WorldAtlasView {
             const float Slope=.82f;
             public const float OverviewScale=1.25f;
-            public Vector2 PreviewFoot(Vector2 point)=>point;
-            public Vector2 GroundPoint(Vector2 point)=>point;
-            public bool HitPreview(Vector2 point,Vector2 candidate,float scale)=>(point-candidate).sqrMagnitude<1;
+            public AtlasBearing Bearing;
+            public RealmState _realm;
+            public float elevation;
+            float Height(float x,float y,float fallback)=>elevation;
+            public bool HitPreview(Vector2 point,Vector2 candidate,float scale)=>(point-PreviewFoot(candidate)).sqrMagnitude<1;
             /* projection */
             readonly Dictionary<(int,int),float> heights=new();
             public void Load(byte[] bytes)
@@ -127,7 +137,10 @@ namespace Zhulu.Presentation {
         bool _moving,_dragPreview,_grabbed,_atlasPinch,_atlasUiGesture;
         string _worldBlueprint="base";
         static Vector2 AtlasPointer(Vector2 p)=>p; // Pixel mapping exercised by fullscreen.ps1.
-        Vector2 _atlasMid;
+        Vector2 _atlasMid,_twistAxis;
+        bool _twisting,_rightDrag;
+        int _twistFinger;
+        /* bearing */
         int _orders;
         void SelectWorldPosition(Vector2 p) { _orders++; }
         void InspectLand(int i) {throw new Exception("world tap leaked to old map");}
@@ -140,9 +153,15 @@ namespace Zhulu.Presentation {
         bool LeftHanded;
         string click;
         float cardX;
-        bool Btn(float x,float y,float w,float h,string label,bool active=false,bool disabled=false,bool warm=false,bool selected=false)
+        int _land=0,contextButtons;
+        void ConfirmSettlement() => throw new Exception("unexpected construction");
+        bool JewelButton(float x,float y,float w,float h,string label,bool active=false,bool disabled=false,bool warm=false,bool selected=false,int icon=-1)
         {
             Check(x>=0 && x+w<=W && y>=70 && y+h<=H && h>=48 && w>=48,"unsafe deck target");
+            if(_worldBuilding>=0) {
+                Check(label=="招募 +2","unexpected building control");
+                contextButtons++;
+            }
             if(label.StartsWith("1队")) cardX=x;
             if(label!=click || disabled) return false;
             click=null;
@@ -162,6 +181,7 @@ namespace Zhulu.Presentation {
         static void Check(bool ok,string why) {if(!ok) throw new Exception(why);}
         void CheckEdges(int width,int height)
         {
+            _worldView._realm=_realm;
             Check(_realm.Width==width && _realm.WorldHeight==height,"wrong campaign bounds");
             _viewingRealm=_realm;
             _placingCapital=false;
@@ -299,6 +319,47 @@ namespace Zhulu.Presentation {
             Mouse(EventType.MouseDown,start); Mouse(EventType.MouseDrag,start+delta); Mouse(EventType.MouseUp,start+delta);
             Check((WorldFocus-keep).sqrMagnitude<.0001f && (_candidate-keep).sqrMagnitude>4 && _orders==2,"drag did not move preview exclusively");
             _placingCapital=false;
+
+            // A moving two-finger pivot on elevated terrain, followed by a
+            // surviving finger, must never become a construction or unit order.
+            _worldView.elevation=7;
+            _cellSize=8;
+            WorldFocus=first;
+            Vector2 Under(Vector2 p)=>_worldView.GroundPoint(_atlasCenter+(p-_worldViewport.center)/_cellSize);
+            var pinned=Under(mid);
+            var vertical=new Vector2(0,84);
+            Finger(WorldPhase.Began,mid-span,mid+span);
+            Finger(WorldPhase.Moved,mid+shift-vertical,mid+shift+vertical);
+            Check(Math.Abs(MapBearing.Degrees-90)<.001f && Math.Abs(_cellSize-9.6f)<.001f &&
+                  (Under(mid+shift)-pinned).sqrMagnitude<.00001f,"elevated twist anchor drift");
+            Finger(WorldPhase.Ended,mid+shift-vertical); Release();
+            Check(_orders==2,"twist leaked an order");
+            var origin=_worldView.GroundPoint(WorldFocus);
+            _placingCapital=true;
+            _candidate=new Vector2(520,650);
+            var at=_worldViewport.center+(_worldView.PreviewFoot(_candidate)-_atlasCenter)*_cellSize;
+            BeginAtlasDrag(_worldViewport,at);
+            ContinueAtlasDrag(_worldViewport,at+new Vector2(96,0));
+            Check(_candidate.x==520 && _candidate.y==640,"rotated blueprint drag missed");
+            _placingCapital=false;
+            CancelAtlasInput();
+            ToggleWorldOverview();
+            for(int i=0;i<72;i++)
+            {
+                TurnAtlas(5,Vector2.zero);
+                foreach(float x in new[]{0f,2400f}) foreach(float y in new[]{0f,1600f})
+                {
+                    var q=new Vector2(x,y);
+                    var pixel=_worldViewport.center+(_worldView.PreviewFoot(q)-_atlasCenter)*_cellSize;
+                    Check(_worldFrame.Contains(pixel),"rotated map corner clipped");
+                    var flat=MapBearing.Inverse(MapBearing.Forward(q));
+                    Check((flat-q).sqrMagnitude<.00001f,"inverse missed corner");
+                }
+            }
+            TurnAtlas(-MapBearing.Degrees,Vector2.zero);
+            ToggleWorldOverview();
+            Check((origin-_worldView.GroundPoint(WorldFocus)).sqrMagnitude<.0001f,"return from rotated overview moved focus");
+            _worldView.elevation=0;
         }
         void CheckWorldGroups()
         {
@@ -317,15 +378,20 @@ namespace Zhulu.Presentation {
             _realm.Advance(30);
             RefreshWorldRoster();
             Check(_worldBuilding<0 && _worldSelectedBuildings.Count==0,"completed scaffold hides army cards");
+            Check(!_ordersOpen && AtlasAccepts(_worldViewport,WorldCommandArea.center),"idle deck blocks map");
+            Check(!AtlasAccepts(_worldViewport,WorldOrderToggle.center),"toggle leaks taps");
+            Press("编队"); Press("收起");
+            Check(AtlasAccepts(_worldViewport,WorldCommandArea.center),"collapsed deck blocks map");
+            Press("编队");
             Check(WorldCardsVisible && !AtlasAccepts(_worldViewport,WorldCommandArea.center),"cards leaked to map");
             Check(AtlasAccepts(_worldViewport,_worldFrame.center),"deck covered play area");
             Press("快速分队");
             Check(!AtlasAccepts(_worldViewport,_worldFrame.center),"split confirmation allowed map orders");
             Press("保存");
             DrawWorldOrders();
-            Check(cardX<W/2,"normal handedness");
+            Check(cardX>W/2 && WorldOrderToggle.center.x>W/2,"right hand deck not at right");
             LeftHanded=true; DrawWorldOrders();
-            Check(cardX>W/2,"left hand deck did not mirror");
+            Check(cardX<W/2 && WorldOrderToggle.center.x<W/2,"left hand deck did not mirror");
             LeftHanded=false;
             WorldFocus=new Vector2(250,250);
             Time.realtimeSinceStartupAsDouble=15;
@@ -370,7 +436,7 @@ namespace Zhulu.Presentation {
             ClearWorldSelection(); FrameHome(c);
             Check(!HandleWorldHome(true,false,false,false) && _worldSelectedPawns.Count==3 && leader==_worldPawn &&
                 (WorldFocus-new Vector2(250,250)).sqrMagnitude<.01f,"return to front failed");
-            Press("平移"); PreviewWorldShift(new Vector2(c.X+18,c.Y+14),false);
+            Press("编队"); Press("平移"); PreviewWorldShift(new Vector2(c.X+18,c.Y+14),false);
             Press("返回"); Check(c.Garrison==5,"preview changed garrison");
             Press("平移"); PreviewWorldShift(new Vector2(c.X+18,c.Y+14),false); Press("移动");
             Check(c.Garrison==3 && _realm.Pawn(leader).Order==WorldPawnOrder.Move,"move confirmation did not mobilize selected group");
@@ -383,12 +449,29 @@ namespace Zhulu.Presentation {
             Check(_worldSelectedPawns.Count==2 && _worldPawn!=leader,"consumed pawn kept control of group");
             Press("军令"); Press("清选");
             Check(_worldSelectedPawns.Count==0 && _worldPawn==-1,"clear failed");
-            Press("招募"); Press("招募 +2");
+            Press("编队"); Press("招募"); Press("招募 +2");
             Check(_realm.Jobs.Exists(j=>j.Kind=="raise" && j.Side==_realm.Player),"recruit unreachable");
             _placingCapital=true;
             Check(!WorldCardsVisible,"build preview must own bottom bar");
             _placingCapital=false;
             ClearWorldSelection(); ResetWorldCommands();
+            var camp=new WorldBuilding { Id=_realm.NextBuildingId++, Kind="camp" };
+            _realm.Buildings.Add(camp);
+            _worldBuilding=camp.Id;
+            DrawWorldContext();
+            Check(contextButtons==0,"unfinished camp can recruit");
+            camp.Ready=true;
+            foreach(bool left in new[]{false,true}) {
+                LeftHanded=left;
+                contextButtons=0;
+                DrawWorldContext();
+                Check(contextButtons==1 && (WorldContext.center.x<W/2)==left,"camp action not mirrored");
+                Check(AtlasAccepts(_worldViewport,new Vector2(W/2,H-50)),"camp blocks bottom center");
+                Check(!AtlasAccepts(_worldViewport,WorldContext.center),"camp tap leaks to map");
+            }
+            LeftHanded=false;
+            _realm.Buildings.Remove(camp);
+            ClearWorldSelection();
         }
         void CheckOpening()
         {
@@ -469,7 +552,7 @@ namespace Zhulu.Presentation {
     }
 }
 '@
-$source=$source.Replace('/* controls */',($controls -join "`n")).Replace('/* pick */',($pick -join "`n")).Replace('/* projection */',$project)
+$source=$source.Replace('/* controls */',($controls -join "`n")).Replace('/* pick */',($pick -join "`n")).Replace('/* projection */',($project -join "`n")).Replace('/* bearing */',$bearing)
 $files=@((Get-ChildItem "$scripts/Simulation" -Recurse -Filter '*.cs').FullName)
 $trees=@($files|ForEach-Object { [CSharpSyntaxTree]::ParseText([IO.File]::ReadAllText($_)) })
 $trees+=[CSharpSyntaxTree]::ParseText($source)
@@ -481,4 +564,4 @@ if (!$result.Success) { $result.Diagnostics|Where-Object Severity -eq 'Error'|Fo
 [void][Reflection.Assembly]::Load($buffer.ToArray()); $buffer.Dispose()
 [Zhulu.Presentation.WorldHudProbe]::Run([IO.File]::ReadAllBytes("$scripts/../Resources/ZhuluWorld/Map4.bytes"),
     [IO.File]::ReadAllBytes("$scripts/../Resources/ZhuluWorld/Stream/Overview4.bytes"))
-Write-Host 'PASS 3 group cards, merge/half, peek, regroup, rally controls, march, recruitment, picking, HUD input, 72 opening and placement views, 480 new/legacy drag destinations, pointer, touch, pinch, safe full map and march bounds'
+Write-Host 'PASS 3 group cards, merge/half, peek, regroup, rally controls, march, recruitment, picking, HUD input, 72 opening and placement views, 480 new/legacy drag destinations, pointer, touch, pinch, 72 bearings, elevated pivot, rotated blueprint, safe full map and march bounds'

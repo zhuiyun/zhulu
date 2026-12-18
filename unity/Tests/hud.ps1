@@ -158,7 +158,7 @@ namespace Zhulu.Presentation
     static class ChibiTheme
     {
         public static readonly Color Ink=new Color(1), Muted=new Color(2), Porcelain=new Color(3),
-            Gold=new Color(4), Edge=new Color(5), Pine=new Color(6), Danger=new Color(7), Cream=new Color(8);
+            Gold=new Color(4), Edge=new Color(5), Pine=new Color(6), Danger=new Color(7), SeaGlass=new Color(8), Lagoon=new Color(9), LagoonPanel=new Color(10);
         public static readonly Dictionary<Rect,(bool active,bool down,bool disabled,bool warm,bool selected)> Faces = new();
         public static readonly Dictionary<int,Rect> Icons = new();
         public static void Icon(Rect r,int index) => Icons[index]=r;

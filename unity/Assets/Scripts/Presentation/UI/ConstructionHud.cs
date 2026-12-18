@@ -179,7 +179,7 @@ namespace Zhulu.Presentation
         private static void Progress(Rect area, SimProduction q)
         {
             float portion = Mathf.Clamp01((float)(1 - q.WorkSeconds / Math.Max(.001, q.TotalSeconds)));
-            Fill(area, Color.Lerp(ChibiTheme.Cream, ChibiTheme.Edge, .24f), 1);
+            Fill(area, Color.Lerp(ChibiTheme.SeaGlass, ChibiTheme.Edge, .24f), 1);
             Fill(new Rect(area.x, area.y, area.width * portion, area.height), q.Blocked ? Danger : Jade);
         }
 
@@ -229,7 +229,7 @@ namespace Zhulu.Presentation
             {
                 var q = b.Queue[i];
                 var r = new Rect(pane.x + 7, pane.y + 53 + (i - first) * row, pane.width - 14, row - 5);
-                Fill(r, Color.Lerp(ChibiTheme.Cream, ChibiTheme.Edge, .09f), 12);
+                Fill(r, Color.Lerp(ChibiTheme.SeaGlass, ChibiTheme.Edge, .09f), 12);
                 string id = i + "/" + q.Id;
                 string status = i != 0 ? "等候 · " + TimeLeft(q.LeftSeconds) :
                     q.Blocked ? (ships ? "泊位受阻" : "出口受阻") : (ships ? "造船中 · " : "招募中 · ") + TimeLeft(q.LeftSeconds);

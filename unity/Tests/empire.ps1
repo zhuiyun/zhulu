@@ -1,0 +1,47 @@
+using namespace Zhulu.Simulation
+using namespace System.Text.Json
+$ErrorActionPreference='Stop'
+$assets=Join-Path $PSScriptRoot '../Assets'
+Add-Type -Path (Get-ChildItem "$assets/Scripts/Simulation" -Recurse -Filter '*.cs').FullName
+function Check($ok,$why) {if(!$ok){throw $why}}
+$map=[IO.File]::ReadAllBytes("$assets/Resources/ZhuluWorld/Map4.bytes")
+$r=[RealmState]::CreateWorld(1,4,0,0,1,$map)
+$r.EnableDirectControl()
+$r.EnableEmpire()
+$c=$r.Cells[$r.Local.Capital]
+Check ($r.Found($c.X,$c.Y) -eq '') 'found'
+Check ($r.Local.Wood -eq 0 -and $r.Local.Metal -eq 0 -and $r.Local.Coins -eq 860) 'legacy resources'
+Check ($r.PlaceWorldBuilding('ore',$c.X+8,$c.Y) -ne '') 'mine'
+Check ($r.Enlist(0,-1,4,1) -ne '') 'facility bypass'
+Check ($r.Enlist(0,-1,7,99) -ne '') 'overpopulation'
+$r.Local.Coins=5000
+Check ($r.UpgradeTown(0) -eq '') 'level two'
+foreach($kind in [RealmState]::Sites[1..11]){
+  $ok=$false
+  for($x=-14;$x -le 14 -and !$ok;$x++){for($y=-14;$y -le 14 -and !$ok;$y++){
+    $ok=$r.PlaceWorldBuilding($kind,$c.X+$x,$c.Y+$y) -eq ''
+  }}
+  Check $ok "place $kind"
+}
+$r.Advance(35)
+Check ($r.ValidWorld() -and $r.Buildings.Count -eq 11) 'invalid buildings'
+Check ($r.UpgradeTown(0) -eq '') 'level three'
+foreach($i in 0..7){
+  $id=[RealmState]::Facility[$i]-1
+  $f=$r.Local.Food
+  $money=$r.Local.Coins
+  Check ($r.Enlist(0,$id,$i,1) -eq '') "enlist $i"
+  Check ($f-$r.Local.Food -eq [RealmState]::Grain[$i] -and $money-$r.Local.Coins -eq [RealmState]::Cash[$i]) "price $i"
+}
+$opts=[JsonSerializerOptions]::new(); $opts.IncludeFields=$true; $opts.IgnoreReadOnlyProperties=$true
+$r=[JsonSerializer]::Deserialize([JsonSerializer]::Serialize($r,[RealmState],$opts),[RealmState],$opts)
+Check ($r.ValidWorld() -and $r.Orders.Count -ge 8) 'pending save'
+$r.Advance(100)
+Check ($r.AssignWorker(4,0) -eq '') 'fifth worker'
+Check ($r.ValidWorld()) 'invalid worker save'
+foreach($kind in [RealmState]::Units[0..6]) {Check (($r.Pawns|Where-Object Troop -eq $kind).Count -gt 0) "missing $kind"}
+$ai=[RealmState]::CreateWorld(9,4,0,0,1,$map)
+$ai.AllAI=$ai.WatchWorld=$true
+$ai.EnableEmpire();$ai.Advance(1800)
+Check ($ai.ValidWorld() -and $ai.Local.Founded -and $ai.Local.Infrastructure[4] -gt 0 -and ($ai.Local.Drilled|Measure-Object -Sum).Sum -gt 0) 'AI'
+'PASS 12 buildings, 7 military units, 2 resources, farmer, queue persistence, AI'

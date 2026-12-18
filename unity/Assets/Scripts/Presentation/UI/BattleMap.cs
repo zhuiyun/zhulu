@@ -85,7 +85,7 @@ namespace Zhulu.Presentation
             {
                 int x = i % FordMapSim.Width, y = i / FordMapSim.Width;
                 var pos = new Vec2(x, y);
-                Color tint = new Color32(16, 26, 32, 255);
+                Color tint = new Color32(32, 102, 108, 255);
                 if (Bootstrap.SpectatorOmniscient || Host.IsExplored(PlayerSide, pos))
                 {
                     var terrain = GroundTint(Host.Map.TerrainAt(x, y, State.Tick));
@@ -170,7 +170,7 @@ namespace Zhulu.Presentation
             float w = 10 + HanStyle.Text(label).Length * 11;
             var r = new Rect(p.x - w / 2, p.y - y - 9, w, 18);
             if (r.x < 0 || r.xMax > _width || r.y < 52 || r.yMax > _height) return;
-            Fill(r, Ink, 6);
+            Fill(r, ChibiTheme.Lagoon, 6);
             Text(r, label, 11, Color.Lerp(color, ChibiTheme.Porcelain, .55f));
             if (y >= 12) Fill(new Rect(p.x - 2, p.y - 2, 4, 4), color);
         }
@@ -248,7 +248,7 @@ namespace Zhulu.Presentation
                 float w = (c.Count < 10 ? 26 : 36) + (c.Boats > 0 ? 12 : 0);
                 if (Bootstrap.IsSpectating) w += 10;
                 var badge = new Rect(p.x - w / 2, y, w, 20);
-                Fill(badge, Ink, 3);
+                Fill(badge, ChibiTheme.Lagoon, 3);
                 if (c.Selected || c.Fighting) Border(badge, c.Selected ? ChibiTheme.Porcelain : Danger);
                 string mark = Bootstrap.ColorAssist ? (c.Side == PlayerSide ? "我" : c.Side == 2 ? "野" : "敌") : "";
                 if (Bootstrap.IsSpectating && c.Side < 2) mark = c.Side == 0 ? "西" : "东";
@@ -374,7 +374,7 @@ namespace Zhulu.Presentation
                 float width = boats > 0 && boats < count ? 108 : 62;
                 var r = new Rect(Mathf.Clamp(Box.center.x - width / 2, 0, _width - width),
                     Mathf.Clamp(Box.yMin - 24, 54, _height - 23), width, 22);
-                Fill(r, Ink, 4);
+                Fill(r, ChibiTheme.Lagoon, 4);
                 Text(r, ForceSize(count, boats), 13, ChibiTheme.Porcelain);
             }
             if (_motion == Motion.Line) Segment(_start, _at, Accent);

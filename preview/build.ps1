@@ -12,7 +12,7 @@ $prefix = @'
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>逐鹿 · Vying for supremacy | 临川城与河冠城</title>
 <style>
-html{color-scheme:light dark;background:light-dark(#d8d6c9,#101d1b)}
+html{color-scheme:light dark;background:#167475}
 body{margin:0;min-height:100svh;display:grid;align-content:center;justify-items:center}
 #crown-keep{width:min(100%,1260px,calc(160svh - 320px));min-width:min(100%,610px)}
 @media(orientation:landscape) and (max-height:580px){

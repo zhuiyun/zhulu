@@ -157,6 +157,34 @@ namespace Zhulu.Presentation
             Pointer(EventType.Repaint,0);
             ChibiTheme.Control(r);
             Check(GUI.fills[4]==0xffc966,"ordinary button lost amber face");
+            void Colored(int rgb)
+            {
+                int red=rgb>>16, green=(rgb>>8)&255, blue=rgb&255;
+                Check(Math.Max(red,Math.Max(green,blue))>=90 && Math.Min(red,Math.Min(green,blue))<=200,
+                    "black or white background "+rgb.ToString("X6"));
+            }
+            foreach(var paint in new[]{ChibiTheme.Lagoon,ChibiTheme.LagoonPanel,ChibiTheme.SeaGlass,
+                ChibiTheme.PageGold,ChibiTheme.Veil}) Colored(paint.rgb);
+            foreach(bool pressed in new[]{false,true})
+            foreach(bool disabled in new[]{false,true})
+            foreach(bool selected in new[]{false,true})
+            {
+                Pointer(EventType.Repaint,0);
+                ChibiTheme.Control(r,selected,pressed,disabled,selected:selected);
+                Colored(GUI.fills[disabled?3:4]);
+                for(int tone=0;tone<=2;tone++)
+                {
+                    Pointer(EventType.Repaint,0);
+                    ChibiTheme.Jewel(r,pressed,tone,disabled,selected);
+                    Colored(GUI.fills[3]);
+                }
+            }
+            foreach(Action<Rect> draw in new Action<Rect>[] {ChibiTheme.Panel,ChibiTheme.ResourcePlate,ChibiTheme.Info})
+            {
+                Pointer(EventType.Repaint,0);
+                draw(r);
+                Colored(GUI.fills[GUI.fills.Count-1]);
+            }
             Pointer(EventType.Repaint,0);
             ChibiTheme.Control(r,selected:true);
             Check(GUI.fills[3]==0xfff574 && GUI.fills[4]==0xff7e19,"selection missing");

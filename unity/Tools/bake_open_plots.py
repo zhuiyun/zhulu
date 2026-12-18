@@ -18,6 +18,7 @@ road = ImageDraw.Draw(roads)
 def disk(x,y,r):
     ink.ellipse((round(x-r),round(y-r),round(x+r),round(y+r)),fill=1)
 
+objects={}
 hard=Image.new('L',(W,H))
 for i in range(16):
     x,y = i%4*240,i//4*160
@@ -48,11 +49,21 @@ for i in range(16):
             else: key=name
         n,=struct.unpack_from('<i',data,off)
         off+=4
+        if pack=='Herbs' and key in ('Fescue','Tuft','WildOat','Yarrow','Shrub','Brush','Bracken','Sedge'):
+            for px,h,pz,*_ in struct.iter_unpack('<7f',data[off:off+n*28]):
+                tx,ty=round(px*4),round(-pz*4)
+                if 0<=tx<4*W and 0<=ty<4*H:
+                    objects.setdefault(ty*4*W+tx,(0.,True))
         if pack in ('Canopy','Ridges') or key.startswith('Field'):
             for px,h,pz,yaw,sx,sy,sz in struct.iter_unpack('<7f',data[off:off+n*28]):
                 if pack!='Canopy' and not key.startswith('Boulder'):
                     r=max(sx,sz)*1.42
                     ImageDraw.Draw(hard).ellipse((px-r,-pz-r,px+r,-pz+r),fill=1)
+                else:
+                    # Use quarter-cell keys shared by renderer and saves.
+                    tx,ty=round(px*4),round(-pz*4)
+                    if 0<=tx<4*W and 0<=ty<4*H:
+                        objects[ty*4*W+tx]=(max(sx,sz)*(2 if 'Boulder' in key else 1.42),pack=='Canopy')
                 disk(px,-pz,max(sx,sz)*(2 if 'Boulder' in key else 1.42))
         off+=n*28
     for _ in range(bridges):
@@ -92,6 +103,13 @@ def clear(height,size,tolerance):
     return ((maximum_filter(busy,size,mode='constant',cval=1)==0)&
             (minimum_filter(z,size)>height)&(maximum_filter(z,size)-minimum_filter(z,size)<=tolerance))
 town=clear(.13,3,.45)
+busy=np.asarray(hard)|maximum_filter(np.asarray(roads),size=4)[::2,::2]
+safe=clear(.13,3,.45)
+land=bytearray(b'ZCL1'+np.packbits(safe,bitorder='little').tobytes())
+for key,(radius,tree) in sorted(objects.items()):
+    land.extend(struct.pack('<if',key,radius if tree else -radius))
+print('Clearance',len(objects),safe.sum(),max(objects.values()))
+(root/'Clearance.bytes').write_bytes(land)
 # Walls are offset one cell south. Reserve the gate exit as well.
 # Existing palace rendering covers paths beneath its courtyard. Keep the
 # anchor off the road, and retain the physical obstacles across all walls.

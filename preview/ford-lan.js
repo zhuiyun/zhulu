@@ -328,7 +328,7 @@ function mountLan(root,play,back,options={}){
   const tpl=`
     <style>
       .zll{width:100%;height:100%;min-height:100%;overflow:auto;box-sizing:border-box;color:#f6f0dc;
-        font:15px/1.55 system-ui,sans-serif;background:radial-gradient(ellipse at 22% 0,#36554c,transparent 56%),#0b211e;
+        font:15px/1.55 system-ui,sans-serif;background:radial-gradient(ellipse at 22% 0,#147974,transparent 56%),#0d6065;
         padding:max(12px,env(safe-area-inset-top)) max(18px,env(safe-area-inset-right)) max(12px,env(safe-area-inset-bottom)) max(18px,env(safe-area-inset-left))}
       .zll *{box-sizing:border-box}.zll [hidden]{display:none!important}
       .zll .zl-box{max-width:840px;margin:auto;display:grid;gap:12px;align-content:center;min-height:100%}
@@ -336,14 +336,14 @@ function mountLan(root,play,back,options={}){
       .zll h2,.zll h3,.zll p{margin:0}.zll h2,.zll h3{font-family:serif;letter-spacing:.1em}
       .zll h3{font-size:20px;color:#dfc693}.zll h2{font-size:27px}.zll p{color:#c3d3ca;font-size:13px}
       .zll main{display:grid;grid-template-columns:1fr 1fr;gap:14px}
-      .zll article,.zll .zl-room{display:grid;gap:12px;padding:18px;align-content:center;border:1px solid #77937a66;background:#19332fbb;border-radius:10px}
+      .zll article,.zll .zl-room{display:grid;gap:12px;padding:18px;align-content:center;border:1px solid #77937a66;background:#096061ec;border-radius:10px}
       .zll button,.zll select,.zll input{min-height:46px;min-width:0;max-width:100%;padding:0 12px;color:inherit;font:inherit;
-        border:1px solid #8fa79a66;border-radius:6px;background:#102b27;outline-color:#ebc28b}
+        border:1px solid #8fa79a66;border-radius:6px;background:#0b7473;outline-color:#ebc28b}
       .zll button{cursor:pointer;touch-action:manipulation}
       .zll button:active{filter:brightness(1.25)}.zll button:disabled{opacity:.55;cursor:default}
       .zll .zl-go{color:#1c2e27;background:#e1c599;font-weight:700;border:1px solid #f8d795}
       .zll .zl-line{display:flex;gap:10px}.zll .zl-line>*{flex:1}
-      .zll input{width:100%;background:#102924}.zll input::placeholder{color:#a5b9ac}
+      .zll input{width:100%;background:#0a575c}.zll input::placeholder{color:#a5b9ac}
       .zll .zl-room b{font:600 23px/1.4 monospace;color:#e6c991}
       .zll #zl-tip{color:#f0c782;min-height:20px}
       @media(max-height:440px){.zll .zl-box,.zll article,.zll .zl-room{gap:7px}.zll h2{font-size:20px}.zll h3{font-size:17px}

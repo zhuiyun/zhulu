@@ -151,7 +151,8 @@ namespace Zhulu.Simulation
                 double x = Home(0).X + (lords ? 3.5 : 8 - (row % 10) * 1.42);
                 double y = Home(0).Y + ((i % width) - (n - 1) * 0.5) * 1.5;
                 string kind = lords ? "builder" : roster[i % roster.Length];
-                if (State.Config.Front && kind == "builder") kind = "guard";
+                if(State.Config.Front){var army=side==0?State.Config.FrontKinds:State.Config.EnemyKinds;
+                    if(army!=null&&i<army.Length)kind=army[i];else if(kind=="builder"||kind=="gunboat")kind="guard";}
                 UnitRole role = FordEconomySim.GetCard(State, kind).Role(State.Config.Era);
                 Vec2 pos = Map.SnapToLand(new Vec2(x,y), role, State.Tick, occupied);
                 occupied.Add(FordMapSim.Index(pos));

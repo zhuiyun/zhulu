@@ -46,7 +46,7 @@ namespace Zhulu.Simulation
                 Award(TerritoryVictory,"雄踞九州");
             if((Victories & LeagueVictory)==0 && TradeAllies()>=2)
                 Award(LeagueVictory,"诸侯盟主");
-            if(Local.Food>=3000 && Local.Metal>=1200 && Local.RationCarry<100)
+            if(Local.Food>=3000 && (Empire?Local.Coins:Local.Metal)>=1200 && Local.RationCarry<100)
                 Award(ProsperityVictory,"仓廪丰实");
         }
 
@@ -76,9 +76,9 @@ namespace Zhulu.Simulation
         // Only a signed defense pact permits withdrawing a neighbour's troops.
         // Reserve defenders leave at least two teams at home. The same rule
         // applies before opening a tactical front and at an abstract battle.
-        void ReinforceBorder(Province cell,int attacker,int incoming)
+        Province BorderGuard(Province cell,int attacker)
         {
-            if(cell.Owner<0 || cell.Owner==attacker || incoming<cell.Garrison) return;
+            if(cell.Owner<0 || cell.Owner==attacker) return null;
             foreach(int id in Neighbors(cell.Id))
             {
                 var donor=Cells[id];
@@ -87,13 +87,25 @@ namespace Zhulu.Simulation
                 var pact=Relation(cell.Owner,side);
                 if(pact==null || pact.Defense<=Time || pact.GuardReady>Time ||
                     !Allied(cell.Owner,side) || Relation(side,attacker)?.Peace>Time) continue;
+                return donor;
+            }
+            return null;
+        }
+
+        void ReinforceBorder(Province cell,int attacker,int incoming)
+        {
+            if(incoming<cell.Garrison) return;
+            var donor=BorderGuard(cell,attacker);
+            if(donor!=null)
+            {
+                int side=donor.Owner;
+                var pact=Relation(cell.Owner,side);
                 int count=Math.Min(4,Math.Min(donor.Garrison-2,incoming-cell.Garrison+1));
                 donor.Garrison-=count;
                 cell.Garrison+=count;
                 pact.GuardReady=Time+900;
                 if(Player==cell.Owner || Player==side || Player==attacker)
                     Note(Powers[side].Name+"履行共防，支援"+cell.Name+" "+count+" 队");
-                break;
             }
         }
 

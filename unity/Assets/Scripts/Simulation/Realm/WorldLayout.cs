@@ -182,7 +182,7 @@ namespace Zhulu.Simulation
                 // No worker orders yet: both null and [] are valid save forms.
                 if(f.Gathering!=null && f.Gathering.Length>0)
                 {
-                    if(f.Gathering.Length!=4) return false;
+                    if(Empire?f.Gathering.Length>Math.Max(4,f.Workers):f.Gathering.Length!=4) return false;
                     foreach(var task in f.Gathering)
                         if(task==null || task.Resource < -1 || task.Resource>2 ||
                             (task.Resource>=0 && task.Due<Time)) return false;
@@ -201,7 +201,7 @@ namespace Zhulu.Simulation
                     if(!PalacePlot(c,Local.HomeX,Local.HomeY) && !RetiredPlot(Local.HomeX,Local.HomeY,true)) return false;
                 }
             }
-            return ValidPawns() && ValidBuildings();
+            return ValidPawns() && ValidBuildings() && (!Empire || ValidEmpire());
         }
     }
 }

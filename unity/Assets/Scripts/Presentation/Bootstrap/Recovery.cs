@@ -133,7 +133,7 @@ namespace Zhulu.Presentation
             if(double.IsPositiveInfinity(_choiceUntil)) _choiceUntil=Time.realtimeSinceStartupAsDouble+5;
             bool waiting=WaitingForRecoveryChoice;
             float x=W/2-300,y=H/2-143;
-            Box(0,0,W,H,Ink);
+            Box(0,0,W,H,ChibiTheme.Lagoon);
             ChibiTheme.Panel(new Rect(x-24,y-18,648,308));
             Txt(x,y,600,44,_suspendCatchUp ? "战局推演已暂停" : waiting ?
                 $"{Math.Ceiling(_choiceUntil-Time.realtimeSinceStartupAsDouble):0} 秒后自动推演" : "正在补算后台时间",24);

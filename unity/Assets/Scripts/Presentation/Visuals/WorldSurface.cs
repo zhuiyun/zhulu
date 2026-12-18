@@ -305,7 +305,7 @@ namespace Zhulu.Presentation
             }
             if(camp && _home!=null) Include(_home.X,_home.Y);
             if(buildings!=null)
-                foreach(var b in buildings) if(b.Kind!="base") Include(b.X,b.Y);
+                foreach(var b in buildings) if(b.Kind!="base" && b.ClearDue==0) Include(b.X,b.Y);
         }
 
         void UpdateMeadow()

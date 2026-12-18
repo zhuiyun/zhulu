@@ -12,6 +12,7 @@ Shader "Zhulu/URP/WorldMap"
         _Soil("Ground grain", 2D) = "gray" {}
         _Meadow("Vertex albedo", Float) = 0
         _KeepFootprint("Capital X, south Y, active, avenue length", Vector) = (0,0,0,0)
+        _QSurface("Campaign overview, grass, path or model", Float) = 0
         _Water("Water", Range(0,1)) = 0
     }
     SubShader
@@ -46,6 +47,7 @@ Shader "Zhulu/URP/WorldMap"
                 float _MapScale;
                 half _Water;
                 half _Meadow;
+                half _QSurface;
             CBUFFER_END
 
             struct Input
@@ -95,6 +97,11 @@ Shader "Zhulu/URP/WorldMap"
                     shade=lerp(half3(.32h,.28h,.23h),half3(.38h,.43h,.51h),sky)
                           +sun*half3(1.15h,.98h,.79h);
                 }
+                if (_QSurface>3.5h)
+                {
+                    half soft=saturate(dot(n,half3(-.48h,.78h,-.40h))*.65h+.35h);
+                    shade=half3(.49h,.51h,.59h)+soft*half3(.85h,.76h,.56h);
+                }
                 p.shade = lerp(half3(1,1,1),shade,_LightAmount);
                 #if defined(UNITY_COLORSPACE_GAMMA)
                     p.shade=sqrt(p.shade);
@@ -106,6 +113,31 @@ Shader "Zhulu/URP/WorldMap"
                     #if !defined(UNITY_COLORSPACE_GAMMA)
                         pigment=SRGBToLinear(pigment);
                     #endif
+                    if (_QSurface>1.5h && _QSurface<2.5h)
+                    {
+                        // Apply the same palette to both sides of each shared tile edge.
+                        half grass=smoothstep(.62h,.94h,n.y)*(1-smoothstep(4,9,profile));
+                        half snow=smoothstep(.50h,.82h,pigment.b);
+                        half3 lime=half3(.36h,.59h,.068h);
+                        half3 granite=half3(.34h,.26h,.25h);
+                        #if defined(UNITY_COLORSPACE_GAMMA)
+                            lime=sqrt(lime); granite=sqrt(granite);
+                        #endif
+                        pigment=lerp(pigment,lerp(granite,lime,grass),.64h*(1-snow));
+                    }
+                    if (_QSurface>2.5h && _QSurface<3.5h)
+                    {
+                        half3 sand=half3(.95h,.60h,.32h);
+                        #if defined(UNITY_COLORSPACE_GAMMA)
+                            sand=sqrt(sand);
+                        #endif
+                        pigment=lerp(pigment,sand,.52h);
+                    }
+                    if (_QSurface>3.5h)
+                    {
+                        half luma=dot(pigment,half3(.23h,.65h,.12h));
+                        pigment=saturate(lerp(luma.xxx,pigment,1.14h)*1.08h);
+                    }
                     p.shade*=pigment;
                 }
                 p.surface=float3(profile,v.depth.x,n.y);
@@ -168,7 +200,19 @@ Shader "Zhulu/URP/WorldMap"
                     #if defined(UNITY_COLORSPACE_GAMMA)
                         detail=sqrt(detail);
                     #endif
-                    rgb*=detail;
+                    // Fade the extra relief before individual marks become subpixel.
+                    float footprint=max(fwidth(uv.x),fwidth(uv.y));
+                    half nearWeight=1-smoothstep(.045,.17,footprint);
+                    if (_QSurface>1.5h && _QSurface<2.5h)
+                    {
+                        half bank=1-smoothstep(.08,.56,p.surface.x+.19*mottling);
+                        half cliff=1-smoothstep(.53h,.94h,p.surface.z);
+                        half seam=abs(frac(p.surface.x*.83+mottling*.24+grit*.08)-.5);
+                        half strata=(1-smoothstep(.025h,.13h,seam))*cliff*nearWeight;
+                        rgb*=lerp(half3(1,1,1),half3(.74h,.86h,.90h),bank);
+                        rgb*=1-.16h*strata;
+                    }
+                    rgb*=lerp(detail,1.0h,_QSurface>0.5h ? .53h-.29h*nearWeight : 0.0h);
                 }
                 else if (_GroundDetail>.5h)
                 {
@@ -219,8 +263,8 @@ Shader "Zhulu/URP/WorldMap"
                     {
                         // Match the overview's lit Blender riverbed and silt gradient.
                         // Depth is interpolated on the welded water vertices.
-                        deep=half3(.016h,.192h,.276h);
-                        shoal=half3(.22h,.60h,.47h);
+                        deep=half3(.013h,.356h,.409h);
+                        shoal=half3(.19h,.81h,.63h);
                         shallow=1-smoothstep(.02,1.65,depth+.12*(ripple-.5h));
                     }
                     #if defined(UNITY_COLORSPACE_GAMMA)
@@ -235,7 +279,40 @@ Shader "Zhulu/URP/WorldMap"
                     half wash=(1-smoothstep(.025,.43,depth))*(.27h+.22h*lap+.29h*ripple);
                     half glint=smoothstep(.53,.86,p.surface.x+.34h*(ripple-.5h));
                     half thread=campaignWater ? (1-smoothstep(.012,.055,abs(depth-.14+.11*(ripple-.5h))))*smoothstep(.38,.74,ripple) : 0;
+                    if(campaignWater)
+                    {
+                        // World coordinates and shared depth keep moving crests continuous
+                        // across independently streamed water meshes.
+                        float2 flow=ground*float2(.78,2.86)+float2(.19,-.29)*_Time.y;
+                        half wave=WaterNoise(flow+float2(.8,-.5)*ripple);
+                        half resolved=1-smoothstep(.22,.74,max(fwidth(flow.x),fwidth(flow.y)));
+                        half crest=smoothstep(.74h,.93h,wave)*smoothstep(.34h,.69h,ripple);
+                        half rim=1-smoothstep(.015,.065,abs(depth-.34+.08*wave+.06*lap));
+                        half bed=shallow*(1-smoothstep(.04h,.28h,abs(wave-.54h)));
+                        rgb*=1+resolved*(.08h*(wave-.5h)+.052h*bed);
+                        thread=resolved*(thread+.61h*crest+.33h*rim*smoothstep(.31h,.71h,wave));
+                    }
                     rgb=lerp(rgb,foam,saturate(wash+glint*.21h+thread*.5h));
+                }
+                if (_QSurface>2.5h && _QSurface<3.5h)
+                {
+                    // Offset paving courses. Derivative filtering removes distant shimmer.
+                    float2 stone=ground*float2(1.25,2.0);
+                    float span=max(fwidth(stone.x),fwidth(stone.y));
+                    stone.x+=frac(floor(stone.y)*.5);
+                    float2 edge=abs(frac(stone)-.5);
+                    half joint=smoothstep(.425,.498,max(edge.x,edge.y));
+                    half bevel=smoothstep(.32,.43,max(edge.x,edge.y))*(1-joint);
+                    half slab=frac(dot(floor(stone),float2(.754877,.56984)))-.5h;
+                    rgb*=1.0h+(.065h*slab+.038h*bevel-.23h*joint)*(1-smoothstep(.08,.36,span));
+                }
+                if (_QSurface>.5h && _QSurface<1.5h)
+                {
+                    // Preserve roads, snow and baked occlusion at strategic zoom.
+                    half sea=smoothstep(.002h,.05h,rgb.b-rgb.r);
+                    half land=saturate((rgb.g-rgb.b)*8.0h);
+                    rgb*=lerp(half3(1,1,1),half3(1.16h,1.59h,.86h),land);
+                    rgb*=lerp(half3(1,1,1),half3(.85h,1.78h,1.69h),sea);
                 }
                 return half4(rgb*p.shade,1);
             }

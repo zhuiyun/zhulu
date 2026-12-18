@@ -102,11 +102,56 @@ namespace Zhulu.Presentation
         private bool _atlasUiGesture;
         private int _atlasFinger = -1;
         private float _atlasDistance;
-        private Vector2 _atlasMid;
+        private Vector2 _atlasMid, _twistAxis;
+        private bool _twisting, _rightDrag;
+        private int _twistFinger;
+
+        // A point under the fingers retains its ground position during a
+        // simultaneous pan, twist and zoom. The simulation stays north-up.
+        private void TurnAtlas(float degrees,Vector2 offset)
+        {
+            if(!_realm.Sandbox || _worldView==null || degrees==0) return;
+            bool fit=AtWorldOverview;
+            var old=MapBearing;
+            var next=new AtlasBearing(old.Degrees+degrees,new Vector2(_realm.Width*.5f,_realm.WorldHeight*.5f));
+            Vector2 Reproject(Vector2 point)
+            {
+                var ground=_worldView.GroundPoint(point);
+                return point+(next.Forward(ground)-old.Forward(ground));
+            }
+            var finger=offset/_cellSize;
+            var projected=_atlasCenter+finger;
+            var flat=old.Inverse(projected);
+            bool outside=flat.x<0 || flat.x>_realm.Width || flat.y<0 || flat.y>_realm.WorldHeight;
+            if(!fit) _atlasCenter=(outside ? next.Forward(flat) : Reproject(projected))-finger;
+            if(_returnScale>0) _returnFocus=Reproject(_returnFocus);
+            if(_worldBackScale>0) _worldBackFocus=Reproject(_worldBackFocus);
+            if(_peekScale>0) _peekFocus=Reproject(_peekFocus);
+            _worldView.Bearing=next;
+            if(fit) FitWorld();
+        }
+
+        private void TwistAtlas(int id,Vector2 axis,Vector2 offset)
+        {
+            if(_atlasDistance<=0 || _twistFinger!=id)
+            {
+                _twistAxis=axis;
+                _twistFinger=id;
+                _twisting=false;
+                return;
+            }
+            float cross=_twistAxis.x*axis.y-_twistAxis.y*axis.x;
+            float dot=_twistAxis.x*axis.x+_twistAxis.y*axis.y;
+            float delta=(float)(Math.Atan2(cross,dot)*180/Math.PI);
+            if(!_twisting && Math.Abs(delta)<2.5f) return;
+            _twisting=true;
+            _twistAxis=axis;
+            TurnAtlas(delta,offset);
+        }
 
         private void CancelAtlasInput()
         {
-            _dragPreview = _grabbed = _moving = _atlasPinch = _atlasUiGesture = false;
+            _rightDrag = _twisting = _dragPreview = _grabbed = _moving = _atlasPinch = _atlasUiGesture = false;
             _atlasFinger = -1;
             _atlasDistance = 0;
         }
@@ -119,10 +164,15 @@ namespace Zhulu.Presentation
                 // Round-trip error through IMGUI can put an exact corner a
                 // fraction of a cell outside the map on ultra-wide displays.
                 const float epsilon = .002f;
-                if (cell.x < -epsilon || cell.x > _realm.Width+epsilon) return;
-                cell.x = Mathf.Clamp(cell.x, 0, _realm.Width);
-                if ((cell.y < 0 && cell.y < WorldNorth(cell.x)-epsilon) ||
-                    (cell.y > _realm.WorldHeight && cell.y > WorldSouth(cell.x)+epsilon)) return;
+                var ground=MapBearing.Inverse(cell);
+                if(ground.x < -epsilon || ground.x>_realm.Width+epsilon ||
+                   ground.y < -epsilon || ground.y>_realm.WorldHeight+epsilon)
+                {
+                    // Raised terrain can project past any of the four edges.
+                    if(_worldView==null) return;
+                    var foot=_worldView.PreviewFoot(_worldView.GroundPoint(cell));
+                    if((foot-cell).sqrMagnitude>.04f) return;
+                }
                 if (_realm.WatchWorld && _watchClean) { _watchClean=false; return; }
                 if (StrategicView) FocusWorldPoint(cell);
                 else SelectWorldPosition(cell);
@@ -133,11 +183,6 @@ namespace Zhulu.Presentation
             if (x >= 0 && x < _realm.Width && y >= 0 && at < _realm.Cells.Count) InspectLand(at);
         }
 
-        private float WorldNorth(float x) => Mathf.Min(0,
-            _worldView?.PreviewFoot(new Vector2(x, 0)).y ?? 0);
-        private float WorldSouth(float x) => Mathf.Max(_realm.WorldHeight,
-            _worldView?.PreviewFoot(new Vector2(x, _realm.WorldHeight)).y ?? _realm.WorldHeight);
-
         private void ClampAtlas()
         {
             if (_realm.Sandbox)
@@ -146,12 +191,15 @@ namespace Zhulu.Presentation
                 _cellSize = Mathf.Min(_cellSize, MaxWorldScale);
                 // Clamp the point under the usable midpoint, not the viewport
                 // edges. This keeps all four corners reachable on any display.
-                var point = WorldFocus;
-                var x = Mathf.Clamp(point.x, 0, _realm.Width);
-                var y = point.y;
-                if (y < 0) y = Mathf.Max(y, WorldNorth(x));
-                if (y > _realm.WorldHeight) y = Mathf.Min(y, WorldSouth(x));
-                if (x != point.x || y != point.y) WorldFocus = new Vector2(x, y);
+                var point=MapBearing.Inverse(WorldFocus);
+                var bounded=new Vector2(Mathf.Clamp(point.x,0,_realm.Width),Mathf.Clamp(point.y,0,_realm.WorldHeight));
+                if((point-bounded).sqrMagnitude>.000001f)
+                {
+                    var boundary=MapBearing.Forward(bounded);
+                    var foot=_worldView?.PreviewFoot(bounded) ?? boundary;
+                    WorldFocus=new Vector2(boundary.x,Mathf.Clamp(WorldFocus.y,Mathf.Min(foot.y,boundary.y),
+                        Mathf.Max(foot.y,boundary.y)));
+                }
                 return;
             }
             _atlasCenter.x = Mathf.Clamp(_atlasCenter.x, .5f, _realm.Width - .5f);
@@ -192,7 +240,7 @@ namespace Zhulu.Presentation
                 return false;
             }
             if (Event.current.type != EventType.Repaint) return true;
-            _grabbed = false;
+            _rightDrag = _grabbed = false;
             Vector2 p = At(0);
             if (phase == WorldPhase.Began && !AtlasAccepts(viewport,p)) _atlasUiGesture = true;
             if (count >= 2 && (!AtlasAccepts(viewport,p) || !AtlasAccepts(viewport,At(1)))) _atlasUiGesture = true;
@@ -210,6 +258,7 @@ namespace Zhulu.Presentation
                     _atlasDistance = 0;
                     return true;
                 }
+                if(_realm.Sandbox) TwistAtlas(id,b-p,_atlasMid-viewport.center);
                 if (_atlasDistance > 0)
                 {
                     ZoomAtlas(distance / _atlasDistance, _atlasMid - viewport.center);
@@ -251,6 +300,27 @@ namespace Zhulu.Presentation
                 return;
             }
             Vector2 p = ev.mousePosition;
+            if (_realm.Sandbox && ev.button==1 && ev.isMouse)
+            {
+                if(ev.type==EventType.MouseDown && AtlasAccepts(viewport,p))
+                {
+                    _rightDrag=true;
+                    _pointerStart=p;
+                    _grabbed=_dragPreview=false;
+                }
+                if(_rightDrag)
+                {
+                    if(ev.type==EventType.MouseDrag)
+                    {
+                        TurnAtlas((p.x-_pointerStart.x)*.35f,_worldFrame.center-viewport.center);
+                        _pointerStart=p;
+                        ClampAtlas();
+                    }
+                    if(ev.type==EventType.MouseUp) _rightDrag=false;
+                    ev.Use();
+                    return;
+                }
+            }
             if (ev.type == EventType.ScrollWheel && AtlasAccepts(viewport,p))
             {
                 if (ev.delta.y != 0)

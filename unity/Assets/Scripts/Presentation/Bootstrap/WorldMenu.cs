@@ -25,6 +25,10 @@ namespace Zhulu.Presentation
             if(map==null) throw new System.IO.InvalidDataException("缺少全境建设地块");
             try { world.AttachOpenPlots(map.bytes); }
             finally { Resources.UnloadAsset(map); }
+            var land=Resources.Load<TextAsset>("ZhuluWorld/Clearance");
+            if(land==null) throw new System.IO.InvalidDataException("缺少开垦地图");
+            try { world.AttachClearance(land.bytes); }
+            finally { Resources.UnloadAsset(land); }
         }
 
         private void RerollWorld()
@@ -112,6 +116,7 @@ namespace Zhulu.Presentation
                     PlayerPrefs.SetString("zhulu.world.name", world.Local.Name);
                     world.EnableDirectControl();
                 }
+                world.EnableEmpire();
                 _realm = world;
                 _worldWorker = -1;
 
@@ -142,8 +147,15 @@ namespace Zhulu.Presentation
         }
 
         // Projected relief and roofs can extend above the northern map edge.
-        private float WorldFit => Mathf.Min(_worldFrame.width / (_realm.Width + 24f),
-            _worldFrame.height / (_realm.WorldHeight + 112f));
+        private AtlasBearing MapBearing => _worldView?.Bearing ?? default;
+        private float WorldFit
+        {
+            get
+            {
+                var span=MapBearing.Span(_realm.Width,_realm.WorldHeight);
+                return Mathf.Min(_worldFrame.width/(span.x+24f),_worldFrame.height/(span.y+112f));
+            }
+        }
         private bool AtWorldOverview => _cellSize <= WorldFit * 1.0001f;
         private bool StrategicView => _cellSize < WorldAtlasView.OverviewScale;
 
@@ -219,13 +231,13 @@ namespace Zhulu.Presentation
                 var f = _realm.Powers[c.Owner];
                 if (f.Founded && f.Capital == c.Id) point = new Vector2(f.HomeX, f.HomeY);
             }
-            return WorldAtlasView.Project(point, c.Elevation);
+            return point-new Vector2(0,.82f*c.Elevation);
         }
 
         private Vector2 GatherPoint(Province c, int index)
         {
             if (_worldView != null) return _worldView.ResourcePoint(c, index);
-            return WorldAtlasView.Project(new Vector2(c.ResourceXY[index * 2], c.ResourceXY[index * 2 + 1]), c.Elevation);
+            return new Vector2(c.ResourceXY[index*2],c.ResourceXY[index*2+1]-.82f*c.Elevation);
         }
 
         private void WorldHome()
@@ -252,7 +264,7 @@ namespace Zhulu.Presentation
         {
             // The legal footprint stays centered on the clearing even when
             // a player builds at its edge. Keep model padding independent of it.
-            var anchor=WorldAtlasView.Project(new Vector2(c.X,c.Y),c.Elevation);
+            var anchor=MapBearing.Forward(new Vector2(c.X,c.Y))-new Vector2(0,.82f*c.Elevation);
             float r=_realm.SiteRadius;
             float reach=(_placingCapital && _worldBlueprint!="base" ? _realm.BuildRadius : _realm.FoundRadius)+.75f;
             var city=WorldPoint(c);
@@ -289,7 +301,7 @@ namespace Zhulu.Presentation
         {
             if (_realm.WatchWorld) { InspectWatchPoint(point); return; }
             var home=_realm.Cells[_realm.Local.Capital];
-            var raw=_worldView?.GroundPoint(point) ?? point-WorldAtlasView.Project(Vector2.zero,home.Elevation);
+            var raw=_worldView?.GroundPoint(point) ?? point+new Vector2(0,.82f*home.Elevation);
             if (_placingCapital)
             {
                 SetPreviewCell(raw);
@@ -301,6 +313,7 @@ namespace Zhulu.Presentation
                 return;
             }
             if(_worldAction!=WorldAction.Normal) { CloseWorldOrders(); return; }
+            _ordersOpen=false;
             int hit=_worldView?.PickPawn(point) ?? -1;
             if (hit>=0) { _worldHalf.Clear(); SelectWorldPawn(hit); return; }
             var pawn=_realm.Pawn(_worldPawn);
@@ -312,6 +325,11 @@ namespace Zhulu.Presentation
                 return;
             }
             int building=_worldView?.PickBuilding(point) ?? -1;
+            if(building<0)
+            {
+                var task=_realm.Buildings.Find(b=>b.ClearDue>0 && (b.X-raw.x)*(b.X-raw.x)+(b.Y-raw.y)*(b.Y-raw.y)<1.5f);
+                if(task!=null) building=task.Id;
+            }
             if (building>=0)
             {
                 _worldHalf.Clear();
@@ -339,6 +357,11 @@ namespace Zhulu.Presentation
             }
             if (pawn!=null)
             {
+                if(site<0 && pawn.Kind==WorldPawnKind.Farmer && _realm.CanOpenLand && _cellSize>=4)
+                {
+                    int key=_worldView?.PickClearable(point) ?? -1;
+                    if(key>=0) { ClearWithFarmer(pawn,key); return; }
+                }
                 if (site>=0 && pawn.Kind==WorldPawnKind.Army)
                 {
                     var target=_realm.Cells[site];
@@ -381,6 +404,28 @@ namespace Zhulu.Presentation
             _notice=error==""?"已下达移动命令":error;
         }
 
+        private void ClearWithFarmer(WorldPawn farmer,int key)
+        {
+            float x=RealmState.PropX(key),y=RealmState.PropY(key);
+            _realm.PawnPosition(farmer,_realm.Time,out float sx,out float sy);
+            float angle=Mathf.Atan2(sy-y,sx-x);
+            float size=_realm.ObjectSize(key);
+            float reach=size<0?Mathf.Min(2.3f,.8f-size*.6f):.85f;
+            for(int i=0;i<8;i++)
+            {
+                float a=angle+(i%2==0?1:-1)*((i+1)/2)*Mathf.PI/4;
+                var at=new Vector2(x+reach*Mathf.Cos(a),y+reach*Mathf.Sin(a));
+                if(_realm.ObstacleAt(at.x,at.y) || _realm.InCapitalFootprint(at.x,at.y)) continue;
+                var route=_worldView?.Route(farmer,at);
+                if(route==null) continue;
+                string error=_realm.SendFarmerToClear(farmer.Id,key,route);
+                _notice=error!=""?error:size==0?"农民前往除草":size>0?"农民前往伐木":"农民前往清石";
+                if(error=="") AutoSave();
+                return;
+            }
+            _notice="农民无法到达，请先打通道路";
+        }
+
         private void GatherResource(int resource)
         {
             var pawn=_realm.Pawn(_worldPawn);
@@ -401,7 +446,7 @@ namespace Zhulu.Presentation
                     if (issue!="") error=issue;
                 }
             }
-            _notice=error!="" ? error : "所选农民前往"+RealmState.GatherText(resource).Substring(0,2)+" · 抵达后持续采集";
+            _notice=error!="" ? error : "所选农民前往"+(resource==0?"采粮":"收钱")+" · 抵达后持续采集";
         }
 
         private void GatherRow(float x, float y, float width)
@@ -411,7 +456,7 @@ namespace Zhulu.Presentation
             {
                 var f = _realm.Local;
                 int left = _realm.GatherLeft(i);
-                string title = RealmState.GatherText(i);
+                string title = i==0?"采粮 +40":"铜钱 +15";
                 if (left <= 0) title = title.Substring(0, 2) + " · 已采尽";
                 bool needed = i == 0 ? f.Food < RealmState.FoundFood : i == 1 ? f.Wood < RealmState.FoundWood :
                     f.Metal < RealmState.FoundIron;
@@ -441,12 +486,12 @@ namespace Zhulu.Presentation
             }
 
             Txt(x, y, width, 30, $"出生空地    农民 {f.Workers}    斥候 {f.Scouts}", 18);
-            Label(new Rect(x, y + 31, width, 27), "建城所需    " + RealmState.FoundCost, 16, Gold, TextAnchor.MiddleLeft);
+            Label(new Rect(x, y + 31, width, 27), "建城所需    " + (_realm.Empire?"免费":RealmState.FoundCost), 16, Gold, TextAnchor.MiddleLeft);
             GatherRow(x, y + 65, width);
             if (!_placingCapital)
             {
                 bool enough = f.Food >= RealmState.FoundFood && f.Wood >= RealmState.FoundWood && f.Metal >= RealmState.FoundIron;
-                if (Btn(x, y + 137, width, 36, "自动分工 · 同时采集粮、木、铁")) AssignOpeningWorkers();
+                if (Btn(x, y + 137, width, 36, "自动分工 · 分配粮食和铜钱")) AssignOpeningWorkers();
                 Txt(x, y + 176, width, 26, _realm.FoundShortage(), 14);
                 if (Btn(x, y + 207, width, 46, enough ? "建造主城 · 选择位置" : "预览主城位置", true)) BeginSettlement();
                 Txt(x, y + 258, width, 28, "也可点选农民，单独安排采集。", 14);
@@ -486,7 +531,7 @@ namespace Zhulu.Presentation
             if (error!="") { _notice=error; return; }
             _placingCapital=false;
             CancelAtlasInput();
-            _notice=RealmState.WorldBuildName(_worldBlueprint)+"已开始自动建设";
+            _notice=RealmState.IsClearing(_worldBlueprint)?"已开始开垦":RealmState.WorldBuildName(_worldBlueprint)+"已开始自动建设";
             AutoSave();
         }
 
@@ -501,7 +546,7 @@ namespace Zhulu.Presentation
                 if (error != "") { _notice = error; return; }
                 assigned = true;
             }
-            _notice = assigned ? "已按粮、木、铁分工 · 点选农民可调整" : "出生地资源已采尽，请争夺周边资源据点";
+            _notice = assigned ? "已按粮食、铜钱分工 · 点选农民可调整" : "出生地资源已采尽，请争夺周边资源据点";
         }
 
         private void DrawWorldHeader(float x, float y, float width)
@@ -514,7 +559,7 @@ namespace Zhulu.Presentation
                 $"{RealmState.WorldNames[_realm.WorldIndex]}   {f.Name}   第 {t / 86400 + 1} 日 {t / 3600 % 24:00}:{t / 60 % 60:00}   势力 {alive} / {_realm.PowerLimit}",
                 16, Gold, TextAnchor.MiddleLeft);
             Txt(x, y + 23, width, 23,
-                $"粮 {f.Food}    木 {f.Wood}    铁 {f.Metal}    马 {f.Horses}    钱 {f.Coins}    图纸 {f.Plans}", 15);
+                $"粮食 {f.Food}    铜钱 {f.Coins}", 15);
         }
 
         private void DrawSiteBenefits(Province c, float x, float y, float width)

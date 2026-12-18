@@ -13,6 +13,7 @@ namespace Zhulu.Simulation
         // 0 is unassigned, including saves made before persistent army cards.
         public int CommandGroup;
         public bool Detached;
+        public string Troop;
         public WorldPawnKind Kind;
         public WorldPawnOrder Order;
         public float X, Y, FromX, FromY, ToX, ToY;
@@ -53,14 +54,14 @@ namespace Zhulu.Simulation
             Buildings ??= new List<WorldBuilding>();
             foreach(var b in Buildings)
             {
-                if(b.Ready || b.Automatic) continue;
+                if(b.Ready || b.Automatic || IsClearing(b.Kind)) continue;
                 var builder=Pawn(b.Worker);
                 if(builder?.Order==WorldPawnOrder.Build) StopPawnMotion(builder);
                 b.Worker=-1; b.Automatic=true;
             }
             var home = Cells[Local.Capital];
             float s = SiteRadius / 8f;
-            for (int i = 0; i < Math.Min(4, Local.Workers); i++)
+            for (int i = 0; i < (Empire?Local.Workers:Math.Min(4, Local.Workers)); i++)
             {
                 if (Pawns.Exists(p => p.Kind == WorldPawnKind.Farmer && p.Worker == i)) continue;
                 var p = AddPawn(WorldPawnKind.Farmer, home.Id, Local.HomeX + (i % 2 == 0 ? -4 : 4) * s,
@@ -152,7 +153,9 @@ namespace Zhulu.Simulation
         double PawnSpeed(WorldPawn p)
         {
             double pace = p.Kind == WorldPawnKind.Scout ? 5 : p.Kind == WorldPawnKind.Farmer ? 3 : 2.5;
-            return pace * WorldUnit * (Width == CampaignWidth ? 1.5 : 1.0);
+            if(Empire&&p.Troop=="cavalry")pace=4.5;
+            if(Empire&&(p.Troop=="breaker"||p.Troop=="ram"))pace=1.65;
+            return pace * 1.5 * WorldUnit * (Width == CampaignWidth ? 1.5 : 1.0);
         }
 
         public string MovePawn(int id, float x, float y, int target = -1)
@@ -234,6 +237,13 @@ namespace Zhulu.Simulation
             int count=0;
             foreach (var q in force) count+=q.Soldiers;
             var dest=Cells[to];
+            if(Empire&&dest.Capital&&dest.Owner>=0)
+            {
+                var fort=Powers[dest.Owner];Normalize(fort);
+                int shield=fort.Infrastructure[7]+fort.Infrastructure[8]+2*fort.Infrastructure[9];
+                int siege=force.FindAll(q=>q.Troop=="ram"||q.Troop=="breaker").Count;
+                dest.Garrison+=Math.Max(0,shield-2*siege);
+            }
             ReinforceBorder(dest,Player,count);
             FrontFrom=from; FrontTo=to; Defender=dest.Owner;
             Attackers=count; Defenders=dest.Garrison;
@@ -242,6 +252,7 @@ namespace Zhulu.Simulation
             foreach (var q in force) Pawns.Remove(q);
             config=new MatchConfig {Front=true,FrontAttack=Attackers,FrontDefense=Defenders,AiMask=2,
                 FrontAssignments=FrontAssignments(force,count),
+                HasClinic=Empire&&Built(Player,6)>0,FrontKinds=Empire?FieldKinds(force):null,EnemyKinds=ArmyKinds(Defender,Defenders),
                 Factions=new[]{Local.Name,Defender<0?"地方守军":Powers[Defender].Name},Difficulty=Difficulty,
                 Map=dest.Terrain,Era=Era,Mode=MatchMode.Base,Seed=unchecked(Seed^(uint)(Time+to*17))};
             Observe();
@@ -293,7 +304,7 @@ namespace Zhulu.Simulation
                     !Finite(p.X) || !Finite(p.Y) || !Finite(p.FromX) || !Finite(p.FromY) || !Finite(p.ToX) || !Finite(p.ToY) ||
                     p.ToX < 0 || p.ToX >= Width || p.ToY < 0 || p.ToY >= WorldHeight || p.Arrives < p.Started || p.Soldiers < 0 ||
                     (uint)p.Site >= Cells.Count || p.TargetSite < -1 || p.TargetSite >= Cells.Count ||
-                    (p.Kind == WorldPawnKind.Farmer && (uint)p.Worker >= 4)) return false;
+                    (p.Kind == WorldPawnKind.Farmer && (uint)p.Worker >= (Empire?Local.Workers:4))) return false;
             foreach (var p in Pawns)
             {
                 if (p.Route==null || p.Route.Length==0) continue;

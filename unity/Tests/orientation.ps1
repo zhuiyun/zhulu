@@ -25,6 +25,7 @@ namespace UnityEditor {
     public enum BuildTarget { StandaloneWindows64, Android, iOS }
     public enum UIOrientation { Portrait, AutoRotation }
     public static class PlayerSettings {
+        public static class SplashScreen { public static UnityEngine.Color32 backgroundColor; }
         public static class Android { public static bool forceInternetPermission, startInFullscreen, renderOutsideSafeArea; }
         public static bool allowedAutorotateToLandscapeLeft, allowedAutorotateToLandscapeRight;
         public static bool allowedAutorotateToPortrait = true, allowedAutorotateToPortraitUpsideDown = true;
@@ -42,6 +43,7 @@ namespace UnityEditor.Build.Reporting {
     public class BuildReport {public Summary summary = new Summary();}
 }
 namespace UnityEngine {
+    public struct Color32 { public Color32(byte r,byte g,byte b,byte a) {} }
     public enum ScreenOrientation { Portrait, AutoRotation }
     public enum RuntimeInitializeLoadType { BeforeSceneLoad }
     public class RuntimeInitializeOnLoadMethodAttribute : Attribute {

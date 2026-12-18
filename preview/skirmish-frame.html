@@ -92,19 +92,19 @@
   </div>
  </section>
  <style>
- #tworivers{container-type:inline-size;--gold:#e8ce94;--base:light-dark(#20342f,#172825);--rim:light-dark(#4c6257,#42534e);color-scheme:light dark;--text:#f6edda;color:var(--text);font:14px/1.28 "Microsoft YaHei","PingFang SC",system-ui,sans-serif}
+ #tworivers{container-type:inline-size;--gold:#e8ce94;--base:#0d6065;--rim:#d3a259;color-scheme:light dark;--text:#f6edda;color:var(--text);font:14px/1.28 "Microsoft YaHei","PingFang SC",system-ui,sans-serif}
  #tworivers *{box-sizing:border-box}
  #tworivers [hidden]{display:none!important}
  #tworivers .tr-board{background:var(--base);overflow:hidden;border-radius:14px;position:relative;isolation:isolate}
- #tworivers header{padding:7px 12px;display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:center;gap:12px;background:linear-gradient(100deg,#4a2b24,#2a2e26 38%,#182a2c 62%,#23364b);border-bottom:2px solid #b19054}
- #tworivers button{display:flex;align-items:center;justify-content:center;gap:5px;min-width:0;min-height:38px;padding:5px 10px;font:inherit;color:inherit;border-radius:7px;border:1px solid var(--rim);background:#ffffff0a;white-space:nowrap;touch-action:manipulation;cursor:pointer;user-select:none}
- #tworivers button:hover{background-color:#ffffff17}
+ #tworivers header{padding:7px 12px;display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:center;gap:12px;background:linear-gradient(100deg,#ad4224,#805425 38%,#0d6065 62%,#206499);border-bottom:2px solid #b19054}
+ #tworivers button{display:flex;align-items:center;justify-content:center;gap:5px;min-width:0;min-height:38px;padding:5px 10px;font:inherit;color:inherit;border-radius:7px;border:1px solid var(--rim);background:#0c706d;white-space:nowrap;touch-action:manipulation;cursor:pointer;user-select:none}
+ #tworivers button:hover{background-color:#0c7a75}
  #tworivers button:active{filter:brightness(1.17)}
  #tworivers button:disabled{opacity:.53}
  #tworivers button[aria-pressed=true]{color:#ffdfa2;background-color:#72573266;border-color:#cdab6d}
  #tworivers .tr-army{gap:10px;justify-content:flex-start;border-color:transparent;min-height:46px;padding:2px 7px;background-color:transparent}
  #tworivers .tr-army[aria-pressed=true]{background:#ffda8914;border-color:#d3b879}
- #tworivers .tr-army:hover{background-color:#ffedc914}
+ #tworivers .tr-army:hover{background-color:#ffce593d}
  #tworivers .tr-blue{flex-direction:row-reverse}
  #tworivers .tr-army svg{width:35px;height:39px;flex:none;color:#e9c277}
  #tworivers .tr-army svg path:first-child{stroke:#dbba78;stroke-width:1.3}
@@ -116,14 +116,14 @@
  #tworivers h2{color:#f7e6be;margin:0;font:bold 20px/1.35 SimSun,serif;letter-spacing:4px;text-indent:4px}
  #tworivers .tr-center div{display:flex;justify-content:center;font-size:12px;gap:8px;color:#d0d7c9}
  #tworivers .tr-phase{color:var(--gold)}
- #tworivers .tr-field{position:relative;isolation:isolate;background:#bbc4bd;overflow:hidden;height:clamp(292px,59cqw,690px)}
+ #tworivers .tr-field{position:relative;isolation:isolate;background:#78c5af;overflow:hidden;height:clamp(292px,59cqw,690px)}
  #tworivers canvas{position:absolute;inset:0;display:block;width:100%;height:100%;pointer-events:none}
  #tworivers canvas.tr-ui{pointer-events:auto;touch-action:none;cursor:crosshair;user-select:none;-webkit-touch-callout:none}
- #tworivers .tr-load{position:absolute;inset:0;display:grid;place-items:center;background:#243731;color:var(--gold)}
- #tworivers .tr-note{position:absolute;bottom:10px;left:50%;transform:translateX(-50%);max-width:96%;font-size:12px;white-space:nowrap;padding:6px 10px;border-radius:6px;background:#121d1be0;color:#ffefcb;pointer-events:none}
+ #tworivers .tr-load{position:absolute;inset:0;display:grid;place-items:center;background:#0d6065;color:var(--gold)}
+ #tworivers .tr-note{position:absolute;bottom:10px;left:50%;transform:translateX(-50%);max-width:96%;font-size:12px;white-space:nowrap;padding:6px 10px;border-radius:6px;background:#0b6569e0;color:#ffefcb;pointer-events:none}
  #tworivers .tr-note:empty{display:none}
- #tworivers .tr-fit{position:absolute;top:9px;right:9px;background:#182824bd;width:39px;border-color:#e2dec478}
- #tworivers .tr-result{position:absolute;top:10%;left:50%;transform:translateX(-50%);text-align:center;color:#ffe2a6;border-block:1px solid #d9b778;background:linear-gradient(90deg,transparent,#12201de0 13%,#12201de0 87%,transparent);font:600 23px/1.45 SimSun,serif;padding:12px 36px;white-space:nowrap;pointer-events:none}
+ #tworivers .tr-fit{position:absolute;top:9px;right:9px;background:#096664bd;width:39px;border-color:#e2dec478}
+ #tworivers .tr-result{position:absolute;top:10%;left:50%;transform:translateX(-50%);text-align:center;color:#ffe2a6;border-block:1px solid #d9b778;background:linear-gradient(90deg,transparent,#08676be0 13%,#08676be0 87%,transparent);font:600 23px/1.45 SimSun,serif;padding:12px 36px;white-space:nowrap;pointer-events:none}
  #tworivers .tr-panel{padding:11px 13px 9px}
  #tworivers .tr-buttons{display:grid;grid-template-columns:1.48fr repeat(4,1fr);gap:7px}
  #tworivers .tr-play{background:linear-gradient(#f4d89d,#d7b273);color:#32271b;font-weight:700;border-color:#f1d491}
@@ -133,7 +133,7 @@
  #tworivers .tr-tools .tr-less{margin-left:7px}
  #tworivers .tr-zoom{accent-color:var(--gold);flex:1;min-width:38px;height:32px;width:45px;margin:0;touch-action:none}
  #tworivers .tr-help{text-align:center;color:#cfdbd2;font-size:12px;margin-top:8px}
- #tworivers .tr-modes,#tworivers .tr-command{display:flex;align-items:center;gap:6px;padding:5px 13px;background:#142422;color:var(--text);font-size:13px}
+ #tworivers .tr-modes,#tworivers .tr-command{display:flex;align-items:center;gap:6px;padding:5px 13px;background:#0d6065;color:var(--text);font-size:13px}
  #tworivers .tr-modes button{background:transparent;min-height:32px;border-color:transparent}
  #tworivers .tr-modes button[aria-pressed=true],#tworivers .tr-command button[aria-pressed=true]{color:#ffdfa2;background:#73583166;border-color:#bd9e60}
  #tworivers .tr-modes .tr-lore,#tworivers .tr-modes .tr-swap{color:#f5dca7;border-color:var(--rim)}
@@ -147,8 +147,8 @@
  #tworivers .tr-supply small{margin-top:2px}
  #tworivers .tr-board.is-war .tr-army small{letter-spacing:0;font-variant-numeric:tabular-nums}
  #tworivers .tr-board.is-war .tr-army.is-mine b:before{content:'◆';color:#ffdc89;margin-right:3px;font-size:10px}
- #tworivers .tr-dispatch{position:absolute;inset:0;display:grid;grid-template-rows:minmax(0,1fr);place-items:center;padding:14px;background:#0b1514b8;z-index:3}
- #tworivers .tr-dispatch>section{display:flex;flex-direction:column;gap:12px;min-height:0;max-height:100%;max-width:515px;border:1px solid #b39765;border-radius:10px;padding:18px 20px;background:#1b2c29;box-shadow:0 15px 40px #0006}
+ #tworivers .tr-dispatch{position:absolute;inset:0;display:grid;grid-template-rows:minmax(0,1fr);place-items:center;padding:14px;background:#0a6972b8;z-index:3}
+ #tworivers .tr-dispatch>section{display:flex;flex-direction:column;gap:12px;min-height:0;max-height:100%;max-width:515px;border:1px solid #b39765;border-radius:10px;padding:18px 20px;background:#106b67;box-shadow:0 15px 40px #0006}
  #tworivers .tr-scroll{overflow-y:auto;overscroll-behavior:contain}
  #tworivers .tr-dispatch p{font-size:14px;line-height:1.65;color:#e4e5d8;margin:8px 0}
  #tworivers .tr-dispatch h3{font:600 23px/1.5 SimSun,serif;letter-spacing:1px;margin:6px 0 4px;color:#ffdf9a}
@@ -159,18 +159,18 @@
  #tworivers .tr-archive{flex:none;font-size:12px;color:#d9dfce}
  #tworivers .tr-archive div+div{display:flex;gap:6px;margin-top:6px}
  #tworivers .tr-archive button{padding-inline:2px;flex:1}
- #tworivers .tr-site{position:absolute;transform:translate(-50%,-50%);background:#14211eee;border-color:#f1d99f70;line-height:1.1;font-size:12px;min-width:53px;min-height:28px;padding:5px 6px 7px;overflow:visible;box-shadow:0 2px 6px #12160d44}
+ #tworivers .tr-site{position:absolute;transform:translate(-50%,-50%);background:#0d6065ee;border-color:#f1d99f70;line-height:1.1;font-size:12px;min-width:53px;min-height:28px;padding:5px 6px 7px;overflow:visible;box-shadow:0 2px 6px #12160d44}
  #tworivers .tr-site:after{content:'';position:absolute;height:3px;background:var(--faction);left:0;bottom:0;width:var(--occupation);border-radius:4px}
  #tworivers .tr-site:before{content:'';position:absolute;inset:-7px 0}
  #tworivers .tr-site:disabled{opacity:1}
- #tworivers .tr-site:hover{background-color:#23352f}
+ #tworivers .tr-site:hover{background-color:#0e6666}
  #tworivers .tr-modes .tr-scale{color:#efd79f;border-color:var(--rim);font-variant-numeric:tabular-nums}
- #tworivers .tr-tour{position:absolute;top:9px;left:9px;min-height:36px;padding:5px 10px;background:#17221dd4;color:#ffedbf;border-color:#eacd8c7a;font-size:13px}
+ #tworivers .tr-tour{position:absolute;top:9px;left:9px;min-height:36px;padding:5px 10px;background:#0c646bd4;color:#ffedbf;border-color:#eacd8c7a;font-size:13px}
  #tworivers .tr-tour[aria-pressed=true]{background:#694d2cea}
- #tworivers .tr-field .tr-siege{position:absolute;top:9px;left:98px;min-height:36px;padding:5px 10px;background:#543827;color:#ffe7ac;border-color:#ebc071;font-size:13px}
+ #tworivers .tr-field .tr-siege{position:absolute;top:9px;left:98px;min-height:36px;padding:5px 10px;background:#a34922;color:#ffe7ac;border-color:#ebc071;font-size:13px}
  #tworivers .tr-siege:before{content:"";width:12px;height:12px;background:#ecc982;clip-path:polygon(0 0,22% 0,22% 22%,40% 22%,40% 0,60% 0,60% 22%,78% 22%,78% 0,100% 0,100% 100%,64% 100%,64% 58%,36% 58%,36% 100%,0 100%)}
- #tworivers .tr-field .tr-map{position:absolute;inset:auto 8px 8px auto;width:min(25%,126px);height:auto;cursor:crosshair;touch-action:none;pointer-events:auto;background:#142521d4;border:1px solid #cfb378;border-radius:4px}
- #tworivers .tr-division{display:grid;grid-template-columns:repeat(8,1fr);padding:7px 12px;gap:5px;background:#162721;border-bottom:1px solid #486152}
+ #tworivers .tr-field .tr-map{position:absolute;inset:auto 8px 8px auto;width:min(25%,126px);height:auto;cursor:crosshair;touch-action:none;pointer-events:auto;background:#0d6065d4;border:1px solid #cfb378;border-radius:4px}
+ #tworivers .tr-division{display:grid;grid-template-columns:repeat(8,1fr);padding:7px 12px;gap:5px;background:#0d6065;border-bottom:1px solid #486152}
  #tworivers .tr-division button{display:flex;flex-wrap:wrap;gap:3px 6px;min-height:44px;font-size:13px;line-height:1.12;padding:5px 2px}
  #tworivers .tr-division svg{color:#dfb97a;width:24px;height:25px;flex:none}
  #tworivers .tr-division .tr-count{display:block;font-size:11px;font-variant-numeric:tabular-nums;color:#e1c58c}

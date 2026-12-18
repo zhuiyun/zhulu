@@ -20,8 +20,10 @@ namespace UnityEngine
     public static class Random { public static int Range(int a,int b) => System.Random.Shared.Next(a,b); }
     public struct Rect
     {
+        public float x,y,xMax;
         public Rect(float x,float y,float width,float height)
         {
+            this.x=x; this.y=y; xMax=x+width;
             if(x<0 || y<0 || width<0 || height<0 || x+width>920 || y+height>490)
                 throw new Exception($"Unexpected menu bounds {x},{y} {width}x{height}");
         }
@@ -46,7 +48,7 @@ namespace UnityEngine
         public static float realtimeSinceStartup => (float)realtimeSinceStartupAsDouble;
         public static float unscaledDeltaTime;
     }
-    public static class Mathf { public static float Max(float a,float b) => Math.Max(a,b); }
+    public static class Mathf { public static float Min(float a,float b) => Math.Min(a,b); public static float Max(float a,float b) => Math.Max(a,b); }
     public static class PlayerPrefs
     {
         static Dictionary<string,int> ints = new Dictionary<string,int>();
@@ -76,9 +78,10 @@ namespace Zhulu.Presentation
 {
     internal static class ChibiTheme
     {
-        public const int Pine=1;
+        public const int Pine=1,Lagoon=2;
         public static int Panels;
         public static void Panel(Rect r) { Panels++; }
+        public static void ResourcePlate(Rect r) {}
         public static void Info(Rect r) {}
         public static void Fill(Rect r,int color,float radius) {}
     }
@@ -814,7 +817,14 @@ namespace Zhulu.Presentation
             app.StageSave(app._realm);
             Check(!app.AutoSave() && !app.WriteSlot("campaignM0") && SlotStore.Writes==writes,"world spectator touched save");
             Check(app.Issue(new SimCommand { Type=CommandType.Stop })=="观战期间不能下令","campaign spectator sent order");
-            app.Leave();
+            app.ShowMenu();
+            app.tap="继续观战";
+            app.DrawPause();
+            Check(app.tap==null && app._page==Page.World && app._realm.Time==1200,"watch resume changed session");
+            app.ShowMenu();
+            app.tap="退出观战";
+            app.DrawPause();
+            Check(app.tap==null && SlotStore.Writes==writes,"watch exit wrote saves");
             Check(!app.IsSpectating && app.TimeScale==1 && !app.InRealm,"world observation leaked on exit");
             var cfg=new MatchConfig { Mode=MatchMode.Points, InitialArmy=12, Seed=1401,
                 LayoutVersion=FordGameHost.CurrentLayoutVersion, AiMask=3 };
