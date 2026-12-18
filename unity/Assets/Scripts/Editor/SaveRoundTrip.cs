@@ -47,57 +47,83 @@ namespace Zhulu.Editor
             if(models.Length!=62) throw new InvalidOperationException("沙盘模型数量异常 "+models.Length);
             foreach(string model in models)
                 VerifyWorldArchive(System.IO.Path.GetFileNameWithoutExtension(model),"ZWM2");
-            for(int map=0;map<RealmState.WorldNames.Length;map++)
+            CheckCampaignMap();
+        }
+
+        // Android packages only the campaign. The legacy world names remain
+        // in the simulation for reading old saves, not as a resource manifest.
+        private static void CheckCampaignMap()
+        {
+            const int map=RealmState.CampaignWorld;
+            var data=ZhuluArtSetupMenu.WorldAsset<TextAsset>($"Map{map}.bytes");
+            var card=ZhuluArtSetupMenu.WorldAsset<TextAsset>($"Card{map}.bytes");
+            var image=new Texture2D(2,2,TextureFormat.RGB24,false);
+            try
             {
-                var data=ZhuluArtSetupMenu.WorldAsset<TextAsset>($"Map{map}.bytes");
-                var card=ZhuluArtSetupMenu.WorldAsset<TextAsset>($"Card{map}.bytes");
-                var image=new Texture2D(2,2,TextureFormat.RGB24,false);
-                try
-                {
-                    if(!ImageConversion.LoadImage(image,card.bytes,true) || image.width<160 || image.height<80)
-                        throw new InvalidOperationException($"地图预览解码失败 Card{map}.bytes");
-                }
-                finally { UnityEngine.Object.DestroyImmediate(image); }
-                VerifyWorldArchive($"Overview{map}","ZWO2");
-                for(int tile=0;tile<16;tile++) VerifyWorldArchive($"Tile{map}_{tile}","ZWT2");
-                var r=RealmState.CreateWorld((uint)(731+map),map,map%4,Era.Kingdom,1,data.bytes);
-                for(int i=0;i<6;i++) if(r.Gather(i%3)!="") throw new InvalidOperationException("无法采集");
-                r=JsonUtility.FromJson<RealmState>(JsonUtility.ToJson(r));
-                var home=r.Cells[r.Local.Capital];
-                if(!r.ValidWorld()) throw new InvalidOperationException("沙盘读档结构错误 "+map);
-                for(int resource=0;resource<3;resource++)
-                {
-                    int expected=RealmState.GatherLimit-2, actual=r.GatherLeft(resource);
-                    if(actual!=expected)
-                        throw new InvalidOperationException($"采集余量读档错误 map={map} resource={resource} expected={expected} actual={actual}");
-                }
-                if(r.Local.Food!=1280 || r.Local.Wood!=960 || r.Local.Metal!=430)
-                    throw new InvalidOperationException($"库存读档错误 map={map} food={r.Local.Food} wood={r.Local.Wood} iron={r.Local.Metal}");
-                r.EnableDirectControl();
-                if(r.AssignWorker(0,2)!="") throw new InvalidOperationException("直接采矿任务异常");
-                var direct=JsonUtility.FromJson<RealmState>(JsonUtility.ToJson(r));
-                if(!direct.ValidWorld() || !direct.DirectControl || direct.Pawns.Count!=5 || direct.WorkerResource(0)!=2)
-                    throw new InvalidOperationException("单位位置或直接操作任务读档异常");
-                r.StopPawn(r.Pawns.Find(p=>p.Kind==WorldPawnKind.Farmer && p.Worker==0).Id);
-                string found=r.PlaceWorldBuilding("base",home.X,home.Y);
-                if(found!="") throw new InvalidOperationException($"读档后无法建城 map={map}: {found}");
-                r=JsonUtility.FromJson<RealmState>(JsonUtility.ToJson(r));
-                if(!r.ValidWorld() || !r.Buildings[0].Automatic || r.Buildings[0].Worker!=-1)
-                    throw new InvalidOperationException("自动施工读档异常");
-                r.Advance(30);
-                if(!r.Local.Founded || r.Buildings.Count!=0) throw new InvalidOperationException("主城未自动完成");
-                int target=Array.Find(home.Links,id=>r.Cells[id].Site!=WorldSite.Clearing);
-                if(r.TakeOver(home.Id,target,4,out var battle)!="")
-                    throw new InvalidOperationException("无法接管相邻据点 "+map);
-                var army=new FordGameHost();
-                army.CreateMatch(battle);
-                var front=JsonUtility.FromJson<RealmState>(JsonUtility.ToJson(r));
-                if(!front.ValidWorld() || !front.InBattle) throw new InvalidOperationException("前线读档错误 "+map);
-                front.ResolveFront(army.State,true);
-                if(front.InBattle || front.Cells[home.Id].Garrison!=6 || !front.ValidWorld())
-                    throw new InvalidOperationException("沙盘撤军错误 "+map);
-                Debug.Log($"[Zhulu] Map {map} loaded, founded, saved and withdrew successfully.");
+                if(!ImageConversion.LoadImage(image,card.bytes,true) || image.width<160 || image.height<80)
+                    throw new InvalidOperationException($"地图预览解码失败 Card{map}.bytes");
             }
+            finally { UnityEngine.Object.DestroyImmediate(image); }
+            VerifyWorldArchive($"Overview{map}","ZWO2");
+            VerifyWorldArchive($"Roads{map}","ZWR1");
+            var overview=ZhuluArtSetupMenu.WorldAsset<TextAsset>("Stream/CampaignOverview.bytes");
+            var full=new Texture2D(2,2,TextureFormat.RGB24,false);
+            try
+            {
+                if(!ImageConversion.LoadImage(full,overview.bytes,true) || full.width!=RealmState.CampaignWidth ||
+                    full.height!=RealmState.CampaignHeight) throw new InvalidOperationException("万里山河全图尺寸错误");
+            }
+            finally { UnityEngine.Object.DestroyImmediate(full); }
+            foreach(string pack in new[]{"base","Avenue","Village","Canopy","Ridges","Bridges","Herbs"})
+                VerifyWorldArchive("CampaignModel_"+pack,"ZCM1");
+            for(int tile=0;tile<16;tile++)
+            {
+                VerifyWorldArchive($"Tile{map}_{tile}","ZWT2");
+                VerifyWorldArchive($"Relief{map}_{tile}","ZBL1");
+                VerifyWorldArchive($"CampaignProps{map}_{tile}","ZCP1");
+                var colors=ZhuluArtSetupMenu.WorldAsset<TextAsset>($"Stream/CampaignGround{map}_{tile}.bytes");
+                if(colors.bytes.Length!=241*161*3)
+                    throw new InvalidOperationException($"地表颜色数据不完整 {tile}");
+            }
+            var r=RealmState.CreateWorld((uint)(731+map),map,0,Era.Kingdom,1,data.bytes);
+            r.InstallCampaignPlots(ZhuluArtSetupMenu.WorldAsset<TextAsset>("CampaignPlots.bytes").bytes);
+            for(int i=0;i<6;i++) if(r.Gather(i%3)!="") throw new InvalidOperationException("无法采集");
+            r=JsonUtility.FromJson<RealmState>(JsonUtility.ToJson(r));
+            var home=r.Cells[r.Local.Capital];
+            if(!r.ValidWorld() || !r.HasCampaignPlots || r.Cells.Exists(c=>!c.Known || !c.Visible))
+                throw new InvalidOperationException("沙盘读档结构或全图可见性错误 "+map);
+            for(int resource=0;resource<3;resource++)
+            {
+                int expected=RealmState.GatherLimit-2, actual=r.GatherLeft(resource);
+                if(actual!=expected)
+                    throw new InvalidOperationException($"采集余量读档错误 map={map} resource={resource} expected={expected} actual={actual}");
+            }
+            if(r.Local.Food!=1280 || r.Local.Wood!=960 || r.Local.Metal!=430)
+                throw new InvalidOperationException($"库存读档错误 map={map} food={r.Local.Food} wood={r.Local.Wood} iron={r.Local.Metal}");
+            r.EnableDirectControl();
+            if(r.AssignWorker(0,2)!="") throw new InvalidOperationException("直接采矿任务异常");
+            var direct=JsonUtility.FromJson<RealmState>(JsonUtility.ToJson(r));
+            if(!direct.ValidWorld() || !direct.DirectControl || direct.Pawns.Count!=5 || direct.WorkerResource(0)!=2)
+                throw new InvalidOperationException("单位位置或直接操作任务读档异常");
+            r.StopPawn(r.Pawns.Find(p=>p.Kind==WorldPawnKind.Farmer && p.Worker==0).Id);
+            string found=r.PlaceWorldBuilding("base",home.X,home.Y);
+            if(found!="") throw new InvalidOperationException($"读档后无法建城 map={map}: {found}");
+            r=JsonUtility.FromJson<RealmState>(JsonUtility.ToJson(r));
+            if(!r.ValidWorld() || !r.Buildings[0].Automatic || r.Buildings[0].Worker!=-1)
+                throw new InvalidOperationException("自动施工读档异常");
+            r.Advance(30);
+            if(!r.Local.Founded || r.Buildings.Count!=0) throw new InvalidOperationException("主城未自动完成");
+            int target=Array.Find(home.Links,id=>r.Cells[id].Site!=WorldSite.Clearing);
+            if(r.TakeOver(home.Id,target,4,out var battle)!="")
+                throw new InvalidOperationException("无法接管相邻据点 "+map);
+            var army=new FordGameHost();
+            army.CreateMatch(battle);
+            var front=JsonUtility.FromJson<RealmState>(JsonUtility.ToJson(r));
+            if(!front.ValidWorld() || !front.InBattle) throw new InvalidOperationException("前线读档错误 "+map);
+            front.ResolveFront(army.State,true);
+            if(front.InBattle || front.Cells[home.Id].Garrison!=6 || !front.ValidWorld())
+                throw new InvalidOperationException("沙盘撤军错误 "+map);
+            Debug.Log($"[Zhulu] Map {map} loaded, founded, saved and withdrew successfully.");
         }
 
         [MenuItem("逐鹿 (Zhulu)/3. 检查战局存档与访客快照")]
