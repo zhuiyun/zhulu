@@ -58,6 +58,7 @@ namespace Zhulu.Presentation
         public WorldAtlasView(RealmState realm,ArtCatalog catalog)
         {
             _realm = realm;
+            if (catalog==null) catalog=Resources.Load<ArtCatalog>(ArtCatalog.FieldResource);
             if(catalog!=null && catalog.HanModelMaterial!=null)
             {
                 _actorMaterial=new Material(catalog.HanModelMaterial){name="全境角色"};
@@ -359,6 +360,18 @@ namespace Zhulu.Presentation
 
         // Render the actual city footprint on the sampled relief. Grid feedback uses
         // the saved legality mask, so a terrain edge cannot turn green accidentally.
+        public Vector2 PreviewFoot(Vector2 location) =>
+            Project(location,Height(location.x,location.y,0));
+
+        public bool HitPreview(Vector2 point,Vector2 location,float zoom)
+        {
+            if (!_placing) return false;
+            if (Vector2.Distance(point,PreviewFoot(location))*zoom<=26) return true;
+            if (_cityPreview==null || !_cityPreview.activeSelf) return false;
+            var mesh=_cityPreview.GetComponent<MeshFilter>();
+            return mesh.sharedMesh!=null && ModelHit(-1,mesh).Bounds.Contains(point);
+        }
+
         private void UpdatePreview()
         {
             if (_cityPreview!=null)
@@ -369,7 +382,7 @@ namespace Zhulu.Presentation
             if (!_placing || !Exists(_realm.Local.Capital)) return;
             var c=_realm.Cells[_realm.Local.Capital];
             int x=(int)_candidate.x, y=(int)_candidate.y;
-            if (!IsHome(c) || !_realm.IsBuildable(c.Id,x,y) || !_art.ReadyAt(x,y)) return;
+            if (!IsHome(c) || !_art.ReadyAt(x,y)) return;
             var model=_art.MeshFor(RealmState.WorldBuildModel(_blueprint));
             if (model==null) return;
             if (_cityPreview==null)
@@ -455,7 +468,7 @@ namespace Zhulu.Presentation
                 }
             }
             int sig=unchecked(_siteSignature*37+_selected*739+_origin*127+(_placing?1:0));
-            if (_placing) sig=unchecked(sig*37+_candidate.GetHashCode()+(_valid?1:0));
+            if (_placing) sig=unchecked(sig*37+_blueprint.GetHashCode()+_candidate.GetHashCode()+(_valid?1:0));
             if (Exists(_realm.Local.Capital))
                 for(int j=0;j<3;j++) sig=unchecked(sig*31+_realm.GatherLeft(j));
             if (changed || (int)_clock!=(int)_paintClock) UpdateFog();
@@ -593,7 +606,7 @@ namespace Zhulu.Presentation
             }
             if (IsHome(c) && ShowCamp && _detail[c.Id] && _ready)
             {
-                var tag=p+Vector2.up*(6*LocalScale*_scale+14);
+                var tag=p-Vector2.up*(6*LocalScale*_scale+14);
                 Label(tag,"营地 · 点此建城",Jade,true);
                 AddLabelHit(_campLabels,c.Id,tag,139);
                 return;
@@ -685,7 +698,7 @@ namespace Zhulu.Presentation
                     Circle(b,Mathf.Max(8,footprint),tint,2.5f);
                     Line(b-Vector2.right*7,b+Vector2.right*7,2,tint);
                     Line(b-Vector2.up*7,b+Vector2.up*7,2,tint);
-                    Label(b+Vector2.up*Mathf.Clamp(footprint+14,22,83),_valid?"可建造":"不可建",tint,true);
+                    Label(b-Vector2.up*Mathf.Clamp(footprint+26,34,115),_valid?"拖动选址":"不可建 · 拖动调整",tint,true);
                     return;
                 }
             }

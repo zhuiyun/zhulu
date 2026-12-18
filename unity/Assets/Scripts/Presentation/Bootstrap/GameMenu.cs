@@ -88,10 +88,12 @@ namespace Zhulu.Presentation
             int previous=GUIUtility.hotControl;
             bool pressed=GUI.Button(r,GUIContent.none,GUIStyle.none);
             bool held=GUIUtility.hotControl!=0 && r.Contains(Event.current.mousePosition);
-            ChibiTheme.Surface(r,active,held);
+            bool confirm=label=="确认建造";
+            if (active) ChibiTheme.ActionFace(r,confirm,held);
+            else ChibiTheme.Surface(r,false,held);
             var text=new Rect(r.x,r.y+(held?2:0),r.width,r.height-2);
             Label(text,label,Mathf.Min(17,Mathf.Max(12,Mathf.FloorToInt((w-10)/Mathf.Max(1,label.Length)))),
-                ChibiTheme.Ink,TextAnchor.MiddleCenter);
+                active?ChibiTheme.Porcelain:ChibiTheme.Ink,TextAnchor.MiddleCenter);
             if(pressed) SelectCue();
             return pressed;
         }
@@ -133,7 +135,7 @@ namespace Zhulu.Presentation
             {
                 if(ValleyArt==null) Box(0,0,Screen.width,Screen.height,Ink);
                 else GUI.DrawTexture(new Rect(0,0,Screen.width,Screen.height),ValleyArt,ScaleMode.ScaleAndCrop,false);
-                if(_page!=Page.Home) Box(0,0,Screen.width,Screen.height,new Color32(248,235,203,237));
+                if(_page!=Page.Home) Box(0,0,Screen.width,Screen.height,new Color32(221,235,222,239));
             }
             GUI.matrix=Matrix4x4.TRS(new Vector3(safe.x,Screen.height-safe.yMax,0),Quaternion.identity,new Vector3(scale,scale,1));
             try

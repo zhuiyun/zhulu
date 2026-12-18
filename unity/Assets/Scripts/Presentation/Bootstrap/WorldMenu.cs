@@ -219,8 +219,8 @@ namespace Zhulu.Presentation
             var raw=_worldView?.GroundPoint(point) ?? point-WorldAtlasView.Project(Vector2.zero,home.Elevation);
             if (_placingCapital)
             {
-                _candidate=new Vector2(Mathf.RoundToInt(raw.x),Mathf.RoundToInt(raw.y));
-                _notice=""; return;
+                SetPreviewCell(raw);
+                return;
             }
             int hit=_worldView?.PickPawn(point) ?? -1;
             if (hit>=0) { SelectWorldPawn(hit); return; }
@@ -392,9 +392,11 @@ namespace Zhulu.Presentation
 
         private void ConfirmSettlement()
         {
+            if (!_placingCapital) return;
             string error=_realm.PlaceWorldBuilding(_worldBlueprint,(int)_candidate.x,(int)_candidate.y);
             if (error!="") { _notice=error; return; }
             _placingCapital=false;
+            CancelAtlasInput();
             _notice=RealmState.WorldBuildName(_worldBlueprint)+"已开始自动建设";
             AutoSave();
         }

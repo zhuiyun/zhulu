@@ -58,6 +58,43 @@ namespace Zhulu.Presentation
             _cellSize = next;
         }
 
+        // The preview is the only movable target. Buildings never enter this state.
+        private bool _dragPreview;
+        private Vector2 _previewAnchor;
+        private void BeginAtlasDrag(Rect viewport,Vector2 p)
+        {
+            _pointerStart=p;
+            _initialCenter=_atlasCenter;
+            _moving=false;
+            _dragPreview=false;
+            if (!_placingCapital || !_realm.Sandbox || _worldView==null) return;
+            var point=_atlasCenter+(p-viewport.center)/_cellSize;
+            _previewAnchor=_worldView.PreviewFoot(_candidate);
+            _dragPreview=_worldView.HitPreview(point,_candidate,_cellSize);
+        }
+
+        private void ContinueAtlasDrag(Rect viewport,Vector2 p)
+        {
+            if ((p-_pointerStart).sqrMagnitude>36) _moving=true;
+            if (!_moving) return;
+            if (!_dragPreview)
+            {
+                _atlasCenter=_initialCenter-(p-_pointerStart)/_cellSize;
+                return;
+            }
+            if (!_placingCapital || !AtlasAccepts(viewport,p) || _worldView==null) return;
+            // Retain the grab offset even when the roof is dragged over a slope.
+            var raw=_worldView.GroundPoint(_previewAnchor+(p-_pointerStart)/_cellSize);
+            SetPreviewCell(raw);
+        }
+
+        private void SetPreviewCell(Vector2 raw)
+        {
+            _candidate=new Vector2(Mathf.Clamp(Mathf.RoundToInt(raw.x),0,1199),
+                Mathf.Clamp(Mathf.RoundToInt(raw.y),0,799));
+            _notice="";
+        }
+
         private bool _atlasPinch;
         private bool _atlasUiGesture;
         private int _atlasFinger = -1;
@@ -66,7 +103,7 @@ namespace Zhulu.Presentation
 
         private void CancelAtlasInput()
         {
-            _grabbed = _moving = _atlasPinch = _atlasUiGesture = false;
+            _dragPreview = _grabbed = _moving = _atlasPinch = _atlasUiGesture = false;
             _atlasFinger = -1;
             _atlasDistance = 0;
         }
@@ -135,6 +172,7 @@ namespace Zhulu.Presentation
             if (_atlasUiGesture) return true;
             if (count >= 2 || _atlasPinch)
             {
+                _dragPreview=false;
                 _atlasPinch = true;
                 if (count != 2) { _atlasDistance = 0; return true; }
                 Vector2 b = At(1);
@@ -155,16 +193,19 @@ namespace Zhulu.Presentation
             }
             else if (phase == WorldPhase.Began && AtlasAccepts(viewport,p))
             {
-                _pointerStart = p;
-                _initialCenter = _atlasCenter;
+                BeginAtlasDrag(viewport,p);
                 _atlasFinger = id;
                 _moving = false;
             }
             else if (id == _atlasFinger && phase != WorldPhase.Canceled)
             {
-                if (Vector2.Distance(_pointerStart, p) > 7) _moving = true;
-                if (_moving) _atlasCenter = _initialCenter - (p - _pointerStart) / _cellSize;
-                else if (phase == WorldPhase.Ended && AtlasAccepts(viewport,p)) SelectAtlasPosition(viewport, p);
+                ContinueAtlasDrag(viewport,p);
+                if (phase==WorldPhase.Ended)
+                {
+                    if (!_moving && !_dragPreview && AtlasAccepts(viewport,p)) SelectAtlasPosition(viewport,p);
+                    _dragPreview=false;
+                    _atlasFinger=-1;
+                }
             }
             ClampAtlas();
             return true;
@@ -186,22 +227,23 @@ namespace Zhulu.Presentation
             }
             if (ev.type == EventType.MouseDown && ev.button == 0 && AtlasAccepts(viewport,p))
             {
-                _pointerStart = p;
-                _initialCenter = _atlasCenter;
+                BeginAtlasDrag(viewport,p);
                 _grabbed = true;
                 _moving = false;
                 ev.Use();
             }
             else if (ev.type == EventType.MouseDrag && _grabbed)
             {
-                if (Vector2.Distance(p, _pointerStart) > 6) _moving = true;
-                if (_moving) _atlasCenter = _initialCenter - (p - _pointerStart) / _cellSize;
+                ContinueAtlasDrag(viewport,p);
                 ev.Use();
             }
             else if (ev.type == EventType.MouseUp && _grabbed)
             {
                 _grabbed = false;
-                if (!_moving && AtlasAccepts(viewport,p))
+                ContinueAtlasDrag(viewport,p);
+                bool grabbedPreview=_dragPreview;
+                _dragPreview=false;
+                if (!_moving && !grabbedPreview && AtlasAccepts(viewport,p))
                 {
                     SelectAtlasPosition(viewport, p);
                 }

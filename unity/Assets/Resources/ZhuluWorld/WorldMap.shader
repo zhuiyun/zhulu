@@ -9,6 +9,8 @@ Shader "Zhulu/URP/WorldMap"
         _GroundDetail("Ground detail", Range(0,1)) = 0
         _GroundAtlas("Ground atlas", 2D) = "white" {}
         _DetailScale("Ground scale", Float) = 1
+        _Soil("Ground grain", 2D) = "gray" {}
+        _Meadow("Grass blades", Float) = 0
         _Water("Water", Range(0,1)) = 0
     }
     SubShader
@@ -27,12 +29,15 @@ Shader "Zhulu/URP/WorldMap"
             #pragma fragment AtlasFragment
             #pragma multi_compile_instancing
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
+            #include "Packages/com.unity.render-pipelines.core/ShaderLibrary/Color.hlsl"
             TEXTURE2D(_BaseMap);
             SAMPLER(sampler_BaseMap);
             TEXTURE2D(_FogTex);
             SAMPLER(sampler_FogTex);
             TEXTURE2D(_GroundAtlas);
             SAMPLER(sampler_GroundAtlas);
+            TEXTURE2D(_Soil);
+            SAMPLER(sampler_Soil);
             CBUFFER_START(UnityPerMaterial)
                 half4 _BaseColor;
                 half _LightAmount;
@@ -41,11 +46,13 @@ Shader "Zhulu/URP/WorldMap"
                 float4 _CampPaths, _WorkPaths;
                 float _TrackWidth;
                 half _Water;
+                half _Meadow;
             CBUFFER_END
 
             struct Input
             {
                 float3 positionOS : POSITION;
+                half4 color : COLOR;
                 float3 normalOS : NORMAL;
                 float2 uv : TEXCOORD0;
                 float2 depth : TEXCOORD1;
@@ -70,6 +77,14 @@ Shader "Zhulu/URP/WorldMap"
                 half light = saturate(dot(n, half3(-.46h,.77h,-.44h)));
                 half3 shade = half3(.64h,.69h,.70h) + light * half3(.64h,.56h,.43h);
                 p.shade = lerp(half3(1,1,1),shade,_LightAmount);
+                if (_Meadow>.5h)
+                {
+                    half3 pigment=v.color.rgb;
+                    #if !defined(UNITY_COLORSPACE_GAMMA)
+                        pigment=SRGBToLinear(pigment);
+                    #endif
+                    p.shade*=pigment;
+                }
                 p.surface=float3(v.positionOS.y,v.depth.x,n.y);
                 return p;
             }
@@ -101,25 +116,40 @@ Shader "Zhulu/URP/WorldMap"
                 {
                     // The same authored grass/earth/rock atlas used by the
                     // battlefield; mirror repetition avoids hard tile seams.
-                    float2 tile=(1-abs(frac(ground*.055*_DetailScale)*2-1))*.482+.009;
+                    float2 g=ground*_DetailScale;
+                    float2 uv=float2(.8*g.x-.6*g.y,.6*g.x+.8*g.y);
+                    half3 grain=SAMPLE_TEXTURE2D(_Soil,sampler_Soil,uv*.043).rgb;
+                    half variation=SAMPLE_TEXTURE2D(_Soil,sampler_Soil,g*.0029).r-.5h;
+                    half fleck=SAMPLE_TEXTURE2D(_Soil,sampler_Soil,g*.011).r-.5h;
+                    float2 tile=(1-abs(frac(ground*.055*_DetailScale+variation*.065)*2-1))*.482+.009;
                     half3 grass=SAMPLE_TEXTURE2D(_GroundAtlas,sampler_GroundAtlas,tile+float2(0,.5)).rgb;
                     half3 earth=SAMPLE_TEXTURE2D(_GroundAtlas,sampler_GroundAtlas,tile+float2(.5,.5)).rgb;
                     half3 rock=SAMPLE_TEXTURE2D(_GroundAtlas,sampler_GroundAtlas,tile).rgb;
-                    half greenery=smoothstep(-.015,.075,rgb.g-rgb.r);
+                    if (_GroundDetail>1.5h)
+                    {
+                        grass=rgb*half3(.83,1.08,.79);
+                        earth=rgb*half3(1.12,.89,.69);
+                        rock=dot(rgb,half3(.22,.63,.15))*half3(.82,.82,.8);
+                    }
+                    half greenery=smoothstep(-.07,.058,rgb.g-rgb.r+variation*.13+fleck*.057);
                     half cliff=1-smoothstep(.72,.94,p.surface.z);
                     half3 surface=lerp(lerp(earth,grass,greenery),rock,cliff);
                     // Preserve the biome and roads in the large-scale painting.
                     half3 tint=rgb/max(.16h,dot(rgb,half3(.21h,.72h,.07h)));
-                    rgb=lerp(rgb,surface*lerp(half3(1,1,1),tint,.22h),.72h);
+                    rgb=lerp(rgb,surface*lerp(half3(1,1,1),tint,.32h),.55h);
+                    rgb*=1+variation*.36h+fleck*.23h;
                     if (_TrackWidth>.001)
                     {
                         float2 origin=_CampPaths.xy;
                         float d=min(PathDistance(ground,origin,_CampPaths.zw),
                                 min(PathDistance(ground,origin,_WorkPaths.xy),PathDistance(ground,origin,_WorkPaths.zw)));
-                        float w=_TrackWidth*(.85+.35*grass.g);
+                        float w=_TrackWidth*(1.03+.32*variation+.25*fleck);
                         half path=(1-smoothstep(.15*w*w,1.6*w*w,d))*(1-cliff);
-                        rgb=lerp(rgb,earth*half3(1.09,.91,.76),path*.81h);
+                        half3 soil=lerp(earth,half3(.62,.42,.23),.26h);
+                        rgb=lerp(rgb,soil*half3(1.08,.95,.82),path*.91h);
                     }
+                    rgb=lerp(rgb,rock,grain.b*.36h);
+                    rgb*=1+(grain.g-.5h)*.57h+(grain.r-.5h)*.13h;
                     half wet=1-smoothstep(.03,.65,p.surface.x);
                     rgb=lerp(rgb,rgb*half3(.68h,.82h,.79h),wet*.65h);
                 }

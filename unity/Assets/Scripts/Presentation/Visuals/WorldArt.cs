@@ -26,6 +26,8 @@ namespace Zhulu.Presentation
         private readonly int _world;
         private readonly Texture2D _fog;
         private readonly Texture _groundAtlas;
+        private Texture2D _grain;
+        private Material _meadow;
         private readonly float _worldUnit;
         private readonly Zhulu.Simulation.Province _home;
         internal int VisibleScenery => _used;
@@ -426,7 +428,8 @@ namespace Zhulu.Presentation
             paint.SetTexture("_BaseMap",tex);
             paint.SetTexture("_FogTex",_fog);
             paint.SetFloat("_LightAmount",light);
-            paint.SetFloat("_GroundDetail",!palette && light>0 && _groundAtlas!=null ? 1 : 0);
+            paint.SetFloat("_GroundDetail",!palette && light>0 ? (_groundAtlas!=null ? 1 : 2) : 0);
+            if (!palette && light>0) paint.SetTexture("_Soil",_grain);
             paint.SetFloat("_Water",!palette && light==0 ? 1 : 0);
             paint.SetFloat("_DetailScale",1/_worldUnit);
             if(_groundAtlas!=null) paint.SetTexture("_GroundAtlas",_groundAtlas);
@@ -448,6 +451,12 @@ namespace Zhulu.Presentation
             for(int i=0;i<_sites.Length;i++)
                 _sites[i]=new Site {Id=ReadName(input),Yaw=input.ReadSingle(),Size=input.ReadSingle()};
             for(int i=0;i<_low.Length;i++) _low[i]=input.ReadInt16();
+            _grain=BuildSoil();
+            _meadow=new Material(_shader){name="林下草石"};
+            _permanent.Add(_meadow);
+            _meadow.SetTexture("_FogTex",_fog);
+            _meadow.SetFloat("_Meadow",1);
+            _meadow.SetFloat("_LightAmount",.45f);
             _land=Paint(input,"全境略图",.25f,_permanent);
             ModelMaterial=Paint(input,"全境设色",1f,_permanent,true);
             // A continuous water floor also covers relief exposed at the north
@@ -567,10 +576,111 @@ namespace Zhulu.Presentation
                 // Swap the backdrop and detail together at the next BeginView.
                 tile.Root.SetActive(false);
                 Place(tile.Root.transform,Water(id,tile.Heights,tile.Assets),sea);
+                AddGroundCover(tile,id);
                 _tiles[id]=tile;
                 _resident++;
             }
             catch { tile.Release(); throw; }
+        }
+
+        // Packed repeatable variation, gravel and hand-shaped grass marks.
+        // One mipmapped detail texture shared by all tiles, including the overview.
+        private Texture2D BuildSoil()
+        {
+            const int n=256;
+            var noise=new Texture2D(n,n,TextureFormat.RGBA32,true,true)
+                {name="砂砾与草纹",filterMode=FilterMode.Trilinear,wrapMode=TextureWrapMode.Repeat};
+            _permanent.Add(noise);
+            var rng=new System.Random(5908);
+            var colors=new Color32[n*n];
+            for(int i=0;i<colors.Length;i++)
+                colors[i]=new Color32((byte)rng.Next(256),128,0,255);
+            void Mark(int x,int y,byte tone,byte stone)
+            {
+                int i=(y&255)*n+(x&255);
+                colors[i].g=tone;
+                colors[i].b=stone;
+            }
+            for(int i=0;i<530;i++)
+            {
+                int x=rng.Next(n),y=rng.Next(n);
+                if(i<160)
+                {
+                    int r=rng.Next(1,4);
+                    for(int u=-r;u<=r;u++) for(int v=-r;v<=r;v++)
+                        if(u*u+v*v*2<=r*r) Mark(x+u,y+v,(byte)(v<0?203:62),175);
+                }
+                else for(int blade=-1;blade<=1;blade++)
+                {
+                    int len=rng.Next(2,6);
+                    for(int j=0;j<len;j++) Mark(x+blade*j/2,y-j,(byte)(j==0?47:184),0);
+                }
+            }
+            noise.SetPixels32(colors);
+            noise.Apply(true,true);
+            return noise;
+        }
+
+        // One small, static batch per resident tile. All cover is cosmetic and
+        // excluded from the home clearing, resource approaches and water.
+        private void AddGroundCover(Tile tile,int id)
+        {
+            float unit=Scale/_worldUnit;
+            var rng=new System.Random(7021+id+_world*67);
+            var verts=new List<Vector3>(8192);
+            var colors=new List<Color32>(8192);
+            float Rand() => (float)rng.NextDouble();
+            var green=_world==1 ? new Color32(162,130,59,255) :
+                _world==3 ? new Color32(44,116,82,255) : new Color32(76,116,52,255);
+            var tip=_world==1 ? new Color32(243,206,119,255) : new Color32(180,204,85,255);
+            void Fan(float x,float y,float size)
+            {
+                if (verts.Count>30000) return;
+                float u=x-id%4*Width,v=y-id/4*Depth;
+                if(u<0 || v<0 || u>=Width || v>=Depth) return;
+                float h=SampleGround(tile.Heights,u/Step,v/Step);
+                if(h<.13f) return;
+                var offset=new Vector2(x-_home.X,y-_home.Y);
+                if(offset.sqrMagnitude<unit*unit*100) return;
+                var xy=_home.ResourceXY;
+                if(xy!=null) for(int i=0;i+1<xy.Length;i+=2)
+                {
+                    var axis=new Vector2(xy[i]-_home.X,xy[i+1]-_home.Y);
+                    float t=Mathf.Clamp01(Vector2.Dot(offset,axis)/Mathf.Max(.01f,axis.sqrMagnitude));
+                    if((offset-axis*t).sqrMagnitude<unit*unit*2.25f) return;
+                }
+                var root=new Vector3(x,h-size*.08f,-y);
+                var top=Color32.Lerp(green,tip,.45f+Rand()*.55f);
+                for(int j=0;j<5;j++)
+                {
+                    float a=j*1.257f+Rand()*.35f;
+                    var fwd=new Vector3(Mathf.Cos(a),0,Mathf.Sin(a));
+                    var side=new Vector3(-fwd.z,0,fwd.x)*size*.15f;
+                    var foot=root+fwd*size*.16f;
+                    verts.Add(foot-side); verts.Add(foot+side);
+                    verts.Add(root+fwd*size*(.39f+Rand()*.36f)+Vector3.up*size*(.6f+Rand()*.7f));
+                    colors.Add(green);colors.Add(green);colors.Add(top);
+                }
+            }
+            foreach(var prop in tile.Props)
+            {
+                if(prop.Id=="Bridge" || prop.Id=="ArchBridge" || prop.Id=="Junk" || prop.Id=="Sampan") continue;
+                float phase=Rand()*6.28f;
+                for(int j=0;j<5;j++)
+                {
+                    float a=phase+Rand()*2.7f;
+                    float d=unit*(.8f+Rand()*2.7f);
+                    Fan(prop.Position.x+Mathf.Cos(a)*d,-prop.Position.z+Mathf.Sin(a)*d,unit*(.27f+Rand()*.55f));
+                }
+            }
+            if(verts.Count==0) return;
+            var faces=new int[verts.Count];
+            for(int i=0;i<faces.Length;i++) faces[i]=i;
+            var mesh=new Mesh {name="草丛 "+id};
+            tile.Assets.Add(mesh);
+            mesh.SetVertices(verts);mesh.SetColors(colors);mesh.triangles=faces;
+            mesh.RecalculateNormals();mesh.UploadMeshData(true);
+            Place(tile.Root.transform,mesh,_meadow);
         }
 
         private static float SampleGround(short[] heights,float s,float t)

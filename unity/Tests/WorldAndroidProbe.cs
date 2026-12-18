@@ -71,11 +71,47 @@ namespace Zhulu.Presentation
                 if(_realm.WorkerResource(0)!=2) { Debug.LogError("MAP_FAIL mine "+i+" "+_notice); yield break; }
                 SelectWorldPosition(_worldView.ProbeCamp);
                 if(!_placingCapital) { Debug.LogError("MAP_FAIL camp "+i); yield break; }
+                yield return new WaitForSecondsRealtime(1);
+                yield return new WaitForEndOfFrame();
+                var original=_candidate;
+                var center=_atlasCenter;
+                Vector2 Pixel(Vector2 v) => _worldViewport.center+(_worldView.PreviewFoot(v)-center)*_cellSize;
+                var start=Pixel(original);
+                BeginAtlasDrag(_worldViewport,start);
+                if(!_dragPreview) { Debug.LogError("MAP_FAIL grab "+i); yield break; }
+                // Moving across the boundary must not place a building or pan the map.
+                float sign=start.x>_worldViewport.center.x?-1:1;
+                var outside=original+Vector2.right*(sign*(_realm.FoundRadius+2));
+                ContinueAtlasDrag(_worldViewport,Pixel(outside));
+                if(_realm.CanBuildWorld("base",(int)_candidate.x,(int)_candidate.y)=="")
+                { Debug.LogError("MAP_FAIL invalid cell "+i); yield break; }
+                var target=original;
+                for(int d=3;d>=1 && target==original;d--)
+                    foreach(int side in new[]{-1,1})
+                    {
+                        var next=original+Vector2.right*(d*side);
+                        if(_realm.CanBuildWorld("base",(int)next.x,(int)next.y)=="") { target=next; break; }
+                    }
+                ContinueAtlasDrag(_worldViewport,Pixel(target));
+                if(_atlasCenter!=center || target==original || _candidate!=target || _realm.Buildings.Count!=0)
+                { Debug.LogError("MAP_FAIL preview "+i); yield break; }
+                CancelAtlasInput();
+                yield return new WaitForSecondsRealtime(1);
+                yield return new WaitForEndOfFrame();
+                tex=ReadFrame();
+                File.WriteAllBytes(Path.Combine(Application.persistentDataPath,$"preview-{i}.png"),tex.EncodeToPNG());
+                Destroy(tex);
                 ConfirmSettlement();
                 if(_placingCapital || !_realm.Buildings.Exists(b=>b.Kind=="base"))
                 { Debug.LogError("MAP_FAIL build "+i); yield break; }
                 _realm.Advance(31);
                 if(!_realm.Local.Founded) { Debug.LogError("MAP_FAIL city "+i); yield break; }
+                var city=Pixel(target);
+                BeginAtlasDrag(_worldViewport,city);
+                ContinueAtlasDrag(_worldViewport,city+Vector2.right*45);
+                if(_dragPreview || _atlasCenter==center || _realm.Local.HomeX!=(int)target.x || _realm.Local.HomeY!=(int)target.y)
+                { Debug.LogError("MAP_FAIL locked "+i); yield break; }
+                CancelAtlasInput();
                 _cellSize*=.7f;
                 yield return new WaitForSecondsRealtime(2);
                 WorldHome();

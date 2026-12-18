@@ -80,9 +80,9 @@ namespace Zhulu.Presentation
             var r=new Rect(x,8,55,52);
             bool click=GUI.Button(r,GUIContent.none,GUIStyle.none);
             bool down=GUIUtility.hotControl!=0 && r.Contains(Event.current.mousePosition);
-            ChibiTheme.Surface(r,active,down);
+            ChibiTheme.ActionFace(r,icon==10,down,active);
             ChibiTheme.Icon(new Rect(x+12,9+(down?2:0),31,30),icon);
-            Label(new Rect(x,38+(down?2:0),55,19),title,12,ChibiTheme.Ink,TextAnchor.MiddleCenter);
+            Label(new Rect(x,38+(down?2:0),55,19),title,12,ChibiTheme.Porcelain,TextAnchor.MiddleCenter);
             if (click) SelectCue();
             return click;
         }
@@ -121,7 +121,20 @@ namespace Zhulu.Presentation
             _worldBlueprint=kind; _worldBuildOpen=false; _placingCapital=true;
             var c=_realm.Cells[_realm.Local.Capital];
             _candidate=new Vector2(c.X,c.Y);
-            _notice="点地面选择位置，再确认建造";
+            // Start secondary previews on the nearest legal tile, outside the city.
+            if(kind!="base")
+            {
+                int best=int.MaxValue, radius=_realm.FoundRadius;
+                for(int y=c.Y-radius;y<=c.Y+radius;y++)
+                for(int x=c.X-radius;x<=c.X+radius;x++)
+                {
+                    int d=(x-c.X)*(x-c.X)+(y-c.Y)*(y-c.Y);
+                    if(d>=best || _realm.CanBuildWorld(kind,x,y)!="") continue;
+                    best=d;
+                    _candidate=new Vector2(x,y);
+                }
+            }
+            _notice="拖动建筑或点地面选址，确认后位置固定";
             CancelAtlasInput();
         }
 
@@ -137,13 +150,13 @@ namespace Zhulu.Presentation
             {
                 string kind=RealmState.WorldBuildKinds[i];
                 var r=new Rect(pane.x+10+i%4*(width+4),pane.y+57+i/4*122,width,111);
-                bool disabled=kind=="base" ? _realm.Local.Founded : !_realm.Local.Founded;
+                bool disabled=kind=="base" ? _realm.Local.Founded || _realm.Buildings.Exists(b=>b.Kind=="base") : !_realm.Local.Founded;
                 bool click=GUI.Button(r,GUIContent.none,GUIStyle.none);
                 ChibiTheme.Surface(r,false,GUIUtility.hotControl!=0 && r.Contains(Event.current.mousePosition),disabled);
                 ChibiTheme.Icon(new Rect(r.x+7,r.y+5,35,35),kind=="base"?6:kind=="farm"?0:kind=="lumber"?1:kind=="ore"?2:kind=="market"?3:kind=="stable"?4:10);
                 Label(new Rect(r.x+42,r.y+7,r.width-45,29),RealmState.WorldBuildName(kind),16,ChibiTheme.Ink,TextAnchor.MiddleLeft);
                 Label(new Rect(r.x+3,r.y+43,r.width-6,26),RealmState.WorldBuildCost(kind),11,ChibiTheme.Ink,TextAnchor.MiddleCenter);
-                Label(new Rect(r.x+3,r.y+71,r.width-6,30),disabled ? kind=="base"?"主城已建成":"请先建造主城" : RealmState.WorldBuildPurpose(kind),11,ChibiTheme.Ink,TextAnchor.MiddleCenter);
+                Label(new Rect(r.x+3,r.y+71,r.width-6,30),disabled ? kind=="base"?(_realm.Local.Founded?"主城已建成":"主城建设中"):"请先建造主城" : RealmState.WorldBuildPurpose(kind),11,ChibiTheme.Ink,TextAnchor.MiddleCenter);
                 if (click && !disabled) ChooseWorldBlueprint(kind);
             }
         }
@@ -160,9 +173,9 @@ namespace Zhulu.Presentation
             {
                 string error=_realm.CanBuildWorld(_worldBlueprint,(int)_candidate.x,(int)_candidate.y);
                 Label(new Rect(pane.x+12,pane.y+4,pane.width-194,27),RealmState.WorldBuildName(_worldBlueprint)+" · "+RealmState.WorldBuildCost(_worldBlueprint),13,ChibiTheme.Ink,TextAnchor.MiddleLeft);
-                Label(new Rect(pane.x+12,pane.y+30,pane.width-194,25),error==""?"位置可用 · 点击确认施工":error,12,ChibiTheme.Ink,TextAnchor.MiddleLeft);
+                Label(new Rect(pane.x+12,pane.y+30,pane.width-194,25),error==""?"可建造 · 确认后位置固定":error,12,ChibiTheme.Ink,TextAnchor.MiddleLeft);
                 if (Btn(pane.xMax-179,pane.y+10,105,44,"确认建造",error=="")) ConfirmSettlement();
-                if (Btn(pane.xMax-67,pane.y+10,56,44,"取消")) _placingCapital=false;
+                if (Btn(pane.xMax-67,pane.y+10,56,44,"取消")) { _placingCapital=false; CancelAtlasInput(); }
                 return;
             }
             var site=_realm.Cells[_land];

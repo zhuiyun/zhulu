@@ -10,7 +10,7 @@ adb logcat -c
 collect() {
   adb logcat -d >evidence/logcat.txt || true
   adb exec-out screencap -p >evidence/screen.png || true
-  for kind in world city; do
+  for kind in world preview city; do
     for i in 0 1 2 3 4; do
       adb pull "/sdcard/Android/data/$pkg/files/$kind-$i.png" evidence/ || true
     done
@@ -35,7 +35,7 @@ PY
 fi
 for attempt in $(seq 1 300); do
   adb logcat -d >evidence/logcat.txt
-  if grep -Eq 'MAP_FAIL|FATAL EXCEPTION|Fatal signal|NullReferenceException|三维地图加载失败' evidence/logcat.txt; then
+  if grep -Eq 'MAP_FAIL|RenderPass: Attachment|FATAL EXCEPTION|Fatal signal|NullReferenceException|三维地图加载失败' evidence/logcat.txt; then
     tail -100 evidence/logcat.txt
     exit 1
   fi
@@ -43,7 +43,7 @@ for attempt in $(seq 1 300); do
     grep MAP_ evidence/logcat.txt
     collect
     trap - EXIT
-    for kind in world city; do
+    for kind in world preview city; do
       for i in 0 1 2 3 4; do
         test -s "evidence/$kind-$i.png"
         grep -q "MAP_PASS $i " evidence/logcat.txt
