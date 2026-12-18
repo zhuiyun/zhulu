@@ -474,6 +474,10 @@ jobs:
   android-world-test:
     if: github.event_name == 'pull_request'
     needs: build-android
+    strategy:
+      fail-fast: false
+      matrix:
+        renderer: [vulkan, gles]
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -496,10 +500,11 @@ jobs:
           arch: x86_64
           profile: pixel_5
           ram-size: 4096M
-          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
+          cores: 4
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot ${{ matrix.renderer == 'gles' && '-feature -Vulkan' || '' }}
           script: bash unity/Tests/android-world.sh
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: android-world-evidence
+          name: android-world-evidence-${{ matrix.renderer }}
           path: evidence/

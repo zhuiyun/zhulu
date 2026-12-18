@@ -91,9 +91,13 @@ namespace Zhulu.Presentation
                 if(!StartWorld()) { Debug.LogError("MAP_FAIL start "+_notice); yield break; }
                 _page=Page.World; PlayerSide=0;
                 yield return new WaitForEndOfFrame();
-                float until=Time.realtimeSinceStartup+90;
+                // SwiftShader may compile the first Vulkan pipeline synchronously.
+                // Report cold startup separately from subsequent map switches.
+                float started=Time.realtimeSinceStartup;
+                float until=started+(i==0 && SystemInfo.graphicsDeviceType==UnityEngine.Rendering.GraphicsDeviceType.Vulkan ? 300 : 90);
                 while ((_worldView==null || !_worldView.ProbeReady) && Time.realtimeSinceStartup<until)
                     yield return null;
+                Debug.Log($"MAP_LOAD {i} api={SystemInfo.graphicsDeviceType} elapsed={Time.realtimeSinceStartup-started:F2}s");
                 if(_worldView==null || !_worldView.ProbeReady)
                 { Debug.LogError($"MAP_FAIL {i} {_worldView?.ProbeState}"); yield break; }
                 yield return new WaitForSecondsRealtime(1);
