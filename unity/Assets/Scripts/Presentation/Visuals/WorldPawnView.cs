@@ -175,7 +175,7 @@ namespace Zhulu.Presentation
             foreach (var p in _realm.Pawns)
             {
                 _realm.PawnPosition(p,_clock,out float x,out float y);
-                float ground=Height(x,y,0);
+                float ground=_art.WalkingHeight(x,y,0);
                 if (!OnScreen(ScreenPoint(Project(new Vector2(x,y),ground)),80)) continue;
                 DrawActor(p,x,y,ground);
             }

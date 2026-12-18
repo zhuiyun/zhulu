@@ -43,8 +43,6 @@ Shader "Zhulu/URP/WorldMap"
                 half _LightAmount;
                 half _GroundDetail;
                 float _DetailScale;
-                float4 _CampPaths, _WorkPaths;
-                float _TrackWidth;
                 half _Water;
                 half _Meadow;
             CBUFFER_END
@@ -71,6 +69,11 @@ Shader "Zhulu/URP/WorldMap"
                 UNITY_SETUP_INSTANCE_ID(v);
                 Pixel p;
                 float3 world = TransformObjectToWorld(v.positionOS);
+                if (_Water>.5h)
+                {
+                    float flow=world.x*.74+world.z*.48+_Time.y*1.45;
+                    world.y+=sin(flow)*.025*saturate(v.depth.x*1.8);
+                }
                 p.positionCS = TransformWorldToHClip(world);
                 p.uv = float4(v.uv, world.x / 1200.0, -world.z / 800.0);
                 half3 n = TransformObjectToWorldNormal(v.normalOS);
@@ -98,14 +101,6 @@ Shader "Zhulu/URP/WorldMap"
                 float c=frac(sin(dot(i+float2(0,1),float2(127.1,311.7)))*43758.5453);
                 float d=frac(sin(dot(i+float2(1,1),float2(127.1,311.7)))*43758.5453);
                 return lerp(lerp(a,b,f.x),lerp(c,d,f.x),f.y);
-            }
-
-            float PathDistance(float2 p, float2 a, float2 b)
-            {
-                float2 v=b-a;
-                float t=saturate(dot(p-a,v)/max(.001,dot(v,v)));
-                float2 d=p-a-v*t;
-                return dot(d,d);
             }
 
             half4 AtlasFragment(Pixel p) : SV_Target
@@ -144,16 +139,6 @@ Shader "Zhulu/URP/WorldMap"
                     #endif
                     rgb=lerp(rgb,meadow,.44h*(1-cliff));
                     rgb*=1+variation*.12h+fleck*.07h;
-                    if (_TrackWidth>.001)
-                    {
-                        float2 origin=_CampPaths.xy;
-                        float d=min(PathDistance(ground,origin,_CampPaths.zw),
-                                min(PathDistance(ground,origin,_WorkPaths.xy),PathDistance(ground,origin,_WorkPaths.zw)));
-                        float w=_TrackWidth*(1.03+.32*variation+.25*fleck);
-                        half path=(1-smoothstep(.02*w*w,2.32*w*w,d))*(1-cliff);
-                        half3 soil=lerp(earth,half3(.62,.42,.23),.26h);
-                        rgb=lerp(rgb,soil*half3(1.08,.95,.82),path*.77h);
-                    }
                     rgb=lerp(rgb,rock,grain.b*.21h);
                     rgb*=1+(grain.g-.5h)*.28h+(grain.r-.5h)*.062h;
                     half wet=1-smoothstep(.03,.65,p.surface.x);

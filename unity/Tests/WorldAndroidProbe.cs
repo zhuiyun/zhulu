@@ -8,8 +8,8 @@ namespace Zhulu.Presentation
 {
     internal sealed partial class WorldAtlasView
     {
-        internal string ProbeState => $"ready={_ready} pawns={_pawnHits.Count} actors={_actorsSeen.Count} resources={_resourceHits.Count} props={_art?.VisibleScenery} sites={_siteHits.Count}";
-        internal bool ProbeReady => _ready && _art!=null && _art.VisibleScenery>=3 &&
+        internal string ProbeState => $"ready={_ready} pawns={_pawnHits.Count} actors={_actorsSeen.Count} resources={_resourceHits.Count} props={_art?.VisibleScenery} meshFaces={_art?.DetailFaces} sites={_siteHits.Count}";
+        internal bool ProbeReady => _ready && _art!=null && _art.VisibleScenery>=3 && _art.DetailFaces>0 &&
             _actorsSeen.Count>=5 && _resourceHits.Count==3 && _campLabels.Count==1;
         internal bool ProbeBone(int id,string clip,string bone,out Vector3 localPose)
         {

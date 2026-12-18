@@ -14,7 +14,7 @@ namespace Zhulu.Presentation
     /// compressed terrain patches and models. All Unity object work is main-thread.
     /// Only the current view can request content. Panning discards stale queue entries.
     /// </summary>
-    internal sealed class WorldArt : IDisposable
+    internal sealed partial class WorldArt : IDisposable
     {
         private const string Folder = "ZhuluWorld/Stream/";
         private const int TileCount=16, TileLimit=6, ModelLimit=24, RequestLimit=2;
@@ -66,10 +66,11 @@ namespace Zhulu.Presentation
 
         private sealed class Tile
         {
-            public int Stamp;
+            public int Stamp,DetailFaces;
             public GameObject Root;
             public readonly List<Object> Assets=new List<Object>(6);
             public readonly short[] Heights=new short[Stride*(Rows+3)];
+            public readonly float[] Surface=new float[FineRow*(FineY+1)];
             public Decoration[] Props;
             public readonly List<Decoration> Bridges=new List<Decoration>();
             public void Release()
@@ -149,7 +150,7 @@ namespace Zhulu.Presentation
                 ? catalog.WorldShader : Resources.Load<Shader>("ZhuluWorld/WorldMap");
             if (_shader==null || !_shader.isSupported)
                 throw new InvalidOperationException("全境材质不可用");
-            try { ReadOverview(); }
+            try { ReadOverview(); ReadRoads(); }
             catch { Dispose(); throw; }
         }
 
@@ -188,7 +189,7 @@ namespace Zhulu.Presentation
                 int id=Cell(x,y);
                 float s=Mathf.Clamp((x-(id%4)*Width)/Step,0,Columns);
                 float t=Mathf.Clamp((y-(id/4)*Depth)/Step,0,Rows);
-                return SampleGround(_tiles[id].Heights,s,t);
+                return FloorAt(_tiles[id],s*Step,t*Step);
             }
             if (x==(int)x && y==(int)y && _samples.TryGetValue((int)y*1200+(int)x,out float sample)) return sample;
             float gx=Mathf.Clamp(x/20,0,60), gy=Mathf.Clamp(y/20,0,40);
@@ -464,7 +465,7 @@ namespace Zhulu.Presentation
             var sea=new Material(_shader){name="远海"};_permanent.Add(sea);
             sea.SetColor("_BaseColor",new Color(.12f,.48f,.57f));
             sea.SetTexture("_FogTex",_fog);sea.SetFloat("_LightAmount",0);sea.SetFloat("_Water",1);
-            var plane=Build("全境水底",new[]{new Vector3(-60,-.04f,60),new Vector3(1260,-.04f,60),new Vector3(-60,-.04f,-860),new Vector3(1260,-.04f,-860)},
+            var plane=Build("全境水底",new[]{new Vector3(-60,-.16f,60),new Vector3(1260,-.16f,60),new Vector3(-60,-.16f,-860),new Vector3(1260,-.16f,-860)},
                 new[]{Vector3.up,Vector3.up,Vector3.up,Vector3.up},new[]{Vector2.zero,Vector2.right,Vector2.up,Vector2.one},new[]{0,1,2,2,1,3},_permanent,
                 new[]{new Vector2(8,0),new Vector2(8,0),new Vector2(8,0),new Vector2(8,0)});
             Place(_root,plane,sea);
@@ -584,18 +585,20 @@ namespace Zhulu.Presentation
                 }
                 foreach(var prop in tile.Props) if(prop.Id=="Bridge" || prop.Id=="ArchBridge") tile.Bridges.Add(prop);
                 var land=Paint(input,"山川与驿道",.29f,tile.Assets);
-                if (_home.ResourceXY!=null && _home.ResourceXY.Length>=6)
-                {
-                    var xy=_home.ResourceXY;
-                    land.SetVector("_CampPaths",new Vector4(_home.X,_home.Y,xy[0],xy[1]));
-                    land.SetVector("_WorkPaths",new Vector4(xy[2],xy[3],xy[4],xy[5]));
-                    land.SetFloat("_TrackWidth",Scale/_worldUnit*.59f);
-                }
                 var sea=Paint(input,"江海",0,tile.Assets);
-                tile.Root=Place(_root,Ground(id,tile.Heights,tile.Assets),land);
+                tile.Root=Place(_root,Ground(id,tile,tile.Assets),land);
+                for(int i=0;i<tile.Props.Length;i++)
+                {
+                    var prop=tile.Props[i];
+                    if(prop.Id is "Bridge" or "ArchBridge" or "Junk" or "Sampan") continue;
+                    float x=prop.Position.x-id%4*Width,z=-prop.Position.z-id/4*Depth;
+                    tile.Props[i].Position.y+=FloorAt(tile,x,z)-SampleGround(tile.Heights,x/Step,z/Step);
+                }
                 // Swap the backdrop and detail together at the next BeginView.
                 tile.Root.SetActive(false);
-                Place(tile.Root.transform,Water(id,tile.Heights,tile.Assets),sea);
+                Place(tile.Root.transform,Water(id,tile,tile.Assets),sea);
+                Roads(tile,id);
+                BanksAndCliffs(tile,id);
                 AddGroundCover(tile,id);
                 _tiles[id]=tile;
                 _resident++;
@@ -658,7 +661,7 @@ namespace Zhulu.Presentation
                 if (verts.Count>30000) return;
                 float u=x-id%4*Width,v=y-id/4*Depth;
                 if(u<0 || v<0 || u>=Width || v>=Depth) return;
-                float h=SampleGround(tile.Heights,u/Step,v/Step);
+                float h=FloorAt(tile,u,v);
                 if(h<.13f) return;
                 var offset=new Vector2(x-_home.X,y-_home.Y);
                 if(offset.sqrMagnitude<unit*unit*100) return;
@@ -711,7 +714,7 @@ namespace Zhulu.Presentation
             return HeightUnit*Mathf.Lerp(Mathf.Lerp(heights[a],heights[a+1],u),Mathf.Lerp(heights[a+Stride],heights[a+Stride+1],u),v);
         }
 
-        private Mesh Water(int id,short[] heights,List<Object> assets)
+        private Mesh Water(int id,Tile tile,List<Object> assets)
         {
             const int nx=Columns*2,ny=Rows*2,row=nx+1;
             var points=new Vector3[row*(ny+1)];var normals=new Vector3[points.Length];
@@ -720,19 +723,25 @@ namespace Zhulu.Presentation
             for(int y=0;y<=ny;y++) for(int x=0;x<=nx;x++)
             {
                 int v=y*row+x;float s=x*.5f,t=y*.5f;
-                points[v]=new Vector3(id%4*Width+s*Step,0,-(id/4*Depth+t*Step));normals[v]=Vector3.up;
+                float gx=id%4*Width+s*Step,gz=id/4*Depth+t*Step;
+                float deep=Mathf.Clamp01(-tile.Surface[v]*1.6f);
+                float swell=(Mathf.Sin(gx*.85f+gz*.45f)+Mathf.Sin(gz*1.63f-gx*.38f))*.027f*deep;
+                points[v]=new Vector3(gx,swell,-gz);normals[v]=Vector3.up;
                 uv[v]=new Vector2((16+x*1.6f)/416,1-(16+y*1.6f)/288);
-                depth[v]=new Vector2(-SampleGround(heights,s,t),0);
+                depth[v]=new Vector2(-tile.Surface[v],0);
                 if(x==nx || y==ny) continue;
+                if(tile.Surface[v]>.06f && tile.Surface[v+1]>.06f &&
+                   tile.Surface[v+row]>.06f && tile.Surface[v+row+1]>.06f) continue;
                 faces[k++]=v;faces[k++]=v+1;faces[k++]=v+row;
                 faces[k++]=v+row;faces[k++]=v+1;faces[k++]=v+row+1;
             }
+            Array.Resize(ref faces,k);
             return Build("水面 "+id,points,normals,uv,faces,assets,depth);
         }
 
-        private Mesh Ground(int id,short[] heights,List<Object> assets)
+        private Mesh Ground(int id,Tile tile,List<Object> assets)
         {
-            bool fine=heights!=null;
+            bool fine=tile!=null;
             int nx=fine?Columns*2:Columns/8, ny=fine?Rows*2:Rows/8;
             int x0=id%4*nx,y0=id/4*ny;
             int row=nx+1,total=row*(ny+1),perimeter=2*(nx+ny);
@@ -750,10 +759,9 @@ namespace Zhulu.Presentation
                 if (fine)
                 {
                     // The one-sample apron gives identical normals across tile boundaries.
-                    float s=x*.5f,t=y*.5f;
-                    h=SampleGround(heights,s,t);
-                    float dx=SampleGround(heights,s-1,t)-SampleGround(heights,s+1,t);
-                    float dz=SampleGround(heights,s,t+1)-SampleGround(heights,s,t-1);
+                    h=tile.Surface[v]=Elevation(tile.Heights,id,x,y);
+                    float dx=SampleGround(tile.Heights,x*.5f-1,y*.5f)-SampleGround(tile.Heights,x*.5f+1,y*.5f);
+                    float dz=SampleGround(tile.Heights,x*.5f,y*.5f+1)-SampleGround(tile.Heights,x*.5f,y*.5f-1);
                     normals[v]=new Vector3(dx,Step*2,dz).normalized;
                     uv[v]=new Vector2((16+2*x)/512f,1-(16+2*y)/352f);
                 }
@@ -771,6 +779,15 @@ namespace Zhulu.Presentation
                 indices[k++]=v+row;
                 indices[k++]=v+1;
                 indices[k++]=v+row+1;
+            }
+            if(fine)
+            {
+                // Recalculate the interior normals on the final terraced relief.
+                for(int y=1;y<ny;y++) for(int x=1;x<nx;x++)
+                {
+                    int v=y*row+x;
+                    normals[v]=new Vector3(pts[v-1].y-pts[v+1].y,2*spacing,pts[v+row].y-pts[v-row].y).normalized;
+                }
             }
             // Thin edge skirts cover differences between coarse and fine tessellation.
             int Edge(int t)

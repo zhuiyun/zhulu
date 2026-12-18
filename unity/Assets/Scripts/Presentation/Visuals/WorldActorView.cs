@@ -153,7 +153,7 @@ namespace Zhulu.Presentation
             for(int i=_routeCount;i<_routes.Count;i++) _routes[i].gameObject.SetActive(false);
         }
 
-        void RoutePoint(float x,float y) => _routePoints.Add(new Vector3(x,Height(x,y,0)+.02f,-y));
+        void RoutePoint(float x,float y) => _routePoints.Add(new Vector3(x,_art.WalkingHeight(x,y,0)+.025f,-y));
 
         void RouteSegment(float x,float y,float nx,float ny,float spacing)
         {
