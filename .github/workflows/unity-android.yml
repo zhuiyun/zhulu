@@ -470,7 +470,10 @@ jobs:
           retention-days: 3
 
       - name: Publish merged APK
-        if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+        # Mark a merge [apk-only] to build and sign it without creating a Release.
+        if: >-
+          github.event_name == 'push' && github.ref == 'refs/heads/master' &&
+          !contains(github.event.head_commit.message, '[apk-only]')
         env:
           GH_TOKEN: ${{ github.token }}
         shell: bash
