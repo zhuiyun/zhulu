@@ -10,7 +10,9 @@ namespace Zhulu.Presentation
     /// <summary>Isolated 3D strategic map. All interaction uses the same design projection as the RT.</summary>
     internal sealed partial class WorldAtlasView : IDisposable
     {
-        private const int AtlasLayer = 30, FogWidth = 300, FogHeight = 200;
+        private const int AtlasLayer = 30;
+        public const float OverviewScale = 1.25f;
+        private bool Overview => _scale < OverviewScale;
         private const float Slope = .82f;
         private const float CameraHeight = 1550;
         private static readonly float Cosine = 1f / Mathf.Sqrt(1f + Slope * Slope);
@@ -26,24 +28,21 @@ namespace Zhulu.Presentation
         private static readonly float[] CapitalSize = {1.82f,1.25f,.97f,.67f,.57f};
 
         private readonly RealmState _realm;
-        private readonly byte[] _visibility;
         private readonly bool[] _detail;
         private readonly List<MeshFilter> _instances = new List<MeshFilter>(64);
-        private readonly HashSet<int> _revealBuckets=new HashSet<int>();
+        private readonly List<MeshRenderer> _renderers = new List<MeshRenderer>(64);
         private readonly List<Rect> _captions = new List<Rect>(56);
-        private readonly List<Province> _discovered = new List<Province>(64);
         private readonly List<Province> _window = new List<Province>(48);
         private int _observed = -1, _siteSignature;
         private bool _streamChanged;
-        private readonly Color32[] _fog = new Color32[FogWidth * FogHeight];
         private GameObject _root;
         private WorldArt _art;
         private Camera _camera;
         private RenderTexture _target;
-        private Texture2D _fogTexture, _buildArea;
+        private Texture2D _buildArea;
         private GameObject _cityPreview;
-        private Material _previewTint;
-        private int _previewHome = -1;
+        private Material _previewTint, _previewSource;
+        private int _previewHome = -1, _previewRadius = -1, _previewBuildings = -1;
         private GUIStyle _style;
         private int _used, _signature, _selected, _origin;
         private int _worker = -1;
@@ -62,21 +61,17 @@ namespace Zhulu.Presentation
             if(catalog!=null && catalog.HanModelMaterial!=null)
             {
                 _actorMaterial=new Material(catalog.HanModelMaterial){name="全境角色"};
-                // This isolated camera sits 1550 units above its ground. Its
-                // actors must not inherit the battlefield's 245-unit fog cutoff.
+                // Only the independent strategic camera bypasses the tactical fog cutoff.
                 _actorMaterial.SetFloat("_FogStrength",0);
             }
-            _visibility = new byte[realm.Cells.Count];
             _detail = new bool[realm.Cells.Count];
             try
             {
                 // The tactical camera may still exist during a live front. Keep this entire
                 // scene outside its frustum and use a dedicated layer for the atlas camera.
-                _root = new GameObject("九州全境") {layer=AtlasLayer};
+                _root = new GameObject(RealmState.WorldNames[realm.WorldIndex]) {layer=AtlasLayer};
                 _root.transform.position = new Vector3(0,4096,0);
-                _fogTexture = new Texture2D(FogWidth,FogHeight,TextureFormat.RGBA32,false,true)
-                { name="全境探索", wrapMode=TextureWrapMode.Clamp, filterMode=FilterMode.Bilinear };
-                _art = new WorldArt(realm.WorldIndex,_root.transform,catalog,_fogTexture,realm.Cells[realm.Local.Capital],realm.WorldUnit);
+                _art = new WorldArt(realm.WorldIndex,_root.transform,catalog,Texture2D.whiteTexture,realm.Cells[realm.Local.Capital],realm.WorldUnit,realm.Width);
 
                 var go = new GameObject("全境相机") {layer=AtlasLayer};
                 go.transform.SetParent(_root.transform,false);
@@ -85,8 +80,6 @@ namespace Zhulu.Presentation
                 _camera.enabled = false;
                 _camera.orthographic = true;
                 _camera.cullingMask = 1 << AtlasLayer;
-                _camera.nearClipPlane = 1f;
-                _camera.farClipPlane = 3600f;
                 _camera.clearFlags = CameraClearFlags.SolidColor;
                 _camera.backgroundColor = Ink;
                 _camera.allowHDR = _camera.useOcclusionCulling = false;
@@ -109,12 +102,9 @@ namespace Zhulu.Presentation
             new Vector2(point.x,point.y - Slope * elevation);
 
         private float Height(float x,float y,float fallback) => _art == null ? fallback : _art.Height(x,y,fallback);
-        private int Owner(Province c) => c.Visible ? c.Owner : c.LastOwner;
-        private static WorldSite Site(Province c) => c.Visible ? c.Site : c.LastSite;
-
         private RealmPower Founder(Province c)
         {
-            if (!c.Visible || !c.Capital || c.Owner < 0 || c.Owner >= _realm.Powers.Count) return null;
+            if (!c.Capital || c.Owner < 0 || c.Owner >= _realm.Powers.Count) return null;
             var f = _realm.Powers[c.Owner];
             return f.Founded && f.Capital==c.Id && c.ResourceXY != null && c.ResourceXY.Length>=6 ? f : null;
         }
@@ -122,8 +112,9 @@ namespace Zhulu.Presentation
         private Vector3 WorldPos(Province c)
         {
             var f = Founder(c);
-            return f == null ? new Vector3(c.X,c.Elevation,-c.Y)
-                : new Vector3(f.HomeX,Height(f.HomeX,f.HomeY,c.Elevation),-f.HomeY);
+            if (f!=null) return new Vector3(f.HomeX,Height(f.HomeX,f.HomeY,c.Elevation),-f.HomeY);
+            float y=_art!=null && _art.ReadyAt(c.X,c.Y) ? Height(c.X,c.Y,c.Elevation) : c.Elevation;
+            return new Vector3(c.X,y,-c.Y);
         }
 
         public Vector2 SitePoint(Province c)
@@ -145,45 +136,6 @@ namespace Zhulu.Presentation
             p.x<=_middle.x*2+padding && p.y<=_middle.y*2+padding;
         private bool Exists(int at) => (uint)at < (uint)_realm.Cells.Count;
 
-        private void UpdateFog()
-        {
-            Array.Clear(_fog,0,_fog.Length);
-            float radius = _art.Scale / _realm.WorldUnit * 16;
-            foreach (var cell in _discovered)
-            {
-                int reveal = _visibility[cell.Id];
-                if (reveal==0) continue;
-                float cx=cell.X*.25f-.5f, cy=cell.Y*.25f-.5f;
-                int x0=Mathf.Max(0,Mathf.FloorToInt(cx-radius)), x1=Mathf.Min(FogWidth-1,Mathf.CeilToInt(cx+radius));
-                int y0=Mathf.Max(0,Mathf.FloorToInt(cy-radius)), y1=Mathf.Min(FogHeight-1,Mathf.CeilToInt(cy+radius));
-                for (int y=y0;y<=y1;y++)
-                    for (int x=x0;x<=x1;x++)
-                    {
-                        int at = y*FogWidth+x;
-                        float d2=((x-cx)*(x-cx)+(y-cy)*(y-cy))/(radius*radius);
-                        byte value=(byte)(reveal*Mathf.Clamp01((1-d2)*1.5f));
-                        if (value > _fog[at].r) _fog[at]=new Color32(value,0,0,255);
-                    }
-            }
-            _revealBuckets.Clear();
-            foreach(var pawn in _realm.Pawns)
-            {
-                _realm.PawnPosition(pawn,_realm.Time,out float px,out float py);
-                int bucket=(int)(py/12)*100+(int)(px/12);
-                if(pawn.Kind!=WorldPawnKind.Scout && !_revealBuckets.Add(bucket)) continue;
-                float cx=px*.25f,cy=py*.25f,r=pawn.Kind==WorldPawnKind.Scout?13.5f:6f;
-                for(int y=Mathf.Max(0,(int)(cy-r));y<=Mathf.Min(FogHeight-1,(int)(cy+r));y++)
-                    for(int x=Mathf.Max(0,(int)(cx-r));x<=Mathf.Min(FogWidth-1,(int)(cx+r));x++)
-                    {
-                        int at=y*FogWidth+x;
-                        byte value=(byte)(255*Mathf.Clamp01((1-((x-cx)*(x-cx)+(y-cy)*(y-cy))/(r*r))*2));
-                        if(value>_fog[at].r) _fog[at]=new Color32(value,0,0,255);
-                    }
-            }
-            _fogTexture.SetPixels32(_fog);
-            _fogTexture.Apply(false,false);
-        }
-
         // Only active, large-enough models acquire a renderer. Every instance shares a
         // mesh and palette with the terrain decoration, never a cloned material.
         private void Instance(string name,Vector3 point,float size,float yaw=0)
@@ -198,12 +150,15 @@ namespace Zhulu.Presentation
                 go.transform.SetParent(_root.transform,false);
                 slot=go.AddComponent<MeshFilter>();
                 var renderer=go.AddComponent<MeshRenderer>();
-                renderer.sharedMaterial=_art.ModelMaterial;
                 renderer.shadowCastingMode=ShadowCastingMode.Off;
                 renderer.receiveShadows=false;
                 _instances.Add(slot);
+                _renderers.Add(renderer);
             }
             else slot=_instances[_used];
+            // A pooled slot can switch between palette and vertex-colour meshes.
+            var paint=_art.MaterialFor(mesh);
+            if (_renderers[_used].sharedMaterial!=paint) _renderers[_used].sharedMaterial=paint;
             _used++;
             slot.sharedMesh=mesh;
             slot.transform.localPosition=point;
@@ -213,12 +168,12 @@ namespace Zhulu.Presentation
             Contact(slot);
         }
 
-        private bool IsHome(Province c) => c.Visible && c.Owner==_realm.Player && _realm.Local.Capital==c.Id;
+        private bool IsHome(Province c) => c.Owner==_realm.Player && _realm.Local.Capital==c.Id;
 
         private Vector3 WorkerPosition(Province c,int worker)
         {
             var pos=WorldPos(c);
-            float s=_art?.Scale??1f;
+            float s=LocalScale;
             float x=pos.x+(worker%2-.5f)*7f*s;
             float y=-pos.z+((c.Capital ? 9f : 2f)+worker/2*5f)*s;
             return new Vector3(x,Height(x,y,c.Elevation),-y);
@@ -240,15 +195,18 @@ namespace Zhulu.Presentation
             for(int i=0;i<Math.Min(4,_realm.Local.Workers);i++)
             {
                 if (!_workersDrawn[i]) continue;
-                Vector2 delta=(point-WorkerPoint(home,i))*scale+Vector2.up*(_art.Scale*scale*2.5f);
-                float width=Mathf.Max(19f,_art.Scale*scale*2.5f), height=Mathf.Max(24f,_art.Scale*scale*4f);
+                Vector2 delta=(point-WorkerPoint(home,i))*scale+Vector2.up*(LocalScale*scale*2.5f);
+                float width=Mathf.Max(19f,LocalScale*scale*2.5f), height=Mathf.Max(24f,LocalScale*scale*4f);
                 float distance=delta.x*delta.x/(width*width)+delta.y*delta.y/(height*height);
                 if (distance<=1 && distance<best) { found=i; best=distance; }
             }
             return found;
         }
 
-        private float LocalScale => _realm.FoundRadius / 8f;
+        private float LocalScale => _realm.SiteRadius / 8f;
+        private string BuildingModel(string kind) => kind=="base" && _realm.HasCampaignPlots
+            ? "base" : RealmState.WorldBuildModel(kind);
+        private int PlacementRadius => _blueprint=="base" ? _realm.FoundRadius : _realm.BuildRadius;
         private bool ShowCamp => _realm.DirectControl && !_placing && !_realm.Local.Founded &&
             !_realm.Buildings.Exists(b=>b.Kind=="base");
 
@@ -281,11 +239,21 @@ namespace Zhulu.Presentation
 
         private void Rebuild()
         {
+            _art.SetCapital(_realm.HasCampaignPlots && _realm.Local.Founded,_realm.Local.HomeX,_realm.Local.HomeY,
+                _realm.HasCampaignPlots ? _realm.CapitalAvenueLength(_realm.Local.HomeX,_realm.Local.HomeY) : 0);
             _art.BeginView(_requested,_scale);
             _window.Clear();
-            foreach(var c in _discovered)
-                if (OnScreen(ScreenPoint(SitePoint(c)),Mathf.Max(24,36*_art.Scale*_scale)))
-                    _window.Add(c);
+            if (!Overview)
+            {
+                // Reject offscreen land before sampling streamed heights and bridge decks.
+                float padding=Mathf.Max(40,24/_scale);
+                foreach (var c in _realm.Cells)
+                {
+                    if (c.X<_requested.xMin-padding || c.X>_requested.xMax+padding ||
+                        c.Y<_requested.yMin-padding || c.Y>_requested.yMax+padding+64) continue;
+                    if (OnScreen(ScreenPoint(SitePoint(c)),padding*_scale)) _window.Add(c);
+                }
+            }
             UpdatePreview();
             _used=0; _contactCount=0;
             _pawnHits.Clear(); _buildingHits.Clear(); _siteHits.Clear(); _resourceHits.Clear();
@@ -295,16 +263,16 @@ namespace Zhulu.Presentation
             // Prioritize the local view, then occupied/known places. Distant sites retain pins.
             for(int pass=0;_art.Detailed && pass<2;pass++) foreach(var c in _window)
             {
-                if (!c.Known && !c.Visible) continue;
                 bool home=IsHome(c), priority=home||c.Id==_selected||c.Id==_origin;
                 if ((pass==0)!=priority) continue;
                 float sc=_art.Scale;
                 if (!priority && (_used>=140 || sc*_scale<.89f)) continue;
                 Vector2 pixel=ScreenPoint(SitePoint(c));
-                if (!OnScreen(pixel,sc*_scale*(home?36:23))) continue;
+                float modelPadding=home ? Mathf.Max(36*sc,40) : 23*sc;
+                if (!OnScreen(pixel,modelPadding*_scale)) continue;
                 var pos=WorldPos(c);
                 if (home) HomeDetails(c,pos);
-                var site=Site(c);
+                var site=c.Site;
                 bool founding=Founder(c)!=null;
                 if (site==WorldSite.Clearing && !founding)
                 {
@@ -324,7 +292,9 @@ namespace Zhulu.Presentation
                 float size, yaw;
                 if (site==WorldSite.Clearing || (site==WorldSite.City && founding))
                 {
-                    model="City"; size=CapitalSize[_realm.WorldIndex]; yaw=0;
+                    model=home ? BuildingModel("base") : "City";
+                    size=home ? BuildingScale("base") : CapitalSize[_realm.WorldIndex];
+                    yaw=0;
                 }
                 else
                 {
@@ -340,7 +310,7 @@ namespace Zhulu.Presentation
                 Instance(model,pos,size,yaw);
                 _detail[c.Id]=_used>before;
                 if (_used>before) _siteHits.Add(ModelHit(c.Id,_instances[_used-1]));
-                if (_scale*size>5f && c.Visible && c.Owner>=0 && _used<144 && !c.Capital)
+                if (_scale*size>5f && c.Owner>=0 && _used<144 && !c.Capital)
                 {
                     float x=pos.x-4.6f*size, y=-pos.z+3.8f*size;
                     Instance(c.Owner==_realm.Player?"Claim":"Banners",
@@ -379,36 +349,44 @@ namespace Zhulu.Presentation
                 _cityPreview.SetActive(false);
                 _cityPreview.GetComponent<MeshFilter>().sharedMesh=null;
             }
-            if (!_placing || !Exists(_realm.Local.Capital)) return;
+            if (!_placing || Overview || !Exists(_realm.Local.Capital)) return;
             var c=_realm.Cells[_realm.Local.Capital];
             int x=(int)_candidate.x, y=(int)_candidate.y;
             if (!IsHome(c) || !_art.ReadyAt(x,y)) return;
-            var model=_art.MeshFor(RealmState.WorldBuildModel(_blueprint));
+            var model=_art.MeshFor(BuildingModel(_blueprint));
             if (model==null) return;
             if (_cityPreview==null)
             {
                 _cityPreview=new GameObject("城址预览") {layer=AtlasLayer};
                 _cityPreview.transform.SetParent(_root.transform,false);
                 _cityPreview.AddComponent<MeshFilter>();
-                _previewTint=new Material(_art.ModelMaterial);
                 var renderer=_cityPreview.AddComponent<MeshRenderer>();
-                renderer.sharedMaterial=_previewTint;
                 renderer.shadowCastingMode=ShadowCastingMode.Off;
+            }
+            var paint=_art.MaterialFor(model);
+            if (_previewSource!=paint || _previewTint==null)
+            {
+                if (_previewTint!=null) Object.Destroy(_previewTint);
+                _previewSource=paint;
+                _previewTint=new Material(paint);
+                _cityPreview.GetComponent<MeshRenderer>().sharedMaterial=_previewTint;
             }
             _cityPreview.GetComponent<MeshFilter>().sharedMesh=model;
             _previewTint.SetColor("_BaseColor",_valid ? new Color(.56f,1f,.95f) : new Color(1f,.51f,.38f));
             _cityPreview.transform.localPosition=new Vector3(x,Height(x,y,c.Elevation),-y);
-            _cityPreview.transform.localScale=Vector3.one*(_blueprint=="base"?CapitalSize[_realm.WorldIndex]:_realm.FoundRadius*.045f);
+            _cityPreview.transform.localScale=Vector3.one*BuildingScale(_blueprint);
             _cityPreview.SetActive(true);
         }
 
         private void HighlightArea(Province c)
         {
-            int radius=_realm.FoundRadius, n=radius*2+1;
-            if (_buildArea==null || _previewHome!=c.Id)
+            int radius=PlacementRadius, n=radius*2+1;
+            if (_buildArea==null || _previewHome!=c.Id || _previewRadius!=radius || _previewBuildings!=_realm.Buildings.Count)
             {
                 if (_buildArea!=null) Object.Destroy(_buildArea);
                 _previewHome=c.Id;
+                _previewRadius=radius;
+                _previewBuildings=_realm.Buildings.Count;
                 _buildArea=new Texture2D(n,n,TextureFormat.RGBA32,false)
                     {name="可建区域",filterMode=FilterMode.Point,wrapMode=TextureWrapMode.Clamp};
                 var mask=new Color32[n*n];
@@ -416,7 +394,7 @@ namespace Zhulu.Presentation
                 for (int j=-radius;j<=radius;j++)
                     for (int i=-radius;i<=radius;i++)
                         if (i*i+j*j<=radius*radius)
-                            mask[(radius-j)*n+radius+i]=_realm.IsBuildable(c.Id,c.X+i,c.Y+j)
+                            mask[(radius-j)*n+radius+i]=_realm.IsFreePlot(c.Id,c.X+i,c.Y+j)
                                 ? new Color32(93,248,184,41) : new Color32(217,61,39,73);
                 _buildArea.SetPixels32(mask);
                 _buildArea.Apply(false,true);
@@ -448,39 +426,31 @@ namespace Zhulu.Presentation
         {
             PrepareTarget(viewport);
             bool changed=_requested.width<=0;
-            // Observe is the only producer of visibility snapshots. Reuse the
-            // discovered list until a new one arrives instead of polling the
-            // entire world from every GUI repaint.
+            // The simulation publishes ownership and settlement changes in Observe.
+            // No per-pixel visibility texture or per-frame fog upload is required.
             if (changed || _observed!=_realm.ObservationVersion)
             {
                 _observed=_realm.ObservationVersion;
                 _siteSignature=0;
-                _discovered.Clear();
                 foreach(var cell in _realm.Cells)
                 {
-                    byte level=cell.Visible?(byte)255:cell.Known?(byte)116:(byte)0;
-                    if (_visibility[cell.Id]!=level) changed=true;
-                    _visibility[cell.Id]=level;
-                    if (level==0) continue;
-                    _discovered.Add(cell);
-                    _siteSignature=unchecked(_siteSignature*31+(int)Site(cell)*191+Owner(cell));
-                    if (cell.Visible && cell.Capital) _siteSignature=unchecked(_siteSignature*31+cell.Id);
+                    _siteSignature=unchecked(_siteSignature*31+(int)cell.Site*191+cell.Owner);
+                    if (cell.Capital) _siteSignature=unchecked(_siteSignature*31+cell.Id);
                 }
             }
             int sig=unchecked(_siteSignature*37+_selected*739+_origin*127+(_placing?1:0));
             if (_placing) sig=unchecked(sig*37+_blueprint.GetHashCode()+_candidate.GetHashCode()+(_valid?1:0));
             if (Exists(_realm.Local.Capital))
                 for(int j=0;j<3;j++) sig=unchecked(sig*31+_realm.GatherLeft(j));
-            if (changed || (int)_clock!=(int)_paintClock) UpdateFog();
             // Reproject the last frame while the render pipeline prepares the next;
             // a static position needs no continuous camera, buffers or scene traversal.
             var size=viewport.size/_scale;
             var request=new Rect(_center-size*.5f,size);
             // A moving viewport invalidates stale work before another upload.
             // Labels and gestures remain live even on the low-detail backdrop.
-            bool animate=_realm.DirectControl && Math.Abs(_clock-_paintClock)>.032 &&
+            bool animate=!Overview && _realm.DirectControl && Math.Abs(_clock-_paintClock)>.032 &&
                 (_actors.Count>0 || _realm.Pawns.Exists(p=>p.Arrives>_realm.Time) || _realm.Buildings.Exists(b=>!b.Ready));
-            sig=unchecked(sig*31+_realm.Pawns.Count*13+_realm.Buildings.Count*7+(int)_realm.Time);
+            if (!Overview) sig=unchecked(sig*31+_realm.Pawns.Count*13+_realm.Buildings.Count*7+(int)_realm.Time);
             if (changed || _signature!=sig || request!=_requested || _streamChanged || animate)
             {
                 _signature=sig;
@@ -492,9 +462,18 @@ namespace Zhulu.Presentation
                 // frustum ensures both screen axes use exactly the same design scale.
                 var halfWidth=size.x*.5f;
                 var halfHeight=_camera.orthographicSize;
+                // Project both map limits onto the camera axis. A safe-area offset
+                // can put the centre outside the map on a narrow folded display.
+                const float reliefAllowance=128;
+                float nearOffset=Cosine*((_center.y-_realm.WorldHeight)*Slope-reliefAllowance);
+                float farOffset=Cosine*(_center.y*Slope+reliefAllowance);
+                float depth=Mathf.Max(CameraHeight/Cosine,64-nearOffset);
+                float height=depth*Cosine;
+                _camera.nearClipPlane=Mathf.Max(1,depth+nearOffset-32);
+                _camera.farClipPlane=depth+farOffset+32;
                 _camera.projectionMatrix=Matrix4x4.Ortho(-halfWidth,halfWidth,-halfHeight,halfHeight,
                     _camera.nearClipPlane,_camera.farClipPlane);
-                _camera.transform.localPosition=new Vector3(_center.x,CameraHeight,-_center.y-CameraHeight*Slope);
+                _camera.transform.localPosition=new Vector3(_center.x,height,-_center.y-height*Slope);
                 Rebuild();
                 _camera.enabled=true;
             }
@@ -558,7 +537,7 @@ namespace Zhulu.Presentation
         {
             foreach (var c in _art==null ? _realm.Cells : _window)
             {
-                if (!c.Visible || c.Links==null || c.Id!=_selected && c.Id!=_origin &&
+                if (c.Links==null || c.Id!=_selected && c.Id!=_origin &&
                     (c.Owner!=_realm.Player || c.ResourceXY==null || c.ResourceXY.Length<6)) continue;
                 Vector2 src=ScreenPoint(SitePoint(c));
                 if (!OnScreen(src,200)) continue;
@@ -566,7 +545,6 @@ namespace Zhulu.Presentation
                 {
                     if (!Exists(id)) continue;
                     var other=_realm.Cells[id];
-                    if (!other.Known && !other.Visible) continue;
                     Vector2 dest=ScreenPoint(SitePoint(other));
                     Vector2 off=(dest-src).normalized*8;
                     if ((dest-src).sqrMagnitude<324) continue;
@@ -582,19 +560,15 @@ namespace Zhulu.Presentation
             Vector2 p=ScreenPoint(SitePoint(c));
             if (!OnScreen(p,12)) return;
             bool focus=c.Id==_selected;
-            if (!c.Known && !c.Visible)
-            {
-                if (focus) Label(p,"未探索",OldReport,true);
-                return;
-            }
-            int owner=Owner(c);
-            WorldSite kind=Site(c);
+            int owner=c.Owner;
+            WorldSite kind=c.Site;
             bool own=owner==_realm.Player;
             if (kind==WorldSite.Clearing && owner<0 && !focus) return;
+            if (kind==WorldSite.Clearing && own && IsHome(c) && _realm.Buildings.Exists(b=>b.Kind=="base")) return;
             bool outlaws=kind==WorldSite.Mountain || kind==WorldSite.Bandits || kind==WorldSite.Stronghold ||
                 kind==WorldSite.Pirates;
-            Color color=!c.Visible ? OldReport : own ? Jade : (outlaws || owner>=0) ? Hostile : Neutral;
-            if (owner>=0 && !own && c.Visible && _realm.Allied(_realm.Player,owner))
+            Color color=own ? Jade : (outlaws || owner>=0) ? Hostile : Neutral;
+            if (owner>=0 && !own && _realm.Allied(_realm.Player,owner))
                 color=new Color32(150,212,250,255);
             if (c.Id==_realm.FrontTo) color=Hostile;
             if (!_realm.DirectControl && c.Id==_realm.Topic) Circle(p,8,Gold,1.25f);
@@ -618,15 +592,19 @@ namespace Zhulu.Presentation
             }
             if (!priority && _scale*(_art?.Scale??1)<1.55f) return;
             if (IsHome(c) && !c.Capital && _scale*(_art?.Scale??1)<4f) return;
-            bool isSeat=c.Visible && c.Capital;
-            string title;
-            if (!c.Visible) title="旧 · "+RealmState.SiteName(c.LastSite);
-            else if (isSeat && owner>=0) title=c.Name;
-            else if (kind==WorldSite.Clearing) title=own ? "出生地" : c.Name;
-            else title=c.Name;
+            bool isSeat=c.Capital;
+            string title=kind==WorldSite.Clearing && own && !isSeat ? "出生地" : c.Name;
             if (c.Id==_realm.FrontTo) title="交战 · "+title;
             else if (!_realm.DirectControl && c.Id==_realm.Topic) title="议题 · "+title;
-            if (_scale>=3f && c.Visible && c.Garrison>0) title+=" "+c.Garrison;
+            if (_scale>=3f && c.Garrison>0) title+=" "+c.Garrison;
+            if (_realm.HasCampaignPlots && IsHome(c) && isSeat && _detail[c.Id])
+            {
+                // Leave the golden roof and the archway visible. Keep the title above
+                // the projected building while preserving the original click bounds.
+                var anchor=p-Vector2.up*(13.5f*_scale+13);
+                if (OnScreen(anchor,0)) Label(anchor,title,focus?Gold:color,focus);
+                return;
+            }
             if (isSeat && owner>=0 && _detail[c.Id] && _scale*(_art?.Scale??1)>=3f)
                 NameFlag(p+new Vector2(-Mathf.Clamp(_scale*(_art?.Scale??1)*7,24,80),-24),
                     _realm.Powers[owner].CustomName ? _realm.Powers[owner].Name : HanStyle.Text(_realm.Powers[owner].Name),color);
@@ -655,6 +633,23 @@ namespace Zhulu.Presentation
         {
             _captions.Clear(); _resourceLabels.Clear(); _campLabels.Clear();
             Province home=Exists(_realm.Local.Capital)?_realm.Cells[_realm.Local.Capital]:null;
+            if (Overview)
+            {
+                // Pins for several hundred provinces would cover roads and rivers.
+                if (home!=null)
+                {
+                    var p=ScreenPoint(SitePoint(home));
+                    if (OnScreen(p,0))
+                    {
+                        Circle(p,7,Ink,0);
+                        Circle(p,5,Jade,0);
+                        Label(p-Vector2.up*18,_realm.Local.Founded ? "主城" : "营地",Jade,true);
+                    }
+                }
+                if (Exists(_selected) && _selected!=_realm.Local.Capital)
+                    Pin(_realm.Cells[_selected],true);
+                return;
+            }
             if (!_placing && !_realm.DirectControl) Connections();
             if (_realm.DirectControl) DirectOverlay();
             if (home!=null && IsHome(home) && home.ResourceXY!=null && home.ResourceXY.Length>=6)
@@ -667,7 +662,7 @@ namespace Zhulu.Presentation
                         if (!OnScreen(at,0)) continue;
                         if (i==_worker)
                         {
-                            Circle(at,Mathf.Max(10,_scale*(_art?.Scale??1)*2.2f),Gold,2);
+                            Circle(at,Mathf.Max(10,_scale*LocalScale*2.2f),Gold,2);
                             int task=_realm.WorkerResource(i);
                             Label(at+Vector2.up*17,"农民 "+(i+1)+(task<0 ? " · 待命" : " · "+ResourceNames[task]),Gold,true);
                         }
@@ -691,10 +686,12 @@ namespace Zhulu.Presentation
                     Vector2 a=ScreenPoint(Project(new Vector2(home.X,home.Y),home.Elevation));
                     Vector2 b=ScreenPoint(Project(_candidate,Height(_candidate.x,_candidate.y,home.Elevation)));
                     Color tint=_valid?Jade:Hostile;
-                    float radius=_realm.FoundRadius*_scale;
+                    float radius=PlacementRadius*_scale;
                     Circle(a,radius+1,Ink,4);
                     Circle(a,radius,Gold,2);
-                    float footprint=(_blueprint=="base"?CapitalSize[_realm.WorldIndex]*5:_realm.FoundRadius*.22f)*_scale;
+                    float footprint=(_blueprint=="base"
+                        ? (_realm.HasCampaignPlots ? 10f : CapitalSize[_realm.WorldIndex]*5)
+                        : _realm.SiteRadius*.22f)*_scale;
                     Circle(b,Mathf.Max(8,footprint),tint,2.5f);
                     Line(b-Vector2.right*7,b+Vector2.right*7,2,tint);
                     Line(b-Vector2.up*7,b+Vector2.up*7,2,tint);
@@ -705,7 +702,7 @@ namespace Zhulu.Presentation
             if (Exists(_selected)) Pin(_realm.Cells[_selected],true);
             if (_origin!=_selected && Exists(_origin)) Pin(_realm.Cells[_origin],true);
             foreach(var cell in _art==null ? _realm.Cells : _window)
-                if (cell.Id!=_selected && cell.Id!=_origin && (cell.Visible || cell.Known))
+                if (cell.Id!=_selected && cell.Id!=_origin)
                     Pin(cell,false);
             foreach(var job in _realm.Jobs)
             {
@@ -725,7 +722,7 @@ namespace Zhulu.Presentation
             if (_disposed || Event.current.type!=EventType.Repaint || viewport.width<1 || viewport.height<1) return;
             _middle=viewport.size*.5f;
             _center=center;
-            _scale=Mathf.Clamp(scale,.1f,120);
+            _scale=Mathf.Clamp(scale,.01f,120);
             _selected=selected;
             _origin=origin;
             _worker=-1; _pawnSelection=worker; _clock=clock; _blueprint=blueprint;
@@ -771,7 +768,7 @@ namespace Zhulu.Presentation
             ReleaseTarget();
             if (_root!=null) { _root.SetActive(false); Object.Destroy(_root); _root=null; }
             _camera=null;
-            _instances.Clear();
+            _instances.Clear();_renderers.Clear();
             _actors.Clear();_routes.Clear();
             if(_actorMaterial!=null) Object.Destroy(_actorMaterial);
             _actorMaterial=null;
@@ -783,10 +780,9 @@ namespace Zhulu.Presentation
             _contactMaterial=null; _contactMesh=null;
             _art?.Dispose();
             _art=null;
-            if (_fogTexture!=null) { Object.Destroy(_fogTexture); _fogTexture=null; }
             if (_previewTint!=null) { Object.Destroy(_previewTint); _previewTint=null; }
             if (_buildArea!=null) { Object.Destroy(_buildArea); _buildArea=null; }
-            _cityPreview=null;
+            _cityPreview=null; _previewSource=null;
         }
 
         public void Dispose()

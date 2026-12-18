@@ -40,8 +40,14 @@ namespace UnityEngine
     public static class PlayerPrefs
     {
         static Dictionary<string,int> ints = new Dictionary<string,int>();
+        static readonly Dictionary<string,string> strings=new Dictionary<string,string>();
         public static string Latest;
-        public static void SetString(string key,string s) { if(key=="zl.latest") Latest=s; }
+        public static void SetString(string key,string s)
+        {
+            strings[key]=s;
+            if(key.EndsWith(".latest")) Latest=s;
+        }
+        public static string GetString(string key,string fallback) => strings.TryGetValue(key,out var s) ? s : fallback;
         public static void SetInt(string key,int i) { ints[key]=i; }
         public static int GetInt(string key,int fallback) => ints.TryGetValue(key,out var n) ? n : fallback;
         public static void Save() {}
@@ -74,6 +80,7 @@ namespace Zhulu.Presentation
     internal sealed class SlotStore
     {
         static readonly Dictionary<string,string> Data = new Dictionary<string,string>();
+        static readonly Dictionary<string,string> Titles=new Dictionary<string,string>();
         public static int Writes, Days;
         public bool FailNext;
         public SlotStore(string path) {}
@@ -81,11 +88,12 @@ namespace Zhulu.Presentation
         {
             if(FailNext) { FailNext=false; throw new System.IO.IOException("test: no space left"); }
             Data[key]=value;
+            Titles[key]=title;
             Writes++;
-            if(key.StartsWith("worldD")) Days++;
+            if(key.StartsWith("campaignD")) Days++;
         }
         public string Read(string key) => Data[key];
-        public string Title(string key) => Data.ContainsKey(key) ? key : "";
+        public string Title(string key) => Titles.TryGetValue(key,out var t) ? t : "";
     }
     public class ArtCatalog {}
     public class ZhuluAtmosphereRig {}
@@ -124,13 +132,10 @@ namespace Zhulu.Presentation
 
     public sealed partial class BattleBootstrap
     {
-        private int _armyIndex;
         private string _seedField;
         private bool _started;
         private GameObject _scene;
         private Link _link;
-        private static readonly int[] Army = {2,6,12};
-        private static readonly string[] Modes = Enum.GetNames(typeof(MatchMode));
         private const float W=920, H=490;
         private const int Ink=0, PanelColor=1, Gold=2;
         private string tap;
@@ -177,7 +182,7 @@ namespace Zhulu.Presentation
         private static BattleBootstrap World()
         {
             var app=Boot();
-            app._realm=RealmState.CreateWorld(718,0,0,Era.Industry,1,System.IO.File.ReadAllBytes(Environment.GetEnvironmentVariable("ZHULU_TEST_MAP")));
+            app._realm=RealmState.CreateWorld(718,RealmState.CampaignWorld,0,Era.Industry,1,System.IO.File.ReadAllBytes(Environment.GetEnvironmentVariable("ZHULU_TEST_MAP")));
             var seat=app._realm.Cells[app._realm.Local.Capital];
             Check(app._realm.Found(seat.X,seat.Y)=="","world recovery founding fixture");
             seat.Garrison=20;
@@ -191,7 +196,10 @@ namespace Zhulu.Presentation
         private static BattleBootstrap Resume(bool automatic=true)
         {
             var app=Boot();
-            app.LoadSlot(PlayerPrefs.Latest,automatic);
+            if(PlayerPrefs.Latest.StartsWith("campaign")) app.LoadSlot(PlayerPrefs.Latest,automatic);
+            // Independent host fixtures exercise the underlying recovery engine.
+            // Only campaign snapshots are accepted by the player's load menu.
+            else app.RestoreSnapshot(app.Last(),false,automatic);
             Check(app.Active,"failed to resume: "+app._notice);
             return app;
         }
@@ -231,9 +239,80 @@ namespace Zhulu.Presentation
             Check(saved.Battle.Tick==end && saved.Battle.Winner!=-2 && saved.Debt==0 && saved.Background==0,
                 "last moments of battle lost at settlement");
             app.Leave();
-            app.LoadSlot(PlayerPrefs.Latest,true);
+            app.RestoreSnapshot(app.Last(),false,true);
             app.Frame(10);
             Check(app._page==Page.Result && app.Host.State.Tick==end && !app.DrawRecovery(),"result replayed on resume");
+        }
+
+        private static void CampaignSlots()
+        {
+            var test=Boot();
+            test.ContinueCampaign();
+            Check(!test.Active && test._notice.Contains("万里山河"),"no campaign autosave");
+            var skirmish=Battle().Last();
+            string battle=JsonUtility.ToJson(skirmish);
+            test._store.Write("battleA0","legacy battle",battle);
+            PlayerPrefs.SetString("zl.latest","battleA0");
+            test.ContinueCampaign();
+            Check(!test.Active && test.Host==null,"continued a standalone battle");
+
+            var world=World();
+            string oldTitle=world._store.Title(PlayerPrefs.Latest);
+            var saved=world.Last();
+            // Model the original archive layout without shipping a second map.
+            // Pre-expansion snapshots store 11-row placement masks and their
+            // own coordinates; loading one must never implicitly multiply them.
+            var old=saved.Realm;
+            old.Width=1200; old.FoundRadius=5;
+            foreach(var cell in old.Cells)
+            {
+                cell.X/=2; cell.Y/=2;
+                if(cell.ResourceXY==null) continue;
+                for(int i=0;i<cell.ResourceXY.Length;i++) cell.ResourceXY[i]/=2;
+                cell.BuildRows=new int[11];
+                cell.BuildRows[5]=1<<5;
+            }
+            foreach(var f in old.Powers) { f.HomeX/=2; f.HomeY/=2; }
+            old.Pawns.Clear();
+            old.EnableDirectControl();
+            string legacy=JsonUtility.ToJson(saved);
+            // Simulate an upgrade before the first campaign save.
+            world._store.Write(PlayerPrefs.Latest,"",legacy);
+            world._store.Write("worldA0",oldTitle,legacy);
+            world._store.Write("worldM0",oldTitle,legacy);
+            saved.Realm.WorldIndex=0;
+            string other=JsonUtility.ToJson(saved);
+            world._store.Write("worldM1","云 · 万里山河 · 九州逐鹿 · 1时0分",other);
+            world._store.Write("worldA1","云 · 九州逐鹿 · 2时0分",other);
+            PlayerPrefs.SetInt("world.next",2);
+            test.ContinueCampaign();
+            Check(test._page==Page.World && test._realm.WorldIndex==RealmState.CampaignWorld,
+                "failed to locate compatible old autosave behind incompatible latest");
+            var current=test._realm;
+            Check(current.Width==1200 && current.WorldHeight==800 && current.FoundRadius==5 &&
+                current.SiteRadius==5 && current.Local.HomeX==old.Local.HomeX && current.Local.HomeY==old.Local.HomeY &&
+                current.IsBuildable(current.Local.Capital,current.Local.HomeX,current.Local.HomeY),
+                "legacy world bounds, placement mask or home position changed");
+            test._store.Write("worldM2",oldTitle,battle);
+            test.LoadSlot("worldM2");
+            Check(test._realm==current && test.Host==null && test._notice.Contains("仅支持"),
+                "battle snapshot accepted under a campaign title");
+            test.LoadSlot("worldM1");
+            Check(test._realm==current && test._notice.Contains("仅支持"),"loaded a different world");
+            test.Slots();
+            Check(test.SlotCount==5 && test._titles[0]==oldTitle && test._titles[1]=="" &&
+                test._readKeys[0]=="worldM0","old map visible or valid legacy slot missing");
+            test.LoadSlot(test._readKeys[0]);
+            Check(test._page==Page.World && test._realm!=current,"compatible manual save not restored");
+            test._realm.Time=321;
+            Check(test.WriteSlot(test.SlotKey(0)) && test.AutoSave(),"campaign save failed");
+            Check(test._store.Read("worldM0")==legacy && test._store.Read("worldA0")==legacy &&
+                test._store.Read("worldM1")==other && test._store.Read("battleA0")==battle,"overwrote old files");
+            var resume=Boot();
+            resume.ContinueCampaign();
+            Check(resume._realm.Time==321 && resume.Host==null,"campaign autosave did not take precedence");
+            resume.Slots();
+            Check(resume._readKeys[0]=="campaignM0" && resume._titles[0]!="","manual campaign slot not preferred");
         }
 
         private static void QuickPause()
@@ -355,9 +434,9 @@ namespace Zhulu.Presentation
             var app=World();
             app.Away(2*86400);
             app.Complete();
-            var day=JsonUtility.FromJson<SaveGame>(app._store.Read("worldD0"));
+            var day=JsonUtility.FromJson<SaveGame>(app._store.Read("campaignD0"));
             Check(day.Realm.Time==86400 && day.Debt==0 && day.Remainder==0 && day.Background==0,"day snapshot carried debt");
-            app.LoadSlot("worldD0");
+            app.LoadSlot("campaignD0");
             Check(!app.DrawRecovery() && app._realm.Time==86400,"daily checkpoint fast-forwarded");
             day.Debt=86400;
             day.Remainder=1.5;
@@ -615,11 +694,11 @@ namespace Zhulu.Presentation
             var legacy=app.Last();
             int days=SlotStore.Days;
             app.Frame(.125f);
-            var day=JsonUtility.FromJson<SaveGame>(app._store.Read("worldD0"));
+            var day=JsonUtility.FromJson<SaveGame>(app._store.Read("campaignD0"));
             Check(SlotStore.Days==days+1 && day.Realm.Time==86400 && !day.Front && !day.Realm.InBattle &&
                 day.Realm.Cells[near].Owner==day.Realm.Player && day.Realm.Cells[near].Garrison==12,
                 "midnight checkpoint saved before the winning front settled");
-            app.LoadSlot("worldD0");
+            app.LoadSlot("campaignD0");
             app.Frame(.125f);
             Check(app.Host==null && app._realm.Time==86400 && Near(app._accumulator,.125),
                 "midnight checkpoint replayed the last second of combat");
@@ -655,6 +734,7 @@ namespace Zhulu.Presentation
 
         public static string TestRecovery()
         {
+            CampaignSlots();
             QuickPause();
             Choices();
             Clocks();
@@ -667,7 +747,7 @@ namespace Zhulu.Presentation
             Front();
             MidnightFront();
             Lan();
-            return "PASS recovery: "+checks+" checks across Quick, clocks, discard, save/restore, realm days, front and LAN";
+            return "PASS recovery: "+checks+" checks across campaign slots, Quick, clocks, discard, save/restore, realm days, front and LAN";
         }
     }
 }
@@ -696,5 +776,5 @@ try {
 finally {
     $buffer.Dispose()
 }
-$env:ZHULU_TEST_MAP=(Resolve-Path "$PSScriptRoot/../Assets/Resources/ZhuluWorld/Map0.bytes").Path
+$env:ZHULU_TEST_MAP=(Resolve-Path "$PSScriptRoot/../Assets/Resources/ZhuluWorld/Map4.bytes").Path
 [Zhulu.Presentation.BattleBootstrap]::TestRecovery()

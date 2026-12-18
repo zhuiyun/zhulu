@@ -41,10 +41,30 @@ jobs:
       - name: Check Zhulu simulation, saves, assets and LAN loopback
         run: pwsh -NoProfile -File unity/Tests/run.ps1
 
-      - name: Verify and stage shared Android textures
+      - name: Verify campaign meshes and stage shared Android textures
         run: |
-          python3 -m unittest discover -s unity/Tests -p 'test_android_textures.py' -v
+          python3 -m unittest discover -s unity/Tests -p 'test_*.py' -v
           python3 unity/Tools/prepare_android_textures.py --source unity --output build/AndroidProject
+
+      - name: Verify only Wanli Shanhe is packaged
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          root = Path('build/AndroidProject/Assets/Resources/ZhuluWorld')
+          expected = {'Map4.bytes', 'Card4.bytes', 'Stream/Overview4.bytes', 'Stream/Roads4.bytes',
+                      'CampaignPlots.bytes', 'Stream/CampaignOverview.bytes'}
+          for layer in ('Tile', 'Relief', 'CampaignGround', 'CampaignProps'):
+              expected.update(f'Stream/{layer}4_{tile}.bytes' for tile in range(16))
+          for model in ('base', 'Avenue', 'Village', 'Canopy', 'Ridges', 'Bridges', 'Herbs'):
+              expected.add(f'Stream/CampaignModel_{model}.bytes')
+          actual = {path.relative_to(root).as_posix() for path in root.rglob('*.bytes')
+                    if path.name.startswith(('Map', 'Card', 'Overview', 'Roads', 'Tile', 'Relief', 'Campaign'))}
+          if actual != expected:
+              raise SystemExit(f'Missing campaign resources {sorted(expected-actual)}, unexpected maps {sorted(actual-expected)}')
+          for name in expected:
+              if not (root / name).stat().st_size or not (root / (name+'.meta')).is_file():
+                  raise SystemExit(f'Empty campaign resource or missing Unity metadata: {name}')
+          PY
 
       - name: Stage emulator probe only for pull requests
         if: github.event_name == 'pull_request'
@@ -493,7 +513,7 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
-      - name: Run all five maps on Android
+      - name: Verify the capital, map coverage, pan, zoom and tile streaming on Android
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 33

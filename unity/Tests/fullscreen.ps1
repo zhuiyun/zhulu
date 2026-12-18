@@ -34,7 +34,7 @@ $controller = Get-ScriptMembers 'Input/RtsInputController'
 $build = Get-ScriptMembers 'Input/Construction'
 $types = Get-ScriptMembers '../Simulation/Core/SimTypes'
 $handlers = @(
-    $realm.AtlasPointer, $world.ResizeAtlas, $world.WorldFit, $world.MaxWorldScale, $battle.HudHit,
+    $realm.AtlasPointer, $world.ResizeAtlas, $world.FitWorld, $world.WorldFit, $world.WorldFocus, $world.AtWorldOverview, $world.MaxWorldScale, $battle.HudHit,
     $types.Vec2, $controller.Plan, $gestures.Motion, $controller.HasBuildPreview,
     $build.LinearSite, $build.PreviewCount, $build.PreviewPoint,
     $gestures.Ui, $gestures.ScreenPoint, $gestures.Begin, $gestures.CancelPointer, $gestures.Update
@@ -64,6 +64,8 @@ namespace UnityEngine
     {
         public float x,y;
         public Vector2(float x,float y) { this.x=x; this.y=y; }
+        public static Vector2 operator +(Vector2 a,Vector2 b)=>new Vector2(a.x+b.x,a.y+b.y);
+        public static Vector2 operator -(Vector2 a,Vector2 b)=>new Vector2(a.x-b.x,a.y-b.y);
         public static Vector2 operator /(Vector2 a,float b)=>new Vector2(a.x/b,a.y/b);
         public static implicit operator Vector2(Vector3 p)=>new Vector2(p.x,p.y);
     }
@@ -108,11 +110,12 @@ namespace Zhulu.Presentation
     using UnityEngine;
     public class FullscreenProbe
     {
-        class Realm { public bool Sandbox=>true; }
+        class Realm { public bool Sandbox=>true; public int Width=>2400; public int WorldHeight=>1600; }
         readonly Realm _realm=new Realm();
         Realm _viewingRealm;
-        Rect _worldViewport;
-        float _cellSize;
+        Rect _worldViewport,_worldFrame;
+        float _cellSize=8, W,H,_returnScale;
+        Vector2 _atlasCenter;
         static class Camera { public static object main=>null; }
         object MainCamera;
         bool Active=>true;
@@ -263,15 +266,19 @@ namespace Zhulu.Presentation
         void CheckZoom(Rect closed,Rect open)
         {
             _viewingRealm=_realm;
-            ResizeAtlas(closed);
+            void Resize(Rect v,float width,float height) { W=width; H=height; ResizeAtlas(v); }
+            Resize(closed,1020,490);
             _cellSize=WorldFit;
-            ResizeAtlas(open);
-            Check(Near(_cellSize,WorldFit),"overview no longer fits after unfolding");
+            WorldFocus=new Vector2(1200,800);
+            Resize(open,920,805);
+            Check(Near(_cellSize,WorldFit) && Near(WorldFocus.x,1200) && Near(WorldFocus.y,800),"overview no longer fits after unfolding");
             _cellSize=16;
-            ResizeAtlas(closed);
-            Check(_cellSize>WorldFit && _cellSize<16,"zoom lost after folding");
-            ResizeAtlas(open);
-            Check(Near(_cellSize,16),"zoom drift after reopening");
+            WorldFocus=new Vector2(372,900);
+            _returnScale=14;
+            Resize(closed,1020,490);
+            Check(_cellSize>WorldFit && _cellSize<16 && Near(WorldFocus.x,372) && Near(WorldFocus.y,900),"zoom lost after folding");
+            Resize(open,920,805);
+            Check(Near(_cellSize,16) && Near(_returnScale,14) && Near(WorldFocus.x,372) && Near(WorldFocus.y,900),"zoom drift after reopening");
         }
 
         public static void Run()
@@ -304,7 +311,7 @@ namespace Zhulu.Presentation
             t.RunCase("hinge",2480,1800,default,Rect.MinMaxRect(1130,81,2417,1777),true,left,new Rect(1100,0,30,1800));
             t.RunCase("dual cutout",2560,1080,default,Rect.MinMaxRect(120,49,2460,1066),true,left,
                       new Rect(0,420,120,240),new Rect(2460,440,100,200));
-            t.CheckZoom(ScreenLayout.AtlasViewport(1020,490),ScreenLayout.AtlasViewport(920,805));
+            t.CheckZoom(new Rect(-95,-7,1120,530),new Rect(-640,-20,1580,866));
             Console.WriteLine($"PASS {t._cases} fullscreen cases, orientation changes, atlas and battle touch mapping (Unity stand-ins)");
         }
     }

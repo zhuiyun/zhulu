@@ -1,4 +1,4 @@
-"""Semantic regression checks for the Android GLB texture staging step."""
+"""Regression checks for Android campaign and GLB texture staging."""
 import base64
 import copy
 import importlib.util
@@ -101,6 +101,41 @@ class AndroidTexturesTest(unittest.TestCase):
             stage.stage_project(self.project, self.project)
         with self.assertRaises(ValueError):
             stage.stage_project(self.project, output)
+
+    def test_only_empire_world_is_staged_with_its_metadata_and_shared_models(self):
+        source = self.project / "source"
+        output = self.project / "android"
+        for directory in ("Packages", "ProjectSettings", "Assets/Resources/Other"):
+            (source / directory).mkdir(parents=True)
+        root = Path("Assets/Resources/ZhuluWorld")
+        (source / root / "Stream").mkdir(parents=True)
+        kept = {root / "Stream/Model_Road.bytes", root / "WorldMap.shader",
+                root / "CampaignPlots.bytes", root / "Stream/CampaignOverview.bytes",
+                Path("Assets/Resources/Other/Map0.bytes")}
+        for model in ("base", "Avenue", "Village", "Canopy", "Ridges", "Bridges", "Herbs"):
+            kept.add(root / f"Stream/CampaignModel_{model}.bytes")
+        for tile in range(16):
+            for kind in ("CampaignGround", "CampaignProps"):
+                kept.add(root / f"Stream/{kind}4_{tile}.bytes")
+        excluded = set()
+        for world in range(5):
+            group = kept if world == 4 else excluded
+            for prefix in ("Map", "Card", "Stream/Overview", "Stream/Roads"):
+                group.add(root / f"{prefix}{world}.bytes")
+            for tile in range(16):
+                for kind in ("Tile", "Relief"):
+                    group.add(root / f"Stream/{kind}{world}_{tile}.bytes")
+        payloads = {Path(str(path) + suffix): (str(path) + suffix).encode()
+                    for path in kept | excluded for suffix in ("", ".meta")}
+        for path, payload in payloads.items():
+            (source / path).write_bytes(payload)
+        stage.stage_project(source, output)
+        for path, payload in payloads.items():
+            self.assertEqual((source / path).read_bytes(), payload, path)
+            if Path(str(path).removesuffix(".meta")) in kept:
+                self.assertEqual((output / path).read_bytes(), payload, path)
+            else:
+                self.assertFalse((output / path).exists(), path)
 
     def test_bad_buffer_rejected(self):
         doc, tail = fixture(self.model)

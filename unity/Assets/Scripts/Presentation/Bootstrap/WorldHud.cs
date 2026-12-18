@@ -36,8 +36,9 @@ namespace Zhulu.Presentation
         {
             if (!viewport.Contains(point)) return false;
             if (!_realm.Sandbox) return true;
-            if (point.y<70) return false;
+            if (point.x<0 || point.x>=W || point.y<70 || point.y>=H) return false;
             if (_worldBuildOpen) return false;
+            if (StrategicView) return true;
             return !((_worldBuilding>=0 || _worldSiteSelected || _placingCapital) && WorldContext.Contains(point));
         }
 
@@ -81,7 +82,19 @@ namespace Zhulu.Presentation
             bool click=GUI.Button(r,GUIContent.none,GUIStyle.none);
             bool down=GUIUtility.hotControl!=0 && r.Contains(Event.current.mousePosition);
             ChibiTheme.ActionFace(r,icon==10,down,active);
-            ChibiTheme.Icon(new Rect(x+12,9+(down?2:0),31,30),icon);
+            if (icon >= 0) ChibiTheme.Icon(new Rect(x+12,9+(down?2:0),31,30),icon);
+            else
+            {
+                // Four small corner brackets enclosing the current position.
+                float cy = down ? 27 : 25;
+                for (int i=0;i<4;i++)
+                {
+                    float dx = i%2==0 ? -1 : 1, dy = i<2 ? -1 : 1;
+                    ChibiTheme.Fill(new Rect(x+23+dx*8,cy+dy*9-1.5f,9,3),ChibiTheme.Porcelain,1);
+                    ChibiTheme.Fill(new Rect(x+26+dx*11,cy+dy*6-4,3,8),ChibiTheme.Porcelain,1);
+                }
+                ChibiTheme.Fill(new Rect(x+24,cy-3.5f,7,7),ChibiTheme.Honey,3.5f);
+            }
             Label(new Rect(x,38+(down?2:0),55,19),title,12,ChibiTheme.Porcelain,TextAnchor.MiddleCenter);
             if (click) SelectCue();
             return click;
@@ -95,7 +108,7 @@ namespace Zhulu.Presentation
             Label(new Rect(11,35,75,18),$"第 {_realm.Time/86400+1} 日",11,ChibiTheme.Ink,TextAnchor.MiddleCenter);
             int[] value={f.Food,f.Wood,f.Metal,f.Coins,f.Horses,_realm.Population};
             string[] title={"粮食","木材","铁矿","铜钱","战马","人口"};
-            float width=(W-342)/6;
+            float width=(W-401)/6;
             for (int i=0;i<6;i++)
             {
                 var r=new Rect(96+i*width,10,width-5,48);
@@ -124,7 +137,7 @@ namespace Zhulu.Presentation
             // Start secondary previews on the nearest legal tile, outside the city.
             if(kind!="base")
             {
-                int best=int.MaxValue, radius=_realm.FoundRadius;
+                int best=int.MaxValue, radius=_realm.BuildRadius;
                 for(int y=c.Y-radius;y<=c.Y+radius;y++)
                 for(int x=c.X-radius;x<=c.X+radius;x++)
                 {
@@ -134,6 +147,8 @@ namespace Zhulu.Presentation
                     _candidate=new Vector2(x,y);
                 }
             }
+            // Building can also start from a distant viewport or the overview.
+            FrameHome(c);
             _notice="拖动建筑或点地面选址，确认后位置固定";
             CancelAtlasInput();
         }
@@ -198,7 +213,7 @@ namespace Zhulu.Presentation
             ResizeAtlas(view);
             if (_viewingRealm!=_realm)
             {
-                ReleaseWorldView(); _viewingRealm=_realm;
+                ReleaseWorldView(); _viewingRealm=_realm; _returnScale=0;
                 _realm.EnableDirectControl(); ClearWorldSelection(); WorldHome();
             }
             TimeScale=1;
@@ -206,6 +221,8 @@ namespace Zhulu.Presentation
             DrawAtlas(view);
             DrawWorldResources();
             float x=W-240;
+            if (WorldIconButton(x-59,-1,AtWorldOverview?"返回":"全图",AtWorldOverview))
+                ToggleWorldOverview();
             if (WorldIconButton(x,6,"主城"))
             {
                 ClearWorldSelection(); WorldHome();
@@ -221,7 +238,7 @@ namespace Zhulu.Presentation
             { if (_realm.InBattle) ViewFront(); else OpenWorldBuild(); }
             if (WorldIconButton(x+118,7,Paused?"继续":"暂停",Paused)) Paused=!Paused;
             if (WorldIconButton(x+177,9,"菜单")) { ShowMenu(); return; }
-            DrawWorldContext();
+            if (!StrategicView) DrawWorldContext();
             if (_worldBuildOpen) DrawWorldBuildMenu();
         }
     }

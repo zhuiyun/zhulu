@@ -15,10 +15,16 @@ namespace Zhulu.Simulation
     {
         public bool Sandbox;
         public int WorldIndex, LayoutIndex, PowerLimit, FoundRadius;
-        // Normalized terrain coordinates remain compatible with streamed art.
-        // New worlds cover more playable ground per coordinate; old saves use 1.
+        // Width is serialized. Older campaign saves keep their original grid,
+        // build masks, routes, asset scale and economic clock.
+        public const int CampaignWidth=2400, CampaignHeight=1600, CampaignRadius=14;
+        public int WorldHeight => Width==CampaignWidth ? CampaignHeight : 800;
+        public int SiteRadius => Width==CampaignWidth ? Radii[CampaignWorld] : FoundRadius;
+        private int MapScale => Width==CampaignWidth ? 2 : 1;
         public int WorldDistanceScale;
         public float WorldUnit => 1f / Math.Max(1,WorldDistanceScale);
+        // Keep the serialized map ID stable for existing 万里山河 saves.
+        public const int CampaignWorld = 4;
         public static readonly string[] WorldNames={"剑门群峰","河西走廊","九州逐鹿","云梦水国","万里山河"};
         public static readonly int[] Starts={8,16,24,48,72};
         public static readonly int[] Limits={12,24,36,72,108};
@@ -30,12 +36,12 @@ namespace Zhulu.Simulation
             if ((uint)world>=WorldNames.Length || (uint)player>=4 || bytes==null)
                 throw new ArgumentException("地图或主公无效");
             var r=new RealmState { Sandbox=true, WorldIndex=world, LayoutIndex=(int)(seed%12),
-                Width=1200, WorldDistanceScale=world<2?2:world+1, PowerLimit=Limits[world], Player=player, Era=era, Seed=seed, Difficulty=difficulty };
+                Width=world==CampaignWorld ? CampaignWidth : 1200, WorldDistanceScale=world<2?2:world+1, PowerLimit=Limits[world], Player=player, Era=era, Seed=seed, Difficulty=difficulty };
             using var input=new BinaryReader(new MemoryStream(bytes,false),Encoding.UTF8);
             if (input.ReadUInt32()!=0x31574c5a || input.ReadByte()!=world) throw new InvalidDataException("地图版本不匹配");
             r.FoundRadius=input.ReadByte();
             int n=input.ReadUInt16(), towns=input.ReadUInt16(), places=input.ReadUInt16();
-            if (n!=Starts[world] || towns!=7*n || places!=Places[world] || r.FoundRadius!=Radii[world])
+            if (n!=Starts[world] || towns!=7*n || places!=Places[world] || r.FoundRadius!=(world==CampaignWorld ? CampaignRadius : Radii[world]))
                 throw new InvalidDataException("开局数量不匹配");
             for (int i=0;i<towns+places;i++)
             {
@@ -128,8 +134,9 @@ namespace Zhulu.Simulation
         // snapshot remains playable without re-sampling a Unity mesh on load.
         public bool IsBuildable(int at,int x,int y)
         {
-            if(!Sandbox || (uint)at>=Cells.Count) return false;
+            if(!Sandbox || (uint)at>=Cells.Count || (uint)x>=Width || (uint)y>=WorldHeight) return false;
             var c=Cells[at];
+            if(HasCampaignPlots && at==Local.Capital) return CampaignPlot(c,x,y);
             int u=x-c.X+FoundRadius, v=y-c.Y+FoundRadius;
             return c.BuildRows!=null && (uint)v<c.BuildRows.Length && (uint)u<=2*FoundRadius &&
                 (c.BuildRows[v] & (1<<u))!=0;
@@ -138,10 +145,12 @@ namespace Zhulu.Simulation
         public bool ValidWorld()
         {
             if(!Sandbox || (uint)WorldIndex>=Starts.Length || (uint)LayoutIndex>=12 ||
-                FoundRadius!=Radii[WorldIndex] || PowerLimit!=Limits[WorldIndex] || WorldDistanceScale<0 || WorldDistanceScale>5 ||
+                (Width==CampaignWidth ? WorldIndex!=CampaignWorld || FoundRadius!=CampaignRadius || WorldDistanceScale!=5
+                                     : Width!=1200 || FoundRadius!=Radii[WorldIndex]) ||
+                PowerLimit!=Limits[WorldIndex] || WorldDistanceScale<0 || WorldDistanceScale>5 ||
                 Cells==null || Powers==null || Jobs==null || Pending==null || Pacts==null || News==null || History==null ||
                 Cells.Count!=7*Starts[WorldIndex]+Places[WorldIndex] || (uint)Topic>=Cells.Count ||
-                Powers.Count<Starts[WorldIndex] || (uint)Player>=Powers.Count || Time<0 || Width!=1200) return false;
+                Powers.Count<Starts[WorldIndex] || (uint)Player>=Powers.Count || Time<0) return false;
             bool Cell(int i)=>(uint)i<Cells.Count;
             bool Side(int i)=>(uint)i<Powers.Count;
             if(FrontTo < -1 || (InBattle && (!Cell(FrontTo) || !Cell(FrontFrom) ||
@@ -149,7 +158,7 @@ namespace Zhulu.Simulation
             for(int i=0;i<Cells.Count;i++)
             {
                 var c=Cells[i];
-                if(c==null || c.Id!=i || (uint)c.X>=1200 || (uint)c.Y>=800 || c.Links==null ||
+                if(c==null || c.Id!=i || (uint)c.X>=Width || (uint)c.Y>=WorldHeight || c.Links==null ||
                     c.Links.Length<2 || c.Links.Length>64 || (c.Owner!=-1 && !Side(c.Owner)) ||
                     (c.LastOwner!=-1 && !Side(c.LastOwner)) || (uint)c.Terrain>=12 ||
                     (uint)c.Site>(uint)WorldSite.Remnants || (uint)c.LastSite>(uint)WorldSite.Remnants ||
@@ -163,12 +172,13 @@ namespace Zhulu.Simulation
                 if(i<7*Starts[WorldIndex]) continue;
                 if(c.ResourceXY==null || c.ResourceXY.Length!=6 || c.BuildRows==null ||
                     c.BuildRows.Length!=2*FoundRadius+1 || !Array.Exists(c.BuildRows,t=>t!=0)) return false;
-                for(int j=0;j<6;j++) if((uint)c.ResourceXY[j]>=(j%2==0?1200:800)) return false;
+                for(int j=0;j<6;j++) if((uint)c.ResourceXY[j]>=(j%2==0?Width:WorldHeight)) return false;
             }
             for(int a=0;a<Powers.Count;a++)
             {
                 var f=Powers[a];
-                if(f==null || !Cell(f.Capital) || (f.Active && Cells[f.Capital].Owner!=a)) return false;
+                if(f==null || !Cell(f.Capital) || (uint)f.HomeX>=Width || (uint)f.HomeY>=WorldHeight ||
+                    (f.Active && Cells[f.Capital].Owner!=a)) return false;
                 // No worker orders yet: both null and [] are valid save forms.
                 if(f.Gathering!=null && f.Gathering.Length>0)
                 {
@@ -182,6 +192,16 @@ namespace Zhulu.Simulation
                 if(j==null || !Side(j.Side) || !Cell(j.To) || !Cell(j.From) || j.Due<Time ||
                     (j.Kind=="move" && (!Cell(j.Next) || !Cell(j.At)))) return false;
             foreach(var p in Pacts) if(p==null || !Side(p.A) || !Side(p.B)) return false;
+            if(CampaignPlots!=null && CampaignPlots.Length!=0)
+            {
+                if(!HasCampaignPlots || !ValidPlotMask(CampaignPlots)) return false;
+                if(Local.Founded)
+                {
+                    var c=Cells[Local.Capital];
+                    int i=Local.HomeX-c.X+CampaignRadius,j=Local.HomeY-c.Y+CampaignRadius;
+                    if((uint)i>=PalaceRows || (uint)j>=PalaceRows || (CampaignPlots[j]&(1<<i))==0) return false;
+                }
+            }
             return ValidPawns() && ValidBuildings();
         }
     }

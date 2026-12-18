@@ -11,12 +11,8 @@ namespace Zhulu.Presentation
         public bool Haptics { get; private set; }
         public bool TutorialEnabled { get; private set; }
         public int Quality { get; private set; }
-        private int _personality;
-        private bool _switchDefender;
         private float _nextPulse;
-        private static readonly string[] Doctrines={"随机","强攻","固守","兴业","游骑","控点","护运","均衡"};
         private static readonly string[] Tiers={"自动","省电","均衡","精细"};
-        private int DefendingSide => (Mode==MatchMode.Survival ? (_hosting ? 0 : _side) : 1)^(_switchDefender ? 1 : 0);
         private const string VehicleStyleKey="zl.industrialVehicles";
 
         private void LoadPreferences()
@@ -34,7 +30,7 @@ namespace Zhulu.Presentation
         // Keep existing actors and their labels in sync for the whole match.
         // This preference is local, never sent to the host or stored in a save.
         private bool CanChangeVehicleStyle => Host==null && !InRealm && !IsNetworked &&
-            (_page==Page.Setup || _page==Page.WorldSetup || (_page==Page.Sound && _previous==Page.Home));
+            (_page==Page.WorldSetup || (_page==Page.Sound && _previous==Page.Home));
 
         private void DrawVehicleStyle(float x,float y,float width)
         {
@@ -132,38 +128,6 @@ namespace Zhulu.Presentation
             DrawVehicleStyle(x,y+159,244);
             Txt(x+258,y+159,564,44,!CanChangeVehicleStyle ? "返回首页后可切换载具外观" :
                 "仅改变机关火器时代 9 种载具的外观与名称，战斗规则不变。",16);
-        }
-
-        private void DrawBattleSetup(float x,float y)
-        {
-            for(int i=0;i<Modes.Length;i++)
-                if(Btn(x+i*120,y,115,44,Modes[i],(int)Mode==i))
-                {
-                    Mode=(MatchMode)i;
-                    _switchDefender=false;
-                }
-            for(int i=0;i<Maps.Length;i++)
-                if(MapChoice(x+i%6*140,y+50+i/6*50,i)) Map=(MapKind)i;
-            float row=y+151;
-            Txt(x,row,322,43,"己方与对手 · 按出生岸分配",16);
-            if(!_hosting && Btn(x+329,row,118,43,"交换出生岸")) _side=1-_side;
-            if(Mode==MatchMode.Lords) Txt(x+463,row,195,43,"双方各 4 名农民");
-            else if(Btn(x+453,row,196,43,"初始兵力  "+Army[_armyIndex]+" 人 / 方")) _armyIndex=(_armyIndex+1)%Army.Length;
-            if(Mode==MatchMode.Siege || Mode==MatchMode.Survival)
-            {
-                if(Btn(x+655,row,179,43,DefendingSide==0 ? "西岸守城 ⇄" : "东岸守城 ⇄")) _switchDefender=!_switchDefender;
-            }
-            else if(!_hosting && Btn(x+655,row,179,43,"敌军方略  "+Doctrines[_personality]))
-                _personality=(_personality+1)%Doctrines.Length;
-            Txt(x,y+196,838,27,Objectives[(int)Mode],15);
-            int n=Army[_armyIndex];
-            bool attacker=Mode==MatchMode.Siege && DefendingSide!=(_hosting ? 0 : _side);
-            int income=FordEconomySim.OpeningIncome(Era,n,attacker);
-            int demand=FordEconomySim.OpeningUpkeep(Era,n,attacker);
-            string force=attacker ? "攻方含两台器械" : Mode==MatchMode.Siege ? "守方" : "基础阵容";
-            string budget=Mode==MatchMode.Lords ? "基础物资 +12 / 分　·　农民自动采集　·　农民自给" :
-                $"{force}　物资 {FordEconomySim.OpeningFood(Era,n,attacker)}　收入 +{income} / 分　军需 −{demand} / 分　净额 {income-demand:+0;-0;0} / 分";
-            Label(new Rect(x,y+222,838,29), budget,15,Gold,TextAnchor.MiddleLeft);
         }
     }
 }

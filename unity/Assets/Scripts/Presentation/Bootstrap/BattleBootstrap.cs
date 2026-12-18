@@ -32,7 +32,7 @@ namespace Zhulu.Presentation
         public bool IsPlaying => _page==Page.Battle && Host!=null && !_background && _debt<=0 && (!IsNetworked || _link.Online);
         public bool InRealm => _realm!=null;
 
-        private enum Page { Home, Setup, WorldSetup, Battle, World, Pause, Slots, Help, Sound, Network, Lobby, Result }
+        private enum Page { Home, WorldSetup, Battle, World, Pause, Slots, Help, Sound, Result }
         private Page _page, _previous, _resume;
         private RealmState _realm;
         private RtsInputController _input;
@@ -63,7 +63,6 @@ namespace Zhulu.Presentation
             LoadPreferences();
             _store=new SlotStore(Path.Combine(Application.persistentDataPath,"zhulu"));
             _seedField=Seed.ToString();
-            _armyIndex=Math.Max(0,Array.IndexOf(Army,InitialArmy));
             _page=Page.Home;
             BeginMobilePower();
         }

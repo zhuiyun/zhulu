@@ -4,13 +4,14 @@ Shader "Zhulu/URP/WorldMap"
     {
         [MainTexture] _BaseMap("Paint", 2D) = "white" {}
         [MainColor] _BaseColor("Tint", Color) = (1,1,1,1)
-        _FogTex("Exploration", 2D) = "white" {}
+        _MapScale("Map coordinate scale", Float) = 1
         _LightAmount("Relief", Range(0,1)) = 1
-        _GroundDetail("Ground detail", Range(0,1)) = 0
+        _GroundDetail("Surface mode", Range(0,4)) = 0
         _GroundAtlas("Ground atlas", 2D) = "white" {}
         _DetailScale("Ground scale", Float) = 1
         _Soil("Ground grain", 2D) = "gray" {}
-        _Meadow("Grass blades", Float) = 0
+        _Meadow("Vertex albedo", Float) = 0
+        _KeepFootprint("Capital X, south Y, active, avenue length", Vector) = (0,0,0,0)
         _Water("Water", Range(0,1)) = 0
     }
     SubShader
@@ -32,17 +33,17 @@ Shader "Zhulu/URP/WorldMap"
             #include "Packages/com.unity.render-pipelines.core/ShaderLibrary/Color.hlsl"
             TEXTURE2D(_BaseMap);
             SAMPLER(sampler_BaseMap);
-            TEXTURE2D(_FogTex);
-            SAMPLER(sampler_FogTex);
             TEXTURE2D(_GroundAtlas);
             SAMPLER(sampler_GroundAtlas);
             TEXTURE2D(_Soil);
             SAMPLER(sampler_Soil);
             CBUFFER_START(UnityPerMaterial)
+                float4 _KeepFootprint;
                 half4 _BaseColor;
                 half _LightAmount;
                 half _GroundDetail;
                 float _DetailScale;
+                float _MapScale;
                 half _Water;
                 half _Meadow;
             CBUFFER_END
@@ -69,45 +70,100 @@ Shader "Zhulu/URP/WorldMap"
                 UNITY_SETUP_INSTANCE_ID(v);
                 Pixel p;
                 float3 world = TransformObjectToWorld(v.positionOS);
+                float profile=v.positionOS.y;
                 if (_Water>.5h)
                 {
-                    float flow=world.x*.74+world.z*.48+_Time.y*1.45;
-                    world.y+=sin(flow)*.025*saturate(v.depth.x*1.8);
+                    // Same phase on both sides of a streaming boundary. All
+                    // displacements vanish at the clipped edge of the mesh.
+                    float lift,slope;
+                    sincos(world.x*.74+world.z*.48+_Time.y*1.45,lift,slope);
+                    float fade=saturate(v.depth.x*1.4);
+                    world.y+=lift*.032*fade;
+                    profile=clamp(dot(v.normalOS.xz,float2(-11,8))+.32*slope*fade,-1,1);
                 }
                 p.positionCS = TransformWorldToHClip(world);
-                p.uv = float4(v.uv, world.x / 1200.0, -world.z / 800.0);
+                // Keep map coordinates in float, including at the far edge of the atlas.
+                p.uv = float4(v.uv,world.x,-world.z);
                 half3 n = TransformObjectToWorldNormal(v.normalOS);
                 half light = saturate(dot(n, half3(-.46h,.77h,-.44h)));
                 half3 shade = half3(.64h,.69h,.70h) + light * half3(.64h,.56h,.43h);
+                if (_GroundDetail>2.5h)
+                {
+                    // Warm directional light and cooler skylight on the Blender meshes.
+                    half sky=saturate(.5h+.5h*n.y);
+                    half sun=saturate(dot(n,half3(-.519h,.580h,-.629h)));
+                    shade=lerp(half3(.32h,.28h,.23h),half3(.38h,.43h,.51h),sky)
+                          +sun*half3(1.15h,.98h,.79h);
+                }
                 p.shade = lerp(half3(1,1,1),shade,_LightAmount);
+                #if defined(UNITY_COLORSPACE_GAMMA)
+                    p.shade=sqrt(p.shade);
+                #endif
                 if (_Meadow>.5h)
                 {
+                    // Color32 stores the original sRGB bytes, independent of project color space.
                     half3 pigment=v.color.rgb;
                     #if !defined(UNITY_COLORSPACE_GAMMA)
                         pigment=SRGBToLinear(pigment);
                     #endif
                     p.shade*=pigment;
                 }
-                p.surface=float3(v.positionOS.y,v.depth.x,n.y);
+                p.surface=float3(profile,v.depth.x,n.y);
                 return p;
             }
 
-            float GroundNoise(float2 p)
+            float WaterNoise(float2 p)
             {
                 float2 i=floor(p), f=frac(p);
                 f=f*f*(3-2*f);
-                float a=frac(sin(dot(i,float2(127.1,311.7)))*43758.5453);
-                float b=frac(sin(dot(i+float2(1,0),float2(127.1,311.7)))*43758.5453);
-                float c=frac(sin(dot(i+float2(0,1),float2(127.1,311.7)))*43758.5453);
-                float d=frac(sin(dot(i+float2(1,1),float2(127.1,311.7)))*43758.5453);
-                return lerp(lerp(a,b,f.x),lerp(c,d,f.x),f.y);
+                float4 h=frac(dot(i,float2(.1031,.11369))+float4(0,.1031,.11369,.21679));
+                h=frac(h*(h+27.19)*(h+9.47));
+                return lerp(lerp(h.x,h.y,f.x),lerp(h.z,h.w,f.x),f.y);
             }
 
             half4 AtlasFragment(Pixel p) : SV_Target
             {
-                half3 rgb = SAMPLE_TEXTURE2D(_BaseMap,sampler_BaseMap,p.uv.xy).rgb * _BaseColor.rgb;
-                float2 ground=p.uv.zw*float2(1200,800);
-                if (_GroundDetail>.5h)
+                float2 ground=p.uv.zw;
+                // Only the dirt-road material receives a nonzero footprint. Preserve the
+                // road shoulders at the gate and the junction at the end of the paving.
+                if (_Meadow>.5h && _GroundDetail>3.5h && _KeepFootprint.z>.5)
+                {
+                    float2 delta=ground-_KeepFootprint.xy;
+                    float across=abs(delta.x);
+                    if ((across<8 && delta.y>-6.5 && delta.y<8.5) ||
+                        (across<2.36 && delta.y>9.9 && delta.y<_KeepFootprint.w-.35))
+                        discard;
+                }
+                half3 rgb=_BaseColor.rgb;
+                bool campaignWater=_Water>.5h && _MapScale>1.5;
+                if (_Meadow<.5h && !campaignWater)
+                    rgb*=SAMPLE_TEXTURE2D(_BaseMap,sampler_BaseMap,p.uv.xy).rgb;
+                if (_GroundDetail>2.5h)
+                {
+                    // The same world-space, mipmapped grain crosses cell and tile edges.
+                    // Project height onto both axes so vertical stonework keeps its grain.
+                    float2 uv=ground+float2(1.13,-.74)*p.surface.x;
+                    half mottling=SAMPLE_TEXTURE2D(_Soil,sampler_Soil,uv*.0046).r-.5h;
+                    half grit=SAMPLE_TEXTURE2D(_Soil,sampler_Soil,uv*.024).r-.5h;
+                    half detail;
+                    if (_GroundDetail<3.5h)
+                    {
+                        // Mode 3. Broad grass and rock colors are authored on the terrain.
+                        half patchiness=SAMPLE_TEXTURE2D(_Soil,sampler_Soil,uv*.00084).r-.5h;
+                        half wet=1-smoothstep(.03,.65,p.surface.x);
+                        detail=1+.33h*mottling+.32h*grit+.23h*patchiness-.16h*wet;
+                    }
+                    else
+                    {
+                        // Mode 4. Keep subtle grain on tile roofs, masonry and wheel ruts.
+                        detail=1+.16h*mottling+.22h*grit;
+                    }
+                    #if defined(UNITY_COLORSPACE_GAMMA)
+                        detail=sqrt(detail);
+                    #endif
+                    rgb*=detail;
+                }
+                else if (_GroundDetail>.5h)
                 {
                     // The same authored grass/earth/rock atlas used by the
                     // battlefield; mirror repetition avoids hard tile seams.
@@ -147,23 +203,33 @@ Shader "Zhulu/URP/WorldMap"
                 if (_Water>.5h)
                 {
                     float depth=max(0,p.surface.y);
-                    half shallow=1-smoothstep(.08,2.4,depth);
-                    half ripple=GroundNoise(ground*.45+float2(_Time.y*.035,_Time.y*.02));
-                    rgb=lerp(rgb,half3(.10h,.44h,.55h),.45h);
-                    rgb=lerp(rgb,half3(.30h,.67h,.65h),shallow*.75h);
-                    half foam=(1-smoothstep(.06,.46,depth))*(.35h+.25h*ripple);
-                    rgb=lerp(rgb,half3(.79h,.91h,.82h),foam);
-                    rgb+=(ripple-.5h)*.035h;
+                    half ripple=WaterNoise(ground*float2(.53,1.11)-_Time.y*float2(.095,.07));
+                    half shallow=1-smoothstep(.06,2.05,depth);
+                    half3 deep=half3(.017h,.188h,.263h);
+                    half3 shoal=half3(.20h,.59h,.491h);
+                    half3 foam=half3(.81h,.963h,.855h);
+                    if (campaignWater)
+                    {
+                        // Match the overview's lit Blender riverbed and silt gradient.
+                        // Depth is interpolated on the welded water vertices.
+                        deep=half3(.014h,.069h,.072h);
+                        shoal=half3(.14h,.27h,.20h);
+                        shallow=1-sqrt(saturate(depth*.91));
+                    }
+                    #if defined(UNITY_COLORSPACE_GAMMA)
+                        deep=sqrt(deep);shoal=sqrt(shoal);foam=sqrt(foam);
+                    #endif
+                    half3 river=lerp(deep,shoal,shallow);
+                    rgb=campaignWater ? river : lerp(rgb,river,.67h);
+                    rgb*=1+.105h*p.surface.x+.065h*(ripple-.5h);
+                    // Broken lines follow isobaths as the channel bends. The
+                    // bright crests only catch light on sun-facing slopes.
+                    half lap=sin(depth*10.5+4.7*ripple+_Time.y*1.95);
+                    half wash=(1-smoothstep(.025,.43,depth))*(.27h+.22h*lap+.29h*ripple);
+                    half glint=smoothstep(.53,.86,p.surface.x+.34h*(ripple-.5h));
+                    rgb=lerp(rgb,foam,saturate(wash+glint*.21h));
                 }
-                half reveal = SAMPLE_TEXTURE2D(_FogTex,sampler_FogTex,p.uv.zw).r;
-                half luma = dot(rgb,half3(.21h,.72h,.07h));
-                half3 distant = half3(.10h,.17h,.17h) + luma * half3(.20h,.26h,.25h);
-                half3 light = p.shade;
-                #if defined(UNITY_COLORSPACE_GAMMA)
-                    light = sqrt(light);
-                    distant = half3(.20h,.30h,.29h) + luma * half3(.22h,.30h,.27h);
-                #endif
-                return half4(lerp(distant, rgb * light, reveal),1);
+                return half4(rgb*p.shade,1);
             }
             ENDHLSL
         }

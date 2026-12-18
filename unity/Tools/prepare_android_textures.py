@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""Stage an Android project with shared external GLB textures; never edit sources.
+"""Stage the Wanli Shanhe campaign and shared GLB textures for Android.
 
 Image bytes, geometry buffers, animation accessors and material parameters are
 preserved. Unity's TextureImporter performs the platform compression afterwards.
+Other campaign maps stay in the source project for editor and simulation tests.
 """
 import argparse
 import base64
@@ -11,6 +12,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import struct
 from urllib.parse import unquote
@@ -24,6 +26,7 @@ DATA_SLOTS = {"metallicRoughnessTexture", "occlusionTexture", "clearcoatTexture"
               "specularTexture", "sheenRoughnessTexture", "iridescenceTexture",
               "iridescenceThicknessTexture", "anisotropyTexture"}
 TEXTURE_DIR = Path("Assets/Art/MobileTextures")
+WORLD_DIR = Path("Assets/Resources/ZhuluWorld")
 
 
 def read_glb(path):
@@ -178,8 +181,19 @@ def stage_project(source, output):
     for name in ("Assets", "Packages", "ProjectSettings"):
         if not (source / name).is_dir():
             raise ValueError(f"Missing Unity directory: {source / name}")
+    # Unity includes every asset under Resources, even when no menu references it.
+    # Restrict exclusions to the world pack and its associated Unity metadata.
+    def skip_small_worlds(directory, names):
+        if Path(directory) == source / WORLD_DIR:
+            pattern = r"(?:Map|Card)[0-3]\.bytes(?:\.meta)?"
+        elif Path(directory) == source / WORLD_DIR / "Stream":
+            pattern = r"(?:(?:Overview|Roads)[0-3]|(?:Tile|Relief)[0-3]_\d+)\.bytes(?:\.meta)?"
+        else:
+            return ()
+        return [name for name in names if re.fullmatch(pattern, name)]
+
     for name in ("Assets", "Packages", "ProjectSettings"):
-        shutil.copytree(source / name, output / name)
+        shutil.copytree(source / name, output / name, ignore=skip_small_worlds)
     if (output / TEXTURE_DIR).exists():
         raise ValueError("Source project already contains generated MobileTextures")
     records, models = {}, []

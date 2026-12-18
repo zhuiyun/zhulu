@@ -52,7 +52,7 @@ namespace Zhulu.Simulation
             if(p==null) return;
             PawnPosition(p,Time,out float px,out float py);
             double approach=Math.Atan2(py-y,px-x);
-            float radius=Math.Max(2.4f,FoundRadius*.42f);
+            float radius=Math.Max(2.4f,SiteRadius*.42f);
             // Keep the shortest approach for a lone worker. Reserve space at
             // the deposit for other workers, including those still en route.
             float best=-1, bx=x, by=y;
@@ -60,7 +60,7 @@ namespace Zhulu.Simulation
             {
                 double angle=approach+(slot%2==0 ? slot/2 : -(slot+1)/2)*Math.PI/6;
                 float tx=x+(float)Math.Cos(angle)*radius, ty=y+(float)Math.Sin(angle)*radius;
-                if(tx<0 || ty<0 || tx>=1200 || ty>=800) continue;
+                if(tx<0 || ty<0 || tx>=Width || ty>=WorldHeight || InCapitalFootprint(tx,ty)) continue;
                 float gap=radius*radius;
                 foreach(var q in Pawns)
                     if(q!=p && q.Order==WorldPawnOrder.Gather)

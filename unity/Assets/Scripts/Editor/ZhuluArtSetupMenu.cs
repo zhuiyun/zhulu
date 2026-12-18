@@ -315,7 +315,6 @@ namespace Zhulu.Editor
             var bootstrap = hostGo.AddComponent<BattleBootstrap>();
             // The menu and the world atlas never need the battle catalog.
             bootstrap.TitleArt = Brand("ZhuluTitle");
-            bootstrap.HomeButtons = Brand("HomeButtons");
             bootstrap.ValleyArt = Brand("PeachValley");
             bootstrap.MapArt = Brand("Provinces");
             bootstrap.OrdersArt = Brand("Orders");

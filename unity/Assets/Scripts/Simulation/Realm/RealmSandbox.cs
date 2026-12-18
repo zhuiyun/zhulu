@@ -136,7 +136,7 @@ namespace Zhulu.Simulation
             if(!f.Active || c.Owner!=side || c.Site!=WorldSite.Clearing || c.Id==FrontTo) return "此地不能建城";
             if(!prepaid && (f.Food<FoundFood || f.Wood<FoundWood || f.Metal<FoundIron))
                 return side==Player ? FoundShortage() : "建城需要 "+FoundCost;
-            if((uint)x>=1200 || (uint)y>=800 || !IsBuildable(c.Id,x,y))
+            if(!IsBuildable(c.Id,x,y))
                 return "请在出生空地内选址，避开资源、水面与陡坡";
             return "";
         }
@@ -155,6 +155,7 @@ namespace Zhulu.Simulation
             if(side!=Player) for(int i=0;i<Math.Min(4,f.Workers);i++) AssignWorkerFor(side,i,i%3);
             if(side==Player)
             {
+                if(!prepaid) ReserveCapital(x,y);
                 Note("在选址处建起"+c.Name+"，六队守军就绪。可继续采集、招募或派兵争夺据点。");
                 Observe();
             }
@@ -380,7 +381,7 @@ namespace Zhulu.Simulation
 
         bool AwayFromHomes(Province c,bool faction=false)
         {
-            if(InsidePlayerOpening(c,faction ? OpeningFactionDistance : OpeningCampDistance,faction ? 4 : 3)) return false;
+            if(InsidePlayerOpening(c,faction ? FactionClearance : CampClearance,faction ? 4 : 3)) return false;
             int radius=Math.Max(1,FoundRadius*4);
             foreach(var f in Powers)
             {
@@ -400,7 +401,7 @@ namespace Zhulu.Simulation
                 if(c.Owner>=0 || c.Site!=WorldSite.Clearing || c.Garrison!=0 || c.Looted ||
                     c.ResourceXY==null || c.ResourceXY.Length!=6 || reserved[c.Id]) continue;
                 int value=Roll(c.Id,season+811*(int)kind,16);
-                bool river=false, steppe=c.Y<180;
+                bool river=false, steppe=c.Y<180*MapScale;
                 foreach(int id in c.Links)
                 {
                     var near=Cells[id];

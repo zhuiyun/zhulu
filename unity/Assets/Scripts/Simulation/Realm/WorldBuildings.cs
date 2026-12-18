@@ -35,6 +35,22 @@ namespace Zhulu.Simulation
             return $"粮 {c.FoodCost} · 木 {WorldBuildWood(kind)} · 铁 {c.MetalCost}";
         }
 
+        public bool IsFreePlot(int at,int x,int y) => PlotProblem(at,x,y)=="";
+
+        string PlotProblem(int at,int x,int y)
+        {
+            if(!IsBuildable(at,x,y)) return HasCampaignPlots
+                ? "请避开王城、道路、资源、水面和陡坡" : "请选择出生地的平坦空地，避开资源和水面";
+            if(at!=Local.Capital || !Local.Founded) return "";
+            float radius = Math.Max(.65f, SiteRadius * .22f);
+            if ((x-Local.HomeX)*(x-Local.HomeX)+(y-Local.HomeY)*(y-Local.HomeY) < radius*radius*4)
+                return "此处靠近主城，请留出通路";
+            float spacing=HasCampaignPlots ? 5f : radius*radius*2.8f;
+            foreach (var b in Buildings)
+                if ((x-b.X)*(x-b.X)+(y-b.Y)*(y-b.Y) < spacing) return "建筑重叠，请换个位置";
+            return "";
+        }
+
         public string CanBuildWorld(string kind, int x, int y)
         {
             if (kind == "base") return CanFound(x, y);
@@ -42,12 +58,8 @@ namespace Zhulu.Simulation
             if (Paused || InBattle) return "请先继续游戏";
             if (!Local.Founded) return "请先建造主城";
             if (Cells[Local.Capital].Owner != Player) return "主城已经失守";
-            if (!IsBuildable(Local.Capital, x, y)) return "请选择出生地的平坦空地，避开资源和水面";
-            float radius = Math.Max(.65f, FoundRadius * .22f);
-            if ((x-Local.HomeX)*(x-Local.HomeX)+(y-Local.HomeY)*(y-Local.HomeY) < radius*radius*4)
-                return "此处靠近主城，请留出通路";
-            foreach (var b in Buildings)
-                if ((x-b.X)*(x-b.X)+(y-b.Y)*(y-b.Y) < radius*radius*2.8f) return "建筑重叠，请换个位置";
+            string problem=PlotProblem(Local.Capital,x,y);
+            if(problem!="") return problem;
             var cost = FordEconomySim.Cost[kind];
             if (Local.Food < cost.FoodCost || Local.Wood < WorldBuildWood(kind) || Local.Metal < cost.MetalCost)
                 return "库存不足，需要 " + WorldBuildCost(kind);
@@ -69,6 +81,7 @@ namespace Zhulu.Simulation
             }
             Buildings.Add(new WorldBuilding { Id=NextBuildingId++, Worker=-1, Automatic=true,Kind=kind, X=x, Y=y,
                 Due=Time+(kind=="base"?30:FordEconomySim.Cost[kind].TrainSeconds) });
+            if(kind=="base") ReserveCapital(x,y);
             return "";
         }
 
