@@ -2,19 +2,25 @@
 set -euo pipefail
 mkdir -p evidence
 pkg=com.zhuiyun.zhulu
-mapShots=(city-4 overview city-return northwest crossing home-return city-close)
-watchShots=(watch-lobby watch-all watch-west watch-east watch-crowd watch-fight watch-grand-{opening,battle,close})
-shots=(home setup world-4 motion-{0..3} preview-4 "${mapShots[@]}" "${watchShots[@]}")
+mapShots=(city-4 overview city-return northwest crossing home-return city-framed city-orbit city-close wheat stone-arch)
+watchShots=(watch-lobby watch-world-march watch-world-overview watch-all watch-west watch-east watch-crowd watch-fight watch-grand-{opening,battle,close})
+shots=(home settings guide slots setup build-grid capital-menu pause-menu world-4 motion-{0..3} preview-4 "${mapShots[@]}" "${watchShots[@]}")
 adb install -r apk/*.apk
 # PR SwiftShader Vulkan spent ~4.5 min on the first map and ~10 min
 # reaching the first watch pass. Keep the 24:17 landscape layout on both APIs.
 size=1088x1536
-budget=960
+budget=1850
 if [[ ${PROBE_RENDERER:-} == vulkan ]]; then
   size=680x960
-  budget=1800
+  budget=2020
 fi
 adb shell wm size "$size"
+# Let activity rotation and the emulated surface settle before starting Unity.
+adb shell settings put system accelerometer_rotation 0
+adb shell settings put system user_rotation 1
+adb shell wm dismiss-keyguard || true
+adb logcat -G 16M || true
+sleep 3
 # New API 33 emulators otherwise pause Unity behind ImmersiveModeConfirmation.
 adb shell settings put secure immersive_mode_confirmations confirmed
 adb logcat -c
@@ -25,15 +31,26 @@ collect() {
     adb pull "/sdcard/Android/data/$pkg/files/$shot.png" evidence/ || true
   done
   mkdir -p review
-  for shot in overview crossing home-return city-close; do
+  for shot in overview crossing home-return city-framed city-orbit city-close wheat stone-arch; do
     adb pull "/sdcard/Android/data/$pkg/files/$shot.jpg" review/ || true
   done
 }
 trap collect EXIT
 activity=$(adb shell cmd package resolve-activity --brief "$pkg" | tail -1 | tr -d '\r')
 deadline=$((SECONDS + budget))
-adb shell am start -W -S -n "$activity" --ez worldProbe true
-sleep 4
+for attempt in 1 2 3; do
+  adb shell am start -W -S -n "$activity" --ez worldProbe true
+  sleep 5
+  if adb shell pidof "$pkg" >/dev/null; then break; fi
+  adb logcat -d >"evidence/startup-$attempt.txt"
+  if grep -Eq 'FATAL EXCEPTION|Fatal signal|NullReferenceException|MAP_FAIL' "evidence/startup-$attempt.txt" || ((attempt==3)); then
+    tail -80 "evidence/startup-$attempt.txt"
+    exit 1
+  fi
+  echo "Unity exited during surface initialization, restarting ($attempt)"
+  sleep 4
+  adb logcat -c
+done
 adb shell dumpsys window windows >evidence/startup-windows.txt
 if grep -Eqi 'mCurrentFocus.*(ImmersiveModeConfirmation|ImmersiveMode)' evidence/startup-windows.txt; then
   adb shell uiautomator dump /sdcard/intro.xml || true
@@ -53,10 +70,20 @@ while (( SECONDS < deadline )); do
     tail -100 evidence/logcat.txt
     exit 1
   fi
+  if ! adb shell pidof "$pkg" >/dev/null; then
+    echo "Unity exited before the probe completed"
+    tail -80 evidence/logcat.txt
+    exit 1
+  fi
   if grep -q MAP_DONE evidence/logcat.txt; then
     grep -E 'MAP_|WATCH_' evidence/logcat.txt
     collect
     trap - EXIT
+    if [[ $PROBE_RENDERER == gles ]]; then
+      grep -q 'MAP_LOAD 4 api=OpenGLES3' evidence/logcat.txt
+    else
+      grep -q 'MAP_LOAD 4 api=Vulkan' evidence/logcat.txt
+    fi
     grep -q 'MAP_ENTRY 4 .*powers=72 limit=108' evidence/logcat.txt
     grep -q 'MAP_PASS 4 ' evidence/logcat.txt
     grep -q 'WATCH_PASS' evidence/logcat.txt

@@ -175,7 +175,7 @@ namespace Zhulu.Simulation
             string issue=Dispatch(Player,from,to,count,true);
             if(issue!="") return issue;
             config=new MatchConfig {
-                Front=true, FrontAttack=Attackers, FrontDefense=Defenders, AiMask=2,
+                Front=true, NeutralSite=WorldNeutrals.Token(Sandbox,Cells[to]), FrontAttack=Attackers, FrontDefense=Defenders, AiMask=2,
                 Factions=new[]{Local.Name,Defender<0 ? "地方守军" : Powers[Defender].Name},
                 Difficulty=Difficulty, Map=Cells[to].Terrain, Era=Era, Mode=MatchMode.Base,
                 Seed=unchecked(Seed ^ (uint)(Time+to*17))

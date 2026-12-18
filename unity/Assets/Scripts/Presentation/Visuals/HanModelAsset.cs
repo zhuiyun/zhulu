@@ -33,6 +33,13 @@ namespace Zhulu.Presentation
             public Track[] Tracks;
         }
 
+        [Serializable]
+        public struct Sole
+        {
+            public int Bone;
+            public Vector3[] Points;
+        }
+        public Sole[] Soles;
         public Mesh Geometry;
         // Mobile crowd detail shares the same bind poses and action tracks.
         public Mesh Crowd;

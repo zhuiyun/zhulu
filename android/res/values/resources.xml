@@ -3,6 +3,7 @@
     <string name="app_name">Vying for supremacy</string>
     <string name="load_failure">The offline game could not be opened. Please check the installation.</string>
     <color name="ink">#0E252A</color>
+    <color name="d3_back">#8214DB</color>
     <color name="lagoon">#0D6065</color>
     <style name="BattleTheme" parent="android:style/Theme.Material.NoActionBar">
         <item name="android:windowBackground">@color/lagoon</item>

@@ -41,6 +41,7 @@ namespace Zhulu.Presentation
         }
         bool EmpireHeader(string n)
         {
+            if(_page==Page.World&&Event.current.type==EventType.Repaint)_overlayBlock=WorldBuildPanel;
             if(!_empirePanel)_empirePanel=EmpireTexture("EmpirePanel");
             GUI.DrawTexture(ER(0,0,1000,470),_empirePanel);
             HomeCaption(ER(312,24,376,55),n,Mathf.RoundToInt(30*FitEmpire));
@@ -83,7 +84,7 @@ namespace Zhulu.Presentation
         }
         void EmpireClose()
         {
-            _panelId=-99;_queueOpen=_training=false;
+            _panelId=-99;_queueOpen=_training=_needHouse=_wallChain=false;_detailStep=DetailStep.Summary;
             ClearWorldSelection();CancelAtlasInput();
         }
         void EmpireResult(string error,string msg)
@@ -91,10 +92,12 @@ namespace Zhulu.Presentation
             if(error!=""){_notice=error;return;}
             EmpireClose();_notice=msg;AutoSave();
         }
+        static readonly string[] UnitRoles={"持盾抵挡箭矢","克制骑兵冲锋","远程火力支援","快速突击","近距离撞击城门","远程攻城","随队治疗伤兵","采集与开垦"};
         void EmpireTrain(int k)
         {
             int first=k==4?0:k==5?4:k==6?6:7, count=k==4?4:k==5?2:1;
             if(_unitChoice<first||_unitChoice>=first+count)_unitChoice=first;
+            if(_needHouse){PopulationPage(_unitChoice);return;}
             if(EmpireHeader(k==4?"军营训练":k==5?"攻城工坊":k==6?"医馆招募":"招募农民")){EmpireClose();return;}
             float width=574f/count;
             for(int j=0;j<count;j++){
@@ -104,25 +107,33 @@ namespace Zhulu.Presentation
                 if(ChibiTheme.Tap(r,true,out bool down))_unitChoice=unit;
                 PaperCard(r,_unitChoice==unit||down);
                 EmpirePicture(ER(x+3,137,width-16,202),unit+12);
-                ET(x,337,width-10,50,RealmState.UnitLabels[unit],24);
+                ChibiTheme.Fill(ER(x+5,340,width-20,53),new Color32(214,159,82,255),13);
+                ChibiTheme.Fill(ER(x+7,342,width-24,48),new Color32(255,231,183,255),12);
+                ET(x,337,width-10,56,RealmState.UnitLabels[unit],23);
             }
             int u=_unitChoice,q=_trainCount;
-            ET(641,116,295,44,RealmState.UnitLabels[u],30);
-            ET(641,162,295,37,"粮食 "+RealmState.Grain[u]*q+"    铜钱 "+RealmState.Cash[u]*q);
-            ET(641,200,295,31,"耗时 "+RealmState.Seconds[u]*q+" 秒   人口 +"+q,17);
-            if(EB(656,242,60,51,"−"))_trainCount=Math.Max(1,q-1);
-            ET(716,240,142,55,q.ToString(),28);
-            if(EB(858,242,60,51,"+"))_trainCount=Math.Min(99,q+1);
+            ET(641,109,295,40,RealmState.UnitLabels[u],29);
+            JadeText(641,151,295,29,UnitRoles[u],17);
+            EmpirePicture(ER(655,183,38,38),22);
+            ET(694,182,87,39,(RealmState.Grain[u]*q).ToString());
+            ChibiTheme.Icon(ER(793,183,38,38),3);
+            ET(835,182,87,39,(RealmState.Cash[u]*q).ToString());
+            ET(641,286,295,31,"合计 "+RealmState.Seconds[u]*q+" 秒   占用 "+q+" 人口",16);
+            if(EB(656,231,60,51,"−"))_trainCount=Math.Max(1,q-1);
+            ET(716,229,142,55,q.ToString(),28);
+            if(EB(858,231,60,51,"+"))_trainCount=Math.Min(99,q+1);
             bool locked=_realm.Local.Tier<RealmState.Unlock[u];
             string problem=locked?"主城 "+RealmState.Unlock[u]+" 级解锁":
                 _realm.Population+_realm.Reserved(_realm.Player)+q>_realm.Capacity(_realm.Player)?"人口不足，增建民居":
                 _realm.Local.Coins<RealmState.Cash[u]*q||_realm.Local.Food<RealmState.Grain[u]*q?"粮食或铜钱不足":"";
-            if(EB(654,307,268,54,problem!=""?problem:k==5?"确认制造":k==4?"确认训练":"确认招募",true,problem!=""))
+            bool full=problem=="人口不足，增建民居";
+            if(EB(654,320,268,54,problem!=""?problem:k==5?"确认制造":k==4?"确认训练":"确认招募",true,!full&&problem!=""))
             {
+                if(full){_needHouse=true;return;}
                 var err=_realm.Enlist(_realm.Player,_worldBuilding,u,q);
                 if(err==""){_queueOffset=0;_queueOpen=true;AutoSave();}else _notice=err;
             }
-            if(EB(654,371,268,42,"生产队列")){_queueOffset=0;_queueOpen=true;}
+            if(EB(654,380,268,40,"生产队列")){_queueOffset=0;_queueOpen=true;}
         }
         void EmpireQueue()
         {
@@ -134,50 +145,25 @@ namespace Zhulu.Presentation
             {
                 var o=orders[i];float y=110+(i-_queueOffset)*62;
                 EmpirePicture(ER(100,y,70,58),12+o.Unit);
-                ET(184,y,305,58,RealmState.UnitLabels[o.Unit]+" × "+o.Count);
-                ET(493,y,221,58,"剩余 "+(o.End-_realm.Time)+" 秒");
+                ET(180,y,190,58,RealmState.UnitLabels[o.Unit]+" × "+o.Count);
+                bool waiting=o.End-RealmState.Seconds[o.Unit]*o.Count>_realm.Time;
+                JadeText(365,y,250,58,(waiting?"排队中":o.Unit==4||o.Unit==5?"制造中":"招募中")+" · "+(o.End-_realm.Time)+" 秒",17);
+                if(EB(621,y+5,114,47,"定位")){FocusFacility(o.Facility);return;}
+                Rule(y+60);
                 if(EB(742,y+5,154,47,"撤销")){_realm.CancelProduction(o);AutoSave();return;}
             }
-            if(EB(148,375,189,48,"上一页",false,_queueOffset==0))_queueOffset-=4;
-            if(EB(406,375,189,48,"返回",true))_queueOpen=false;
-            if(EB(662,375,189,48,"下一页",false,_queueOffset+4>=orders.Count))_queueOffset+=4;
+            if(EB(76,375,178,48,"上一页",false,_queueOffset==0))_queueOffset-=4;
+            if(EB(265,375,222,48,"查看民居")){var house=_realm.Buildings.Find(h=>h.Kind=="house"&&h.Ready);if(house!=null)FocusFacility(house.Id);else ChooseWorldBlueprint("house");}
+            if(EB(502,375,222,48,"返回地图",true))EmpireClose();
+            if(EB(735,375,178,48,"下一页",false,_queueOffset+4>=orders.Count))_queueOffset+=4;
         }
         void EmpireDetails(WorldBuilding b)
         {
             int id=b?.Id??-1,k=b==null?0:Array.IndexOf(RealmState.Sites,b.Kind);
-            if(_panelId!=id){_panelId=id;_trainCount=1;_unitChoice=-1;_queueOpen=_training=false;}
+            if(_panelId!=id){_panelId=id;_trainCount=k==4?5:1;_unitChoice=-1;_queueOpen=_training=_needHouse=false;_detailStep=DetailStep.Summary;}
             if(_queueOpen){EmpireQueue();return;}
             if(k==4||k==5||_training){EmpireTrain(k);return;}
-            if(EmpireHeader(RealmState.SiteLabels[k]+"管理")){EmpireClose();return;}
-            PaperCard(ER(87,119,331,285),false);EmpirePicture(ER(104,127,300,221),k);
-            ET(87,345,331,46,RealmState.SiteLabels[k]+(k==0?"  "+_realm.Local.Tier+" 级":""),24);
-            int tier=_realm.Local.Tier;
-            string detail=k switch{
-                0=>"人口 "+_realm.Population+"/"+_realm.Capacity(_realm.Player)+"    日税 "+40*tier+" 铜钱",
-                1=>"人口上限 +10",2=>"每分钟粮食 +30",3=>"每分钟铜钱 +15",
-                6=>"治疗伤兵 · 可招募随军军医",7=>"阻挡来袭部队",8=>b.Shut?"已关闭":"友军自动通行",
-                9=>"预警 16 格 · 射程 8 格",10=>"阻拦骑兵 · 朝向 "+b.Facing*45+"°",11=>b.Spent?"已经触发":"陷阱已就绪",_=>""};
-            ET(445,132,462,61,detail,23);
-            ET(445,202,462,48,k==0?"粮食 "+_realm.Local.Food+"    铜钱 "+_realm.Local.Coins:
-                k<7?"自动运行中":k==9?"优先目标 · "+(b.Priority==0?"最近敌军":b.Priority==1?"骑兵":"攻城器械"):"耐久 "+b.Health+" / 100");
-            if(k==0||k==6){
-                if(EB(466,271,424,54,k==0?"招募农民":"招募军医",true))_training=true;
-                if(k==0&&EB(466,344,424,54,tier==3?"主城已满级":"升级主城 · "+(tier==1?250:500)+" 铜钱",false,tier==3))EmpireResult(_realm.UpgradeTown(_realm.Player),"主城已升级");
-                if(k==6&&EB(466,344,424,54,"生产队列"))_queueOpen=true;
-                return;
-            }
-            if(k<7){if(EB(466,308,424,60,"增建"+RealmState.SiteLabels[k],true))ChooseWorldBlueprint(b.Kind);return;}
-            if(k==9){
-                if(EB(466,262,197,51,b.Silent?"开启提醒":"关闭提醒")){b.Silent=!b.Silent;AutoSave();}
-                if(EB(678,262,212,51,"切换优先目标",true)){b.Priority=(b.Priority+1)%3;AutoSave();}
-            }
-            if(k==7&&EB(466,262,424,51,"延长城墙"))ChooseWorldBlueprint("wall");
-            if(k==8&&EB(466,262,424,51,b.Shut?"自动通行":"保持关闭")){b.Shut=!b.Shut;AutoSave();}
-            if(k==10&&EB(466,262,424,51,"旋转 45°")){b.Facing=(b.Facing+1)%8;AutoSave();}
-            if(k==11&&EB(466,262,424,51,"重新布设 · 15 铜钱",true,!b.Spent||_realm.Local.Coins<15))
-            {b.Spent=false;_realm.Local.Coins-=15;AutoSave();}
-            if(EB(466,339,424,51,b.Health>=100?"耐久完好":"修复 · 8 铜钱",true,b.Health>=100||_realm.Local.Coins<8))
-            {b.Health=100;_realm.Local.Coins-=8;AutoSave();}
+            BuildingPage(b,k);
         }
     }
 }

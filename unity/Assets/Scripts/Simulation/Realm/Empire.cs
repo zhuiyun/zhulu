@@ -273,11 +273,12 @@ namespace Zhulu.Simulation
             foreach(var p in force)for(int i=0;i<p.Soldiers;i++)result.Add(p.Troop??"guard");
             return result.ToArray();
         }
-        public string WallLine(int x,int y,int dx,int dy)
+        public string WallLine(int x,int y,int dx,int dy,int count=6)
         {
-            if(!Empire||Math.Abs(dx)+Math.Abs(dy)!=1)return "方向无效";
+            if(!Empire||count<1||count>12||(count>1&&Math.Abs(dx)+Math.Abs(dy)!=1))return "方向无效";
+            if(Local.Coins<Price("wall")*count)return "铜钱不足";
             int first=NextBuildingId;
-            for(int i=0;i<6;i++)
+            for(int i=0;i<count;i++)
             {
                 var error=PlaceWorldBuilding("wall",x+i*dx*3,y+i*dy*3);
                 if(error=="")continue;

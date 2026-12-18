@@ -86,6 +86,7 @@ namespace Zhulu.Simulation
                     threat = c.Pos;
                 }
 
+            var archers = new List<int>();
             var reserves = new List<int>();
             var defenders = new List<int>();
             var flank = new List<int>();
@@ -141,6 +142,11 @@ namespace Zhulu.Simulation
                 // A quicker return must not dispatch a wounded unit again before recovery starts.
                 if(!cfg.Front && difficulty>0 && u.Hp<u.MaxHp*(doctrine==1 ? .14 : .28) &&
                     Vec2.Distance(u.Pos,home)<1 && State.Tick-u.LastCombatTick<100) continue;
+                if(u.Neutral==NeutralRole.BanditArcher && force.Count>1)
+                {
+                    if(u.Waypoints.Count==0 || danger>0) archers.Add(u.Id);
+                    continue;
+                }
                 if (danger > 0 && defenders.Count < danger + difficulty + (defending || doctrine==2 ? 3 : 1))
                 {
                     defenders.Add(u.Id);
@@ -174,6 +180,10 @@ namespace Zhulu.Simulation
                 uint group = SquadRoll(cfg.Seed, u.Id + 7) % 5;
                 int dest = force.Count < 5 || group == 0 || doctrine==5 && group==1 ? preferred : group <= 2 ? priority : 1;
                 if (u.Role == UnitRole.Scout && force.Count >= 6) dest = 2-priority;
+                // Guard the same objective as the leader. Raiders peel off
+                // only when enough defenders remain to hold the centre.
+                if(u.Neutral!=NeutralRole.None)
+                    dest=u.Neutral==NeutralRole.Raider && force.Count>=4 ? priority : preferred;
                 if (Vec2.Distance(u.Pos, State.Points[dest].Pos) > 2.35) squads[dest].Add(u.Id);
             }
             void AdvanceTo(List<int> ids, Vec2 goal)
@@ -197,6 +207,13 @@ namespace Zhulu.Simulation
                 }
                 ExecuteOrder(side,new SimCommand{Type=CommandType.Advance, UnitIds=flank.ToArray(),
                     Formation=FormationKind.Wedge,Points=new[]{State.Points[lane].Pos,Home(1-side)}},false);
+            }
+            if(archers.Count>0)
+            {
+                var target=danger>0 ? threat : State.Points[preferred].Pos;
+                double d=Vec2.Distance(target,home);
+                double back=d<.01 ? 1 : Math.Min(1,3.5/d);
+                AdvanceTo(archers,new Vec2(target.X+(home.X-target.X)*back,target.Y+(home.Y-target.Y)*back));
             }
             AdvanceTo(defenders, threat);
             AdvanceTo(reserves, Home(1-side));

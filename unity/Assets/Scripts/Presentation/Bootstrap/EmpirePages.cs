@@ -1,0 +1,625 @@
+using System;
+using UnityEngine;
+using Zhulu.Simulation;
+
+namespace Zhulu.Presentation
+{
+    public sealed partial class BattleBootstrap
+    {
+        int _guideTab, _slotPage, _overwrite=-1;
+        bool _savePage, _extraSettings, _exitPrompt;
+        static readonly Color PineText=new Color32(13,88,68,255);
+
+        void JadeText(float x,float y,float w,float h,string value,int size=21)
+            => Label(ER(x,y,w,h),value,Mathf.RoundToInt(size*FitEmpire),PineText,TextAnchor.MiddleCenter,true,true);
+
+        void Rule(float y,float left=110,float width=780)
+            => ChibiTheme.Fill(ER(left,y,width,1.5f),new Color32(189,139,69,144),1);
+
+        void ReturnPage()
+        {
+            _page=_previous;
+            _extraSettings=false;
+            _guideTab=0;
+            _notice="";
+        }
+        void OpenSub(Page page)
+        {
+            _previous=_page;
+            _page=page;
+            _extraSettings=false;
+            _guideTab=0;
+            _notice="";
+        }
+        void OpenShelf(bool save)
+        {
+            _slotPage=0;
+            _overwrite=-1;
+            _savePage=save;
+            Slots();
+        }
+        void KingdomHome()
+        {
+            if(_exitPrompt)
+            {
+                if(EmpireHeader("退出游戏")||EB(196,293,285,64,"返回")) _exitPrompt=false;
+                JadeText(90,159,820,80,"确定退出逐鹿？",30);
+                if(EB(518,293,285,64,"退出游戏",true)) Application.Quit();
+                return;
+            }
+            if(EmpireHeader("逐 鹿")) _exitPrompt=true;
+            JadeText(260,101,480,64,"开 疆 立 国",38);
+            ET(260,166,480,38,"万里山河",23);
+            if(EB(298,218,404,67,"继续战局",true)) ContinueCampaign();
+            if(EB(133,306,234,54,"新建战局")) OpenCampaignSetup();
+            if(EB(383,306,234,54,"读取存档")) OpenShelf(false);
+            if(EB(633,306,234,54,"全境观战")) EnterWatchMenu();
+            if(EB(209,374,182,47,"局域网"))
+            { _page=Page.Network; _pin=""; _notice=""; }
+            if(EB(409,374,182,47,"操作帮助")) OpenSub(Page.Help);
+            if(EB(609,374,182,47,"游戏设置")) OpenSub(Page.Sound);
+            HomeCaption(new Rect(12,8,135,36),"v"+Application.version,16);
+        }
+        string EmpireField(float x,float y,float width,string value,int limit)
+        {
+            var r=ER(x,y,width,46);
+            return Field(r.x,r.center.y-23,r.width,value,limit);
+        }
+        void KingdomSetup()
+        {
+            if(EmpireHeader(_watchOpening?"全境观战":"开疆立国"))
+            { _page=Page.Home; _notice="";return; }
+            if(!_watchOpening)
+            {
+                ET(108,111,220,51,"城池名称");
+                _worldName=EmpireField(334,112,485,_worldName,16);
+            }
+            else
+            {
+                JadeText(90,112,550,50,"72 家势力自主发展 · 不覆盖存档");
+                if(EB(646,111,190,48,"局域网观战")) { _page=Page.Watch;return; }
+            }
+            ET(108,178,220,51,"地图种子");
+            _seedField=EmpireField(334,180,307,_seedField,10);
+            if(EB(660,179,159,49,"随机")) RerollWorld();
+            ET(108,248,220,50,"难度");
+            string[] titles={"轻松","标准","困难"};
+            for(int i=0;i<3;i++)
+                if(EB(334+165*i,248,155,50,titles[i],_difficulty==i)) _difficulty=i;
+            JadeText(85,309,830,33,"万里山河   ·   粮食 1,200    铜钱 860",18);
+            if(EB(170,355,278,59,"返回首页")) { _page=Page.Home; _notice=""; }
+            if(EB(466,355,363,59,_watchOpening?"进入观战":"开始游戏",true))
+            { Era=Era.Kingdom; BeginCampaign(); }
+        }
+        void KingdomPause()
+        {
+            bool watch=_realm.WatchWorld;
+            if(EmpireHeader(watch?"全境观战":"游戏菜单"))
+            { _page=_resume;_notice="";return; }
+            if(watch)
+            {
+                JadeText(100,152,800,56,"万里山河  ·  第 "+(_realm.Time/86400+1)+" 日",28);
+                if(EB(163,273,320,68,"退出观战")) Leave();
+                if(EB(516,273,320,68,"继续观战",true)) _page=Page.World;
+                return;
+            }
+            if(EB(157,120,332,60,"保存战局")) OpenShelf(true);
+            if(EB(511,120,332,60,"读取存档")) OpenShelf(false);
+            if(EB(157,197,332,60,"游戏设置")) OpenSub(Page.Sound);
+            if(EB(511,197,332,60,"操作帮助")) OpenSub(Page.Help);
+            if(EB(157,274,332,60,"保存并返回首页")&&AutoSave()) { Leave();return; }
+            if(EB(511,274,332,60,"继续游戏",true))
+            { _page=_resume; Paused=false; _notice=""; }
+            if(Host==null && EB(316,359,368,48,"旁观当前世界"))
+            {
+                ClearWorldSelection(); CancelAtlasInput(); _realm.WatchWorld=true;
+                _page=Page.World; Paused=false; _realm.Clashes.Clear();
+                _following=null; _watchClean=_watchFollow=false; _marchIndex=0; _watchSideIndex=_realm.Player;
+            }
+        }
+
+        void EmpireShelf()
+        {
+            bool save=_savePage&&_previous==Page.Pause;
+            if(EmpireHeader(save?"保存战局":"读取存档")) { ReturnPage();return; }
+            if(!save)
+            {
+                string[] tabs={"手动存档","自动存档","每日结算"};
+                for(int i=0;i<3;i++)
+                    if(EB(140+243*i,103,230,44,tabs[i],i==_slotTab))
+                    { _slotTab=i;_slotPage=0;RefreshTitles(); }
+            }
+            else JadeText(85,100,830,50,_overwrite<0?"选择存档位置":"再次点击确认覆盖已有存档");
+            for(int j=0;j<3;j++)
+            {
+                int i=_slotPage*3+j;
+                if(i>=SlotCount) break;
+                int y=157+j*66;
+                bool used=!string.IsNullOrEmpty(_titles[i]);
+                JadeText(73,y,76,57,(i+1).ToString("00"),23);
+                ET(150,y,555,57,used?_titles[i]:"空存档",used&&_titles[i].Length>27?15:19);
+                Rule(y+61,89,820);
+                if(!EB(721,y+4,180,50,save?(used?(_overwrite==i?"确认覆盖":"覆盖"):"保存"):"读取",!save||_overwrite==i,!save&&!used)) continue;
+                if(!save) { LoadSlot(_readKeys[i]);return; }
+                if(used&&_overwrite!=i) { _overwrite=i;return; }
+                if(WriteSlot(SlotKey(i))) _notice="已保存至 "+(i+1)+" 号位";
+                _overwrite=-1;RefreshTitles();
+            }
+            if(EB(111,371,205,47,"上一页",false,_slotPage==0)) { _slotPage--;_overwrite=-1; }
+            if(EB(351,371,298,47,"返回   "+(_slotPage+1)+" / "+((SlotCount+2)/3),true)) ReturnPage();
+            if(EB(684,371,205,47,"下一页",false,(_slotPage+1)*3>=SlotCount)) { _slotPage++;_overwrite=-1; }
+        }
+
+        void EmpireSettings()
+        {
+            if(EmpireHeader("游戏设置")) { ReturnPage();return; }
+            float Volume(string label,int y,float value)
+            {
+                ET(90,y,201,50,label);
+                value=ChibiTheme.Slider(ER(295,y,460,50),value);
+                JadeText(760,y,155,50,Mathf.RoundToInt(value*100)+"%");
+                return value;
+            }
+            bool Toggle(int index,string label,string key,bool value)
+            {
+                if(!EB(109+265*index,295,250,52,label+(value?"  开":"  关"),value))return value;
+                PlayerPrefs.SetInt(key,value?0:1); PlayerPrefs.Save();
+                return !value;
+            }
+            if(!_extraSettings)
+            {
+                _sound.MusicVolume=Volume("背景音乐",105,_sound.MusicVolume);
+                _sound.MasterVolume=Volume("主音量",162,_sound.MasterVolume);
+                ET(90,226,201,48,"画面质量");
+                for(int i=0;i<4;i++)
+                    if(EB(296+149*i,223,140,50,Tiers[i],Quality==i))
+                    { Quality=i;PlayerPrefs.SetInt("zl.quality",i);PlayerPrefs.Save();ApplyDetail(); }
+                LeftHanded=Toggle(0,"左手布局","zl.left",LeftHanded);
+                _buildingNames=Toggle(1,"建筑名称","zl.buildingNames",_buildingNames);
+                _alertsEnabled=Toggle(2,"战场提醒","zl.alerts",_alertsEnabled);
+            }
+            else
+            {
+                _sound.VoiceVolume=Volume("军令语音",110,_sound.VoiceVolume);
+                if(EB(116,184,244,56,"试听军令")) _sound.Cue("order");
+                if(EB(379,184,503,56,DragToMarch?"前线单指拖动 · 行军":"前线单指拖动 · 框选"))
+                { DragToMarch=!DragToMarch; PlayerPrefs.SetInt("zl.dragMarch",DragToMarch?1:0);PlayerPrefs.Save(); }
+                ColorAssist=Toggle(0,"色觉辅助","zl.colors",ColorAssist);
+                Haptics=Toggle(1,"操作震动","zl.touch",Haptics);
+                TutorialEnabled=Toggle(2,"新手指引","zl.learn",TutorialEnabled);
+            }
+            if(EB(234,369,252,48,_extraSettings?"基本设置":"更多操作")) _extraSettings=!_extraSettings;
+            if(EB(514,369,252,48,"完成",true)) ReturnPage();
+        }
+
+        static readonly string[][] Lessons={
+            new[]{"地图","单指拖动","双指缩放、旋转，点正北回正","选中","双击单位","选中附近同类单位","行动","点击目标","点空地移动，点敌方据点进攻"},
+            new[]{"采集","先选择农民","点粮食或铜钱，抵达后采集","清障","选农民再点障碍","清理树木、散石或杂草","建造","选择建筑后拖动","确认位置后自动施工"},
+            new[]{"军营","训练四类士兵","盾卫、长枪兵、弓手、骑兵","支援","工坊与医馆","制造冲车、投石车，招募军医","编队","选中军队再点编队","保存、合选、定位或调整阵型"},
+            new[]{"时间","主动暂停","暂停期间不推进战局","存档","游戏菜单","手动存档、自动存档和每日结算","观战","全境观战","独立观看，不覆盖玩家进度"}
+        };
+        void KingdomHelp()
+        {
+            if(EmpireHeader(_guideTab==4?"美术鸣谢":"操作帮助")) { ReturnPage();return; }
+            if(_guideTab==4)
+            {
+                string[] credits={"War Horse · Plate Armour Knight · Samurai Warrior  /  vinish.dev",
+                    "vinish.dev/free-3d-models/    horses · knights · samurai-and-ninja",
+                    "creativecommons.org/licenses/by/4.0/   已调整面数、材质、UV、比例和骑姿",
+                    "其他角色与攻城美术    System G6 (Qoma) · mujtaba-io · Mint   /   CC0",
+                    "城防与器材    Kay Lousberg (KayKit)   /   CC0     字体    霞鹜文楷   /   OFL"};
+                for(int i=0;i<credits.Length;i++)ET(62,110+47*i,876,43,credits[i],17);
+                if(EB(340,366,320,50,"返回帮助",true))_guideTab=0;
+                return;
+            }
+            var t=Lessons[_guideTab];
+            for(int i=0;i<3;i++)
+            {
+                int y=109+i*65;
+                JadeText(99,y,135,60,t[i*3],24);
+                ET(239,y,248,60,t[i*3+1],20);
+                ET(491,y,411,60,t[i*3+2],19);Rule(y+60);
+            }
+            string[] tabs={"基础操作","采集建造","部队战斗","战局","鸣谢"};
+            for(int j=0;j<5;j++) if(EB(92+j*165,316,157,45,tabs[j],_guideTab==j)) _guideTab=j;
+            if(EB(348,373,304,46,"知道了",true)) ReturnPage();
+        }
+
+        bool _buildingNames,_alertsEnabled=true,_watchFollow,_needHouse;
+        enum DetailStep { Summary, Upgrade, Alert, Target, Facing, Dismantle, Range }
+        DetailStep _detailStep;
+        int _facingPreview;
+        long _dismissedAlert;
+
+        void Hero(int icon,string name,string heading,string a,string av,string b,string bv,string c,string cv)
+        {
+            var card=ER(88,115,342,294);
+            PaperCard(card,false);
+            EmpirePicture(ER(116,125,286,219),icon);
+            ET(89,347,340,51,name,24);
+            JadeText(450,110,461,53,heading,23);
+            Rule(164,461,447);
+            void Stat(int y,string key,string value)
+            {
+                ET(452,y,217,49,key,19);
+                JadeText(665,y,246,49,value,value.Length>10?16:20);
+            }
+            Stat(172,a,av); Stat(224,b,bv); Stat(276,c,cv);
+        }
+        bool First(string label,bool locked=false) => EB(461,343,216,58,label,false,locked);
+        bool Second(string label,bool locked=false) => EB(689,343,217,58,label,true,locked);
+
+        void FocusFacility(int id)
+        {
+            var site=_realm.Buildings.Find(b=>b.Id==id);
+            EmpireClose();
+            if(site==null)WorldHome();
+            else FocusWorldPoint(_worldView.PreviewFoot(new Vector2(site.X,site.Y)));
+        }
+
+        void PopulationPage(int unit)
+        {
+            int capacity=_realm.Capacity(_realm.Player);
+            int total=_realm.Population+_realm.Reserved(_realm.Player);
+            if(EmpireHeader("人口不足")) { _needHouse=false;return; }
+            Hero(1,"民居","还缺 "+Math.Max(0,total+_trainCount-capacity)+" 个空位",
+                "含排队人口",total+" / "+capacity,"本次训练",RealmState.UnitLabels[unit]+" × "+_trainCount,"新建民居","增加 10 人");
+            if(First("减少数量")) { _trainCount=Math.Max(1,Math.Min(_trainCount,capacity-total));_needHouse=false; }
+            if(Second("建造民居")) ChooseWorldBlueprint("house");
+        }
+
+        void BuildingPage(WorldBuilding b,int k)
+        {
+            int tier=_realm.Local.Tier;
+            string title=RealmState.SiteLabels[k], hp=b==null?"":b.Health+" / 100";
+            if(_detailStep==DetailStep.Target || _detailStep==DetailStep.Facing || _detailStep==DetailStep.Range)
+            {
+                if(_detailStep==DetailStep.Target)
+                {
+                    int n=Dock("警戒箭塔 · 优先目标","最近敌军","骑兵","攻城器械");
+                    if(n>=0) { b.Priority=n;AutoSave();EmpireClose(); }
+                }
+                else if(_detailStep==DetailStep.Facing)
+                {
+                    int n=Dock("拒马 · 朝向 "+_facingPreview*45+"°","左转","右转","确认朝向");
+                    if(n==0||n==1)_facingPreview=(_facingPreview+(n==0?7:1))%8;
+                    if(n==2){ b.Facing=_facingPreview;AutoSave();EmpireClose(); }
+                }
+                else { int choice=Dock("医馆 · 前线伤兵恢复加快","返回","招募军医");if(choice>=0){_detailStep=DetailStep.Summary;_training=choice==1;} }
+                return;
+            }
+            if(_detailStep==DetailStep.Upgrade)
+            {
+                if(EmpireHeader("主城升级")) { _detailStep=DetailStep.Summary;return; }
+                int cost=tier==1?250:500;
+                Hero(0,tier+" 级  →  "+(tier+1)+" 级",tier==1?"解锁骑兵、工坊与城防":"解锁投石车",
+                    "基础人口上限",tier==1?"20  →  40":"40  →  80","每日税收",40*tier+"  →  "+40*(tier+1),"升级消耗",cost+" 铜钱");
+                if(First("稍后"))_detailStep=DetailStep.Summary;
+                if(Second(_realm.Local.Coins<cost?"铜钱不足":"确认升级",_realm.Local.Coins<cost))EmpireResult(_realm.UpgradeTown(_realm.Player),"主城已升级");
+                return;
+            }
+            if(_detailStep==DetailStep.Alert)
+            {
+                if(EmpireHeader("警戒箭塔预警")){ _detailStep=DetailStep.Summary;return; }
+                int count=_realm.IncomingAt(b,16);
+                Hero(k,title,"敌军进入外圈时提醒","预警半径","16 格","敌军数量",count+" 人","当前提醒",b.Silent?"关闭":"开启");
+                if(First(b.Silent?"开启提醒":"关闭提醒")){b.Silent=!b.Silent;AutoSave();}
+                if(Second(count>0?"定位敌军":"返回管理"))
+                { if(count>0)LocateThreat(b);else _detailStep=DetailStep.Summary; }
+                return;
+            }
+            if(_detailStep==DetailStep.Dismantle)
+            {
+                if(EmpireHeader("拆除陷阱")||First("保留")) {_detailStep=DetailStep.Summary;return;}
+                Hero(k,title,"确认移除这处陷阱？","当前状态",b.Spent?"已触发":"就绪","返还铜钱","0","重新建造","30 铜钱");
+                if(Second("确认拆除")){_realm.Buildings.Remove(b);EmpireClose();AutoSave();}
+                return;
+            }
+            if(EmpireHeader(title+"管理")){EmpireClose();return;}
+            if(k==0)
+            {
+                Hero(0,_realm.Local.Name+" · "+tier+" 级","城镇概况","人口",_realm.Population+" / "+_realm.Capacity(_realm.Player),
+                    "每日税收","铜钱 +"+40*tier,"已建民居",_realm.Buildings.FindAll(t=>t.Ready&&t.Kind=="house").Count+" 座");
+                if(First("招募农民"))_training=true;
+                if(Second(tier>=3?"主城已满级":"升级主城",tier>=3))_detailStep=DetailStep.Upgrade;
+                return;
+            }
+            if(k<=3)
+            {
+                bool farm=k==2;
+                Hero(k,title,k==1?"安置居民":farm?"粮食生产":"市集贸易",k==1?"人口上限":"每分钟产出",k==1?"+10 人":farm?"+30 粮食":"+15 铜钱",
+                    k==1?"现有人口":"当前库存",k==1?_realm.Population+" / "+_realm.Capacity(_realm.Player):farm?_realm.Local.Food+" 粮食":_realm.Local.Coins+" 铜钱","再建一座",RealmState.Prices[k]+" 铜钱");
+                if(First("定位")) FocusFacility(b.Id);
+                if(Second("增建"+title)) ChooseWorldBlueprint(b.Kind);
+                return;
+            }
+            if(k==6)
+            {
+                Hero(k,title,"前线自动治疗","伤兵恢复","加快","随军支援","可招募军医","耐久",hp);
+                if(First("查看位置")) { FocusWorldPoint(_worldView.PreviewFoot(new Vector2(b.X,b.Y)));_detailStep=DetailStep.Range; }
+                if(Second("招募军医"))_training=true;
+                return;
+            }
+            if(k==9)
+            {
+                Hero(k,title,"自动预警与射击","预警半径","16 格","射击半径","8 格","优先攻击",b.Priority==0?"最近敌军":b.Priority==1?"骑兵":"攻城器械");
+                if(First("预警设置"))_detailStep=DetailStep.Alert;
+                if(Second("选择目标")){_detailStep=DetailStep.Target;FocusWorldPoint(_worldView.PreviewFoot(new Vector2(b.X,b.Y)));}
+                return;
+            }
+            if(k==8)
+            {
+                Hero(k,title,"城门通行","耐久",hp,"通行规则","仅限友军","当前状态",b.Shut?"保持关闭":"自动开关");
+                if(First("保持关闭",b.Shut)) { b.Shut=true;AutoSave(); }
+                if(Second("自动通行",!b.Shut)) { b.Shut=false;AutoSave(); }
+                return;
+            }
+            if(k==11)
+            {
+                Hero(k,title,"敌军踩中后触发","状态",b.Spent?"已触发":"就绪","作用","阻击来袭敌军","重新布设","15 铜钱");
+                if(First("拆除"))_detailStep=DetailStep.Dismantle;
+                if(Second("重新布设",!b.Spent||_realm.Local.Coins<15)){b.Spent=false;_realm.Local.Coins-=15;AutoSave();}
+                return;
+            }
+            Hero(k,title,k==7?"城墙防御":"阻挡骑兵冲锋","耐久",hp,k==7?"本城城墙":"部署方向",
+                k==7?_realm.Buildings.FindAll(t=>t.Ready&&t.Kind=="wall").Count+" 段":b.Facing*45+"°","修复费用","8 铜钱");
+            if(First(k==7?"延长城墙":"调整朝向"))
+            {
+                if(k==7) ChooseWorldBlueprint("wall");
+                else { _detailStep=DetailStep.Facing;_facingPreview=b.Facing;FocusWorldPoint(_worldView.PreviewFoot(new Vector2(b.X,b.Y))); }
+            }
+            if(Second(b.Health>=100?"耐久完好":"修复"+title,b.Health>=100||_realm.Local.Coins<8))
+            { b.Health=100;_realm.Local.Coins-=8;AutoSave(); }
+        }
+
+        Rect DockArea=>new Rect(LeftHanded?14:W-384,H-129,370,114);
+        Vector2 _wallStart;
+        RealmJob _following;
+
+        int Dock(string title,string first,string second,string third=null,bool disabled=false)
+        {
+            Rect r=DockArea;
+            if(Event.current.type==EventType.Repaint)_overlayBlock=r;
+            ChibiTheme.Fill(r,new Color32(144,79,26,255),18);
+            ChibiTheme.Fill(new Rect(r.x+2,r.y+2,r.width-4,r.height-6),new Color32(255,228,165,255),17);
+            ChibiTheme.Fill(new Rect(r.x+5,r.y+5,r.width-10,41),new Color32(255,240,200,255),15);
+            Label(new Rect(r.x+9,r.y+4,r.width-18,42),title,title.Length>20?14:17,PineText,TextAnchor.MiddleCenter,true,true);
+            int n=third==null?2:3;
+            float w=(r.width-18)/n;
+            for(int i=0;i<n;i++)
+                if(JewelButton(r.x+12+i*w,r.y+50,w-6,52,i==0?first:i==1?second:third,i==n-1,disabled&&i==n-1))return i;
+            return -1;
+        }
+
+        void LocateThreat(WorldBuilding tower=null)
+        {
+            float best=float.MaxValue;
+            Vector2 focus=default;
+            foreach(var job in _realm.Jobs)
+            {
+                if(job.Kind!="move" || job.Side==_realm.Player || job.To!=_realm.Local.Capital)continue;
+                var from=_realm.Cells[job.At]; var to=_realm.Cells[job.Next];
+                var pos=Vector2.Lerp(new Vector2(from.X,from.Y),to.Id==_realm.Local.Capital?
+                    new Vector2(_realm.Local.HomeX,_realm.Local.HomeY):new Vector2(to.X,to.Y),_realm.MarchProgress(job,_realm.Time));
+                float d=(pos-new Vector2(tower?.X??_realm.Local.HomeX,tower?.Y??_realm.Local.HomeY)).sqrMagnitude;
+                if(d>=best) continue;
+                best=d;focus=_worldView.PreviewFoot(pos);
+            }
+            _dismissedAlert=_realm.AlertUntil;
+            if(best==float.MaxValue) { _notice="来袭部队已离开";return; }
+            EmpireClose();FocusWorldPoint(focus);
+        }
+        void WatchPanel()
+        {
+            if(_watchClean)return;
+            HomeCaption(new Rect(8,8,215,42),"全境观战 · 第 "+(_realm.Time/86400+1)+" 日" ,16);
+            float x=W-575;
+            if(JewelButton(x,7,87,44,AtWorldOverview?"近景":"全图"))
+            { _watchFollow=false;_following=null;ToggleWorldOverview(); }
+            if(JewelButton(x+94,7,88,44,"跟随",_watchFollow)) _watchFollow=!_watchFollow;
+            if(JewelButton(x+189,7,88,44,"战况")) { _following=null;WatchNextConflict(); }
+            if(JewelButton(x+284,7,88,44,Paused?"继续":"暂停",Paused)) Paused=!Paused;
+            if(JewelButton(x+379,7,88,44,"净屏")) { _watchClean=true;_watchFollow=false;_notice=""; }
+            if(JewelButton(x+474,7,88,44,_realm.AllAI?"退出":"返回"))
+            {
+                if(_realm.AllAI||!_realm.Local.Active)ShowMenu();
+                else { _realm.WatchWorld=false;_realm.Clashes.Clear();CancelAtlasInput();ClearWorldSelection();WorldHome(); }
+                return;
+            }
+            if(_realm.AllAI && JewelButton(230,7,80,44,TimeScale+"×")) TimeScale=TimeScale==1?60:TimeScale==60?180:1;
+            if(!_watchFollow)return;
+            var side=_realm.Powers[_watchSideIndex];
+            int action=Dock(side.Name+" · "+(_following==null?"查看城镇":"跟随行军"),"下一势力",_following==null?"跟随部队":"自由镜头","定位主城");
+            if(action==0)
+            {
+                _following=null;
+                for(int i=0;i<_realm.Powers.Count;i++)
+                {
+                    _watchSideIndex=(_watchSideIndex+1)%_realm.Powers.Count;
+                    if(_realm.Powers[_watchSideIndex].Active)break;
+                }
+                action=2;
+            }
+            if(action==1)
+            {
+                if(_following!=null){_following=null;_watchFollow=false;return;}
+                _following=_realm.Jobs.Find(j=>j.Side==_watchSideIndex&&j.Kind=="move");
+                if(_following==null)_notice="该势力暂无行军";
+                else FocusWorldPoint(WorldPoint(_realm.Cells[_following.At]));
+            }
+            if(action==2)
+            {
+                _following=null;_land=_realm.Powers[_watchSideIndex].Capital;
+                FocusWorldPoint(WorldPoint(_realm.Cells[_land]));
+            }
+        }
+
+        void DrawPlacement()
+        {
+            int x=(int)_candidate.x,y=(int)_candidate.y;
+            string kind=_worldBlueprint;
+            bool clear=RealmState.IsClearing(kind);
+            string error=_realm.CanBuildWorld(kind,x,y);
+            if(_wallChain&&kind=="wall")
+            {
+                int dx=x-(int)_wallStart.x,dy=y-(int)_wallStart.y;
+                bool horizontal=Math.Abs(dx)>=Math.Abs(dy);
+                int steps=Math.Min(12,1+Math.Max(Math.Abs(dx),Math.Abs(dy))/3);
+                int sx=horizontal?Math.Sign(dx):0,sy=horizontal?0:Math.Sign(dy);
+                for(int j=0;j<steps;j++)
+                {
+                    var cell=_wallStart+new Vector2(sx,sy)*(j*3);
+                    var at=_worldViewport.center+(_worldView.PreviewFoot(cell)-_atlasCenter)*_cellSize;
+                    if(_worldViewport.Contains(at))ChibiTheme.Fill(new Rect(at.x-6,at.y-6,12,12),new Color32(255,196,36,252),6);
+                }
+                int key=Dock("城墙 · "+steps+" 段 · "+(steps*RealmState.Price(kind))+" 铜钱","重选起点","取消","确认建造");
+                if(key==0)_wallChain=false;
+                if(key==1)EmpireClose();
+                if(key==2)EmpireResult(_realm.WallLine((int)_wallStart.x,(int)_wallStart.y,sx,sy,steps),"城墙施工中");
+                return;
+            }
+            string title=error!=""?error:clear?"开垦 · 确认后自动清障":RealmState.WorldBuildName(kind)+" · "+RealmState.Price(kind)+" 铜钱";
+            int n=Dock(title,"取消",kind=="wall"?"连续建墙":"换位置",clear?"确认开垦":kind=="trap"?"确认布设":"确认建造",error!="");
+            if(n==0) EmpireClose();
+            if(n==1)
+            {
+                if(kind=="wall"){_wallChain=true;_wallStart=_candidate;_notice="拖动预览或点击终点，最多 12 段";}
+                else _notice="拖动预览，或点地图选择新位置";
+            }
+            if(n==2) ConfirmSettlement();
+        }
+
+        void FarmerPanel(WorldPawn p)
+        {
+            int count=_worldSelectedPawns.Count;
+            if(_gatherPick)
+            {
+                int action=Dock("采集 · 也可直接点击地图资源","返回","粮食","铜钱");
+                if(action>=0)_gatherPick=false;
+                if(action>0)GatherResource(action==1?0:_realm.GatherLeft(1)>0?1:2);
+                return;
+            }
+            if(count>1)
+            {
+                int n=Dock("双击同类 · 已选 "+count+" 名农民","单选","范围清障","采集");
+                if(n==0){_worldSelectedPawns.Clear();_worldSelectedPawns.Add(p.Id);}
+                if(n==1)ChooseWorldBlueprint("clear");
+                if(n==2)_gatherPick=true;
+                return;
+            }
+            if(p.Order!=WorldPawnOrder.Idle)
+            {
+                string title=p.Order==WorldPawnOrder.Gather?(_realm.WorkerResource(p.Worker)==0?"采集粮食":"采集铜钱"):"农民 · 前往目标";
+                var work=_realm.Buildings.Find(b=>b.Worker==p.Id&&b.ClearDue>0);
+                if(work?.Objects!=null&&work.Objects.Count>0)
+                {
+                    float size=_realm.ObjectSize(work.Objects[0]);
+                    title=(size==0?"清理杂草":size>0?"清理树木":"清理散石")+" · "+(work.ClearDue-_realm.Time)+" 秒";
+                }
+                int k=Dock(title,"改派","定位");
+                if(k==0)_gatherPick=true;
+                if(k==1)FocusWorldPoint(_worldView.PreviewFoot(new Vector2(p.ToX,p.ToY)));
+                return;
+            }
+            int key=Dock("农民 · 空闲","选空闲","清障","采集");
+            if(key==0)
+            {
+                _worldSelectedPawns.Clear();
+                foreach(var f in _realm.Pawns)if(f.Kind==WorldPawnKind.Farmer&&f.Order==WorldPawnOrder.Idle)_worldSelectedPawns.Add(f.Id);
+            }
+            if(key==1)_notice="点击树木、散石或杂草，农民抵达后开始清障";
+            if(key==2)_gatherPick=true;
+        }
+
+        void GroupsPage()
+        {
+            if(EmpireHeader("部队编组")){_groups=false;return;}
+            ReadWorldCards();
+            for(int i=1;i<=3;i++)
+            {
+                int y=113+(i-1)*72;
+                JadeText(77,y,139,56,i+" 队",24);
+                ET(219,y,208,56,"在队 "+_worldCounts[i]+" 人");
+                string summary="";
+                for(int u=0;u<7;u++)
+                {
+                    int count=0;
+                    foreach(var p in _realm.Pawns)
+                        if(p.CommandGroup==i&&!p.Detached&&p.Kind==WorldPawnKind.Army&&(p.Troop??"guard")==RealmState.Units[u]) count++;
+                    if(count>0) summary+=RealmState.UnitLabels[u]+" "+count+"  ";
+                }
+                JadeText(429,y,297,56,summary==""?"外派 "+_worldAway[i]+" 人":summary,summary.Length>19?13:17);
+                Rule(y+62);
+                if(EB(755,y+4,140,50,"选中",false,_worldCounts[i]==0))
+                {PickWorldGroup(i);_groups=false;return;}
+            }
+            if(EB(123,361,231,52,"新建编队")){ _groups=false;_ordersOpen=true;_worldAction=WorldAction.Orders; }
+            if(EB(385,361,231,52,"合并选择")){ _groups=false;_ordersOpen=true;_worldAction=WorldAction.Merge; }
+            if(EB(646,361,231,52,"编队指令",true)){ _groups=false;_ordersOpen=true; }
+        }
+
+        void PartyPanel(WorldPawn p)
+        {
+            if(_groups) { GroupsPage();return; }
+            if(_ordersOpen){DrawWorldOrders();return;}
+            if(_pendingSite>=0)
+            {
+                var site=_realm.Cells[_pendingSite];
+                string attack=p.Troop=="ram"?"破门":p.Troop=="breaker"?"攻击城门":"集中攻击";
+                int key=Dock(site.Name+" · 守军 "+site.Garrison+" 人","撤回",attack);
+                if(key==1)foreach(int id in _worldSelectedPawns)MoveWorldPawn(id,new Vector2(site.X,site.Y),site.Id);
+                if(key>=0)_pendingSite=-1;
+                return;
+            }
+            if(_formation)
+            {
+                int selected=Dock("选择阵型 · 点击地图确定阵心","方阵","纵阵","横阵");
+                if(selected>=0){_formationKind=selected+1;_formation=false;_notice="点击空地确定阵心 · 旋转地图调整朝向";}
+                return;
+            }
+            int n=_worldSelectedPawns.Count;
+            string name=p.Troop=="medic"?"军医 · 随队支援":p.Troop=="ram"?"冲车 · 选择城门":p.Troop=="breaker"?"投石车 · 选择目标":
+                "已选 "+n+" 人 · "+(p.Order==WorldPawnOrder.Idle?"点空地移动":"行军中");
+            int action=Dock(name,"编队","阵型","军令");
+            if(action==0)_groups=true;
+            if(action==1)_formation=true;
+            if(action==2){_ordersOpen=true;_worldAction=WorldAction.Orders;}
+        }
+        void SitePage()
+        {
+            var site=_realm.Cells[_land];
+            bool own=site.Owner==_realm.Player;
+            if(EmpireHeader(own?"我方据点":site.Owner<0?"中立据点":"敌方据点")) {EmpireClose();return;}
+            Hero(site.Capital?0:8,site.Name,"守军 "+site.Garrison+" 人","占领收益",RealmState.EmpireIncome(site.Site),
+                "所属势力",site.Owner<0?"中立":_realm.Powers[site.Owner].Name,"据点等级",site.Level+" 级");
+            if(First("查看位置")){EmpireClose();FocusWorldPoint(WorldPoint(site));}
+            if(Second(own?"选调部队":"派兵攻占"))
+            {
+                EmpireClose();ChooseIdleArmy();
+                if(!own&&_worldSelectedPawns.Count>0)_pendingSite=site.Id;
+            }
+        }
+
+        void WorldOutcome()
+        {
+            bool won=_realm.Local.Active;
+            Paused=true;
+            bool close=EmpireHeader(won?"统一山河":"主城失守");
+            int recruited=0;
+            if(_realm.Local.Drilled!=null)foreach(int count in _realm.Local.Drilled) recruited+=count;
+            int alive=0;
+            foreach(var power in _realm.Powers)if(power.Active&&!power.Minor)alive++;
+            Hero(won?0:8,_realm.Local.Name+" · 第 "+(_realm.Time/86400+1)+" 日",won?"已统一万里山河":"敌军攻破了主城",
+                "占领据点",_realm.DistrictsHeld()+" 处","存续势力",alive+" 家","累计征募",recruited+" 人");
+            if(First("返回首页")){Leave();return;}
+            if(Second(won?"查看全图":"读取存档")||close)
+            {
+                if(!won&&!close){OpenShelf(false);return;}
+                _realm.EndSeen=true;
+                if(!AtWorldOverview)ToggleWorldOverview();
+                if(won)Paused=false;
+                else {_realm.WatchWorld=true;_watchClean=false;}
+            }
+        }
+    }
+}

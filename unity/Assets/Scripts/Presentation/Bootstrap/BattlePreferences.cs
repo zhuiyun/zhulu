@@ -17,6 +17,8 @@ namespace Zhulu.Presentation
 
         private void LoadPreferences()
         {
+            _buildingNames=PlayerPrefs.GetInt("zl.buildingNames",0)!=0;
+            _alertsEnabled=PlayerPrefs.GetInt("zl.alerts",1)!=0;
             LeftHanded=PlayerPrefs.GetInt("zl.left",0)!=0;
             DragToMarch=PlayerPrefs.GetInt("zl.dragMarch",0)!=0;
             ColorAssist=PlayerPrefs.GetInt("zl.colors",0)!=0;

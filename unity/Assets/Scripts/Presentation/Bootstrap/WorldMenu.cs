@@ -13,7 +13,10 @@ namespace Zhulu.Presentation
         private Rect _worldViewport, _worldFrame;
         private Vector2 _returnFocus;
         private float _returnScale;
-        private const float MaxWorldScale = 120f;
+        // Beyond this point a palace roof fills the display and hides the gate,
+        // courtyard and towers. The inspection limit keeps one complete authored
+        // landmark readable while retaining individual tiles and crop stalks.
+        private const float MaxWorldScale = 30f;
         private Texture2D _campaignPreview;
         private bool _previewRequested;
         private string _worldName;
@@ -231,13 +234,13 @@ namespace Zhulu.Presentation
                 var f = _realm.Powers[c.Owner];
                 if (f.Founded && f.Capital == c.Id) point = new Vector2(f.HomeX, f.HomeY);
             }
-            return point-new Vector2(0,.82f*c.Elevation);
+            return point-new Vector2(0,WorldAtlasView.ProjectionSlope*c.Elevation);
         }
 
         private Vector2 GatherPoint(Province c, int index)
         {
             if (_worldView != null) return _worldView.ResourcePoint(c, index);
-            return new Vector2(c.ResourceXY[index*2],c.ResourceXY[index*2+1]-.82f*c.Elevation);
+            return new Vector2(c.ResourceXY[index*2],c.ResourceXY[index*2+1]-WorldAtlasView.ProjectionSlope*c.Elevation);
         }
 
         private void WorldHome()
@@ -264,7 +267,7 @@ namespace Zhulu.Presentation
         {
             // The legal footprint stays centered on the clearing even when
             // a player builds at its edge. Keep model padding independent of it.
-            var anchor=MapBearing.Forward(new Vector2(c.X,c.Y))-new Vector2(0,.82f*c.Elevation);
+            var anchor=MapBearing.Forward(new Vector2(c.X,c.Y))-new Vector2(0,WorldAtlasView.ProjectionSlope*c.Elevation);
             float r=_realm.SiteRadius;
             float reach=(_placingCapital && _worldBlueprint!="base" ? _realm.BuildRadius : _realm.FoundRadius)+.75f;
             var city=WorldPoint(c);
@@ -300,8 +303,9 @@ namespace Zhulu.Presentation
         private void SelectWorldPosition(Vector2 point)
         {
             if (_realm.WatchWorld) { InspectWatchPoint(point); return; }
+            _pendingSite=-1;_gatherPick=false;
             var home=_realm.Cells[_realm.Local.Capital];
-            var raw=_worldView?.GroundPoint(point) ?? point+new Vector2(0,.82f*home.Elevation);
+            var raw=_worldView?.GroundPoint(point) ?? point+new Vector2(0,WorldAtlasView.ProjectionSlope*home.Elevation);
             if (_placingCapital)
             {
                 SetPreviewCell(raw);
@@ -364,8 +368,7 @@ namespace Zhulu.Presentation
                 }
                 if (site>=0 && pawn.Kind==WorldPawnKind.Army)
                 {
-                    var target=_realm.Cells[site];
-                    foreach (int id in _worldSelectedPawns) MoveWorldPawn(id,new Vector2(target.X,target.Y),site);
+                    _pendingSite=site;
                 }
                 else
                 {
@@ -386,6 +389,14 @@ namespace Zhulu.Presentation
         private Vector2 WorldMoveTarget(Vector2 point,int index,int count)
         {
             float spacing=1.8f*_realm.WorldUnit;
+            if(_formationKind>0&&count>1)
+            {
+                int cols=_formationKind==2?1:_formationKind==3?count:(int)Math.Ceiling(Math.Sqrt(count));
+                int rows=(count+cols-1)/cols;
+                var delta=new Vector2(index%cols-(cols-1)*.5f,index/cols-(rows-1)*.5f)*spacing;
+                var pos=point+(MapBearing.Inverse(delta)-MapBearing.Inverse(Vector2.zero));
+                return new Vector2(Mathf.Clamp(pos.x,0,_realm.Width-.1f),Mathf.Clamp(pos.y,0,_realm.WorldHeight-.1f));
+            }
             float offset=count>1 ? (index%4-1.5f)*spacing : 0;
             return new Vector2(Mathf.Clamp(point.x+offset,0,_realm.Width-.1f),
                 Mathf.Clamp(point.y+index/4*spacing,0,_realm.WorldHeight-.1f));

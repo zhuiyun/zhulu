@@ -99,8 +99,22 @@ Shader "Zhulu/URP/WorldMap"
                 }
                 if (_QSurface>3.5h)
                 {
-                    half soft=saturate(dot(n,half3(-.48h,.78h,-.40h))*.65h+.35h);
-                    shade=half3(.49h,.51h,.59h)+soft*half3(.85h,.76h,.56h);
+                    // A broad key plus cool skylight keeps the shapes readable
+                    // as the atlas rotates. Use the orthographic view direction.
+                    half3 key=half3(-.48h,.78h,-.40h);
+                    half soft=saturate(dot(n,key)*.72h+.28h);
+                    half sky=saturate(n.y*.5h+.5h);
+                    shade=lerp(half3(.24h,.21h,.26h),half3(.55h,.63h,.75h),sky)
+                           +soft*half3(.98h,.84h,.57h);
+                    half3 eye=UNITY_MATRIX_V[2].xyz;
+                    half facing=saturate(dot(n,eye));
+                    half shine=saturate(dot(n,normalize(eye+key)));
+                    half spec=shine*shine;
+                    spec*=spec;
+                    spec*=spec;
+                    half glaze=saturate((v.color.r-v.color.b-.16h)*3.0h);
+                    shade+=half3(.34h,.28h,.17h)*(spec*spec)*(.32h+.68h*glaze)
+                          +half3(.16h,.16h,.12h)*(1-facing)*(1-facing)*sky;
                 }
                 p.shade = lerp(half3(1,1,1),shade,_LightAmount);
                 #if defined(UNITY_COLORSPACE_GAMMA)
@@ -118,7 +132,7 @@ Shader "Zhulu/URP/WorldMap"
                         // Apply the same palette to both sides of each shared tile edge.
                         half grass=smoothstep(.62h,.94h,n.y)*(1-smoothstep(4,9,profile));
                         half snow=smoothstep(.50h,.82h,pigment.b);
-                        half3 lime=half3(.36h,.59h,.068h);
+                        half3 lime=half3(.33h,.445h,.079h);
                         half3 granite=half3(.34h,.26h,.25h);
                         #if defined(UNITY_COLORSPACE_GAMMA)
                             lime=sqrt(lime); granite=sqrt(granite);
@@ -136,7 +150,7 @@ Shader "Zhulu/URP/WorldMap"
                     if (_QSurface>3.5h)
                     {
                         half luma=dot(pigment,half3(.23h,.65h,.12h));
-                        pigment=saturate(lerp(luma.xxx,pigment,1.14h)*1.08h);
+                        pigment=saturate(lerp(luma.xxx,pigment,1.035h)*1.015h);
                     }
                     p.shade*=pigment;
                 }
@@ -188,7 +202,7 @@ Shader "Zhulu/URP/WorldMap"
                         half blades=marks.r-.5h;
                         half meadow=smoothstep(.76h,.96h,p.surface.z)*(1-smoothstep(3,6,p.surface.x));
                         half green=meadow*smoothstep(-.18h,.15h,patchiness+mottling*.65h);
-                        rgb*=lerp(half3(1,1,1),half3(.82h,1.13h,.78h),green);
+                        rgb*=lerp(half3(1,1,1),half3(.955h,1.036h,.88h),green);
                         half strokes=(marks.g-.5h)*.55h+marks.b*.12h;
                         detail=1+.29h*mottling+.24h*grit+.20h*patchiness-.12h*wet+(.21h*blades+strokes)*meadow;
                     }
@@ -290,6 +304,16 @@ Shader "Zhulu/URP/WorldMap"
                         half rim=1-smoothstep(.015,.065,abs(depth-.34+.08*wave+.06*lap));
                         half bed=shallow*(1-smoothstep(.04h,.28h,abs(wave-.54h)));
                         rgb*=1+resolved*(.08h*(wave-.5h)+.052h*bed);
+                        // Sparse glints anchored in map space, filtered before
+                        // the short rays become smaller than one screen pixel.
+                        float2 cells=ground*.62;
+                        float2 delta=frac(cells)-.5;
+                        half phase=WaterNoise(floor(cells)*5.13);
+                        half pulse=smoothstep(.76,1,sin(phase*39+_Time.y*1.8));
+                        float2 ray=abs(delta);
+                        float star=min(ray.x+ray.y*.16,ray.y+ray.x*.12);
+                        half sparkle=(1-smoothstep(.004,.024,star))*pulse*smoothstep(.28,.68,wave);
+                        rgb+=resolved*sparkle*half3(.98h,.91h,.66h);
                         thread=resolved*(thread+.61h*crest+.33h*rim*smoothstep(.31h,.71h,wave));
                     }
                     rgb=lerp(rgb,foam,saturate(wash+glint*.21h+thread*.5h));
@@ -311,7 +335,7 @@ Shader "Zhulu/URP/WorldMap"
                     // Preserve roads, snow and baked occlusion at strategic zoom.
                     half sea=smoothstep(.002h,.05h,rgb.b-rgb.r);
                     half land=saturate((rgb.g-rgb.b)*8.0h);
-                    rgb*=lerp(half3(1,1,1),half3(1.16h,1.59h,.86h),land);
+                    rgb*=lerp(half3(1,1,1),half3(1.09h,1.26h,.94h),land);
                     rgb*=lerp(half3(1,1,1),half3(.85h,1.78h,1.69h),sea);
                 }
                 return half4(rgb*p.shade,1);

@@ -153,10 +153,15 @@ namespace Zhulu.Simulation
                 string kind = lords ? "builder" : roster[i % roster.Length];
                 if(State.Config.Front){var army=side==0?State.Config.FrontKinds:State.Config.EnemyKinds;
                     if(army!=null&&i<army.Length)kind=army[i];else if(kind=="builder"||kind=="gunboat")kind="guard";}
+                var neutral=State.Config.Front && side==1 && State.Config.NeutralSite>0
+                    ? WorldNeutrals.Defender((WorldSite)(State.Config.NeutralSite-1),i) : NeutralRole.None;
+                if(neutral!=NeutralRole.None) kind=WorldNeutrals.Card(neutral);
                 UnitRole role = FordEconomySim.GetCard(State, kind).Role(State.Config.Era);
                 Vec2 pos = Map.SnapToLand(new Vec2(x,y), role, State.Tick, occupied);
                 occupied.Add(FordMapSim.Index(pos));
-                SpawnUnit(side, kind, Mirror(side, pos));
+                var soldier=SpawnUnit(side, kind, Mirror(side, pos));
+                soldier.Neutral=neutral;
+                if(neutral!=NeutralRole.None) soldier.Name=WorldNeutrals.Title(neutral);
             }
         }
 

@@ -206,6 +206,7 @@ namespace Zhulu.Presentation
         {
             if (ground.Length!=FineRow*(FineY+1)*3) throw new InvalidDataException("地表颜色长度不符");
             relief.Ground=ground;
+            SculptLand(relief,tile);
             using var input=Open(props,"ZCP1");
             if (input.ReadByte()!=tile) throw new InvalidDataException("景物分区不符");
             int groups=input.ReadUInt16(),bridges=input.ReadUInt16();
@@ -268,8 +269,16 @@ namespace Zhulu.Presentation
             var tile=new Tile {Stamp=_clock,Relief=relief};
             try
             {
-                tile.Root=Place(_root,Ground(id,tile,tile.Assets),_groundPaint);
+                tile.Root=new GameObject("山河分区 "+id){layer=_root.gameObject.layer};
                 tile.Root.SetActive(false);
+                tile.Root.transform.SetParent(_root,false);
+                foreach(var patch in relief.Patches)
+                {
+                    var mesh=Build(patch.Name,patch.Vertices,patch.Normals,null,
+                        patch.Faces,tile.Assets,null,patch.Colors);
+                    Place(tile.Root.transform,mesh,_groundPaint);
+                }
+                relief.Patches=null;
                 UploadPart(tile,_waterPaint);
                 _tiles[id]=tile;
                 _resident++;
@@ -358,7 +367,7 @@ namespace Zhulu.Presentation
                 float x=d.Position.x,y=-d.Position.z;
                 var planar=_bearing.Forward(new Vector2(x,y));
                 if(planar.x<x0 || planar.x>x1) continue;
-                float projected=planar.y-.82f*d.Position.y;
+                float projected=planar.y-WorldAtlasView.ProjectionSlope*d.Position.y;
                 if(projected<y0 || projected>y1) continue;
                 float pixels=_scale*Mathf.Max(d.Scale.x,d.Scale.z);
                 if(pass==4 && pixels<3.6f) continue;
@@ -375,7 +384,7 @@ namespace Zhulu.Presentation
                 }
                 Mesh mesh=full;
                 if(far!=null && pixels<(ridge?1.6f:pass==3?3f:4.3f)) mesh=far;
-                else if(middle!=null && pixels<(ridge?5.4f:16f)) mesh=middle;
+                else if(middle!=null && pixels<(ridge?5.4f:pass==2?9f:16f)) mesh=middle;
                 if(_used==_props.Count)
                     _props.Add(Place(_root,mesh,_stonePaint).GetComponent<MeshFilter>());
                 var slot=_props[_used++];

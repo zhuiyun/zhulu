@@ -26,7 +26,7 @@ namespace Zhulu.Simulation
             // barrier first, without obstructing an attack on that barrier.
             foreach (var b in _forts)
                 if (b != target && b.Kind != "stakes" && Blocks(u, b) &&
-                    Intersects(u.Pos, to, b.Pos, BodyRadius(u.Role) + FordEconomySim.BuildRadius(b.Kind))) return false;
+                    Intersects(u.Pos, to, b.Pos, BodyRadius(u) + FordEconomySim.BuildRadius(b.Kind))) return false;
             return true;
         }
 

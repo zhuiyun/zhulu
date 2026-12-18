@@ -112,6 +112,27 @@ namespace Zhulu.Presentation
             for(int k=0;k<5;k++) Leaf(bud,spin+k*32/5,.055f,.046f,.118f,honey,ivory);
         }
 
+        internal void RoadStone(float x,float y,float a,float b,float c,float d,uint seed)
+        {
+            int n=Points.Count;
+            byte value=(byte)(seed%16);
+            var cap=new Color32((byte)(220+value),(byte)(173+value),(byte)(117+value),255);
+            var edge=new Color32(154,106,67,255);
+            for(int i=0;i<4;i++)
+            {
+                float h=i==0?a:i==1?b:i==2?c:d;
+                float sx=i<2?-1:1,sz=i==0||i==3?-1:1;
+                Vertex(new Vector3(x+.393f*sx,h-.009f,-y+.243f*sz),edge);
+                Vertex(new Vector3(x+.369f*sx,h+.018f,-y+.219f*sz),cap);
+            }
+            Tri(n+1,n+3,n+5);Tri(n+1,n+5,n+7);
+            for(int i=0;i<4;i++)
+            {
+                int u=n+2*i,v=n+2*((i+1)&3);
+                Tri(u,v,u+1);Tri(v,v+1,u+1);
+            }
+        }
+
         // Use the actual slab elevation. Keep the paving below doors and above soil.
         internal void Paver(Vector3 p,float size,uint seed)
         {
