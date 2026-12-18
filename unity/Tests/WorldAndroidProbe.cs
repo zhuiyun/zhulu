@@ -136,6 +136,7 @@ namespace Zhulu.Presentation
     {
         // Keep the automatic director from changing the camera mid-sample.
         internal void ProbeManualCamera() => TakeCamera();
+        internal void ProbeNextView() => SpectatorButton("watchView",false);
     }
 
     public sealed partial class BattleBootstrap
@@ -153,7 +154,31 @@ namespace Zhulu.Presentation
 #endif
         }
 
-        static void CaptureMapFrame(string name)
+        // Sample the playfield away from the HUD. A visible toolbar or correct
+        // actor count alone does not prove that the camera is outside the fog.
+        static bool CheckWatchPixels(Texture2D image,string name)
+        {
+            var pixels=image.GetPixels32();
+            int lit=0,low=255,high=0,magenta=0;
+            for(int row=0;row<40;row++)
+            for(int col=0;col<60;col++)
+            {
+                int x=(int)(image.width*(.22f+.56f*(col+.5f)/60));
+                int y=(int)(image.height*(.25f+.5f*(row+.5f)/40));
+                var c=pixels[y*image.width+x];
+                int lum=(c.r*3+c.g*6+c.b)/10;
+                if(lum>10) lit++;
+                low=Mathf.Min(low,lum);
+                high=Mathf.Max(high,lum);
+                if(c.r>230 && c.g<25 && c.b>230) magenta++;
+            }
+            Debug.Log($"WATCH_PIXELS {name} lit={lit}/2400 range={low}-{high} shaderErrors={magenta}");
+            if(lit>1200 && high-low>=18 && magenta<24) return true;
+            Debug.LogError("MAP_FAIL spectator image "+name);
+            return false;
+        }
+
+        static bool CaptureMapFrame(string name,bool checkBattle=false)
         {
             var old=RenderTexture.active;
             var image=new Texture2D(Screen.width,Screen.height,TextureFormat.RGB24,false);
@@ -165,6 +190,7 @@ namespace Zhulu.Presentation
                 File.WriteAllBytes(Path.Combine(Application.persistentDataPath,name+".png"),image.EncodeToPNG());
                 if(name=="home-return" || name=="overview" || name=="crossing")
                     File.WriteAllBytes(Path.Combine(Application.persistentDataPath,name+".jpg"),image.EncodeToJPG(92));
+                return !checkBattle || CheckWatchPixels(image,name);
             }
             finally { RenderTexture.active=old; Destroy(image); }
         }
@@ -216,7 +242,7 @@ namespace Zhulu.Presentation
             { Debug.LogError("MAP_FAIL campaign "+_notice); yield break; }
             Debug.Log($"MAP_ENTRY {map} name={RealmState.WorldNames[map]} powers={_realm.Powers.Count} limit={_realm.PowerLimit}");
             // SwiftShader may compile the first Vulkan pipeline synchronously.
-            float until=started+(SystemInfo.graphicsDeviceType==UnityEngine.Rendering.GraphicsDeviceType.Vulkan ? 300 : 90);
+            float until=started+(SystemInfo.graphicsDeviceType==UnityEngine.Rendering.GraphicsDeviceType.Vulkan ? 420 : 90);
             while ((_worldView==null || !_worldView.ProbeReady) && Time.realtimeSinceStartup<until)
                 yield return null;
             Debug.Log($"MAP_LOAD {map} api={SystemInfo.graphicsDeviceType} elapsed={Time.realtimeSinceStartup-started:F2}s");
@@ -425,10 +451,14 @@ namespace Zhulu.Presentation
             watch.Map = MapKind.Guandu;
             watch.InitialArmy = 36;
             watch.Seed = 2718;
+            Debug.Log($"WATCH_START api={SystemInfo.graphicsDeviceType} screen={Screen.width}x{Screen.height}");
             BeginAiWatch(watch,false);
             if (!IsLocalSpectator || !SpectatorOmniscient || Host == null)
             { Debug.LogError("MAP_FAIL spectator startup "+_notice); yield break; }
 
+            _input.ProbeManualCamera();
+            // Separate first-use shader compilation from the running clock check.
+            yield return new WaitForEndOfFrame();
             float timeout = Time.realtimeSinceStartup+45;
             while (Host.State.Tick < 15 && Time.realtimeSinceStartup < timeout) yield return null;
             Paused = true;
@@ -437,7 +467,7 @@ namespace Zhulu.Presentation
             { Debug.LogError("MAP_FAIL spectator clock or input"); yield break; }
             foreach (int view in new[] { -1, 0, 1 })
             {
-                SetSpectatorPerspective(view);
+                if(view>=0) _input.ProbeNextView();
                 yield return null;
                 yield return new WaitForEndOfFrame();
                 int visible=0;
@@ -446,7 +476,11 @@ namespace Zhulu.Presentation
                 if (tick!=Host.State.Tick || _actors.Count!=visible || visible==0 ||
                     _visualPerspective!=view || _input.PlayerSide!=System.Math.Max(0,view))
                 { Debug.LogError($"MAP_FAIL spectator view {view} visible {visible} actors {_actors.Count}"); yield break; }
-                CaptureWatch(view<0 ? "all" : view==0 ? "west" : "east");
+                var focus=TerrainMeshBuilder.WorldToSim(CameraController.Pivot);
+                bool framed=view<0 ? CameraController.IsStrategicZoom : Host.IsVisible(view,focus);
+                Debug.Log($"WATCH_CAMERA view={view} focus={focus} distance={CameraController.Distance:F1} framed={framed}");
+                if(!CaptureWatch(view<0 ? "all" : view==0 ? "west" : "east")) yield break;
+                if(!framed) { Debug.LogError("MAP_FAIL spectator camera "+view); yield break; }
             }
             SetSpectatorPerspective(-1);
             Paused=false;
@@ -513,7 +547,7 @@ namespace Zhulu.Presentation
                 if (Host.State.Tick!=target || _actors.Count!=alive || alive<1 ||
                     (target==240 && alive<120) || (target==326 && engaged==0))
                 { Debug.LogError("MAP_FAIL spectator siege at "+target); yield break; }
-                CaptureWatch(target==240 ? "crowd" : "fight");
+                if(!CaptureWatch(target==240 ? "crowd" : "fight")) yield break;
             }
             Leave();
             yield return new WaitForSecondsRealtime(1);
@@ -630,7 +664,7 @@ namespace Zhulu.Presentation
                     (phase=="opening" ? west!=200 || east!=200 || state.Units.Count!=400 : engaged==0))
                 { Debug.LogError($"MAP_FAIL grand {phase} tick={state.Tick} west={west} east={east} engaged={engaged} actors={_actors.Count}"); yield break; }
                 Debug.Log($"WATCH_GRAND SHOT {phase} tick={state.Tick} west={west} east={east} engaged={engaged} actors={_actors.Count} models={GrandModels()} visibleFighters={visibleFighters} cluster={cluster} distance={CameraController.Distance:F1}");
-                CaptureWatch("grand-"+phase);
+                if(!CaptureWatch("grand-"+phase)) yield break;
                 yield return null;
                 yield return end;
 
@@ -674,6 +708,6 @@ namespace Zhulu.Presentation
             Debug.Log("MAP_DONE");
         }
 
-        private static void CaptureWatch(string view) => CaptureMapFrame("watch-"+view);
+        private static bool CaptureWatch(string view) => CaptureMapFrame("watch-"+view,view!="lobby");
     }
 }

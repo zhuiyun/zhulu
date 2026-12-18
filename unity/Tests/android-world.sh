@@ -6,7 +6,15 @@ mapShots=(city-4 overview city-return northwest crossing home-return)
 watchShots=(watch-lobby watch-all watch-west watch-east watch-crowd watch-fight watch-grand-{opening,battle,close})
 shots=(home setup world-4 motion-{0..3} preview-4 "${mapShots[@]}" "${watchShots[@]}")
 adb install -r apk/*.apk
-adb shell wm size 1088x1536
+# PR SwiftShader Vulkan spent ~4.5 min on the first map and ~10 min
+# reaching the first watch pass. Keep the 24:17 landscape layout on both APIs.
+size=1088x1536
+budget=960
+if [[ ${PROBE_RENDERER:-} == vulkan ]]; then
+  size=680x960
+  budget=1800
+fi
+adb shell wm size "$size"
 # New API 33 emulators otherwise pause Unity behind ImmersiveModeConfirmation.
 adb shell settings put secure immersive_mode_confirmations confirmed
 adb logcat -c
@@ -23,6 +31,7 @@ collect() {
 }
 trap collect EXIT
 activity=$(adb shell cmd package resolve-activity --brief "$pkg" | tail -1 | tr -d '\r')
+deadline=$((SECONDS + budget))
 adb shell am start -W -S -n "$activity" --ez worldProbe true
 sleep 4
 adb shell dumpsys window windows >evidence/startup-windows.txt
@@ -38,19 +47,22 @@ for node in ET.parse('evidence/intro.xml').iter('node'):
         break
 PY
 fi
-for attempt in $(seq 1 480); do
+while (( SECONDS < deadline )); do
   adb logcat -d >evidence/logcat.txt
   if grep -Eq 'MAP_FAIL|RenderPass: Attachment|FATAL EXCEPTION|Fatal signal|NullReferenceException|三维地图加载失败' evidence/logcat.txt; then
     tail -100 evidence/logcat.txt
     exit 1
   fi
   if grep -q MAP_DONE evidence/logcat.txt; then
-    grep -E 'MAP_|WATCH_PASS|WATCH_SCALE|WATCH_GRAND' evidence/logcat.txt
+    grep -E 'MAP_|WATCH_' evidence/logcat.txt
     collect
     trap - EXIT
     grep -q 'MAP_ENTRY 4 .*powers=72 limit=108' evidence/logcat.txt
     grep -q 'MAP_PASS 4 ' evidence/logcat.txt
     grep -q 'WATCH_PASS' evidence/logcat.txt
+    for shot in "${watchShots[@]}"; do
+      [[ $shot == watch-lobby ]] || grep -q "WATCH_PIXELS $shot " evidence/logcat.txt
+    done
     grep -q 'WATCH_SCALE tick 240 ' evidence/logcat.txt
     grep -q 'WATCH_SCALE tick 326 ' evidence/logcat.txt
     # Short live windows on the emulator, with raw wall-clock frame intervals.
@@ -70,4 +82,6 @@ for attempt in $(seq 1 480); do
   fi
   sleep 2
 done
+echo "Android probe exceeded ${budget}s at $size" >&2
+grep -E 'MAP_|WATCH_' evidence/logcat.txt | tail -12 >&2 || true
 exit 1
