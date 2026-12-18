@@ -99,8 +99,22 @@ Shader "Zhulu/URP/WorldMap"
                 }
                 if (_QSurface>3.5h)
                 {
-                    half soft=saturate(dot(n,half3(-.48h,.78h,-.40h))*.65h+.35h);
-                    shade=half3(.49h,.51h,.59h)+soft*half3(.85h,.76h,.56h);
+                    // A broad key plus cool skylight keeps the shapes readable
+                    // as the atlas rotates. Use the orthographic view direction.
+                    half3 key=half3(-.48h,.78h,-.40h);
+                    half soft=saturate(dot(n,key)*.72h+.28h);
+                    half sky=saturate(n.y*.5h+.5h);
+                    shade=lerp(half3(.24h,.21h,.26h),half3(.55h,.63h,.75h),sky)
+                           +soft*half3(.98h,.84h,.57h);
+                    half3 eye=UNITY_MATRIX_V[2].xyz;
+                    half facing=saturate(dot(n,eye));
+                    half shine=saturate(dot(n,normalize(eye+key)));
+                    half spec=shine*shine;
+                    spec*=spec;
+                    spec*=spec;
+                    half glaze=saturate((v.color.r-v.color.b-.16h)*3.0h);
+                    shade+=half3(.34h,.28h,.17h)*(spec*spec)*(.32h+.68h*glaze)
+                          +half3(.16h,.16h,.12h)*(1-facing)*(1-facing)*sky;
                 }
                 p.shade = lerp(half3(1,1,1),shade,_LightAmount);
                 #if defined(UNITY_COLORSPACE_GAMMA)
@@ -290,6 +304,16 @@ Shader "Zhulu/URP/WorldMap"
                         half rim=1-smoothstep(.015,.065,abs(depth-.34+.08*wave+.06*lap));
                         half bed=shallow*(1-smoothstep(.04h,.28h,abs(wave-.54h)));
                         rgb*=1+resolved*(.08h*(wave-.5h)+.052h*bed);
+                        // Sparse glints anchored in map space, filtered before
+                        // the short rays become smaller than one screen pixel.
+                        float2 cells=ground*.62;
+                        float2 delta=frac(cells)-.5;
+                        half phase=WaterNoise(floor(cells)*5.13);
+                        half pulse=smoothstep(.76,1,sin(phase*39+_Time.y*1.8));
+                        float2 ray=abs(delta);
+                        float star=min(ray.x+ray.y*.16,ray.y+ray.x*.12);
+                        half sparkle=(1-smoothstep(.004,.024,star))*pulse*smoothstep(.28,.68,wave);
+                        rgb+=resolved*sparkle*half3(.98h,.91h,.66h);
                         thread=resolved*(thread+.61h*crest+.33h*rim*smoothstep(.31h,.71h,wave));
                     }
                     rgb=lerp(rgb,foam,saturate(wash+glint*.21h+thread*.5h));

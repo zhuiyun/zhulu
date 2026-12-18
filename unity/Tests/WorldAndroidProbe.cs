@@ -210,7 +210,7 @@ namespace Zhulu.Presentation
                 image.ReadPixels(new Rect(0,0,Screen.width,Screen.height),0,0,false);
                 image.Apply(false,false);
                 File.WriteAllBytes(Path.Combine(Application.persistentDataPath,name+".png"),image.EncodeToPNG());
-                if(name=="home-return" || name=="overview" || name=="crossing")
+                if(name=="city-close" || name=="city-orbit" || name=="city-framed" || name=="home-return" || name=="overview" || name=="crossing")
                     File.WriteAllBytes(Path.Combine(Application.persistentDataPath,name+".jpg"),image.EncodeToJPG(92));
                 return !checkBattle || CheckWatchPixels(image,name);
             }
@@ -457,6 +457,21 @@ namespace Zhulu.Presentation
             WorldHome();
             yield return WaitForMapFrame(()=>_worldView.ProbeCity);
             if(!CheckMapShot("home-return",_worldView.ProbeCity)) yield break;
+            // Same settlement and view transform as pinch zoom, with a whole
+            // building shot before the gate fills the frame at maximum zoom.
+            var seatPoint=WorldPoint(_realm.Cells[_realm.Local.Capital]);
+            var anchor=_worldFrame.center-_worldViewport.center;
+            ZoomAtlas(Mathf.Min(_worldFrame.width/26f,_worldFrame.height/25f)/_cellSize,anchor);
+            WorldFocus=seatPoint-Vector2.up*2f;
+            ClampAtlas();
+            yield return WaitForMapFrame(()=>_worldView.ProbeCity);
+            if(!CheckMapShot("city-framed",_worldView.ProbeCity)) yield break;
+            ZoomAtlas(MaxWorldScale*1.01f/_cellSize,anchor);
+            WorldFocus=seatPoint+Vector2.up*5f;
+            ClampAtlas();
+            yield return WaitForMapFrame(()=>_worldView.ProbeCity);
+            if(!CheckMapShot("city-close",_worldView.ProbeCity && Mathf.Approximately(_cellSize,MaxWorldScale))) yield break;
+            WorldHome();
             Debug.Log($"MAP_PASS {map} {_worldView.ProbeState}");
             yield return TestSpectator();
         }
