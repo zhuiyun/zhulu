@@ -622,7 +622,7 @@ namespace Zhulu.Presentation
             owner?.Add(mesh);
             mesh.vertices=positions;
             mesh.normals=normals;
-            mesh.uv=uv;
+            if(uv!=null) mesh.uv=uv;
             if(depth!=null) mesh.uv2=depth;
             if(colors!=null) mesh.colors32=colors;
             mesh.triangles=faces;
@@ -860,17 +860,7 @@ namespace Zhulu.Presentation
                 indices[k++]=a;indices[k++]=b;indices[k++]=c;
                 indices[k++]=c;indices[k++]=b;indices[k++]=d;
             }
-            Color32[] colors=null;
-            if (fine && Campaign)
-            {
-                colors=new Color32[pts.Length];
-                var rgb=tile.Relief.Ground;
-                for(int j=0;j<total;j++)
-                    colors[j]=new Color32(rgb[j*3],rgb[j*3+1],rgb[j*3+2],255);
-                for(int j=0;j<perimeter;j++) colors[total+j]=colors[Edge(j)];
-                tile.Relief.Ground=null;
-            }
-            return Build((fine?"地形 ":"略图 ")+id,pts,normals,uv,indices,assets,null,colors);
+            return Build((fine?"地形 ":"略图 ")+id,pts,normals,uv,indices,assets);
         }
 
         public void Dispose()

@@ -206,6 +206,7 @@ namespace Zhulu.Presentation
         {
             if (ground.Length!=FineRow*(FineY+1)*3) throw new InvalidDataException("地表颜色长度不符");
             relief.Ground=ground;
+            SculptLand(relief,tile);
             using var input=Open(props,"ZCP1");
             if (input.ReadByte()!=tile) throw new InvalidDataException("景物分区不符");
             int groups=input.ReadUInt16(),bridges=input.ReadUInt16();
@@ -268,8 +269,16 @@ namespace Zhulu.Presentation
             var tile=new Tile {Stamp=_clock,Relief=relief};
             try
             {
-                tile.Root=Place(_root,Ground(id,tile,tile.Assets),_groundPaint);
+                tile.Root=new GameObject("山河分区 "+id){layer=_root.gameObject.layer};
                 tile.Root.SetActive(false);
+                tile.Root.transform.SetParent(_root,false);
+                foreach(var patch in relief.Patches)
+                {
+                    var mesh=Build(patch.Name,patch.Vertices,patch.Normals,null,
+                        patch.Faces,tile.Assets,null,patch.Colors);
+                    Place(tile.Root.transform,mesh,_groundPaint);
+                }
+                relief.Patches=null;
                 UploadPart(tile,_waterPaint);
                 _tiles[id]=tile;
                 _resident++;

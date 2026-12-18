@@ -9,7 +9,22 @@ namespace Zhulu.Presentation
 {
     internal sealed partial class WorldArt
     {
-        internal bool ProbeCapitalReady => ReadyAt(_capitalX,_capitalY) &&
+        internal int ProbeGroundPatches
+        {
+            get
+            {
+                if(!ReadyAt(_capitalX,_capitalY)) return 0;
+                int count=0;
+                foreach(var filter in _tiles[Cell(_capitalX,_capitalY)].Root.GetComponentsInChildren<MeshFilter>(true))
+                {
+                    var mesh=filter.sharedMesh;
+                    if(mesh!=null && mesh.name.StartsWith("山河地貌 ") &&
+                        mesh.vertexCount==PatchRow*(PatchY+1)+2*(PatchX+PatchY)) count++;
+                }
+                return count;
+            }
+        }
+        internal bool ProbeCapitalReady => ProbeGroundPatches==16 &&
             _tiles[Cell(_capitalX,_capitalY)].Relief.Parts.Count==0 && _campaignMeshes.ContainsKey("Green");
         internal int ProbeResident => _resident;
         internal bool ProbeBounded => _resident>0 && _resident<=TileLimit && _resident<TileCount;
@@ -26,7 +41,7 @@ namespace Zhulu.Presentation
 
     internal sealed partial class WorldAtlasView
     {
-        internal string ProbeState => $"rt={_target?.width}x{_target?.height} msaa={_target?.antiAliasing} ready={_ready} pawns={_pawnHits.Count} actors={_actorsSeen.Count} resources={_resourceHits.Count} tiles={_art?.ProbeResident} props={_art?.VisibleScenery} meshFaces={_art?.DetailFaces} sites={_siteHits.Count} palace={_art?.CapitalBuilt} avenue={_art?.AvenueVisible} zoom={_scale:F3} drawn={_drawn}";
+        internal string ProbeState => $"rt={_target?.width}x{_target?.height} msaa={_target?.antiAliasing} ready={_ready} pawns={_pawnHits.Count} actors={_actorsSeen.Count} resources={_resourceHits.Count} tiles={_art?.ProbeResident} capitalGround={_art?.ProbeGroundPatches} props={_art?.VisibleScenery} meshFaces={_art?.DetailFaces} sites={_siteHits.Count} palace={_art?.CapitalBuilt} avenue={_art?.AvenueVisible} zoom={_scale:F3} drawn={_drawn}";
         internal bool ProbeReady => _ready && _art!=null && _art.ProbeBounded && _art.VisibleScenery>=3 && _art.DetailFaces>0 &&
             _actorsSeen.Count>=5 && _resourceHits.Count==3 && _campLabels.Count==1;
         private bool ProbeKeep(Mesh mesh) => mesh!=null &&
