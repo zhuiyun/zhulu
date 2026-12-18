@@ -120,15 +120,16 @@ jobs:
           tools=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
           test -x "$tools/apksigner"
           echo "BUILD_TOOLS=$tools" >> "$GITHUB_ENV"
+          package=com.zhuiyun.zhulu
           if [[ "$VERIFY_ONLY" == true ]]; then
             mkdir input
-            printf '%s\n' '<manifest package="com.zhuiyun.zhulu.signingtest"><application/></manifest>' > AndroidManifest.xml
+            package=com.zhuiyun.zhulu.signingtest
+            printf '<manifest package="%s"><application/></manifest>\n' "$package" > AndroidManifest.xml
             platform=$(find "$ANDROID_HOME/platforms" -name android.jar | sort -V | tail -1)
             "$tools/aapt2" link -I "$platform" --manifest AndroidManifest.xml --min-sdk-version 24 -o input/zhulu-unity.apk
-          else
-            "$tools/aapt" dump badging input/zhulu-unity.apk > badging.txt
-            grep -q "^package: name='com\.zhuiyun\.zhulu' " badging.txt
           fi
+          "$tools/aapt2" dump badging input/zhulu-unity.apk > badging.txt
+          grep -Fq "package: name='$package' " badging.txt
 
       - name: Sign with the Zhulu release key and verify the pinned certificate
         shell: bash
@@ -150,7 +151,9 @@ jobs:
           unset KEYSTORE_PASSWORD
           "$BUILD_TOOLS/apksigner" verify --verbose --print-certs zhulu-unity.apk | tee verification.txt
           grep -Fxq 'Number of signers: 1' verification.txt
-          grep -Fxq "Signer #1 certificate SHA-256 digest: $CERT_SHA256" verification.txt
+          # Build Tools versions label the signer differently. Compare every distinct certificate digest.
+          fingerprints=$(awk '/ certificate SHA-256 digest: / {print $NF}' verification.txt | sort -u)
+          [[ "$fingerprints" == "$CERT_SHA256" ]]
 
       - name: Upload verified Android APK
         if: ${{ !inputs.verify_signing_only }}
