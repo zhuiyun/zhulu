@@ -9,6 +9,8 @@ namespace Zhulu.Presentation
 {
     internal sealed partial class WorldArt
     {
+        internal bool ProbeCapitalReady => ReadyAt(_capitalX,_capitalY) &&
+            _tiles[Cell(_capitalX,_capitalY)].Relief.Parts.Count==0 && _campaignMeshes.ContainsKey("Green");
         internal int ProbeResident => _resident;
         internal bool ProbeBounded => _resident>0 && _resident<=TileLimit && _resident<TileCount;
 
@@ -28,7 +30,7 @@ namespace Zhulu.Presentation
         internal bool ProbeReady => _ready && _art!=null && _art.ProbeBounded && _art.VisibleScenery>=3 && _art.DetailFaces>0 &&
             _actorsSeen.Count>=5 && _resourceHits.Count==3 && _campLabels.Count==1;
         private bool ProbeKeep(Mesh mesh) => mesh!=null &&
-            (_scale>=9f ? mesh.name=="base" && mesh.GetIndexCount(0)>900000 :
+            (_scale>=5f ? mesh.name=="base" && mesh.GetIndexCount(0)>900000 :
                            mesh.name=="baseFar" && mesh.GetIndexCount(0)<105000);
         internal bool ProbePreview => _placing && _valid && _cityPreview!=null && _cityPreview.activeSelf &&
             _cityPreview.GetComponent<MeshFilter>().sharedMesh is Mesh preview && ProbeKeep(preview);
@@ -50,7 +52,7 @@ namespace Zhulu.Presentation
             return false;
         }
 
-        internal bool ProbeCity => ProbeRendered && !_placing && _art.ProbeBounded &&
+        internal bool ProbeCity => ProbeRendered && !_placing && _art.ProbeCapitalReady && _art.ProbeBounded &&
             _art.DetailFaces>0 && _siteHits.Exists(h=>h.Id==_realm.Local.Capital) && _campLabels.Count==0 &&
             _art.CapitalBuilt && _art.AvenueVisible && _instances.Exists(slot=>slot.gameObject.activeSelf &&
                 ProbeKeep(slot.sharedMesh));

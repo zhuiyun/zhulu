@@ -132,7 +132,7 @@ Shader "Zhulu/URP/WorldMap"
                         // Apply the same palette to both sides of each shared tile edge.
                         half grass=smoothstep(.62h,.94h,n.y)*(1-smoothstep(4,9,profile));
                         half snow=smoothstep(.50h,.82h,pigment.b);
-                        half3 lime=half3(.36h,.59h,.068h);
+                        half3 lime=half3(.33h,.445h,.079h);
                         half3 granite=half3(.34h,.26h,.25h);
                         #if defined(UNITY_COLORSPACE_GAMMA)
                             lime=sqrt(lime); granite=sqrt(granite);
@@ -150,7 +150,7 @@ Shader "Zhulu/URP/WorldMap"
                     if (_QSurface>3.5h)
                     {
                         half luma=dot(pigment,half3(.23h,.65h,.12h));
-                        pigment=saturate(lerp(luma.xxx,pigment,1.14h)*1.08h);
+                        pigment=saturate(lerp(luma.xxx,pigment,1.035h)*1.015h);
                     }
                     p.shade*=pigment;
                 }
@@ -202,7 +202,7 @@ Shader "Zhulu/URP/WorldMap"
                         half blades=marks.r-.5h;
                         half meadow=smoothstep(.76h,.96h,p.surface.z)*(1-smoothstep(3,6,p.surface.x));
                         half green=meadow*smoothstep(-.18h,.15h,patchiness+mottling*.65h);
-                        rgb*=lerp(half3(1,1,1),half3(.82h,1.13h,.78h),green);
+                        rgb*=lerp(half3(1,1,1),half3(.955h,1.036h,.88h),green);
                         half strokes=(marks.g-.5h)*.55h+marks.b*.12h;
                         detail=1+.29h*mottling+.24h*grit+.20h*patchiness-.12h*wet+(.21h*blades+strokes)*meadow;
                     }
@@ -335,7 +335,7 @@ Shader "Zhulu/URP/WorldMap"
                     // Preserve roads, snow and baked occlusion at strategic zoom.
                     half sea=smoothstep(.002h,.05h,rgb.b-rgb.r);
                     half land=saturate((rgb.g-rgb.b)*8.0h);
-                    rgb*=lerp(half3(1,1,1),half3(1.16h,1.59h,.86h),land);
+                    rgb*=lerp(half3(1,1,1),half3(1.09h,1.26h,.94h),land);
                     rgb*=lerp(half3(1,1,1),half3(.85h,1.78h,1.69h),sea);
                 }
                 return half4(rgb*p.shade,1);

@@ -108,6 +108,86 @@ def blade(m,base,tip,width,color):
                [(0,1,3),(0,3,2),(1,4,3),(3,4,2),(0,2,1),(1,2,4)])
 
 
+def leaf_spray(m,origin,a,length,rise,width,color,maple=False):
+    """Radial folded leaf groups on the outside of the crown."""
+    x,y,z=origin
+    for t in (-1,0,1):
+        b=a+t*(.53 if maple else .68)
+        f=1-.19*abs(t)
+        blade(m,(x,y,z),(length*f*math.cos(b),rise*f-.075*abs(t),
+                          length*f*math.sin(b)),width*f,color)
+
+
+def bamboo(m,lod):
+    # Distinct culms with visible nodes and swept fans rather than solid ovals.
+    for j in range(5):
+        a=j*2.4
+        x,z=math.cos(a),math.sin(a)
+        h=4.6+.43*j
+        m.link((x*.52,0,z*.52),(x,h,z),.095,'708b35')
+        for i in range(2,7):
+            t=i/6
+            u,v=x*(.52+.48*t),z*(.52+.48*t)
+            y=h*t
+            if lod==2:
+                m.lathe((u,y,v),(.114,.044,.114),'bad760',[(-1,1),(1,1)],6)
+            for side in (-1,1):
+                b=a+i*1.67+side*.85
+                dx,dz=math.cos(b),math.sin(b)
+                tip=(u+.68*dx,y+.42,v+.68*dz)
+                if lod==2:
+                    m.link((u,y,v),tip,.034,'669033')
+                    leaf_spray(m,tip,b,.9,-.29,.124,'8ebd34')
+                    leaf_spray(m,(u+.36*dx,y+.23,v+.36*dz),b+side*.52,.83,.38,.138,'b9d83d')
+                else:
+                    leaf_spray(m,(u,y,v),b,1.5,.35,.31,'93c63c' if i%2 else '539733')
+
+
+def broadleaf(m,k,lod,dark,light):
+    # Sweep curved secondary limbs out of the trunk. Keep branch positions
+    # identical at both levels and darken the underside of every leaf pad.
+    seed=random.Random(k+'branch')
+    detail=random.Random(k+'leaf')
+    bark='e4c799' if k=='Birch' else '834127'
+    def blend(f):
+        return bytes(round(a+(b-a)*f) for a,b in
+                     zip(bytes.fromhex(dark),bytes.fromhex(light))).hex()
+    for j in range(10):
+        t=j/9
+        a=j*2.39996+seed.uniform(-.15,.15)
+        dx,dz=math.cos(a),math.sin(a)
+        r=1.57*math.sqrt(1-t)
+        x,z=r*dx,r*dz
+        y=3.1+2.37*t+seed.uniform(-.18,.18)
+        size=seed.uniform(.88,1.14)
+        stem=(x*.55,1.98+t*1.21,z*.55)
+        if lod==2:
+            m.link((0,1.31+t*1.53,0),stem,.15,bark)
+            m.link(stem,(x,y,z),.098,bark)
+        base=.18+.54*t
+        m.lathe((x,y,z),(size*1.13,size*.76,size),blend(base),
+                [(-1,.23),(-.64,.82),(.07,1),(.76,.73),(1,.24)],10 if lod==2 else 7)
+        for n in range(8 if lod==2 else 3):
+            b=a+n*2.4
+            u,v=math.cos(b),math.sin(b)
+            f=detail.uniform(.18,.82)
+            rr=size*math.sqrt(1-f*f)*.86
+            xx,yy,zz=x+rr*u,y+f*size*.75,z+rr*v
+            s=detail.uniform(.33,.54)
+            pigment=blend(min(1,base+f*.31))
+            m.puff((xx,yy,zz),(s*1.18,s*.84,s),pigment,8 if lod==2 else 5)
+            if lod==2:
+                leaf_spray(m,(xx,yy+.31*s,zz),b,.55,.39*s,.17,
+                           blend(min(1,base+.34)),k=='Maple')
+                leaf_spray(m,(xx,yy+.08,zz),b+1.39,.48,.29,.15,pigment)
+        if k=='Maple':
+            # Longer tips distinguish the red maples at normal play distance.
+            for n in range(5):
+                b=a+(n-2)*.58
+                leaf_spray(m,(x+.76*math.cos(b),y+.16,z+.76*math.sin(b)),
+                           b,.84,.08,.21,'ff6738' if n%2 else 'e4371d',True)
+
+
 def crown_detail(m,k,dark,light):
     bark='e6cf98' if k=='Birch' else '86502e'
     if k!='Bamboo':
@@ -126,15 +206,6 @@ def crown_detail(m,k,dark,light):
                 m.lathe((radius*.74*x,y+.52,radius*.74*z),
                         (.34*radius,.83,.34*radius),[dark,'24855b',light][layer],
                         [(-.8,.69),(-.54,1),(.24,.69),(1,.13)],7)
-    elif k=='Bamboo':
-        for j in range(4):
-            x,z=math.cos(j*1.57),math.sin(j*1.57)
-            for i in range(4):
-                y=.55+i*.64
-                m.lathe((x,y,z),(.145,.043,.145),'b6cd54',[(-1,1),(1,1)],7)
-                for t in range(3):
-                    a=j*1.57+.72*t+i*.95
-                    blade(m,(x,y,z),(.91*math.cos(a),.65,.91*math.sin(a)),.13,light)
     else:
         for j in range(12):
             a=j*math.tau/12
@@ -163,7 +234,10 @@ def tree(m,k,lod):
         'OldPine':('265e39','68a83b'),'Bamboo':('428839','95c942')
     }.get(k,('42852a','97c62c'))
     n=[5,7,12][lod]
-    if lod==2:
+    if k=='Bamboo' and lod:
+        bamboo(m,lod)
+        return
+    if lod==2 and k in ('Pine','Evergreen','Willow'):
         crown_detail(m,k,dark,light)
     m.lathe((0,1.5,0),(.32,1.5,.32),'ece1ba' if k=='Birch' else WOOD,
             [(-1,1.4),(1,.6)],n)
@@ -173,36 +247,8 @@ def tree(m,k,lod):
             m.lathe((0,2.5+j*1.38,0),(r,1.43,r),[dark,'268957',light][j],
                     [(-.78,.78),(-.57,1),(.65,.42),(1,.12)] if lod else [(-.72,1),(1,.12)],n)
         return
-    if k=='Bamboo' and lod:
-        for j in range(4):
-            x,z=math.cos(j*1.57),math.sin(j*1.57)
-            m.lathe((x,2,z),(.13,2,.13),'71962b',[(-1,1),(1,.8)],5)
-            m.puff((x,4+.4*j,z),(.93,1.7,.93),light if j%2 else dark,n)
-        return
-    if lod and k not in ('Willow','Bamboo'):
-        # Linked, asymmetrical lobes with darker interiors and leaf buds
-        # following the local dome instead of parallel rings.
-        rng=random.Random(k+'foliage')
-        mid=bytes((a+b)//2 for a,b in zip(bytes.fromhex(dark),bytes.fromhex(light))).hex()
-        m.puff((0,3.47,0),(1.93,1.38,1.93),dark,9 if lod==2 else 6)
-        for j in range(11):
-            a=j*2.39996
-            t=j/10
-            radius=1.58*math.sqrt(1-t)
-            x,z=radius*math.cos(a),radius*math.sin(a)
-            y=3.23+2.07*t+rng.uniform(-.22,.22)
-            size=rng.uniform(.81,1.11)
-            c=light if j>=8 else mid if j>=3 else dark
-            m.puff((x,y,z),(1.07*size,size,size),c,10 if lod==2 else 6)
-            if lod!=2:
-                continue
-            for i in range(7):
-                b=a+i*2.4
-                h=rng.uniform(.16,.9)
-                r=math.sqrt(1-h*h)*size*.84
-                s=rng.uniform(.32,.52)
-                m.puff((x+r*math.cos(b),y+h*size*.87,z+r*math.sin(b)),
-                       (s,s*1.08,s),light if h>.6 and j>3 else c,8)
+    if lod and k!='Willow':
+        broadleaf(m,k,lod,dark,light)
         return
     m.puff((0,3.85,0),(2.05,1.75,2.05),dark,n)
     if not lod:
@@ -600,6 +646,15 @@ def build(group):
         else:
             garden(m,k,lod,rng)
         out[key]=m.bake(*old[key if key=='baseFar' else k])
+        if group=='Canopy':
+            # Bake ambient shade in local space so the underside keeps depth
+            # even when the mobile camera rotates or shadows are unavailable.
+            v=out[key][0]
+            y=v['p'][:,1]
+            t=(y-y.min())/(y.max()-y.min())
+            sky=np.clip(.54+.46*v['n'][:,1],0,1)
+            gain=.62+.23*t+.19*sky
+            v['c'][:,:3]=np.clip(v['c'][:,:3]*gain[:,None],0,255)
     write(group,out)
 
 
