@@ -51,10 +51,24 @@ namespace Zhulu.Simulation
             var p=Pawns?.Find(q=>q.Kind==WorldPawnKind.Farmer && q.Worker==worker);
             if(p==null) return;
             PawnPosition(p,Time,out float px,out float py);
-            double angle=Math.Atan2(py-y,px-x)+(worker-1.5)*.16;
+            double approach=Math.Atan2(py-y,px-x);
             float radius=Math.Max(2.4f,FoundRadius*.42f);
-            x=Math.Clamp(x+(float)Math.Cos(angle)*radius,0,1199.9f);
-            y=Math.Clamp(y+(float)Math.Sin(angle)*radius,0,799.9f);
+            // Keep the shortest approach for a lone worker. Reserve space at
+            // the deposit for other workers, including those still en route.
+            float best=-1, bx=x, by=y;
+            for(int slot=0;slot<12;slot++)
+            {
+                double angle=approach+(slot%2==0 ? slot/2 : -(slot+1)/2)*Math.PI/6;
+                float tx=x+(float)Math.Cos(angle)*radius, ty=y+(float)Math.Sin(angle)*radius;
+                if(tx<0 || ty<0 || tx>=1200 || ty>=800) continue;
+                float gap=radius*radius;
+                foreach(var q in Pawns)
+                    if(q!=p && q.Order==WorldPawnOrder.Gather)
+                        gap=Math.Min(gap,(tx-q.ToX)*(tx-q.ToX)+(ty-q.ToY)*(ty-q.ToY));
+                if(gap>best) { best=gap; bx=tx; by=ty; }
+                if(best>=radius*radius*.85f) break;
+            }
+            x=bx; y=by;
         }
 
         public string AssignWorker(int worker,int resource) => AssignWorkerFor(Player,worker,resource);

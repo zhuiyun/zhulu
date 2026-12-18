@@ -11,6 +11,14 @@ namespace Zhulu.Presentation
         internal string ProbeState => $"ready={_ready} pawns={_pawnHits.Count} actors={_actorsSeen.Count} resources={_resourceHits.Count} props={_art?.VisibleScenery} sites={_siteHits.Count}";
         internal bool ProbeReady => _ready && _art!=null && _art.VisibleScenery>=3 &&
             _actorsSeen.Count>=5 && _resourceHits.Count==3 && _campLabels.Count==1;
+        internal bool ProbeBone(int id,string clip,string bone,out Vector3 localPose)
+        {
+            localPose=Vector3.zero;
+            if(!_actorsSeen.Contains(id) || !_actors.TryGetValue(id,out var a) || a.Clip!=clip ||
+                !a.Model.Has(clip) || a.Model.Bone(bone)==null) return false;
+            localPose=a.Model.Root.transform.InverseTransformPoint(a.Model.Bone(bone).position);
+            return true;
+        }
         internal Vector2 ProbeFarmer => _pawnHits.Find(h=>h.Id==0).Body.center;
         internal Vector2 ProbeCamp => _campLabels[0].Bounds.center;
     }
@@ -69,6 +77,42 @@ namespace Zhulu.Presentation
                 if(_worldPawn!=0) { Debug.LogError("MAP_FAIL farmer "+i); yield break; }
                 SelectWorldPosition(GatherPoint(_realm.Cells[_realm.Local.Capital],2));
                 if(_realm.WorkerResource(0)!=2) { Debug.LogError("MAP_FAIL mine "+i+" "+_notice); yield break; }
+                if(i==0)
+                {
+                    var farmer=_realm.Pawn(0);
+                    var iron=_realm.Local.Metal;
+                    for(int step=0;step<2;step++)
+                    {
+                        string clip=step==0?"Walk":"Build";
+                        string bone=step==0?"Foot_L":"Blade";
+                        if(step==1 && farmer.Arrives>_realm.Time) _realm.Advance(farmer.Arrives-_realm.Time);
+                        float change=0;
+                        Vector3 first=Vector3.zero;
+                        int frames=0;
+                        until=Time.realtimeSinceStartup+10;
+                        while(Time.realtimeSinceStartup<until && change<.18f)
+                        {
+                            yield return new WaitForEndOfFrame();
+                            if(!_worldView.ProbeBone(0,clip,bone,out var pos)) continue;
+                            if(frames==0) first=pos;
+                            change=Mathf.Max(change,Vector3.Distance(first,pos));
+                            if(frames==0 || change>=.18f)
+                            {
+                                tex=ReadFrame();
+                                int shot=step*2+(frames==0?0:1);
+                                File.WriteAllBytes(Path.Combine(Application.persistentDataPath,$"motion-{shot}.png"),tex.EncodeToPNG());
+                                Destroy(tex);
+                            }
+                            frames++;
+                        }
+                        Debug.Log($"MAP_MOTION {clip} {bone} displacement={change} frames={frames}");
+                        if(change<.18f) { Debug.LogError("MAP_FAIL frozen "+clip); yield break; }
+                    }
+                    long due=_realm.Local.Gathering[0].Due;
+                    if(_realm.Time<due && _realm.Local.Metal==iron) _realm.Advance(due-_realm.Time);
+                    if(_realm.Local.Metal<=iron) { Debug.LogError("MAP_FAIL unpaid mining"); yield break; }
+                    Debug.Log($"MAP_MINING iron={iron}->{_realm.Local.Metal}");
+                }
                 SelectWorldPosition(_worldView.ProbeCamp);
                 if(!_placingCapital) { Debug.LogError("MAP_FAIL camp "+i); yield break; }
                 yield return new WaitForSecondsRealtime(1);

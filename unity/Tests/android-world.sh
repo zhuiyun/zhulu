@@ -10,6 +10,9 @@ adb logcat -c
 collect() {
   adb logcat -d >evidence/logcat.txt || true
   adb exec-out screencap -p >evidence/screen.png || true
+  for i in 0 1 2 3; do
+    adb pull "/sdcard/Android/data/$pkg/files/motion-$i.png" evidence/ || true
+  done
   for kind in world preview city; do
     for i in 0 1 2 3 4; do
       adb pull "/sdcard/Android/data/$pkg/files/$kind-$i.png" evidence/ || true
@@ -43,6 +46,7 @@ for attempt in $(seq 1 300); do
     grep MAP_ evidence/logcat.txt
     collect
     trap - EXIT
+    for i in 0 1 2 3; do test -s "evidence/motion-$i.png"; done
     for kind in world preview city; do
       for i in 0 1 2 3 4; do
         test -s "evidence/$kind-$i.png"

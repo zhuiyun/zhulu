@@ -12,8 +12,32 @@ namespace Zhulu.Presentation
         {
             public HanModelInstance Model;
             public double Clock, Seen;
-            public Vector2 Position;
-            public float Stride;
+            public Transform Left, Right;
+            public float Ankle;
+            public string Clip;
+
+            public Actor(HanModelInstance model)
+            {
+                Model=model;
+                Left=model.Bone("Foot_L");
+                Right=model.Bone("Foot_R");
+                var root=model.Root.transform;
+                if(Left!=null) Ankle=root.InverseTransformPoint(Left.position).y-model.RestBounds.min.y;
+                // The atlas camera is disabled between renders. Only actors in
+                // the viewport are active, so always skin their current pose.
+                model.Root.GetComponent<SkinnedMeshRenderer>().updateWhenOffscreen=true;
+            }
+
+            public void Ground(float scale)
+            {
+                if(Left==null || Right==null) return;
+                var root=Model.Root.transform;
+                float ankle=Mathf.Min(root.InverseTransformPoint(Left.position).y,
+                                      root.InverseTransformPoint(Right.position).y);
+                float lift=ankle-Model.RestBounds.min.y-Ankle;
+                // Preserve the airborne portion of the run cycle.
+                root.localPosition-=Vector3.up*(scale*Mathf.Clamp(lift,-.10f,Clip=="Run"?.035f:.16f));
+            }
         }
         readonly Dictionary<int,Actor> _actors=new Dictionary<int,Actor>();
         readonly HashSet<int> _actorsSeen=new HashSet<int>();
@@ -54,7 +78,7 @@ namespace Zhulu.Presentation
                 }
                 model.Root.layer=AtlasLayer;
                 model.SetTeam(new Color32(70,187,146,255));
-                actor=new Actor {Model=model,Clock=_clock,Position=new Vector2(x,y)};
+                actor=new Actor(model) {Clock=_clock};
                 _actors[pawn.Id]=actor;
             }
             _actorsSeen.Add(pawn.Id); actor.Seen=_clock;
@@ -65,28 +89,51 @@ namespace Zhulu.Presentation
             actor.Model.Root.SetActive(true);
             bool moving=pawn.Arrives>_clock && pawn.Started<=_clock;
             float elapsed=(float)Math.Max(0,_clock-actor.Clock);
+            var direction=Vector3.zero;
+            float phase;
+            string clip;
             if(moving)
             {
                 bool running=pawn.Kind==WorldPawnKind.Scout;
-                float travel=Vector2.Distance(actor.Position,new Vector2(x,y));
-                float stride=(running?1.85f:1.34f)*size;
-                actor.Stride=Mathf.Repeat(actor.Stride+travel/Mathf.Max(.05f,stride),1);
-                actor.Model.Sample(running?"Run":"Walk",actor.Stride);
+                clip=running?"Run":"Walk";
+                // Distance along the polyline survives dropped frames, corners
+                // and returning to a pawn after the camera has moved away.
+                float length=pawn.RouteLength>0 ? pawn.RouteLength :
+                    Vector2.Distance(new Vector2(pawn.FromX,pawn.FromY),new Vector2(pawn.ToX,pawn.ToY));
+                float distance=length*(float)((_clock-pawn.Started)/(pawn.Arrives-pawn.Started));
+                // Full cycles in model units from the planted foot's travel.
+                phase=distance/Mathf.Max(.05f,(running?1.16f:.72f)*size);
                 _realm.PawnPosition(pawn,_clock+.08,out float nx,out float ny);
-                var delta=new Vector3(nx-x,0,-(ny-y));
-                if(delta.sqrMagnitude>.000001f)
-                {
-                    var facing=Quaternion.LookRotation(delta,Vector3.up);
-                    root.localRotation=elapsed>0 ? Quaternion.RotateTowards(root.localRotation,facing,elapsed*540) : facing;
-                }
+                direction=new Vector3(nx-x,0,y-ny);
             }
             else
             {
-                string clip=pawn.Kind==WorldPawnKind.Farmer && pawn.Order==WorldPawnOrder.Gather ? "Gather" : "Idle";
-                actor.Model.Sample(clip,Mathf.Repeat((float)_clock/Mathf.Max(.1f,actor.Model.Duration(clip)),1));
+                int job=pawn.Kind==WorldPawnKind.Farmer && pawn.Order==WorldPawnOrder.Gather
+                    ? _realm.WorkerResource(pawn.Worker) : -1;
+                if((uint)job<3)
+                {
+                    var xy=_realm.Cells[_realm.Local.Capital].ResourceXY;
+                    direction=new Vector3(xy[2*job]-x,0,y-xy[2*job+1]);
+                    // Harvest sweep, single chopping stroke, double hammer blow.
+                    clip=job==0?"HoeHarvest":job==1?"Attack":"Build";
+                    if(!actor.Model.Has(clip)) clip="Gather";
+                }
+                else clip=pawn.Order==WorldPawnOrder.Attack?"Combat":
+                    pawn.Order==WorldPawnOrder.Build?"Build":"Idle";
+                if(!actor.Model.Has(clip)) clip="Idle";
+                phase=(float)((_clock-pawn.Arrives)/Mathf.Max(.1f,actor.Model.Duration(clip))%1);
             }
-            actor.Position=new Vector2(x,y); actor.Clock=_clock;
+            if(direction.sqrMagnitude>.000001f)
+            {
+                var facing=Quaternion.LookRotation(direction,Vector3.up);
+                root.localRotation=actor.Clip==null ? facing :
+                    Quaternion.RotateTowards(root.localRotation,facing,elapsed*720);
+            }
+            actor.Clip=clip;
+            actor.Model.Sample(clip,Mathf.Repeat(phase+pawn.Id*.381966f,1));
+            actor.Clock=_clock;
             Contact(actor.Model.RestBounds,root);
+            actor.Ground(size);
             _pawnHits.Add(ModelHit(pawn.Id,actor.Model.RestBounds,root));
             if(moving && _selectedPawnIds.Contains(pawn.Id)) DrawRoute(pawn,x,y);
         }

@@ -269,7 +269,7 @@ namespace Zhulu.Presentation
             {
                 _worldView ??= new WorldAtlasView(_realm, Catalog);
                 _worldView.SetSelections(_worldSelectedPawns,_worldSelectedBuildings);
-                _worldView.Draw(viewport, _atlasCenter, _cellSize, _land, _originLand, _placingCapital, _candidate, _worldPawn, _realm.Time+(Paused ? 0 : _accumulator), _worldBlueprint);
+                _worldView.Draw(viewport, _atlasCenter, _cellSize, _land, _originLand, _placingCapital, _candidate, _worldPawn, _realm.Time+_accumulator, _worldBlueprint);
                 return;
             }
             GUI.BeginGroup(viewport);
