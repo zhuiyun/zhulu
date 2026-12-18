@@ -464,6 +464,17 @@ namespace Zhulu.Presentation
             Check(Rig.Pivot.x==home.Pos.X*2,"base alarm not prioritized");
             Press("watchEast",true);
             Check(_watchSide==1 && _directing,"hold to follow team");
+            var original=State.Config;
+            State.Config=FordGameHost.GrandBattle();
+            Host.Emit(0,"trained","招募完成",west.Pos);
+            Host.Emit(0,"built","兵营建成",west.Pos);
+            Draw();
+            Check(rendered.Contains("可见交战 1") && _buttons.Count(x=>x.key.StartsWith("event/"))==1,"grand battle exposed a hidden fighter or flooded the feed");
+            Bootstrap.CanSwitchPerspective=true;
+            Bootstrap.SetSpectatorPerspective(-1);
+            Draw();
+            Check(rendered.Contains("大会战 · 交战 2"),"grand battle missing visible fighters");
+            State.Config=original;
             int menus=Bootstrap.MenuCount;
             Press("menu");
             Check(Bootstrap.MenuCount==menus+1,"spectator menu inaccessible");

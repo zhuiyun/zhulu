@@ -207,6 +207,10 @@ namespace Zhulu.Presentation
 
         private void DrawArmy(bool detailed)
         {
+            // The 3D direction markers and spectator header already show both armies.
+            // Preserve the extra team cues when colour assistance is enabled.
+            bool grand = Bootstrap.IsSpectating && FordGameHost.IsGrandBattle(State.Config);
+            if (grand && !detailed && !Bootstrap.ColorAssist) return;
             IndexSelection();
             // Large selections already have ground rings and portrait bars.
             // Keep wounded units visible without covering them in full bars.
@@ -217,7 +221,7 @@ namespace Zhulu.Presentation
                 if (!DisplayUnit(u)) continue;
                 bool selected = _overlaySelection.Contains(u.Id);
                 bool hurt = u.Hp < u.MaxHp;
-                bool showBar = hurt || (selected && smallGroup);
+                bool showBar = grand ? u.Id == _watchUnit || u.Hp < u.MaxHp * .3 : hurt || (selected && smallGroup);
                 if (detailed && !showBar && !Bootstrap.ColorAssist) continue;
                 if (!Project(u.Pos, out var p, u.Role == UnitRole.Boat ? 3.1f : 2.3f)) continue;
                 if (!detailed)
