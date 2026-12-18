@@ -37,6 +37,19 @@ namespace Zhulu.Presentation
         internal bool ProbeOverview => ProbeRendered && !_art.Detailed && _art.ProbeResident==0;
         internal bool ProbeEdge => ProbeRendered && _art.ProbeBounded && _art.ReadyAt(12,12);
         internal bool ProbeBridge => ProbeRendered && _art.ProbeBounded && _art.ProbeCrossing;
+        internal bool ProbeScenery(string key,Vector2 point)
+        {
+            if(!ProbeRendered || !_art.ProbeBounded || !_art.ReadyAt(point.x,point.y)) return false;
+            for(int i=0;i<_art.VisibleScenery;i++)
+            {
+                var slot=_art.VisibleProp(i);
+                var pos=slot.transform.localPosition;
+                if(slot.gameObject.activeSelf && slot.sharedMesh!=null && slot.sharedMesh.name==key &&
+                    Vector2.Distance(point,new Vector2(pos.x,-pos.z))<.05f) return true;
+            }
+            return false;
+        }
+
         internal bool ProbeCity => ProbeRendered && !_placing && _art.ProbeBounded &&
             _art.DetailFaces>0 && _siteHits.Exists(h=>h.Id==_realm.Local.Capital) && _campLabels.Count==0 &&
             _art.CapitalBuilt && _art.AvenueVisible && _instances.Exists(slot=>slot.gameObject.activeSelf &&
@@ -210,7 +223,7 @@ namespace Zhulu.Presentation
                 image.ReadPixels(new Rect(0,0,Screen.width,Screen.height),0,0,false);
                 image.Apply(false,false);
                 File.WriteAllBytes(Path.Combine(Application.persistentDataPath,name+".png"),image.EncodeToPNG());
-                if(name=="city-close" || name=="city-orbit" || name=="city-framed" || name=="home-return" || name=="overview" || name=="crossing")
+                if(name=="stone-arch" || name=="wheat" || name=="city-close" || name=="city-orbit" || name=="city-framed" || name=="home-return" || name=="overview" || name=="crossing")
                     File.WriteAllBytes(Path.Combine(Application.persistentDataPath,name+".jpg"),image.EncodeToJPG(92));
                 return !checkBattle || CheckWatchPixels(image,name);
             }
@@ -471,6 +484,17 @@ namespace Zhulu.Presentation
             ClampAtlas();
             yield return WaitForMapFrame(()=>_worldView.ProbeCity);
             if(!CheckMapShot("city-close",_worldView.ProbeCity && Mathf.Approximately(_cellSize,MaxWorldScale))) yield break;
+            // Inspect the authored full meshes, never a replacement scene.
+            foreach(var spot in new[] {
+                (shot:"wheat",mesh:"FieldFarm",at:new Vector2(1497.82f,528.674f),height:3.5f,width:15f),
+                (shot:"stone-arch",mesh:"ArchBridge",at:new Vector2(1341.172f,600.993f),height:2f,width:37f) })
+            {
+                ZoomAtlas(Mathf.Min(_worldFrame.width,_worldFrame.height)/spot.width/_cellSize,anchor);
+                WorldFocus=spot.at-Vector2.up*(spot.height*.82f);
+                ClampAtlas();
+                yield return WaitForMapFrame(()=>_worldView.ProbeScenery(spot.mesh,spot.at));
+                if(!CheckMapShot(spot.shot,_worldView.ProbeScenery(spot.mesh,spot.at))) yield break;
+            }
             WorldHome();
             Debug.Log($"MAP_PASS {map} {_worldView.ProbeState}");
             yield return TestSpectator();

@@ -128,6 +128,9 @@ class CampaignPackets(unittest.TestCase):
                             continue
                         near, low, high = meshes[key[:-3]]
                         self.assertLess(faces, near, key)
+                        if key.startswith("Field"):
+                            self.assertLess(meshes[key[:-3]+"Far"][0], faces, key)
+                            self.assertGreater(near, 6000 if key=="FieldTeaMid" else 10000, key)
                         for a, b in zip(low + high, lo + hi):
                             self.assertAlmostEqual(a, b, places=3, msg=key)
 
@@ -233,7 +236,7 @@ class CampaignPackets(unittest.TestCase):
         self.assertFalse(landmarks, f'Missing landmarks: {landmarks}')
         references = set(counts)
         for group, key in counts:
-            if group in ('Canopy', 'Ridges') or (group=='Herbs' and not key.startswith('Field')):
+            if group in ('Canopy', 'Ridges', 'Herbs'):
                 references.add((group, key+'Mid'))
             if group in ('Canopy', 'Ridges') or key.startswith('Field'):
                 references.add((group, key+'Far'))
