@@ -28,7 +28,7 @@ jobs:
       - name: Prepare comparison
         run: |
           sudo chmod 666 /dev/kvm
-          sed -i 's/1088x1536/800x1280/;s/^    exit 1$/    sleep 20; exit 1/' unity/Tests/android-world.sh
+          sed -i 's/1088x1536/800x1280/;s/^    exit 1$/    sleep 35; exit 1/' unity/Tests/android-world.sh
       - uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 33
