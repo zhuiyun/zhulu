@@ -16,6 +16,14 @@ using UnityEngine;
 
 namespace UnityEngine
 {
+    public struct Rect
+    {
+        public Rect(float x,float y,float width,float height)
+        {
+            if(x<0 || y<0 || width<0 || height<0 || x+width>920 || y+height>490)
+                throw new Exception($"Unexpected menu bounds {x},{y} {width}x{height}");
+        }
+    }
     public static class Resources { public static void UnloadUnusedAssets() {} }
     public class GameObject
     {
@@ -64,6 +72,15 @@ namespace UnityEngine
 
 namespace Zhulu.Presentation
 {
+    internal static class ChibiTheme
+    {
+        public const int Pine=1;
+        public static int Panels;
+        public static void Panel(Rect r) { Panels++; }
+        public static void Info(Rect r) {}
+        public static void Fill(Rect r,int color,float radius) {}
+    }
+
     // Use normal namespace resolution to control wall time, including rollback and
     // process restart. Simulating a week should never sleep or change the OS clock.
     internal static class DateTime
@@ -137,8 +154,9 @@ namespace Zhulu.Presentation
         private GameObject _scene;
         private Link _link;
         private const float W=920, H=490;
-        private const int Ink=0, PanelColor=1, Gold=2;
+        private const int Ink=0;
         private string tap;
+        private readonly List<(string Text,bool Active,bool Disabled,bool Warm,bool Selected)> controls=new();
         private void ClearScene() { _scene=null; }
         private void CreateScene() { _scene=new GameObject(); }
         private void SyncScene() {}
@@ -149,9 +167,11 @@ namespace Zhulu.Presentation
         private void SendSnapshot() {}
         private void Box(float x,float y,float w,float h,int color) {}
         private void Txt(float x,float y,float w,float h,string text,int size=16) {}
-        private bool Btn(float x,float y,float w,float h,string text,bool marked=false)
+        private bool Btn(float x,float y,float w,float h,string text,bool active=false,bool disabled=false,bool warm=false,bool selected=false)
         {
-            if(text!=tap) return false;
+            _=new Rect(x,y,w,h);
+            controls.Add((text,active,disabled,warm,selected));
+            if(disabled || text!=tap) return false;
             tap=null;
             return true;
         }
@@ -249,6 +269,22 @@ namespace Zhulu.Presentation
             var test=Boot();
             test.ContinueCampaign();
             Check(!test.Active && test._notice.Contains("万里山河"),"no campaign autosave");
+            test.Slots();
+            test.tap="读取";
+            test.DrawSlots();
+            Check(test._page==Page.Slots && test.tap=="读取" && test._notice=="" &&
+                test.controls.Count(c=>c.Text=="读取" && c.Disabled)==5 &&
+                !test.controls.Any(c=>c.Text=="保存"),"empty home slots must not allow reading or saving");
+            Check(test.controls.Single(c=>c.Selected).Text=="手动存档","default slot tab not marked");
+            test.tap="每日结算";
+            test.DrawSlots();
+            test.controls.Clear();
+            test.DrawSlots();
+            Check(test.controls.Single(c=>c.Selected).Text=="每日结算" &&
+                test.controls.Count(c=>c.Text=="读取" && c.Disabled)==7,"daily tab selection or rows lost");
+            test.tap="返回";
+            test.DrawSlots();
+            Check(test._page==Page.Home && test.tap==null,"archive return lost its destination");
             var skirmish=Battle().Last();
             string battle=JsonUtility.ToJson(skirmish);
             test._store.Write("battleA0","legacy battle",battle);
@@ -302,10 +338,15 @@ namespace Zhulu.Presentation
             test.Slots();
             Check(test.SlotCount==5 && test._titles[0]==oldTitle && test._titles[1]=="" &&
                 test._readKeys[0]=="worldM0","old map visible or valid legacy slot missing");
-            test.LoadSlot(test._readKeys[0]);
-            Check(test._page==Page.World && test._realm!=current,"compatible manual save not restored");
+            test.tap="读取";
+            test.DrawSlots();
+            Check(test.tap==null && test._page==Page.World && test._realm!=current,"compatible manual save not restored");
             test._realm.Time=321;
-            Check(test.WriteSlot(test.SlotKey(0)) && test.AutoSave(),"campaign save failed");
+            test.ShowMenu();
+            test.Slots();
+            test.tap="保存";
+            test.DrawSlots();
+            Check(test.tap==null && test._notice.Contains("已保存") && test.AutoSave(),"campaign save failed");
             Check(test._store.Read("worldM0")==legacy && test._store.Read("worldA0")==legacy &&
                 test._store.Read("worldM1")==other && test._store.Read("battleA0")==battle,"overwrote old files");
             var resume=Boot();
@@ -350,7 +391,10 @@ namespace Zhulu.Presentation
             var app=World();
             app.Away(3600);
             app.Frame(40);
+            int panels=ChibiTheme.Panels;
             Check(app._realm.Time==0 && app._debt==3600 && app.DrawRecovery(),"one-hour replay raced the choice");
+            Check(ChibiTheme.Panels==panels+1 && app.controls.Any(c=>c.Text=="立即推演" && c.Active && !c.Disabled) &&
+                app.controls.Single(c=>c.Warm).Text=="放弃剩余后台时间","recovery panel or action emphasis missing");
             DateTime.Elapse(4.9);
             app.Frame();
             Check(app._realm.Time==0,"replay began before countdown");

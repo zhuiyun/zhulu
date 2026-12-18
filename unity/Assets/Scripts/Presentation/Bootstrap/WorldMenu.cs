@@ -382,7 +382,7 @@ namespace Zhulu.Presentation
                 if (left <= 0) title = title.Substring(0, 2) + " · 已采尽";
                 bool needed = i == 0 ? f.Food < RealmState.FoundFood : i == 1 ? f.Wood < RealmState.FoundWood :
                     f.Metal < RealmState.FoundIron;
-                if (Btn(x + (part + 5) * i, y, part, 42, title, !f.Founded && needed && left > 0))
+                if (Btn(x + (part + 5) * i, y, part, 42, title, !f.Founded && needed, disabled: left <= 0))
                     GatherResource(i);
                 Label(new Rect(x + (part + 5) * i, y + 42, part, 23),
                     "剩余 " + left * (i == 0 ? 40 : i == 1 ? 30 : 15), 13, Paper, TextAnchor.MiddleCenter);
@@ -425,7 +425,7 @@ namespace Zhulu.Presentation
             bool allowed = string.IsNullOrEmpty(reason);
             Txt(x, y + 135, width, 28, $"城址  ({cx}, {cy})     可建半径 {_realm.FoundRadius}", 15);
             Label(new Rect(x, y + 163, width, 29), allowed ? "位置可用 · 确认后建城" : reason, 14,
-                allowed ? Gold : new Color32(255, 182, 135, 255), TextAnchor.MiddleLeft);
+                allowed ? ChibiTheme.Pine : ChibiTheme.Danger, TextAnchor.MiddleLeft);
             float part = (width - 15) / 4;
             for (int i = 0; i < 4; i++)
             {
@@ -440,7 +440,7 @@ namespace Zhulu.Presentation
                 WorldHome();
                 _worldWorker = -1;
             }
-            if (Btn(x + width * .31f + 6, y + 247, width * .69f - 6, 47, "确认建城", allowed))
+            if (Btn(x + width * .31f + 6, y + 247, width * .69f - 6, 47, "确认建城", active: true, disabled: !allowed))
             {
                 ConfirmSettlement();
             }
@@ -545,7 +545,7 @@ namespace Zhulu.Presentation
                 if (slot < 0 || slot >= pageSize) continue;
                 float col = (width - 6) * .5f;
                 string label = power.Name + " · " + RealmState.PersonalityName(power.Personality);
-                if (!Btn(x + slot % 2 * (col + 6), y + 35 + slot / 2 * 45, col, 41, label, i == _otherSide)) continue;
+                if (!Btn(x + slot % 2 * (col + 6), y + 35 + slot / 2 * 45, col, 41, label, selected: i == _otherSide)) continue;
                 _otherSide = i;
                 _pickPower = false;
                 _declareAgainst = -1;

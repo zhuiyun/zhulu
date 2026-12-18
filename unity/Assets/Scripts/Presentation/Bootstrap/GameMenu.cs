@@ -24,11 +24,9 @@ namespace Zhulu.Presentation
         public Texture2D TitleArt, ValleyArt, Crest, MapArt, OrdersArt;
         private static readonly string[] Eras={"三国 · 冷兵器","三国 · 机关火器"};
         private static readonly string[] Levels={"初试","标准","强敌"};
-        private static readonly Color PanelColor=new Color32(255,247,221,250);
-        private static readonly Color Gold=new Color32(163,92,30,255);
-        private static readonly Color Ink=new Color32(36,29,32,255);
-        private static readonly Color Paper=new Color32(86,55,36,255);
-        private static readonly Color Teal=new Color32(146,216,176,255);
+        private static readonly Color Ink=ChibiTheme.Ink;
+        private static readonly Color Paper=ChibiTheme.Ink;
+        private static readonly Color Gold=ChibiTheme.Gold;
         private GUIStyle _label,_field,_homeCaption;
         private int _difficulty=1;
         private string _seedField;
@@ -64,17 +62,15 @@ namespace Zhulu.Presentation
 
         private static Rect Inset(Rect r, float d) => new Rect(r.x+d,r.y+d,r.width-2*d,r.height-2*d);
 
-        private bool Btn(float x,float y,float w,float h,string label,bool active=false)
+        private bool Btn(float x,float y,float w,float h,string label,bool active=false,bool disabled=false,bool warm=false,bool selected=false)
         {
             var r=new Rect(x,y,w,h);
-            bool pressed=GUI.Button(r,GUIContent.none,GUIStyle.none);
-            bool held=GUIUtility.hotControl!=0 && r.Contains(Event.current.mousePosition);
-            bool confirm=label=="确认建造";
-            if (active) ChibiTheme.ActionFace(r,confirm,held);
-            else ChibiTheme.Surface(r,false,held);
-            var text=new Rect(r.x,r.y+(held?2:0),r.width,r.height-2);
+            bool pressed=ChibiTheme.Tap(r,!disabled,out bool down);
+            bool emphasized=active || warm || selected;
+            float shift=ChibiTheme.Control(r,emphasized,down,disabled,warm,selected);
+            var text=new Rect(x,y+shift,w,h-2);
             Label(text,label,Mathf.Min(17,Mathf.Max(12,Mathf.FloorToInt((w-10)/Mathf.Max(1,label.Length)))),
-                active?ChibiTheme.Porcelain:ChibiTheme.Ink,TextAnchor.MiddleCenter);
+                ChibiTheme.Caption(emphasized,disabled),TextAnchor.MiddleCenter);
             if(pressed) SelectCue();
             return pressed;
         }
@@ -86,7 +82,8 @@ namespace Zhulu.Presentation
             _field.normal.background=_field.focused.background=_field.hover.background=_field.active.background=null;
             _field.normal.textColor=_field.focused.textColor=_field.hover.textColor=_field.active.textColor=ChibiTheme.Ink;
             var r=new Rect(x,y,width,46);
-            ChibiTheme.Surface(r);
+            ChibiTheme.Info(r);
+            ChibiTheme.Fill(new Rect(x+11,y+41,width-22,2),ChibiTheme.Edge,1);
             return GUI.TextField(r,value,max,_field);
         }
 
@@ -120,11 +117,6 @@ namespace Zhulu.Presentation
             GUI.matrix=Matrix4x4.TRS(new Vector3(safe.x,Screen.height-safe.yMax,0),Quaternion.identity,new Vector3(scale,scale,1));
             try
             {
-                if(_page!=Page.Home && _page!=Page.World && _page!=Page.Battle)
-                {
-                    Box(30,5,W-60,2,Gold);
-                    Box(30,H-11,W-60,1,Teal);
-                }
                 if(DrawRecovery()) return;
                 switch(_page)
                 {
@@ -135,24 +127,32 @@ namespace Zhulu.Presentation
                     case Page.Pause: case Page.Result: DrawPause(); break;
                     case Page.Sound: case Page.Help: DrawOptions(); break;
                     case Page.Battle:
-                        Box(W/2-235,H/2-49,470,98,Ink);
+                        ChibiTheme.Panel(new Rect(W/2-235,H/2-49,470,98));
                         Txt(W/2-210,H/2-29,315,58,"连接中断，战局暂停，等待重连");
-                        if(Btn(W/2+100,H/2-24,105,48,"退出房间")) Leave();
+                        if(Btn(W/2+100,H/2-24,105,48,"退出房间",warm:true)) Leave();
                         break;
                 }
                 if (_page==Page.World && _notice!=_visibleWorldNotice)
                 { _visibleWorldNotice=_notice; _worldNoticeUntil=Time.realtimeSinceStartupAsDouble+4; }
                 if(!string.IsNullOrEmpty(_notice) && (_page!=Page.World || Time.realtimeSinceStartupAsDouble<_worldNoticeUntil))
-                {
-                    var note=new Rect(Mathf.Max(340,W/2-205),H-38,410,32);
-                    if(_page==Page.Home) Plaque(note,Ink);
-                    else note=new Rect(28,H-36,W-56,30);
-                    if (_page==Page.World)
-                    { note=new Rect(W/2-Mathf.Min(W-30,_notice.Length*14+26)/2,76,Mathf.Min(W-30,_notice.Length*14+26),32); ChibiTheme.Panel(note); }
-                    Label(note,_notice,15,Gold,TextAnchor.MiddleCenter);
-                }
+                    DrawNotice();
             }
             finally { GUI.matrix=old; }
+        }
+
+        private void DrawNotice()
+        {
+            // Keep the bottom-left home buttons and the build panel title unobstructed.
+            float left=_page==Page.Home ? 350 : 20;
+            float width=Mathf.Min(W-left-20,Mathf.Max(180,_notice.Length*16+34));
+            float x=Mathf.Max(left,(W-width)/2);
+            float y=_page==Page.World && !_worldBuildOpen ? 76 : H-38;
+            var note=new Rect(x,y,width,32);
+            ChibiTheme.Fill(note,Ink,12);
+            // Preserve the start of a long storage error, even if its path must be clipped.
+            bool longText=_notice.Length*15>width-24;
+            Label(new Rect(x+10,y,width-20,32),_notice,longText ? 13 : 15,ChibiTheme.Porcelain,
+                longText ? TextAnchor.MiddleLeft : TextAnchor.MiddleCenter);
         }
 
         private void HomeCaption(Rect r,string text,int size)
@@ -161,12 +161,12 @@ namespace Zhulu.Presentation
                 font=GameSkin.Font,fontStyle=FontStyle.Bold,alignment=TextAnchor.MiddleCenter,wordWrap=false
             };
             _homeCaption.fontSize=size;
-            _homeCaption.normal.textColor=new Color32(84,34,19,255);
+            _homeCaption.normal.textColor=Ink;
             for(int dx=-1;dx<=1;dx++)
                 for(int dy=-1;dy<=1;dy++)
                     if(dx!=0 || dy!=0)
                         GUI.Label(new Rect(r.x+dx,r.y+dy+.25f,r.width,r.height),text,_homeCaption);
-            _homeCaption.normal.textColor=Paper;
+            _homeCaption.normal.textColor=ChibiTheme.Porcelain;
             GUI.Label(r,text,_homeCaption);
         }
 
@@ -225,9 +225,9 @@ namespace Zhulu.Presentation
             if(Era==Era.Industry) DrawVehicleStyle(x+585,y,247);
             DrawCampaignMap(x,y+57);
             for(int i=0;i<Eras.Length;i++)
-                if(Btn(x+i*199,y+240,193,46,Eras[i],(int)Era==i)) Era=(Era)i;
+                if(Btn(x+i*199,y+240,193,46,Eras[i],selected:(int)Era==i)) Era=(Era)i;
             for(int i=0;i<Levels.Length;i++)
-                if(Btn(x+421+i*139,y+240,133,46,Levels[i],i==_difficulty)) _difficulty=i;
+                if(Btn(x+421+i*139,y+240,133,46,Levels[i],selected:i==_difficulty)) _difficulty=i;
             Txt(x,y+305,70,46,"名称",17);
             _worldName=Field(x+57,y+305,228,_worldName,16);
             Label(new Rect(x+302,y+305,530,46),"主城  "+RealmState.CapitalTitle(_worldName.Trim())+"     旗号  "+_worldName.Trim(),
@@ -253,9 +253,9 @@ namespace Zhulu.Presentation
             Txt(x,y,490,54,IsNetworked ? "局域网对局仍在进行" : "战局已暂停",28);
             if(Btn(x,y+73,490,54,"返回战局",true)) { _page=_resume; _notice=""; }
             if(!IsNetworked && Btn(x,y+138,490,51,"保存与读取")) Slots();
-            if(Btn(x,y+200,240,51,"操作与鸣谢")) { _previous=Page.Pause; _page=Page.Help; }
-            if(Btn(x+250,y+200,240,51,"声音、画质与操作")) { _previous=Page.Pause; _page=Page.Sound; }
-            if(Btn(x,y+282,490,54,IsNetworked ? "离开房间" : "保存并退出"))
+            if(Btn(x,y+200,240,51,"操作与鸣谢")) { _previous=Page.Pause; _page=Page.Help; _notice=""; }
+            if(Btn(x+250,y+200,240,51,"声音、画质与操作")) { _previous=Page.Pause; _page=Page.Sound; _notice=""; }
+            if(Btn(x,y+282,490,54,IsNetworked ? "离开房间" : "保存并退出",warm:IsNetworked))
             {
                 if(IsNetworked || AutoSave()) Leave();
             }
@@ -271,7 +271,7 @@ namespace Zhulu.Presentation
                 float Slider(string name,float top,float value)
                 {
                     Txt(x,top,220,50,name+"   "+Mathf.RoundToInt(value*100)+"%",19);
-                    return GUI.HorizontalSlider(new Rect(x+232,top+19,510,34),value,0,1);
+                    return ChibiTheme.Slider(new Rect(x+232,top+3,590,44),value);
                 }
                 _sound.MasterVolume=Slider("主音量",y+48,_sound.MasterVolume);
                 _sound.VoiceVolume=Slider("军令语音",y+100,_sound.VoiceVolume);

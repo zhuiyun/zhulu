@@ -16,10 +16,10 @@ namespace Zhulu.Presentation
             return new Rect(Bootstrap.LeftHanded ? 7 : _width - width - 7, _height - 65 - height, width, height);
         }
 
-        private void Stamp(Rect r, string text, Color ink)
+        private void Stamp(Rect r, string text)
         {
-            ChibiTheme.Surface(r,true);
-            Text(r, text, 16, Paper);
+            Fill(r, Jade, Mathf.Min(10, r.height * .25f));
+            Text(r, text, r.height < 20 ? 11 : 16, ChibiTheme.Porcelain);
         }
 
         // OrdersArt is a 4 × 3 atlas numbered from its upper left. Reserve
@@ -30,7 +30,7 @@ namespace Zhulu.Presentation
             // of borrowing a soldier's portrait for either a ship or its yard.
             if (kind == "gunboat" || kind == "shipyard")
             {
-                Stamp(r, kind == "gunboat" ? "舰" : "船", Pine);
+                Stamp(r, kind == "gunboat" ? "舰" : "船");
                 return true;
             }
             if (Bootstrap.OrdersArt == null) return false;
@@ -44,7 +44,6 @@ namespace Zhulu.Presentation
             var uv = new Rect((id % 4 + .03f) / 4, (2 - id / 4 + .03f) / 3, .94f / 4, .94f / 3);
             Fill(r, Ink);
             GUI.DrawTextureWithTexCoords(r, Bootstrap.OrdersArt, uv);
-            Border(r, Stroke);
             return true;
         }
 
@@ -57,13 +56,13 @@ namespace Zhulu.Presentation
             int first = _page * size;
             Rect pane = PaneRect(57 + 3 * row);
             Plate(pane);
-            Stamp(new Rect(pane.x + 10, pane.y + 8, 36, 36), "造", Seal);
+            Stamp(new Rect(pane.x + 10, pane.y + 8, 36, 36), "造");
             string hint = _siteHint.HasValue ? "点选建筑，可再调整地块" : _builders?.Length > 0 ?
                 $"已选 {_builders.Length} 名工匠 · 点建筑再选址" : Lords ? "就近指派农民施工" : "选择建筑，点地选址";
-            Text(new Rect(pane.x + 55, pane.y + 6, pane.width - 276, 42), hint, 13, Paper, TextAnchor.MiddleLeft);
+            Text(new Rect(pane.x + 55, pane.y + 6, pane.width - 276, 42), hint, 13, Ink, TextAnchor.MiddleLeft);
             Button(new Rect(pane.xMax - 64, pane.y + 6, 57, 42), "close", "关闭");
             if (_page > 0) Button(new Rect(pane.xMax - 212, pane.y + 6, 47, 42), "prev", "上页");
-            Text(new Rect(pane.xMax - 165, pane.y + 6, 48, 42), $"{_page + 1}/{pages}", 12, Paper);
+            Text(new Rect(pane.xMax - 165, pane.y + 6, 48, 42), $"{_page + 1}/{pages}", 12, Ink);
             if (_page + 1 < pages) Button(new Rect(pane.xMax - 117, pane.y + 6, 47, 42), "next", "下页");
 
             float cell = (pane.width - 10) / 2;
@@ -72,25 +71,24 @@ namespace Zhulu.Presentation
                 string kind = BuildableKinds[first + i];
                 var card = Cost[kind];
                 var r = new Rect(pane.x + 8 + i % 2 * cell, pane.y + 53 + i / 2 * row, cell - 6, row - 5);
-                string key = "build/" + kind;
-                _buttons.Add((r, key));
                 string required = SiteRequirement(card);
                 bool available = required == "";
-                bool down = _motion == Motion.Hud && _pressed == key && r.Contains(_at);
-                ChibiTheme.Surface(r, false, down, !available);
+                r = ButtonFace(r, "build/" + kind, muted: !available);
+                var caption = ChibiTheme.Caption(disabled: !available);
                 var icon = new Rect(r.x + 6, r.center.y - 20, 40, 40);
                 string title = SiteName(kind);
                 if ((kind != "camp" && kind != "tower" && kind != "mine" && kind != "workshop") || !Portrait(icon, kind))
-                    Stamp(icon, title.Substring(0, 1), available ? Seal : Slate);
+                    Stamp(icon, title.Substring(0, 1));
                 float x = r.x + 52, width = r.width - 59;
                 string purpose = kind == "mine" ? (Lords ? "靠近可见林地或矿脉" : "限矿位，外矿需驻军") : SitePurpose(kind);
                 if (kind is "wall" or "palisade") purpose = "拖动连建 · 双方均不可穿越";
                 if (kind == "gate") purpose = "仅己方通行 · 可锁闭";
-                Text(new Rect(x, r.y + 1, width, 25), title, 14, Ink, TextAnchor.MiddleLeft);
-                Text(new Rect(x, r.y + 1, width, 25), $"物{card.FoodCost}  金{MetalFor(kind)}  {card.TrainSeconds}秒",
-                    11, Slate, TextAnchor.MiddleRight);
+                const float costWidth = 113;
+                Text(new Rect(x, r.y + 1, width - costWidth, 25), title, 14, caption, TextAnchor.MiddleLeft);
+                Text(new Rect(x + width - costWidth, r.y + 1, costWidth, 25),
+                    $"物{card.FoodCost}  金{MetalFor(kind)}  {card.TrainSeconds}秒", 11, caption, TextAnchor.MiddleRight);
                 Text(new Rect(x, r.center.y - 2, width, 23), available ? purpose : required, 12,
-                    available ? Pine : Seal, TextAnchor.MiddleLeft);
+                    available ? Jade : caption, TextAnchor.MiddleLeft);
             }
         }
 
@@ -104,11 +102,11 @@ namespace Zhulu.Presentation
             pane.y -= 68;
             Plate(pane);
             string title = $"拆除{SiteName(b.Kind)}？   ({b.Pos.X:0}, {b.Pos.Y:0})";
-            Text(new Rect(pane.x, pane.y + 6, pane.width, 26), title, 16, Paper);
+            Text(new Rect(pane.x, pane.y + 6, pane.width, 26), title, 16, Ink);
             Text(new Rect(pane.x, pane.y + 33, pane.width, 24), "拆除后无法恢复，也不返还物资和金属", 13, Danger);
             Button(new Rect(pane.center.x - 158, pane.y + 62, 148, 46), "facility", "保留建筑", true);
             Button(new Rect(pane.center.x + 10, pane.y + 62, 148, 46), "confirmDemolish", "确认拆除",
-                false, b.Queue.Count > 0 ? "请先清空生产队列" : null, b.Queue.Count > 0);
+                hint: b.Queue.Count > 0 ? "请先清空生产队列" : null, muted: b.Queue.Count > 0, warm: true);
         }
 
         private void DrawBuildDock(float left, float right, float y)
@@ -144,46 +142,44 @@ namespace Zhulu.Presentation
             float x = pane.x + 10, y = pane.y + 53, h = row - 5;
             bool ships = _building?.Kind == "shipyard";
             string unit = ships ? " 艘" : " 人";
-            Text(new Rect(x, y, 76, h / 2), ships ? "造船数量" : "招募数量", 14, Paper);
+            Text(new Rect(x, y, 76, h / 2), ships ? "造船数量" : "招募数量", 14, Ink);
             Text(new Rect(x, y + h / 2, 76, h / 2), "长按看战术", 12, Muted);
             x += 78;
             Button(new Rect(x, y, 45, h), "less", "−", false, null, _batch <= 1);
             Text(new Rect(x + 45, y, 45, h), _batch.ToString(), 19, Accent);
             Button(new Rect(x + 90, y, 45, h), "more", "＋", false, null, _batch >= BatchSize);
             x += 147;
-            Button(new Rect(x, y, 47, h), "once", "1" + unit, _batch == 1);
-            Button(new Rect(x + 52, y, 47, h), "five", "5" + unit, _batch == 5);
-            Button(new Rect(x + 104, y, 47, h), "ten", "10" + unit, _batch == 10);
+            Button(new Rect(x, y, 47, h), "once", "1" + unit, selected: _batch == 1);
+            Button(new Rect(x + 52, y, 47, h), "five", "5" + unit, selected: _batch == 5);
+            Button(new Rect(x + 104, y, 47, h), "ten", "10" + unit, selected: _batch == 10);
             Button(new Rect(x + 156, y, 47, h), "bulk", "＋10", false, null, _batch >= BatchSize);
             x += 208;
-            Text(new Rect(x, y, pane.xMax - x - 4, h / 2), $"在役{_recruitForecast.Active}/分", 11, Paper);
+            Text(new Rect(x, y, pane.xMax - x - 4, h / 2), $"在役{_recruitForecast.Active}/分", 11, Ink);
             Text(new Rect(x, y + h / 2, pane.xMax - x - 4, h / 2), $"队列{_recruitForecast.Queued}/分", 11, Muted);
         }
 
         private void RecruitButton(Option item, Rect r)
         {
-            _buttons.Add((r, item.Key));
-            bool down = _motion == Motion.Hud && _pressed == item.Key && r.Contains(_at);
-            ChibiTheme.Surface(r, false, down, item.Muted);
-            bool dim = item.Muted && !down;
+            r = ButtonFace(r, item.Key, muted: item.Muted);
+            var caption = ChibiTheme.Caption(disabled: item.Muted);
             var card = GetCard(State, item.Key.Substring("train/".Length));
             var tactic = RecruitAdvice(card, State.Config.Era).Tactic;
             int batch = _recruitForecast.BatchCost(card, _batch);
             int net = _recruitForecast.NetAfter(card, _batch);
             float line = (r.height - 2) / 3;
             var icon = new Rect(r.x + 4, r.y + 1, line, line);
-            if (!Portrait(icon, card.Kind)) Stamp(icon, "募", dim ? Ink : Seal);
-            Text(new Rect(icon.xMax + 3, icon.y, r.width - line - 60, line), item.Title, 12, dim ? Paper : Ink, TextAnchor.MiddleLeft);
-            Text(new Rect(r.xMax - 52, icon.y, 47, line), tactic, 11, dim ? Jade : Pine, TextAnchor.MiddleRight);
-            Text(new Rect(r.x + 2, icon.yMax, r.width - 4, line), item.Hint, 11, dim ? Muted : Ink);
+            if (!Portrait(icon, card.Kind)) Stamp(icon, "募");
+            Text(new Rect(icon.xMax + 3, icon.y, r.width - line - 60, line), item.Title, 12, caption, TextAnchor.MiddleLeft);
+            Text(new Rect(r.xMax - 52, icon.y, 47, line), tactic, 11, item.Muted ? caption : Jade, TextAnchor.MiddleRight);
+            Text(new Rect(r.x + 2, icon.yMax, r.width - 4, line), item.Hint, 11, caption);
             Text(new Rect(r.x + 2, icon.yMax + line, r.width - 4, line), $"本批耗{batch} 预计净{net:+0;-0;0}/分",
-                11, net < 0 ? (dim ? Danger : Seal) : (dim ? Jade : Pine));
+                11, item.Muted ? caption : net < 0 ? Danger : Jade);
         }
 
         private static void Progress(Rect area, SimProduction q)
         {
             float portion = Mathf.Clamp01((float)(1 - q.WorkSeconds / Math.Max(.001, q.TotalSeconds)));
-            Fill(area, Stroke);
+            Fill(area, Color.Lerp(ChibiTheme.Cream, ChibiTheme.Edge, .24f), 1);
             Fill(new Rect(area.x, area.y, area.width * portion, area.height), q.Blocked ? Danger : Jade);
         }
 
@@ -195,9 +191,9 @@ namespace Zhulu.Presentation
                 return;
             }
             var head = b.Queue[0];
-            Button(r, "queue", "队列 " + b.Queue.Count, false,
+            var face = Button(r, "queue", "队列 " + b.Queue.Count, false,
                 NameOf(head.Kind) + (head.Blocked ? " · 受阻" : " " + TimeLeft(head.LeftSeconds)));
-            Progress(new Rect(r.x + 4, r.yMax - 4, r.width - 8, 3), head);
+            Progress(new Rect(face.x + 10, face.yMax - 5, face.width - 20, 2), head);
         }
 
         private void DrawQueue(SimBuilding b)
@@ -219,12 +215,12 @@ namespace Zhulu.Presentation
             if (pages > 1)
             {
                 if (_page > 0) Button(new Rect(end - 206, pane.y + 5, 47, 42), "prev", "上页");
-                Text(new Rect(end - 160, pane.y + 5, 52, 42), $"{_page + 1}/{pages}", 12, Paper);
+                Text(new Rect(end - 160, pane.y + 5, 52, 42), $"{_page + 1}/{pages}", 12, Ink);
                 if (_page + 1 < pages) Button(new Rect(end - 109, pane.y + 5, 47, 42), "next", "下页");
             }
             if (n == 0)
             {
-                Text(new Rect(pane.x, pane.center.y - 30, pane.width, 32), ships ? "当前没有排队的舰船" : "当前没有排队的招募", 16, Paper);
+                Text(new Rect(pane.x, pane.center.y - 30, pane.width, 32), ships ? "当前没有排队的舰船" : "当前没有排队的招募", 16, Ink);
                 Button(new Rect(pane.center.x - 73, pane.center.y + 12, 146, 48), "facility", ships ? "选择舰船" : "选择兵种", true);
                 return;
             }
@@ -233,7 +229,7 @@ namespace Zhulu.Presentation
             {
                 var q = b.Queue[i];
                 var r = new Rect(pane.x + 7, pane.y + 53 + (i - first) * row, pane.width - 14, row - 5);
-                Fill(r, Slate, 6);
+                Fill(r, Color.Lerp(ChibiTheme.Cream, ChibiTheme.Edge, .09f), 12);
                 string id = i + "/" + q.Id;
                 string status = i != 0 ? "等候 · " + TimeLeft(q.LeftSeconds) :
                     q.Blocked ? (ships ? "泊位受阻" : "出口受阻") : (ships ? "造船中 · " : "招募中 · ") + TimeLeft(q.LeftSeconds);
@@ -252,12 +248,13 @@ namespace Zhulu.Presentation
                         string wait = DispatchHint(State, PlayerSide, index);
                         string target = State.Points[index].Name;
                         Button(new Rect(right - 74, r.y, 74, r.height), (index == 0 ? "north/" : "south/") + id,
-                            target, q.Site == index, q.Site == index ? "已调度" : wait == "" ? "可调度" : wait, wait != "");
+                            target, hint: q.Site == index ? "已调度" : wait == "" ? "可调度" : wait,
+                            muted: wait != "", selected: q.Site == index);
                         right -= 78;
                     }
                 }
                 float x = r.x + (Portrait(new Rect(r.x + 6, r.center.y - 21, 38, 38), q.Kind) ? 53 : 12);
-                Text(new Rect(x, r.y + 2, right - x - 2, 24), $"{i + 1}    {NameOf(q.Kind)}", 14, Paper, TextAnchor.MiddleLeft);
+                Text(new Rect(x, r.y + 2, right - x - 2, 24), $"{i + 1}    {NameOf(q.Kind)}", 14, Ink, TextAnchor.MiddleLeft);
                 Text(new Rect(x, r.y + 24, right - x - 2, 22), status, 13, q.Blocked ? Danger : i == 0 ? Jade : Muted, TextAnchor.MiddleLeft);
                 if (i == 0) Progress(new Rect(r.x + 10, r.yMax - 5, right - r.x - 20, 3), q);
             }

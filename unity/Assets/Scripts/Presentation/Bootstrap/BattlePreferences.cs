@@ -36,12 +36,8 @@ namespace Zhulu.Presentation
         {
             bool industrial=HanStyle.IndustrialVehicles;
             string label=industrial ? "火器载具　工业车辆" : "火器载具　国风机关";
-            if(!CanChangeVehicleStyle)
-            {
-                Txt(x,y,width,44,label,17);
-                return;
-            }
-            if(!Btn(x,y,width,44,label+"  ⇄",industrial)) return;
+            bool canChange=CanChangeVehicleStyle;
+            if(!Btn(x,y,width,44,canChange ? label+"  ⇄" : label,disabled:!canChange,selected:industrial)) return;
             HanStyle.IndustrialVehicles=!industrial;
             PlayerPrefs.SetInt(VehicleStyleKey,HanStyle.IndustrialVehicles ? 1 : 0);
             PlayerPrefs.Save();
@@ -99,7 +95,7 @@ namespace Zhulu.Presentation
         {
             bool Toggle(float dx,string label,string key,bool value)
             {
-                if(!Btn(x+dx,y,201,46,label+(value ? "　开" : "　关"),value)) return value;
+                if(!Btn(x+dx,y,201,46,label+(value ? "　开" : "　关"),selected:value)) return value;
                 PlayerPrefs.SetInt(key,value ? 0 : 1);
                 PlayerPrefs.Save();
                 return !value;
@@ -110,7 +106,7 @@ namespace Zhulu.Presentation
             TutorialEnabled=Toggle(621,"新手指引","zl.learn",TutorialEnabled);
             Txt(x,y+53,104,45,"画面细节",18);
             for(int i=0;i<Tiers.Length;i++)
-                if(Btn(x+108+i*178,y+53,172,45,Tiers[i],Quality==i))
+                if(Btn(x+108+i*178,y+53,172,45,Tiers[i],selected:Quality==i))
                 {
                     Quality=i;
                     PlayerPrefs.SetInt("zl.quality",Quality);
@@ -118,7 +114,7 @@ namespace Zhulu.Presentation
                     ApplyDetail();
                 }
             if(Btn(x,y+106,201,46,"试听军令")) _sound.Cue("order");
-            if(Btn(x+207,y+106,244,46,DragToMarch ? "单指拖动　拖兵行军" : "单指拖动　直接框选",DragToMarch))
+            if(Btn(x+207,y+106,244,46,DragToMarch ? "单指拖动　拖兵行军" : "单指拖动　直接框选",selected:DragToMarch))
             {
                 DragToMarch=!DragToMarch;
                 PlayerPrefs.SetInt("zl.dragMarch",DragToMarch ? 1 : 0);

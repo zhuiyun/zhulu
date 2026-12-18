@@ -207,19 +207,19 @@ namespace Zhulu.Presentation
             Txt(158,16,155,40,"万里山河",18);
             string[] types={"手动存档","自动存档","每日结算"};
             for(int i=0;i<types.Length;i++)
-                if(Btn(330+i*149,16,142,40,types[i],i==_slotTab)) { _slotTab=i; RefreshTitles(); }
+                if(Btn(330+i*149,16,142,40,types[i],selected:i==_slotTab)) { _slotTab=i; _notice=""; RefreshTitles(); }
             float h=Math.Min(54,(H-112)/SlotCount);
             for(int i=0;i<SlotCount;i++)
             {
                 float y=75+i*h;
-                Box(32,y,W-64,h-4,PanelColor);
+                ChibiTheme.Info(new Rect(32,y,W-64,h-4));
                 Txt(53,y,W-340,h-4,"0"+(i+1)+"      "+(_titles[i]=="" ? "空白" : _titles[i]));
-                if(_previous==Page.Pause && _slotTab==0 && Btn(W-269,y,108,h-4,"保存"))
+                if(_previous==Page.Pause && _slotTab==0 && Btn(W-269,y+2,108,h-10,"保存"))
                 {
                     if(WriteSlot(SlotKey(i))) _notice="已保存到 "+(i+1)+" 号位";
                     RefreshTitles();
                 }
-                if(_titles[i]!="" && Btn(W-149,y,108,h-4,"读取",true)) { LoadSlot(_readKeys[i]); return; }
+                if(Btn(W-149,y+2,108,h-10,"读取",true,disabled:_titles[i]=="")) { LoadSlot(_readKeys[i]); return; }
             }
         }
     }

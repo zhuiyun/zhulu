@@ -241,6 +241,9 @@ namespace Zhulu.Presentation
         private void AtlasInput(Rect viewport)
         {
             var ev = Event.current;
+            // A drag that began on an IMGUI control belongs to that control up to release,
+            // even when its last synthetic mouse event is now over the map.
+            if (ev.isMouse && GUIUtility.hotControl != 0) return;
             if (AtlasTouch(viewport))
             {
                 if (ev.isMouse && AtlasAccepts(viewport,ev.mousePosition)) ev.Use();
@@ -502,7 +505,7 @@ namespace Zhulu.Presentation
             void TreatyButton(int index, string key, string title, long until)
             {
                 float top = y + 74 + index / 2 * 47;
-                if (Btn(x+index%2*(col+6), top, col, 43, title + " · " + Remaining(until - now), until > now))
+                if (Btn(x+index%2*(col+6), top, col, 43, title + " · " + Remaining(until - now), selected: until > now))
                 {
                     _declareAgainst = -1;
                     Result(_realm.Sign(_otherSide, key), "协定生效");
@@ -519,7 +522,7 @@ namespace Zhulu.Presentation
                 if (Btn(x, y+168, col, 43, "增援对方 4 队")) Result(_realm.Sign(_otherSide,"aid"), "援军已出发");
                 if (Btn(x+col+6, y+168, col, 43, "请援4队 · 15 金属")) Result(_realm.Sign(_otherSide,"request"), "盟军已出发");
             }
-            if (!war && Btn(x,y+215,width,43,_declareAgainst==_otherSide ? "确认终止全部协定并宣战" : "宣战 · 6 小时", _declareAgainst==_otherSide))
+            if (!war && Btn(x,y+215,width,43,_declareAgainst==_otherSide ? "确认终止全部协定并宣战" : "宣战 · 6 小时", warm: _declareAgainst==_otherSide))
             {
                 if (_declareAgainst != _otherSide) _declareAgainst = _otherSide;
                 else
@@ -559,7 +562,7 @@ namespace Zhulu.Presentation
             {
                 float col = (width - 5) / 2;
                 string title = i == 0 ? "收回委托" : i == 1 ? "优先建设" : i == 2 ? "议会共建" : "优先征募";
-                if (Btn(x + i % 2 * (col + 5), y + 151 + i / 2 * 49, col, 44, title, f.Policy == i))
+                if (Btn(x + i % 2 * (col + 5), y + 151 + i / 2 * 49, col, 44, title, selected: f.Policy == i))
                     Result(_realm.Delegate(i), i == 0 ? "已收回委托" : "已委托六小时，最多投入 180 物资，保留 80 物资");
             }
         }

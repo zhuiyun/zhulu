@@ -30,6 +30,7 @@ namespace UnityEngine {
         public int touchId;
         public TouchPhase phase;
     }
+    public static class GUIUtility { public static int hotControl; }
     public enum EventType { MouseDown, MouseDrag, MouseUp, ScrollWheel, Repaint, Used }
     public class Event {
         public static Event current;
@@ -225,6 +226,14 @@ namespace Zhulu.Presentation {
                 Mouse(EventType.Repaint,start);
             }
             Check(_orders==0,"strategic tap issued an order");
+            GUIUtility.hotControl=51;
+            Finger(WorldPhase.Began,new Vector2(W-25,23));
+            Mouse(EventType.MouseDrag,start);
+            Check(Event.current.type==EventType.MouseDrag,"atlas stole a pressed button's drag");
+            Mouse(EventType.MouseUp,start);
+            Check(Event.current.type==EventType.MouseUp && _orders==0,"atlas stole the button release");
+            GUIUtility.hotControl=0;
+            Release();
             Mouse(EventType.MouseDown,start); Mouse(EventType.MouseUp,start);
             Check(_orders==1,"ordinary click suppressed");
             var delta=new Vector2(160,-64);

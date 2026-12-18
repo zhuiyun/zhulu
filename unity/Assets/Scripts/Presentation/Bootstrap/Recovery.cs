@@ -134,11 +134,12 @@ namespace Zhulu.Presentation
             bool waiting=WaitingForRecoveryChoice;
             float x=W/2-300,y=H/2-143;
             Box(0,0,W,H,Ink);
+            ChibiTheme.Panel(new Rect(x-24,y-18,648,308));
             Txt(x,y,600,44,_suspendCatchUp ? "战局推演已暂停" : waiting ?
                 $"{Math.Ceiling(_choiceUntil-Time.realtimeSinceStartupAsDouble):0} 秒后自动推演" : "正在补算后台时间",24);
             double progress=1-_debt/Math.Max(_debt,_pendingAtStart);
-            Box(x,y+51,600,7,PanelColor);
-            Box(x,y+51,600*(float)progress,7,Gold);
+            ChibiTheme.Info(new Rect(x,y+51,600,8));
+            ChibiTheme.Fill(new Rect(x,y+51,600*(float)progress,8),ChibiTheme.Pine,4);
             Txt(x,y+65,600,40,$"已完成 {progress:P0}　·　剩余游戏时间 {Math.Ceiling(_debt):0} 秒",17);
             if(waiting && Btn(x,y+112,139,48,"立即推演",true)) _choiceUntil=0;
             if(Btn(x+(waiting ? 151 : 0),y+112,waiting ? 139 : 290,48,_suspendCatchUp ? "继续推演" : "暂缓推演",!waiting))
@@ -148,7 +149,7 @@ namespace Zhulu.Presentation
                 if(!_suspendCatchUp) _clockWarning=null;
             }
             if(Btn(x+302,y+112,298,48,"保存进度并返回首页") && AutoSave()) { Leave(); return true; }
-            if(Btn(x,y+175,214,48,"放弃剩余后台时间")) DiscardRemaining();
+            if(Btn(x,y+175,214,48,"放弃剩余后台时间",warm:true)) DiscardRemaining();
             Txt(x+228,y+175,372,48,"保留已推演进度，放弃的时间不产生收益",16);
             if(_notice.StartsWith("保存失败",StringComparison.Ordinal))
                 Txt(x,y+232,600,40,_notice,16);
