@@ -14,7 +14,8 @@ namespace Zhulu.Presentation
             _visibleRuins.Clear();
             foreach (var ruin in state.Ruins)
             {
-                if (ruin.Side != PlayerSide && !Host.IsVisible(PlayerSide, ruin.Pos)) continue;
+                if (!SpectatorOmniscient && (IsSpectating || ruin.Side != PlayerSide) &&
+                    !Host.IsVisible(PlayerSide, ruin.Pos)) continue;
                 _visibleRuins.Add(ruin.Id);
                 long age = state.Tick - ruin.Tick;
                 if (!_ruins.TryGetValue(ruin.Id, out var item))

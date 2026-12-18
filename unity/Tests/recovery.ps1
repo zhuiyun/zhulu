@@ -4,8 +4,9 @@
 $ErrorActionPreference = 'Stop'
 $root = Join-Path $PSScriptRoot '../Assets/Scripts'
 $files = @((Get-ChildItem "$root/Simulation" -Recurse -Filter '*.cs').FullName)
-$files += @('BattleBootstrap.cs','Archives.cs','Recovery.cs') |
+$files += @('BattleBootstrap.cs','Archives.cs','Recovery.cs','SpectatorSession.cs') |
     ForEach-Object { Join-Path "$root/Presentation/Bootstrap" $_ }
+$files += @((Get-ChildItem "$root/Presentation/Network" -Filter '*.cs').FullName)
 $driver = @'
 using System;
 using System.Collections.Generic;
@@ -16,6 +17,7 @@ using UnityEngine;
 
 namespace UnityEngine
 {
+    public static class Random { public static int Range(int a,int b) => System.Random.Shared.Next(a,b); }
     public static class Resources { public static void UnloadUnusedAssets() {} }
     public class GameObject
     {
@@ -93,6 +95,7 @@ namespace Zhulu.Presentation
     {
         public Vec2 Pivot;
         public void ResetView(int side) {}
+        public void ToggleOverview() {}
         public void Focus(Vec2 p) { Pivot=p; }
     }
     public static class TerrainMeshBuilder
@@ -112,7 +115,7 @@ namespace Zhulu.Presentation
     {
         public void ResetMatch() {}
         public void CommandCue(SimState state,int side,SimCommand cmd,string error) {}
-        public void Sync(FordGameHost host,int side,bool play,Vec2 center) {}
+        public void Sync(FordGameHost host,int side,bool play,Vec2 center,bool watch,bool full) {}
     }
     internal sealed class Link
     {
@@ -127,6 +130,7 @@ namespace Zhulu.Presentation
         private int _armyIndex;
         private string _seedField;
         private bool _started;
+        private string _ip="", _pin="", _addresses="";
         private GameObject _scene;
         private Link _link;
         private static readonly int[] Army = {2,6,12};
@@ -653,6 +657,57 @@ namespace Zhulu.Presentation
             Check(app.Host.State.Tick==1 && SlotStore.Writes==writes,"host failed to resume live simulation");
         }
 
+        private static void Spectators()
+        {
+            int writes = SlotStore.Writes, next = PlayerPrefs.GetInt("battle.next", 0);
+            string latest = PlayerPrefs.Latest;
+            var app=Boot();
+            var cfg=new MatchConfig { Mode=MatchMode.Points, InitialArmy=12, Seed=1401,
+                LayoutVersion=FordGameHost.CurrentLayoutVersion, AiMask=3 };
+            app.BeginAiWatch(cfg,false);
+            Check(app.IsLocalSpectator && app.SpectatorOmniscient && app.CanControlSpectatorTime, "AI spectator start");
+            Check(app.Issue(new SimCommand { Type=CommandType.Stop })=="观战期间不能下令", "watch issued an order");
+            app.Frame(.5f);
+            app.Paused=true;
+            app.SetSpectatorPerspective(1);
+            app.Frame(1);
+            Check(app.PlayerSide==1 && app._input.PlayerSide==1 && !app.SpectatorOmniscient &&
+                app.Host.State.Tick==5 && !app.SpectatorPlaying, "paused watch selection");
+            app.SetSpectatorPerspective(0);
+            app.Paused=false;
+            app.TimeScale=4;
+            app.Frame(.5f);
+            Check(app.Host.State.Tick==25, "AI spectator speed");
+            app.Away(300);
+            app.Frame(300);
+            Check(app.Host.State.Tick==25 && app._debt==0 && !app.AutoSave() && !app.WriteSlot("battleM0"),"watch recovery");
+            var frame = new WatchFrame { Session=Guid.NewGuid().ToString("N"), Policy=1, Started=true,
+                Count=1, Playing=true, State=app.Host.SpectatorView(1) };
+            var remote=Boot();
+            remote._watchRole=WatchRole.Remote;
+            Check(remote.AcceptWatch(JsonUtility.FromJson<WatchFrame>(JsonUtility.ToJson(frame))), "join ongoing AI");
+            remote.SetSpectatorPerspective(WatchAll);
+            Check(remote.PlayerSide==1 && !remote.CanSwitchPerspective && !remote.CanControlSpectatorTime &&
+                !remote.Running && !remote.AutoSave(), "remote role changed");
+            frame.Policy=WatchAll;
+            frame.State=app.Host.SpectatorView(WatchAll);
+            Check(!remote.AcceptWatch(frame), "locked room changed visibility");
+            frame.Policy=1; frame.State=app.Host.SpectatorView(1);
+            frame.State.Tick=0;
+            Check(!remote.AcceptWatch(frame), "accepted an old frame");
+            frame.State=app.Host.SpectatorView(1);
+            frame.Session=Guid.NewGuid().ToString("N");
+            Check(!remote.AcceptWatch(frame), "cross session frame");
+            remote.Leave();
+            app.Host.State.Buildings.RemoveAll(b=>b.Side==1 && b.Kind=="base");
+            app.Frame(.5f);
+            Check(app._page==Page.Result && !app.Running, "AI watch settlement");
+            app.Leave();
+            Check(!app.IsSpectating && !remote.IsSpectating && app.TimeScale==1 &&
+                SlotStore.Writes==writes && latest==PlayerPrefs.Latest && next==PlayerPrefs.GetInt("battle.next",0),
+                "watch modified player archives");
+        }
+
         public static string TestRecovery()
         {
             QuickPause();
@@ -667,7 +722,8 @@ namespace Zhulu.Presentation
             Front();
             MidnightFront();
             Lan();
-            return "PASS recovery: "+checks+" checks across Quick, clocks, discard, save/restore, realm days, front and LAN";
+            Spectators();
+            return "PASS recovery: "+checks+" checks across Quick, clocks, discard, save/restore, realm days, front, LAN and spectators";
         }
     }
 }

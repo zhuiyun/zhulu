@@ -18,7 +18,7 @@ namespace Zhulu.Presentation
 
         private void ShowSupportRange()
         {
-            var b = _input.InspectedFacility;
+            var b = IsSpectating ? null : _input.InspectedFacility;
             if (b == null || !b.Ready || b.Hp <= 0 || b.Side != PlayerSide || !IsPlaying ||
                 b.Kind is not ("granary" or "relayPost" or "clinic" or "smith" or "shipyard"))
             {

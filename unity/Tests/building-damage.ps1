@@ -155,16 +155,40 @@ namespace Zhulu.Presentation
             town.DamageAnchor.position=new Vector3(x,0,0);
             return town;
         }
-        static void ObserveScene(FordGameHost Host, BuildingDamageEffects _damageEffects)
+        sealed class SceneProbe
         {
-            const int PlayerSide=0;
-            Host.RefreshVision();
-            _damageEffects.BeginFrame();
-            foreach(var b in Host.State.Buildings)
+            public FordGameHost Host;
+            public int PlayerSide;
+            public bool IsSpectating,SpectatorOmniscient;
+            public long _visualTick=-1;
+            public bool _refreshProps;
+            public readonly HashSet<int> _occupiedGround = new();
+            public readonly Color32[] _mask = new Color32[FordMapSim.CellCount];
+            SceneProbe _fog => this;
+            public int uploads;
+            void SetPixels32(Color32[] pixels) { Check(pixels.Length == _mask.Length, "mask size"); }
+            void Apply(bool mipmaps) { uploads++; }
+            /* scene visibility methods */
+            public void Observe(BuildingDamageEffects _damageEffects)
             {
-                var item=Town((float)b.Pos.X);
-                /* scene visibility and effect observation */
+                UpdateVision();
+                _damageEffects.BeginFrame();
+                foreach(var b in Host.State.Buildings)
+                {
+                    var item=Town((float)b.Pos.X);
+                    /* scene visibility and effect observation */
+                }
+                _visualTick=Host.State.Tick;
             }
+        }
+        static SceneProbe ObserveScene(FordGameHost Host, BuildingDamageEffects effects,
+            int PlayerSide=0, bool IsSpectating=false, bool SpectatorOmniscient=false)
+        {
+            Host.RefreshVision();
+            var probe=new SceneProbe { Host=Host, PlayerSide=PlayerSide, IsSpectating=IsSpectating,
+                SpectatorOmniscient=SpectatorOmniscient };
+            probe.Observe(effects);
+            return probe;
         }
         public static string Run()
         {
@@ -237,6 +261,28 @@ namespace Zhulu.Presentation
             source.Render(0,false,facing);
             Check(game.IsExplored(0,enemy.Pos) && !game.IsVisible(0,enemy.Pos),"fog fixture");
             Empty("stale geometry after losing visibility");
+            var trap=new SimBuilding { Side=1, Kind="trap", Hp=20, MaxHp=20, Pos=new Vec2(42,25) };
+            game.State.Buildings.Add(trap);
+            game.RefreshVision();
+            var playerFog=game.State.ExploredBits.ToArray();
+            var view=ObserveScene(game,source,0,true,true);
+            source.Render(0,false,facing);
+            Check(Visible(fire)!=null && !game.IsVisible(0,enemy.Pos) && playerFog.SequenceEqual(game.State.ExploredBits),
+                "all-map spectator changes player fog");
+            Check(view._mask.All(c=>c.r==255) && view._occupiedGround.Contains(FordMapSim.Index(enemy.Pos)) &&
+                !view._occupiedGround.Contains(FordMapSim.Index(trap.Pos)), "full-map mask, footprints or trap leak");
+            view.Observe(source);
+            Check(view.uploads==1,"constant spectator mask reuploaded");
+            view.SpectatorOmniscient=false;
+            view._visualTick=-1;
+            view.Observe(source);
+            Check(view._mask[FordMapSim.Index(enemy.Pos)].r==73 &&
+                !view._occupiedGround.Contains(FordMapSim.Index(enemy.Pos)), "hidden foundation or stale spectator mask");
+            source.Render(0,false,facing);
+            Empty("west spectator retained hidden effects after changing perspective");
+            ObserveScene(game,source,1,true,false);
+            source.Render(0,false,facing);
+            Check(Visible(fire)!=null,"east spectator cannot see its own damage");
             Single(0);
             Empty("destroyed building still emitted");
             Single(1,"trap");
@@ -304,7 +350,11 @@ $scene = [Microsoft.CodeAnalysis.CSharp.CSharpSyntaxTree]::ParseText(
 $loop = $scene.GetRoot().DescendantNodes() | Where-Object {
     $_ -is [Microsoft.CodeAnalysis.CSharp.Syntax.ForEachStatementSyntax] -and $_.Expression.ToString() -eq 's.Buildings'
 } | Select-Object -First 1
-$observation = @($loop.Statement.Statements | Where-Object { $_.ToString() -match 'Host\.IsVisible|_damageEffects.*\.Observe' })
+$visibility = $scene.GetRoot().DescendantNodes() | Where-Object {
+    $_ -is [Microsoft.CodeAnalysis.CSharp.Syntax.MethodDeclarationSyntax] -and $_.Identifier.ValueText -in 'SceneBuildingVisible','UpdateVision'
+}
+$stub = $stub.Replace('/* scene visibility methods */', ($visibility -join [Environment]::NewLine))
+$observation = @($loop.Statement.Statements | Where-Object { $_.ToString() -match 'SceneBuildingVisible|_damageEffects.*\.Observe' })
 if ($observation.Count -ne 2) { throw 'BattleScene damage visibility hook missing' }
 $stub = $stub.Replace('/* scene visibility and effect observation */',($observation -join [Environment]::NewLine))
 $trees = @($files | ForEach-Object {

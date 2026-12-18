@@ -145,15 +145,24 @@ namespace Zhulu.Presentation
             for(int i=0;i<Maps.Length;i++)
                 if(MapChoice(x+i%6*140,y+50+i/6*50,i)) Map=(MapKind)i;
             float row=y+151;
-            Txt(x,row,322,43,"己方与对手 · 按出生岸分配",16);
-            if(!_hosting && Btn(x+329,row,118,43,"交换出生岸")) _side=1-_side;
+            if(_aiSetup)
+            {
+                Txt(x,row,196,43,"西岸 AI    对    东岸 AI",16);
+                if(Btn(x+199,row,246,43,_shareAi ? "局域网共享 · 全图" : "仅本机观看",_shareAi))
+                    _shareAi=!_shareAi;
+            }
+            else
+            {
+                Txt(x,row,322,43,"己方与对手 · 按出生岸分配",16);
+                if(!_hosting && Btn(x+329,row,118,43,"交换出生岸")) _side=1-_side;
+            }
             if(Mode==MatchMode.Lords) Txt(x+463,row,195,43,"双方各 4 名农民");
             else if(Btn(x+453,row,196,43,"初始兵力  "+Army[_armyIndex]+" 人 / 方")) _armyIndex=(_armyIndex+1)%Army.Length;
             if(Mode==MatchMode.Siege || Mode==MatchMode.Survival)
             {
                 if(Btn(x+655,row,179,43,DefendingSide==0 ? "西岸守城 ⇄" : "东岸守城 ⇄")) _switchDefender=!_switchDefender;
             }
-            else if(!_hosting && Btn(x+655,row,179,43,"敌军方略  "+Doctrines[_personality]))
+            else if(!_hosting && Btn(x+655,row,179,43,(_aiSetup ? "双方方略  " : "敌军方略  ")+Doctrines[_personality]))
                 _personality=(_personality+1)%Doctrines.Length;
             Txt(x,y+196,838,27,Objectives[(int)Mode],15);
             int n=Army[_armyIndex];

@@ -14,6 +14,8 @@ namespace Zhulu.Presentation
         private Color Team(int side)
         {
             if (side < 0 || side > 1) return Accent;
+            if (Bootstrap.IsSpectating && !Bootstrap.ColorAssist)
+                return HanStyle.FactionColor(State.Players[side].Faction, side);
             if (!Bootstrap.ColorAssist) return side == PlayerSide ? Jade : Danger;
             return side == PlayerSide ? new Color32(94, 202, 255, 255) : new Color32(255, 171, 32, 255);
         }
@@ -50,7 +52,7 @@ namespace Zhulu.Presentation
 
         private void FocusMini(Vector2 at)
         {
-            _follow = -1;
+            TakeCamera();
             float x = Mathf.InverseLerp(Mini.xMin, Mini.xMax, at.x);
             float y = Mathf.InverseLerp(Mini.yMax, Mini.yMin, at.y);
             Rig.Focus(new Vector3(x * 168, 0, y * 100), Rig.IsStrategicZoom ? 48f : -1f);
@@ -81,7 +83,7 @@ namespace Zhulu.Presentation
                 int x = i % FordMapSim.Width, y = i / FordMapSim.Width;
                 var pos = new Vec2(x, y);
                 Color tint = new Color32(16, 26, 32, 255);
-                if (Host.IsExplored(PlayerSide, pos))
+                if (Bootstrap.SpectatorOmniscient || Host.IsExplored(PlayerSide, pos))
                 {
                     var terrain = GroundTint(Host.Map.TerrainAt(x, y, State.Tick));
                     tint = Visible(pos) ? terrain : Color.Lerp(tint, terrain, .42f);
@@ -102,19 +104,19 @@ namespace Zhulu.Presentation
 
         private void DrawMini()
         {
-            if (_selected.Count==0 && _panel==Panel.None) return;
+            if (!Bootstrap.IsSpectating && _selected.Count==0 && _panel==Panel.None) return;
             PaintMap();
             var mini = Mini;
             Plate(new Rect(mini.x - 4, mini.y - 4, mini.width + 8, mini.height + 8));
             _buttons.Add((mini, "mini"));
             GUI.DrawTexture(mini, _mapTexture);
             foreach (var p in State.Points)
-                if (Host.IsExplored(PlayerSide, p.Pos))
-                    Dot(p.Pos, Visible(p.Pos) ? Team(p.Owner) : Muted, 3.5f);
+                if (Bootstrap.IsSpectating || Host.IsExplored(PlayerSide, p.Pos))
+                    Dot(p.Pos, Bootstrap.IsSpectating || Visible(p.Pos) ? Team(p.Owner) : Muted, 3.5f);
             foreach (var p in State.Resources)
                 if (p.Left > 0 && Visible(p.Pos)) Dot(p.Pos, Accent, 1.6f);
             foreach (var b in State.Buildings)
-                if (b.Hp > 0 && (b.Side == PlayerSide || Visible(b.Pos))) Dot(b.Pos, Team(b.Side), b.Kind == "base" ? 4f : 2.5f);
+                if (DisplayBuilding(b)) Dot(b.Pos, Team(b.Side), b.Kind == "base" ? 4f : 2.5f);
             _clusters.Clear();
             var home = Host.Home(PlayerSide);
             bool threatened = false;
@@ -122,7 +124,7 @@ namespace Zhulu.Presentation
             {
                 if (!DisplayUnit(u)) continue;
                 GroupMarker(MapPoint(u.Pos), 6, u, _overlaySelection.Contains(u.Id));
-                if (u.Side == 1 - PlayerSide && Vec2.Distance(home, u.Pos) < 12) threatened = true;
+                if (!Bootstrap.IsSpectating && u.Side == 1 - PlayerSide && Vec2.Distance(home, u.Pos) < 12) threatened = true;
             }
             if (threatened)
             {
@@ -163,7 +165,7 @@ namespace Zhulu.Presentation
             float w = 10 + HanStyle.Text(label).Length * 11;
             var r = new Rect(p.x - w / 2, p.y - y - 9, w, 18);
             if (r.x < 0 || r.xMax > _width || r.y < 52 || r.yMax > _height) return;
-            Fill(r, Ink, 3);
+            Fill(r, Bootstrap.IsSpectating ? ChibiTheme.Cream : Ink, 3);
             Text(r, label, 11, color);
             Fill(new Rect(p.x - 2, p.y - 2, 4, 4), color);
         }
@@ -235,10 +237,12 @@ namespace Zhulu.Presentation
                 // Split opposing labels vertically when armies meet.
                 float y = p.y + (c.Side == PlayerSide ? -22 : 1);
                 float w = (c.Count < 10 ? 26 : 36) + (c.Boats > 0 ? 12 : 0);
+                if (Bootstrap.IsSpectating) w += 10;
                 var badge = new Rect(p.x - w / 2, y, w, 20);
-                Fill(badge, Ink, 3);
+                Fill(badge, Bootstrap.IsSpectating ? ChibiTheme.Cream : Ink, 3);
                 if (c.Selected || c.Fighting) Border(badge, c.Selected ? Paper : Danger);
                 string mark = Bootstrap.ColorAssist ? (c.Side == PlayerSide ? "我" : c.Side == 2 ? "野" : "敌") : "";
+                if (Bootstrap.IsSpectating && c.Side < 2) mark = c.Side == 0 ? "西" : "东";
                 if (c.Boats == c.Count) mark += "舰";
                 Text(badge, mark + c.Count, 11, Team(c.Side));
                 DrawHealth(p.x, y + 16, w, c.Hp, c.MaxHp, c.Side);
@@ -300,13 +304,13 @@ namespace Zhulu.Presentation
         private void DrawWorld()
         {
             bool detailed = !Rig.IsStrategicZoom;
-            DrawIntent();
+            if (!Bootstrap.IsSpectating) DrawIntent();
             DrawArmy(detailed);
             foreach (var p in State.Points)
                 if (Visible(p.Pos))
                 {
                     string status = p.Contested ? " · 争夺" : p.Progress > 0 ? $" {(int)p.Progress}%" : "";
-                    if (p.FlagSide >= 0 && p.FlagUntil > State.Tick)
+                    if (!Bootstrap.IsSpectating && p.FlagSide >= 0 && p.FlagUntil > State.Tick)
                         status += $" · {(p.FlagSide == PlayerSide ? "我旗" : "敌旗")}{(p.FlagUntil - State.Tick + 9) / 10}秒";
                     Marker(p.Pos, p.Name + status, Team(p.Owner));
                 }
@@ -320,9 +324,9 @@ namespace Zhulu.Presentation
                     Marker(r.Pos, (r.Kind == "ore" ? "矿" : "木") + (worker ? " " + r.Left : ""), Accent, 12);
             foreach (var b in State.Buildings)
             {
-                if (b.Hp <= 0 || (b.Side != PlayerSide && !Visible(b.Pos))) continue;
+                if (!DisplayBuilding(b)) continue;
                 string name = (_selectedFacilities.Contains(b.Id)?"✓ ":"")+SiteName(b.Kind);
-                if (b.Side == PlayerSide && detailed)
+                if (!Bootstrap.IsSpectating && b.Side == PlayerSide && detailed)
                 {
                     if (!b.Ready) name += b.Paused ? " · 停工" : " " + TimeLeft(b.LeftSeconds);
                     else if (b.Kind == "gate" && b.GateLocked) name += " · 锁闭";
@@ -336,9 +340,9 @@ namespace Zhulu.Presentation
                     if (Project(b.Pos, out var bp))
                     {
                         if (b.Hp < b.MaxHp) DrawHealth(bp.x, bp.y - lift - 16, 52, b.Hp, b.MaxHp, b.Side);
-                        if (b.Side == PlayerSide && b.Ready && b.Queue.Count > 0)
+                        if (!Bootstrap.IsSpectating && b.Side == PlayerSide && b.Ready && b.Queue.Count > 0)
                             Progress(new Rect(bp.x - 26, bp.y - 11, 52, 3), b.Queue[0]);
-                        else if (b.Side == PlayerSide && !b.Ready)
+                        else if ((Bootstrap.IsSpectating || b.Side == PlayerSide) && !b.Ready)
                         {
                             Fill(new Rect(bp.x - 26, bp.y - 11, 52, 3), Ink);
                             Fill(new Rect(bp.x - 26, bp.y - 11, 52 * Mathf.Clamp01((float)b.Progress), 3), Accent);
@@ -348,6 +352,7 @@ namespace Zhulu.Presentation
                 if (b.HasRally && b.Side == PlayerSide && b == _building && _panel == Panel.Facility)
                     Marker(b.Rally, "集结", Jade);
             }
+            if (Bootstrap.IsSpectating) return;
             if (_plan == Plan.Build && RequiresMine) DrawMineSites();
             if (_motion == Motion.Box)
             {

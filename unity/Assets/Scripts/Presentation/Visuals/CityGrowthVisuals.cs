@@ -237,11 +237,12 @@ namespace Zhulu.Presentation
 
         // Called once per simulation change, including guest snapshots. Never consult an
         // opponent's private production orders or reveal units concealed by fog.
-        internal void Observe(SimBuilding b,FordGameHost host,int viewer)
+        internal void Observe(SimBuilding b,FordGameHost host,int viewer,bool spectating)
         {
             if(_model==null || !_ready || !_model.Has("Action") || Kind=="trap") return;
-            bool own=Side==viewer;
-            bool producing=own && Kind!="gate" && b.Queue.Count>0 && !b.Queue[0].Blocked;
+            bool own=viewer<0 || Side==viewer;
+            bool privateOrders=!spectating && own;
+            bool producing=privateOrders && Kind!="gate" && b.Queue.Count>0 && !b.Queue[0].Blocked;
             bool working=producing || (Kind switch
             {
                 "farm" or "market" or "quarry" or "ore" or "lumber" or "dock" or "house" => true,
@@ -251,8 +252,8 @@ namespace Zhulu.Presentation
                 "granary" or "relayPost" => Nearby(host,viewer,3),
                 "tower" => own && Nearby(host,viewer,8),
                 "beacon" => own && Nearby(host,viewer,13+b.Level),
-                "base" => own && (host.State.Players[viewer].UpgradeSeconds>0 || Nearby(host,viewer,6)),
-                "drillGround" => own && TrainingNearby(host.State),
+                "base" => own && (privateOrders && host.State.Players[Side].UpgradeSeconds>0 || Nearby(host,viewer,6)),
+                "drillGround" => privateOrders && TrainingNearby(host.State),
                 _ => false
             });
             if(_working==working) return;
@@ -275,7 +276,7 @@ namespace Zhulu.Presentation
             foreach(var u in host.State.Units)
             {
                 if(u.Hp<=0 || (alert ? u.Side==Side : u.Side!=Side)) continue;
-                if(u.Side!=viewer && !host.IsVisible(viewer,u.Pos)) continue;
+                if(viewer>=0 && u.Side!=viewer && !host.IsVisible(viewer,u.Pos)) continue;
                 if(!alert && (Kind=="shipyard" ? u.Role!=UnitRole.Boat : u.Role==UnitRole.Boat)) continue;
                 if((Kind=="clinic" || Kind=="shipyard") && u.Hp>=u.MaxHp) continue;
                 if(Vec2.Distance(u.Pos,_plot)<=range) return true;

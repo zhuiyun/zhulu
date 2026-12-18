@@ -116,6 +116,7 @@ namespace Zhulu.Presentation
         static class Camera { public static object main=>null; }
         object MainCamera;
         bool Active=>true;
+        bool IsSpectating=>false;
         object Host=>null;
         object _oldHost;
         FullscreenProbe Bootstrap=>this;

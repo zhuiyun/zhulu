@@ -7,9 +7,11 @@ namespace Zhulu.Simulation
     {
         // All wire values must agree with the lobby before they are used as
         // array indices, map selectors or the local view's team assignment.
-        public static bool ValidRoom(MatchConfig room)
+        public static bool ValidRoom(MatchConfig room) => room?.AiMask == 0 && ValidRoomSettings(room);
+
+        private static bool ValidRoomSettings(MatchConfig room)
         {
-            if (room == null || room.AiMask != 0 || room.Front || room.LayoutVersion != CurrentLayoutVersion ||
+            if (room.Front || room.LayoutVersion != CurrentLayoutVersion ||
                 !Enum.IsDefined(typeof(MatchMode), room.Mode) || !Enum.IsDefined(typeof(MapKind), room.Map) ||
                 !Enum.IsDefined(typeof(Era), room.Era) || room.Factions?.Length != 2 ||
                 room.Defender < 0 || room.Defender > 1 || room.Difficulty < 0 || room.Difficulty > 2 ||
@@ -21,7 +23,10 @@ namespace Zhulu.Simulation
         }
 
         public static bool SameRoom(MatchConfig room, MatchConfig next) =>
-            ValidRoom(room) && ValidRoom(next) && room.Seed == next.Seed && room.Map == next.Map &&
+            ValidRoom(room) && ValidRoom(next) && SameRoomSettings(room, next);
+
+        private static bool SameRoomSettings(MatchConfig room, MatchConfig next) =>
+            room.Seed == next.Seed && room.Map == next.Map &&
             room.Mode == next.Mode && room.Era == next.Era && room.InitialArmy == next.InitialArmy &&
             room.Defender == next.Defender && room.Difficulty == next.Difficulty && room.Personality == next.Personality &&
             room.Factions[0] == next.Factions[0] && room.Factions[1] == next.Factions[1];
@@ -45,7 +50,15 @@ namespace Zhulu.Simulation
 
         public static bool ValidGuestView(SimState view, MatchConfig room, long previousTick)
         {
-            if (view == null || view.Version != 1 || !SameRoom(room, view.Config) ||
+            if (view == null || view.SpectatorMask != 0 || !SameRoom(room, view.Config) ||
+                !ValidWireState(view, room, previousTick)) return false;
+            foreach (var e in view.Events) if (e.Side == 0) return false;
+            return true;
+        }
+
+        private static bool ValidWireState(SimState view, MatchConfig room, long previousTick)
+        {
+            if (view.Version != 1 ||
                 view.Tick < 0 || view.Tick < previousTick || view.Winner < -2 || view.Winner > 1 ||
                 view.Players?.Length != 2 || view.Score?.Length != 2 || view.Points?.Count != 3 ||
                 view.Events == null || view.Units == null || view.Buildings == null || !ValidRuins(view) ||
@@ -81,7 +94,7 @@ namespace Zhulu.Simulation
             foreach (var c in view.Carts) if (c == null || !FordMapSim.IsValid(c.Pos)) return false;
             foreach (var c in view.Camps) if (c == null || !FordMapSim.IsValid(c.Pos)) return false;
             foreach (var r in view.Resources) if (r == null || !FordMapSim.IsValid(r.Pos)) return false;
-            foreach (var e in view.Events) if (e == null || e.Side == 0 || !FordMapSim.IsValid(e.Pos)) return false;
+            foreach (var e in view.Events) if (e == null || !FordMapSim.IsValid(e.Pos)) return false;
             return true;
         }
 

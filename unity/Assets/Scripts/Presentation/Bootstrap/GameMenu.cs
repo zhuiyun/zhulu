@@ -110,7 +110,7 @@ namespace Zhulu.Presentation
         private void OnGUI()
         {
             if(_store==null || _collapseRemaining>0) return;
-            bool waiting=IsNetworked && _started && !_link.Online;
+            bool waiting=WatchDisconnected || IsNetworked && _started && !_link.Online;
             if(_page==Page.Battle && !waiting && _debt<=0) return;
             Rect safe=ScreenLayout.Current;
             if (_menuRevision != ScreenLayout.Revision)
@@ -150,14 +150,15 @@ namespace Zhulu.Presentation
                     case Page.Setup: DrawSetup(false); break;
                     case Page.WorldSetup: DrawSetup(true); break;
                     case Page.Network: case Page.Lobby: DrawNetwork(); break;
+                    case Page.Watch: case Page.WatchLobby: DrawWatchMenu(); break;
                     case Page.World: DrawRealm(); break;
                     case Page.Slots: DrawSlots(); break;
                     case Page.Pause: case Page.Result: DrawPause(); break;
                     case Page.Sound: case Page.Help: DrawOptions(); break;
                     case Page.Battle:
-                        Box(W/2-235,H/2-49,470,98,Ink);
-                        Txt(W/2-210,H/2-29,315,58,"连接中断，战局暂停，等待重连");
-                        if(Btn(W/2+100,H/2-24,105,48,"退出房间")) Leave();
+                        ChibiTheme.Panel(new Rect(W/2-295,H/2-49,590,98));
+                        Txt(W/2-272,H/2-29,400,58,RemoteViewer ? _watchLink.Status : "连接中断，战局暂停，等待重连");
+                        if(Btn(W/2+145,H/2-24,126,48,RemoteViewer ? "退出观战" : "退出房间")) Leave();
                         break;
                 }
                 if (_page==Page.World && _notice!=_visibleWorldNotice)
@@ -205,15 +206,16 @@ namespace Zhulu.Presentation
             HomeCaption(new Rect(x,y+145,width,24),"VYING FOR SUPREMACY",16);
             if(HomeAction(new Rect(x-8,y+177,width+16,64),"单机遭遇战",new Rect(0,68,1254,243)))
             {
-                Reroll(); _hosting=false; _page=Page.Setup; _notice="";
+                Reroll(); _hosting=_aiSetup=false; _page=Page.Setup; _notice="";
             }
             if(HomeAction(new Rect(x,y+248,width,56),"九州全境·长局",new Rect(0,327,1254,225)))
             {
                 RerollWorld(); _page=Page.WorldSetup; _notice="";
             }
-            if(HomeAction(new Rect(x,y+311,width,56),"局域网对战",new Rect(0,566,1254,227)))
-            { _page=Page.Network; _pin=""; _notice=""; }
             float half=(width-10)/2;
+            if(HomeAction(new Rect(x,y+311,half,56),"局域网对战",new Rect(0,566,1254,227)))
+            { _page=Page.Network; _pin=""; _notice=""; }
+            if(Btn(x+half+10,y+311,half,56,"观战",true)) EnterWatchMenu();
             if(HomeAction(new Rect(x,y+373,half,48),"继续战局",new Rect(0,820,626,179)))
             {
                 string key=PlayerPrefs.GetString(LatestKey,"");
@@ -276,7 +278,10 @@ namespace Zhulu.Presentation
         private MatchConfig Config(int mask) => new MatchConfig {
             Seed=Seed, Map=Map, Mode=Mode, Era=Era, InitialArmy=Army[_armyIndex],
             Personality=_personality, Defender=DefendingSide,
-            Factions=new[]{PlayerPrefs.GetString("zhulu.world.name","云"),"对手"}, Difficulty=_difficulty, AiMask=mask
+            // Room validation and unit unlocks use canonical simulation keys.
+            Factions=mask == 0 || mask == 3 ? new[]{RealmState.Nations[0],RealmState.Nations[1]} :
+                new[]{PlayerPrefs.GetString("zhulu.world.name","云"),"对手"}, Difficulty=_difficulty, AiMask=mask,
+            LayoutVersion=FordGameHost.CurrentLayoutVersion
         };
 
         private void DrawSetup(bool world)
@@ -284,7 +289,8 @@ namespace Zhulu.Presentation
             float x=W/2-420, y=H/2-234;
             if(Btn(x,y,98,42,"返回"))
             {
-                _page=!world && _hosting ? Page.Network : Page.Home;
+                _page=world ? Page.Home : _aiSetup ? Page.Watch : _hosting ? Page.Network : Page.Home;
+                _aiSetup=false;
                 _notice="";
                 return;
             }
@@ -293,11 +299,15 @@ namespace Zhulu.Presentation
                 Txt(x+117,y,138,42,"九州全境",24);
                 Txt(x+280,y,440,42,"点选单位 · 自由行军 · 农民采集建造",16);
             }
-            else Txt(x+126,y,447,42,_hosting ? "局域网   /   房主设定" : "遭遇战   /   战场设定",24);
+            else Txt(x+126,y,447,42,_aiSetup ? "观战   /   双方 AI 设定" : _hosting ? "局域网   /   房主设定" : "遭遇战   /   战场设定",24);
             if(Era==Era.Industry) DrawVehicleStyle(x+591,y,244);
             y+=59;
             for(int i=0;i<2;i++) if(Btn(x+i*210,y,204,46,Eras[i],(int)Era==i)) Era=(Era)i;
-            if(!world && _hosting) Txt(x+435,y,405,46,"双人直连  ·  双方使用同一时代");
+            if(!world && _hosting)
+            {
+                if(Btn(x+428,y,410,46,"观战权限  ·  "+WatchRuleName(_plannedWatch)+"  ⇄",_plannedWatch!=WatchClosed))
+                    _plannedWatch=_plannedWatch==1 ? WatchClosed : _plannedWatch+1;
+            }
             else for(int i=0;i<3;i++)
                 if(Btn(x+428+i*138,y,132,46,Levels[i],i==_difficulty)) _difficulty=i;
             y+=55;
@@ -320,7 +330,7 @@ namespace Zhulu.Presentation
                 if(sandbox) RerollWorld();
                 else Reroll();
             }
-            if(Btn(x+456,y,379,48,sandbox ? "进入 "+RealmState.WorldNames[_worldIndex] : world ? "进入全境" : _hosting ? "创建房间" : "进入战场",true))
+            if(Btn(x+456,y,379,48,sandbox ? "进入 "+RealmState.WorldNames[_worldIndex] : world ? "进入全境" : _aiSetup ? "开始 AI 观战" : _hosting ? "创建房间" : "进入战场",true))
             {
                 if(!uint.TryParse(_seedField,out Seed)) { _notice="请填写有效种子"; return; }
                 if(world)
@@ -331,6 +341,7 @@ namespace Zhulu.Presentation
                     PlayerSide=0;
                     AutoSave();
                 }
+                else if(_aiSetup) BeginAiWatch(Config(3), _shareAi);
                 else if(_hosting) Connect(true);
                 else StartMatch(Config(1<<(1-_side)),_side);
             }
@@ -338,6 +349,7 @@ namespace Zhulu.Presentation
 
         private void DrawPause()
         {
+            if (IsSpectating) { DrawWatchPause(); return; }
             float x=W/2-245, y=H/2-204;
             if(_page==Page.Result)
             {
@@ -351,6 +363,8 @@ namespace Zhulu.Presentation
             Txt(x,y,490,54,IsNetworked ? "局域网对局仍在进行" : "战局已暂停",28);
             if(Btn(x,y+73,490,54,"返回战局",true)) { _page=_resume; _notice=""; }
             if(!IsNetworked && Btn(x,y+138,490,51,"保存与读取")) Slots();
+            if(Broadcasting) DrawAudienceAccess(x,y+138,490);
+            else if(IsNetworked) Txt(x,y+138,490,51,"房间观战  ·  "+WatchRuleName(_watchRule));
             if(Btn(x,y+200,240,51,"操作与鸣谢")) { _previous=Page.Pause; _page=Page.Help; }
             if(Btn(x+250,y+200,240,51,"声音、画质与操作")) { _previous=Page.Pause; _page=Page.Sound; }
             if(Btn(x,y+282,490,54,IsNetworked ? "离开房间" : "保存并退出"))

@@ -81,6 +81,13 @@ namespace Zhulu.Presentation
         private void Back()
         {
             if (_motion != Motion.Idle || _multi) { CancelPointer(); return; }
+            if (Bootstrap.IsSpectating)
+            {
+                if (_cleanScreen) _cleanScreen = false;
+                else if (_watchStats) _watchStats = false;
+                else Bootstrap.ShowMenu();
+                return;
+            }
             if (_panel == Panel.Queue || _panel == Panel.Science || _panel == Panel.Demolish)
             {
                 Open(Panel.Facility);
@@ -132,6 +139,7 @@ namespace Zhulu.Presentation
                 return;
             }
             _motion = middle ? Motion.Pan : Motion.Pending;
+            if (Bootstrap.IsSpectating) return;
             if (!middle && !right && _plan == Plan.Build && LinearSite && Ground(_start, out var anchor))
             {
                 // Dragging the endpoint edits this route. Dragging elsewhere
@@ -162,7 +170,8 @@ namespace Zhulu.Presentation
             float delta = Vector2.Distance(_at, _start);
             if (_motion == Motion.Pending && delta > (_touch ? 9f : 5f))
             {
-                if (_plan == Plan.Line || (_right && _plan == Plan.Direct && _selected.Count != 0)) _motion = Motion.Line;
+                if (Bootstrap.IsSpectating) _motion = Motion.Pan;
+                else if (_plan == Plan.Line || (_right && _plan == Plan.Direct && _selected.Count != 0)) _motion = Motion.Line;
                 else if (_plan == Plan.Direct && !_right && (!_touch || !Bootstrap.DragToMarch || (duration ?? Held) >= BoxDelay))
                     _motion = Motion.Box;
                 // Keep the original selection until release. Another finger can still take over.
@@ -180,7 +189,7 @@ namespace Zhulu.Presentation
             }
             if (_motion == Motion.Pan && prior != _at)
             {
-                _follow = -1;
+                TakeCamera();
                 Rig.TransformView(MainCamera, ScreenPoint(prior), screen, 1f, 0f);
             }
             if (_motion == Motion.Move && _trace.Count < MaxPins - 1 && Vector2.Distance(_sample, _at) >= 40f &&
@@ -213,12 +222,17 @@ namespace Zhulu.Presentation
             bool held = (duration ?? Held) >= .42f;
             if (_motion == Motion.Mini)
             {
-                if (held && Vector2.Distance(_at, _start) < 6f) { _follow = -1; Rig.ToggleOverview(); }
+                if (held && Vector2.Distance(_at, _start) < 6f) { TakeCamera(); Rig.ToggleOverview(); }
                 else FocusMini(_at);
             }
             else if (_motion == Motion.Hud)
             {
                 if (hit == _pressed && !_right) OnButton(hit, held);
+            }
+            else if (Bootstrap.IsSpectating)
+            {
+                if (_motion == Motion.Pending && !_right && hit == null && _safe.Contains(screen))
+                    SpectatorTap(_at);
             }
             else if (_touch && (_motion == Motion.Box || _motion == Motion.Move) &&
                      Vector2.Distance(_start, _at) < 12f)
@@ -322,7 +336,7 @@ namespace Zhulu.Presentation
                 bool valid = span.magnitude > 16f * _scale;
                 if (_pinching && valid && a.State != Phase.Began && b.State != Phase.Began)
                 {
-                    _follow = -1;
+                    TakeCamera();
                     Rig.TransformView(MainCamera, _center, center, _span.magnitude / span.magnitude, Vector2.SignedAngle(_span, span));
                 }
                 _pinching = valid;
@@ -377,7 +391,7 @@ namespace Zhulu.Presentation
             if (_scale <= 0) return;
             RefreshSelection();
             // Never interpret a tap on an as-yet-unpainted button as a world command.
-            if (_buttons.Count == 0) return;
+            if (_buttons.Count == 0 && !Bootstrap.IsSpectating) return;
 #if ENABLE_INPUT_SYSTEM
             var keyboard = Keyboard.current;
             if (keyboard != null && keyboard.escapeKey.wasPressedThisFrame) { Back(); return; }
@@ -436,14 +450,14 @@ namespace Zhulu.Presentation
             else if (_motion != Motion.Idle) Drag(position);
             else if (scroll != 0 && _safe.Contains(position) && HudHit(Ui(position)) == null)
             {
-                _follow = -1;
+                TakeCamera();
                 Rig.TransformView(MainCamera, position, position, scroll > 0 ? .85f : 1.18f, 0);
             }
         }
 
         private bool OrderKeys(bool advance, bool stop, bool patrol, bool follow)
         {
-            if (_selected.Count == 0) return false;
+            if (Bootstrap.IsSpectating || _selected.Count == 0) return false;
             if (_motion != Motion.Idle || _panel != Panel.None || _plan == Plan.Build) return true;
             if (advance) SetPlan(Plan.Advance);
             else if (stop) OnButton("stop", false);
@@ -454,11 +468,11 @@ namespace Zhulu.Presentation
 
         private void Shortcuts(bool d, bool a, bool w, bool s, bool space, bool ctrl, bool one, bool two, bool three)
         {
-            if (space) { _follow = -1; Rig.ToggleOverview(); }
-            if (one || two || three) UseGroup(one ? 0 : two ? 1 : 2, ctrl);
+            if (space) { TakeCamera(); Rig.ToggleOverview(); }
+            if (!Bootstrap.IsSpectating && (one || two || three)) UseGroup(one ? 0 : two ? 1 : 2, ctrl);
             if (d || a || w || s)
             {
-                _follow = -1;
+                TakeCamera();
                 Rig.Pan((d ? 1 : 0) - (a ? 1 : 0), (w ? 1 : 0) - (s ? 1 : 0));
             }
         }

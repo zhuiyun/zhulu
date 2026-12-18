@@ -138,6 +138,8 @@ namespace Zhulu.Presentation
             else if (_sprite == null) Debug.LogWarning("[Zhulu] Missing unit art: " + unit.Kind);
         }
 
+        internal void CancelFlight() => _han?.CancelFlight();
+
         internal float PrepareMissile(SimUnit unit, ref Vector3 start)
         {
             if (_han == null) return 0;

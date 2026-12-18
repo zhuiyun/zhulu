@@ -60,6 +60,7 @@ namespace Zhulu.Presentation
         {
             CancelPointer();
             _oldHost = Bootstrap?.Host;
+            ResetSpectator();
             _reportUntil = 0;
             EndPlan();
             _selected.Clear();
@@ -95,7 +96,9 @@ namespace Zhulu.Presentation
         }
 
         private bool Friendly(SimUnit unit) => unit != null && unit.Side == PlayerSide && unit.Hp > 0;
-        private bool Visible(Vec2 pos) => Host.IsVisible(PlayerSide, pos);
+        private bool Visible(Vec2 pos) => Bootstrap.SpectatorOmniscient || Host.IsVisible(PlayerSide, pos);
+        private bool DisplayBuilding(SimBuilding b) => b.Hp > 0 && (!Bootstrap.IsSpectating || b.Kind != "trap") &&
+            (b.Side == PlayerSide || Visible(b.Pos));
         private Vector3 World(Vec2 position)
         {
             Vector3 world = TerrainMeshBuilder.SimToWorld(Host.Map, position, State.Tick);
@@ -140,6 +143,7 @@ namespace Zhulu.Presentation
 
         private void RefreshSelection()
         {
+            if (Bootstrap.IsSpectating) { UpdateSpectator(); return; }
             _living.Clear();
             _ships = 0;
             foreach (var u in State.Units)
@@ -205,6 +209,7 @@ namespace Zhulu.Presentation
 
         public void SelectAllArmy()
         {
+            if (Bootstrap != null && Bootstrap.IsSpectating) return;
             EndPlan();
             _selected.Clear();
             if (Bootstrap?.Host?.State == null) return;
@@ -353,7 +358,7 @@ namespace Zhulu.Presentation
             }
             if (!sail && _plan != Plan.Escort && !State.Config.Front)
                 foreach (var b in State.Buildings)
-                    if (b.Hp > 0 && (b.Side == PlayerSide ? _plan != Plan.Focus : Visible(b.Pos)) && Better(b.Pos, 3.5f, -BuildingLabelHeight(b)))
+                    if (DisplayBuilding(b) && (b.Side != PlayerSide || _plan != Plan.Focus) && Better(b.Pos, 3.5f, -BuildingLabelHeight(b)))
                         pick = new Pick { Building = b };
             foreach (var u in State.Units)
             {
@@ -390,6 +395,7 @@ namespace Zhulu.Presentation
 
         private bool Send(SimCommand cmd, string label, bool motion = false)
         {
+            if (Bootstrap.IsSpectating) return false;
             if (motion)
             {
                 if (_selected.Count == 0) { Notice("先选择己方部队"); return false; }

@@ -58,7 +58,9 @@ namespace Zhulu.Simulation
         public FordGameHost State => this;
         public FordGameHost Config => this;
         public Era Era => Era.Industry;
-        public bool IsVisible(int side,Vector3 p) => true;
+        public readonly List<(string Kind, Vector3 Pos)> Buildings = new();
+        public bool InSight=true;
+        public bool IsVisible(int side,Vector3 p) => InSight;
     }
 }
 namespace Zhulu.Presentation
@@ -68,6 +70,8 @@ namespace Zhulu.Presentation
         internal GameObject gameObject = new("unit");
         public float PrepareMissile(SimUnit u,ref Vector3 start) => .2f;
         public bool Fall(float dt) => false;
+        internal bool Cancelled;
+        public void CancelFlight() => Cancelled=true;
     }
     static class EnvironmentPropPlacer { public static void NormalizeScale(GameObject model,float scale) {} }
     static class TerrainMeshBuilder
@@ -84,6 +88,7 @@ namespace Zhulu.Presentation
         private readonly Dictionary<int,UnitVisualActor> _actors=new() { [2]=new() };
         private const int PlayerSide=0, _visualTick=1;
         private int _detail;
+        private bool SpectatorOmniscient, IsSpectating, IsLocalSpectator;
         private static GameObject Instantiate(GameObject prefab,Transform parent,bool world) => new(prefab.name);
         private static void Destroy(GameObject go) { go.destroyed=true; }
         private void Shoot(string kind) => Fire(new SimUnit { Id=kind=="breaker" ? 2 : 1, Kind=kind,
@@ -121,6 +126,31 @@ namespace Zhulu.Presentation
             AnimateEffects(1,false);
             for(int i=0;i<cap+1;i++) Shoot("breaker");
             Check(_flights.Count==40 && _flights.TrueForAll(f=>f.Flying && f.Stone),"lowered quality cap");
+            AnimateEffects(1,false);
+            IsSpectating=true;
+            Host.InSight=false;
+            Shoot("bow");
+            Check(!_flights.Exists(f=>f.Flying),"hidden missile target leaked");
+            SpectatorOmniscient=true;
+            Shoot("crossbow");
+            AnimateEffects(.03f,false);
+            Check(_flights.Exists(f=>f.Flying && f.Model.activeSelf),"all-map spectator missed remote flight");
+            Shoot("breaker");
+            var retired=new UnitVisualActor();
+            _falling.Add(retired);
+            ResetViewEffects();
+            Check(_flights.TrueForAll(f=>!f.Flying && !f.Model.activeSelf) && _actors[2].Cancelled &&
+                _falling.Count==0 && retired.gameObject.destroyed,"old camera effects survived perspective switch");
+            SpectatorOmniscient=false;
+            Host.InSight=true;
+            Shoot("breaker");
+            Host.InSight=false;
+            AnimateEffects(.21f,false);
+            Check(!_flights.Exists(f=>f.Flying), "queued release revealed an unseen target");
+            IsLocalSpectator=SpectatorOmniscient=true;
+            Host.Buildings.Add(("trap",default));
+            Shoot("breaker");
+            Check(!_flights.Exists(f=>f.Flying), "projectile revealed concealed trap");
         }
     }
 }

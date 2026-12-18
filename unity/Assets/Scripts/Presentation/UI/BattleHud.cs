@@ -118,6 +118,7 @@ namespace Zhulu.Presentation
                 Quaternion.identity, new Vector3(_scale, _scale, 1));
             try
             {
+                if (Bootstrap.IsSpectating) { DrawSpectatorHud(); return; }
                 DrawWorld();
                 DrawHeader();
                 DrawMini(); // Shown only with a unit, building or temporary menu.

@@ -37,11 +37,20 @@ namespace Zhulu.Simulation
         {
             if (State.ExploredBits == null || State.ExploredBits.Length != 2 * VisionWords)
                 State.ExploredBits = new int[2 * VisionWords];
+            CalculateVision(State.SpectatorMask);
+            for (int i = 0; i < _visible.Length; i++) State.ExploredBits[i] |= _visible[i];
+        }
+
+        // Zero is the normal simulation. A projected frame must never reconstruct
+        // enemy exploration from the few enemy units visible to its recipient.
+        private void CalculateVision(int observerMask)
+        {
             Array.Clear(_visible, 0, _visible.Length);
             int loss = VisionLoss();
             foreach (var b in State.Buildings)
             {
                 if (b.Hp <= 0 || b.Side >= 2 || !b.Ready) continue;
+                if (observerMask != 0 && (b.Kind == "trap" || (observerMask & (1 << b.Side)) == 0)) continue;
                 int radius = b.Kind == "beacon" ? 14 + Math.Max(0, b.Level - 1)
                     : b.Kind == "tower" ? 11 : b.Kind == "base" ? 10 : 6;
                 Reveal(b.Side, b.Pos, radius - (b.Kind == "beacon" ? loss / 2 : loss));
@@ -49,6 +58,7 @@ namespace Zhulu.Simulation
             foreach (var u in State.Units)
             {
                 if (u.Hp <= 0 || u.Side >= 2) continue;
+                if (observerMask != 0 && (observerMask & (1 << u.Side)) == 0) continue;
                 bool scout = u.Role == UnitRole.Scout;
                 int radius = scout ? 10 : u.Role == UnitRole.Builder ? 5 : 8;
                 if (u.Kind == "watch" && u.Stationary >= 20)
@@ -59,7 +69,6 @@ namespace Zhulu.Simulation
                 }
                 Reveal(u.Side, u.Pos, Math.Max(3, radius - (scout ? loss / 2 : loss)));
             }
-            for (int i = 0; i < _visible.Length; i++) State.ExploredBits[i] |= _visible[i];
         }
 
         private void Reveal(int side, Vec2 eye, int radius, int facing = -1)

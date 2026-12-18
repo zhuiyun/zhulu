@@ -100,10 +100,35 @@ namespace Zhulu.Editor
             }
         }
 
+        // The on-device serializer differs from System.Text.Json around empty
+        // arrays and default-initialized fields. Exercise both spectator sources.
+        private static void CheckSpectatorViews()
+        {
+            foreach (int aiMask in new[] { 0, 3 })
+            {
+                var server = new FordGameHost();
+                server.CreateMatch(new MatchConfig { Mode=MatchMode.Points, Seed=7903, AiMask=aiMask });
+                for (int i=0; i<80; ++i) server.Step();
+                foreach (int side in new[] { -1, 0, 1 })
+                {
+                    string json = JsonUtility.ToJson(server.SpectatorView(side));
+                    var view = JsonUtility.FromJson<SimState>(json);
+                    if (!FordGameHost.ValidSpectatorView(view,server.State.Config,0,side))
+                        throw new InvalidOperationException($"观战快照校验失败 AI={aiMask} 视野={side}");
+                    var display = new FordGameHost();
+                    display.Restore(view);
+                    if (display.State.Tick!=server.State.Tick || view.PendingOrders.Count!=0 ||
+                        side>=0 && view.Units.Exists(u=>u.Side!=side && !server.IsVisible(side,u.Pos)))
+                        throw new InvalidOperationException("观战快照泄露指令或未侦察的单位");
+                }
+            }
+        }
+
         [MenuItem("逐鹿 (Zhulu)/3. 检查战局存档与访客快照")]
         internal static void Check()
         {
             CheckWorldMaps();
+            CheckSpectatorViews();
             var world=RealmState.Create(731,36,0,Era.Industry,8);
             int from=world.Local.Capital;
             var target=world.Cells.Find(c=>c.Name=="南田");
