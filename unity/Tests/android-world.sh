@@ -63,6 +63,7 @@ while (( SECONDS < deadline )); do
     for shot in "${watchShots[@]}"; do
       [[ $shot == watch-lobby ]] || grep -q "WATCH_PIXELS $shot " evidence/logcat.txt
     done
+    grep -q 'WATCH_SCALE tick 120 ' evidence/logcat.txt
     grep -q 'WATCH_SCALE tick 240 ' evidence/logcat.txt
     grep -q 'WATCH_SCALE tick 326 ' evidence/logcat.txt
     # Short live windows on the emulator, with raw wall-clock frame intervals.

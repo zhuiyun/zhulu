@@ -612,7 +612,7 @@ namespace Zhulu.Presentation
             Leave();
             yield return new WaitForSecondsRealtime(1);
 
-            // Sample two deterministic battle instants through the real scene.
+            // Sample deployment and two deterministic battle instants through the real scene.
             // Step the match in short batches. This measures units, not FPS.
             var siege = WatchConfig();
             siege.Mode = MatchMode.Siege;
@@ -626,9 +626,8 @@ namespace Zhulu.Presentation
             if (Host == null || !SpectatorOmniscient)
             { Debug.LogError("MAP_FAIL spectator siege "+_notice); yield break; }
             Paused = true;
-            // Count the full roster before combat. At later ticks casualties
-            // are real, so compare every live actor to the simulation.
-            foreach (int target in new[] { 0, 240, 326 })
+            // Assert the full deployment before casualties, then every live actor in combat.
+            foreach (int target in new[] { 120, 240, 326 })
             {
                 while (Host.State.Tick < target && Host.State.Winner == -2)
                 {
@@ -650,10 +649,9 @@ namespace Zhulu.Presentation
                 }
                 Debug.Log($"WATCH_SCALE tick {Host.State.Tick} actors {_actors.Count} alive {alive} vehicles {vehicles} engaged {engaged} engagedVehicles {engines}");
                 if (Host.State.Tick!=target || _actors.Count!=alive || alive<1 ||
-                    (target==0 && alive<120) || (target==326 && engaged==0))
+                    (target==120 && alive<120) || (target>=240 && engaged==0))
                 { Debug.LogError("MAP_FAIL spectator siege at "+target); yield break; }
-                if(target==0) continue;
-                if(!CaptureWatch(target==240 ? "crowd" : "fight")) yield break;
+                if(target!=240 && !CaptureWatch(target==120 ? "crowd" : "fight")) yield break;
             }
             Leave();
             yield return new WaitForSecondsRealtime(1);
