@@ -22,6 +22,24 @@ foreach ($i in 0..4) {
         $id="map $i row $seed"
         $r=[RealmState]::CreateWorld($seed,$i,($seed%4),0,1,$bytes)
         Assert-World ($r.ValidWorld() -and $r.LayoutIndex -eq $seed -and $r.Powers.Count -eq [RealmState]::Starts[$i]) "$id invalid layout"
+        if ($i -eq [RealmState]::CampaignWorld) {
+            Assert-World ($r.Cells.Where({ !$_.Known -or !$_.Visible -or $_.Owner -ne $_.LastOwner -or
+                $_.Garrison -ne $_.LastGarrison -or $_.Site -ne $_.LastSite }).Count -eq 0) "$id incomplete open map"
+            # Restore an earlier exploration snapshot before the first repaint, even while paused.
+            if ($seed -eq 0) {
+                $snapshot=Read-World (Save-World $r)
+                $remote=$snapshot.Cells[0]
+                $remote.Known=$remote.Visible=$false
+                $remote.LastGarrison=-1
+                $snapshot.Pause($true)
+                $snapshot.EnableDirectControl()
+                Assert-World ($remote.Known -and $remote.Visible -and $remote.LastGarrison -eq $remote.Garrison) "$id fog on restore"
+                $remoteSeen=$remote.Seen
+                $snapshot.Time++
+                $snapshot.EnableDirectControl()
+                Assert-World ($remote.Seen -eq $remoteSeen) "$id open snapshot time changed on restore"
+            }
+        }
         if ($seed -eq 0) {
             foreach ($spot in $r.Cells.Where({$_.Site -eq [WorldSite]::Clearing})) {
                 $spots++

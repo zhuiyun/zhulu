@@ -26,7 +26,6 @@ namespace Zhulu.Presentation
                 var shader=Resources.Load<Shader>("ZhuluWorld/WorldContact");
                 if(shader==null) return;
                 _contactMaterial=new Material(shader){enableInstancing=true};
-                _contactMaterial.SetTexture("_FogTex",_fogTexture);
                 _contactMesh=new Mesh {name="柔和接地影"};
                 _contactMesh.vertices=new[]{new Vector3(-1,0,-1),new Vector3(1,0,-1),new Vector3(1,0,1),new Vector3(-1,0,1)};
                 _contactMesh.uv=new[]{new Vector2(0,0),new Vector2(1,0),new Vector2(1,1),new Vector2(0,1)};
@@ -119,7 +118,13 @@ namespace Zhulu.Presentation
             if(Pick(_buildingHits,point,true)>=0 || Pick(_siteHits,point,true)>=0 || Pick(_resourceHits,point,true)>=0) return -1;
             return Pick(_pawnHits,point);
         }
-        public int PickBuilding(Vector2 point) => _placing?-1:Pick(_buildingHits,point);
+        public int PickBuilding(Vector2 point)
+        {
+            if (_placing) return -1;
+            int body=Pick(_buildingHits,point,true);
+            if (body>=0 || Pick(_siteHits,point,true)>=0) return body;
+            return Pick(_buildingHits,point);
+        }
         public int PickSite(Vector2 point) {
             if(_placing) return -1;
             int label=Pick(_campLabels,point);
@@ -128,54 +133,70 @@ namespace Zhulu.Presentation
         public int PickResource(Vector2 point) {
             if(_placing || Pick(_campLabels,point)>=0) return -1;
             int label=Pick(_resourceLabels,point);
-            return label>=0 ? label : Pick(_resourceHits,point);
+            if (label>=0) return label;
+            int body=Pick(_resourceHits,point,true);
+            if (body>=0 || Pick(_siteHits,point,true)>=0 || Pick(_buildingHits,point,true)>=0) return body;
+            return Pick(_resourceHits,point);
         }
 
         public float[] Route(WorldPawn pawn,Vector2 target)
         {
+            if (_art==null) return null;
             _realm.PawnPosition(pawn,_realm.Time,out float sx,out float sy);
             float ex=target.x,ey=target.y;
             return WorldRouting.Find(sx,sy,ex,ey,(x,y)=>
             {
-                float h=Height(x,y,0);
-                if (h<.12f || Math.Abs(Height(x+1,y,h)-Height(x-1,y,h))>3 || Math.Abs(Height(x,y+1,h)-Height(x,y-1,h))>3) return false;
+                if (_realm.HasCampaignPlots && _realm.InCapitalFootprint(x,y)) return false;
+                float h=_art.WalkingHeight(x,y,0);
+                if (h<.12f || Math.Abs(_art.WalkingHeight(x+1,y,h)-_art.WalkingHeight(x-1,y,h))>3 ||
+                    Math.Abs(_art.WalkingHeight(x,y+1,h)-_art.WalkingHeight(x,y-1,h))>3) return false;
                 bool endpoint=(x-ex)*(x-ex)+(y-ey)*(y-ey)<9;
                 if (!endpoint)
                 {
-                    float radius=_realm.FoundRadius*.22f;
+                    float radius=_realm.SiteRadius*.22f;
                     foreach (var b in _realm.Buildings)
                         if ((x-b.X)*(x-b.X)+(y-b.Y)*(y-b.Y)<radius*radius) return false;
                     if (_realm.Local.Founded && (x-_realm.Local.HomeX)*(x-_realm.Local.HomeX)+(y-_realm.Local.HomeY)*(y-_realm.Local.HomeY)<radius*radius*3) return false;
                 }
                 return true;
-            },Mathf.Max(.4f,2*_realm.WorldUnit));
+            },Mathf.Max(.4f,2*_realm.WorldUnit),_realm.Width,_realm.WorldHeight);
         }
 
         public Vector2 GroundPoint(Vector2 point)
         {
-            float y=point.y;
-            for (int i=0;i<10;i++) y=point.y+Slope*Height(point.x,y,0);
-            return new Vector2(point.x,Mathf.Clamp(y,0,799.99f));
+            float x=Mathf.Clamp(point.x,0,_realm.Width-.01f);
+            float y=Mathf.Clamp(point.y,0,_realm.WorldHeight-.01f);
+            for (int i=0;i<10;i++)
+            {
+                float next=Mathf.Clamp(point.y+Slope*Height(x,y,0),0,_realm.WorldHeight-.01f);
+                if(Mathf.Abs(next-y)<.001f) return new Vector2(x,next);
+                y=next;
+            }
+            return new Vector2(x,y);
         }
+
+        float BuildingScale(string kind) => kind=="base"
+            ? (_realm.HasCampaignPlots ? 1f : CapitalSize[_realm.WorldIndex]) : _realm.SiteRadius*.045f;
 
         void DirectModels()
         {
             BeginActors();
-            if (!_realm.DirectControl || !_art.Detailed) return;
-            float s=_art.Scale;
+            if (!_realm.DirectControl || !_art.Detailed || Overview) return;
             foreach (var b in _realm.Buildings)
             {
                 var at=new Vector3(b.X,Height(b.X,b.Y,0),-b.Y);
-                if (!OnScreen(ScreenPoint(Project(new Vector2(b.X,b.Y),at.y)),80)) continue;
+                bool palace=b.Kind=="base" && _realm.HasCampaignPlots;
+                float padding=palace?Mathf.Max(80,18*_scale):80;
+                if (!OnScreen(ScreenPoint(Project(new Vector2(b.X,b.Y),at.y)),padding)) continue;
                 int first=_used;
-                float size=b.Kind=="base"?CapitalSize[_realm.WorldIndex]:_realm.FoundRadius*.045f;
-                Instance(RealmState.WorldBuildModel(b.Kind),at,size*(b.Ready?1:.78f));
+                float size=BuildingScale(b.Kind);
+                Instance(BuildingModel(b.Kind),at,size*(b.Ready || palace ? 1 : .78f));
                 if (_used>first) _buildingHits.Add(ModelHit(b.Id,_instances[_used-1]));
             }
             foreach (var p in _realm.Pawns)
             {
                 _realm.PawnPosition(p,_clock,out float x,out float y);
-                float ground=Height(x,y,0);
+                float ground=_art.WalkingHeight(x,y,0);
                 if (!OnScreen(ScreenPoint(Project(new Vector2(x,y),ground)),80)) continue;
                 DrawActor(p,x,y,ground);
             }

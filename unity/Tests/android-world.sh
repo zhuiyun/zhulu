@@ -2,24 +2,44 @@
 set -euo pipefail
 mkdir -p evidence
 pkg=com.zhuiyun.zhulu
+mapShots=(city-4 overview city-return northwest crossing home-return)
+shots=(home setup world-4 motion-{0..3} preview-4 "${mapShots[@]}")
 adb install -r apk/*.apk
 adb shell wm size 1088x1536
+# New API 33 emulators otherwise pause Unity behind ImmersiveModeConfirmation.
+adb shell settings put secure immersive_mode_confirmations confirmed
 adb logcat -c
 collect() {
   adb logcat -d >evidence/logcat.txt || true
   adb exec-out screencap -p >evidence/screen.png || true
-  for kind in world city; do
-    for i in 0 1 2 3 4; do
-      adb pull "/sdcard/Android/data/$pkg/files/$kind-$i.png" evidence/ || true
-    done
+  for shot in "${shots[@]}"; do
+    adb pull "/sdcard/Android/data/$pkg/files/$shot.png" evidence/ || true
+  done
+  mkdir -p review
+  for shot in overview crossing home-return; do
+    adb pull "/sdcard/Android/data/$pkg/files/$shot.jpg" review/ || true
   done
 }
 trap collect EXIT
 activity=$(adb shell cmd package resolve-activity --brief "$pkg" | tail -1 | tr -d '\r')
-adb shell am start -W -n "$activity" --ez worldProbe true
-for attempt in $(seq 1 300); do
+adb shell am start -W -S -n "$activity" --ez worldProbe true
+sleep 4
+adb shell dumpsys window windows >evidence/startup-windows.txt
+if grep -Eqi 'mCurrentFocus.*(ImmersiveModeConfirmation|ImmersiveMode)' evidence/startup-windows.txt; then
+  adb shell uiautomator dump /sdcard/intro.xml || true
+  adb exec-out cat /sdcard/intro.xml >evidence/intro.xml || true
+  python3 - <<'PY'
+import re, subprocess, xml.etree.ElementTree as ET
+for node in ET.parse('evidence/intro.xml').iter('node'):
+    if node.get('package') in ('android','com.android.systemui') and node.get('text','').upper() == 'GOT IT':
+        x,y,a,b=map(int,re.findall(r'\d+',node.get('bounds')))
+        subprocess.run(['adb','shell','input','tap',str((x+a)//2),str((y+b)//2)],check=True)
+        break
+PY
+fi
+for attempt in $(seq 1 480); do
   adb logcat -d >evidence/logcat.txt
-  if grep -Eq 'MAP_FAIL|FATAL EXCEPTION|Fatal signal|NullReferenceException|三维地图加载失败' evidence/logcat.txt; then
+  if grep -Eq 'MAP_FAIL|RenderPass: Attachment|FATAL EXCEPTION|Fatal signal|NullReferenceException|三维地图加载失败' evidence/logcat.txt; then
     tail -100 evidence/logcat.txt
     exit 1
   fi
@@ -27,12 +47,13 @@ for attempt in $(seq 1 300); do
     grep MAP_ evidence/logcat.txt
     collect
     trap - EXIT
-    for kind in world city; do
-      for i in 0 1 2 3 4; do
-        test -s "evidence/$kind-$i.png"
-        grep -q "MAP_PASS $i " evidence/logcat.txt
-      done
+    grep -q 'MAP_ENTRY 4 .*powers=72 limit=108' evidence/logcat.txt
+    grep -q 'MAP_PASS 4 ' evidence/logcat.txt
+    for shot in "${mapShots[@]}"; do
+      grep -q "MAP_PIXELS $shot " evidence/logcat.txt
+      grep -q "MAP_SHOT $shot " evidence/logcat.txt
     done
+    for shot in "${shots[@]}"; do test -s "evidence/$shot.png"; done
     exit 0
   fi
   sleep 2

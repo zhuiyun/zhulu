@@ -52,6 +52,10 @@ def read_map(w):
 
 def bake(w, check):
     r, cells, starts = read_map(w)
+    # Decorative anchors are stored in the original atlas coordinate system.
+    if w == 4 and r == 14:
+        r = 5
+        cells = [(x//2,y//2,[(a//2,b//2) for a,b in pts]) for x,y,pts in cells]
     rng = random.Random(93201+w)
     palette = BIOMES[w].split()
     models = {k:bounds(k) for k in set(palette+['Reeds','Willow'])}

@@ -290,8 +290,8 @@ namespace Zhulu.Editor
             PlayerSettings.companyName = "zhuiyun";
             PlayerSettings.productName = "逐鹿";
             PlayerSettings.SetApplicationIdentifier(UnityEditor.Build.NamedBuildTarget.Android, "com.zhuiyun.zhulu");
-            PlayerSettings.bundleVersion = "0.9.2";
-            PlayerSettings.Android.bundleVersionCode = 20;
+            PlayerSettings.bundleVersion = "0.9.3";
+            PlayerSettings.Android.bundleVersionCode = 21;
             var crest = Brand("ZhuluIcon");
             PlayerSettings.SetIcons(UnityEditor.Build.NamedBuildTarget.Unknown, new[] { crest }, IconKind.Application);
             PlayerSettings.Android.minSdkVersion = AndroidSdkVersions.AndroidApiLevel24;
@@ -315,7 +315,6 @@ namespace Zhulu.Editor
             var bootstrap = hostGo.AddComponent<BattleBootstrap>();
             // The menu and the world atlas never need the battle catalog.
             bootstrap.TitleArt = Brand("ZhuluTitle");
-            bootstrap.HomeButtons = Brand("HomeButtons");
             bootstrap.ValleyArt = Brand("PeachValley");
             bootstrap.MapArt = Brand("Provinces");
             bootstrap.OrdersArt = Brand("Orders");

@@ -54,8 +54,48 @@ namespace Zhulu.Presentation
         {
             float next = _realm.Sandbox ? Mathf.Clamp(_cellSize * factor, WorldFit, MaxWorldScale)
                 : Mathf.Clamp(_cellSize * factor, 24, 160);
+            if (_realm.Sandbox && !StrategicView && next < WorldAtlasView.OverviewScale)
+                RememberWorldView();
             _atlasCenter += offset * (1f / _cellSize - 1f / next);
             _cellSize = next;
+            if (_realm.Sandbox && AtWorldOverview) FitWorld();
+        }
+
+        // The preview is the only movable target. Buildings never enter this state.
+        private bool _dragPreview;
+        private Vector2 _previewAnchor;
+        private void BeginAtlasDrag(Rect viewport,Vector2 p)
+        {
+            _pointerStart=p;
+            _initialCenter=_atlasCenter;
+            _moving=false;
+            _dragPreview=false;
+            if (!_placingCapital || !_realm.Sandbox || StrategicView || _worldView==null) return;
+            var point=_atlasCenter+(p-viewport.center)/_cellSize;
+            _previewAnchor=_worldView.PreviewFoot(_candidate);
+            _dragPreview=_worldView.HitPreview(point,_candidate,_cellSize);
+        }
+
+        private void ContinueAtlasDrag(Rect viewport,Vector2 p)
+        {
+            if ((p-_pointerStart).sqrMagnitude>36) _moving=true;
+            if (!_moving) return;
+            if (!_dragPreview)
+            {
+                _atlasCenter=_initialCenter-(p-_pointerStart)/_cellSize;
+                return;
+            }
+            if (!_placingCapital || !AtlasAccepts(viewport,p) || _worldView==null) return;
+            // Retain the grab offset even when the roof is dragged over a slope.
+            var raw=_worldView.GroundPoint(_previewAnchor+(p-_pointerStart)/_cellSize);
+            SetPreviewCell(raw);
+        }
+
+        private void SetPreviewCell(Vector2 raw)
+        {
+            _candidate=new Vector2(Mathf.Clamp(Mathf.RoundToInt(raw.x),0,_realm.Width-1),
+                Mathf.Clamp(Mathf.RoundToInt(raw.y),0,_realm.WorldHeight-1));
+            _notice="";
         }
 
         private bool _atlasPinch;
@@ -66,7 +106,7 @@ namespace Zhulu.Presentation
 
         private void CancelAtlasInput()
         {
-            _grabbed = _moving = _atlasPinch = _atlasUiGesture = false;
+            _dragPreview = _grabbed = _moving = _atlasPinch = _atlasUiGesture = false;
             _atlasFinger = -1;
             _atlasDistance = 0;
         }
@@ -74,20 +114,43 @@ namespace Zhulu.Presentation
         private void SelectAtlasPosition(Rect viewport, Vector2 p)
         {
             Vector2 cell = _atlasCenter + (p - viewport.center) / _cellSize;
-            if (_realm.Sandbox) { SelectWorldPosition(cell); return; }
+            if (_realm.Sandbox)
+            {
+                // Round-trip error through IMGUI can put an exact corner a
+                // fraction of a cell outside the map on ultra-wide displays.
+                const float epsilon = .002f;
+                if (cell.x < -epsilon || cell.x > _realm.Width+epsilon) return;
+                cell.x = Mathf.Clamp(cell.x, 0, _realm.Width);
+                if ((cell.y < 0 && cell.y < WorldNorth(cell.x)-epsilon) ||
+                    (cell.y > _realm.WorldHeight && cell.y > WorldSouth(cell.x)+epsilon)) return;
+                if (StrategicView) FocusWorldPoint(cell);
+                else SelectWorldPosition(cell);
+                return;
+            }
             int x = Mathf.FloorToInt(cell.x), y = Mathf.FloorToInt(cell.y);
             int at = y * _realm.Width + x;
             if (x >= 0 && x < _realm.Width && y >= 0 && at < _realm.Cells.Count) InspectLand(at);
         }
 
+        private float WorldNorth(float x) => Mathf.Min(0,
+            _worldView?.PreviewFoot(new Vector2(x, 0)).y ?? 0);
+        private float WorldSouth(float x) => Mathf.Max(_realm.WorldHeight,
+            _worldView?.PreviewFoot(new Vector2(x, _realm.WorldHeight)).y ?? _realm.WorldHeight);
+
         private void ClampAtlas()
         {
             if (_realm.Sandbox)
             {
-                _cellSize = Mathf.Clamp(_cellSize, WorldFit, MaxWorldScale);
-                float halfWidth=_worldViewport.width/(2*_cellSize), halfHeight=_worldViewport.height/(2*_cellSize);
-                _atlasCenter.x = Mathf.Clamp(_atlasCenter.x, halfWidth, 1200-halfWidth);
-                _atlasCenter.y = Mathf.Clamp(_atlasCenter.y, halfHeight, 800-halfHeight);
+                if (_cellSize < WorldFit) FitWorld();
+                _cellSize = Mathf.Min(_cellSize, MaxWorldScale);
+                // Clamp the point under the usable midpoint, not the viewport
+                // edges. This keeps all four corners reachable on any display.
+                var point = WorldFocus;
+                var x = Mathf.Clamp(point.x, 0, _realm.Width);
+                var y = point.y;
+                if (y < 0) y = Mathf.Max(y, WorldNorth(x));
+                if (y > _realm.WorldHeight) y = Mathf.Min(y, WorldSouth(x));
+                if (x != point.x || y != point.y) WorldFocus = new Vector2(x, y);
                 return;
             }
             _atlasCenter.x = Mathf.Clamp(_atlasCenter.x, .5f, _realm.Width - .5f);
@@ -135,6 +198,7 @@ namespace Zhulu.Presentation
             if (_atlasUiGesture) return true;
             if (count >= 2 || _atlasPinch)
             {
+                _dragPreview=false;
                 _atlasPinch = true;
                 if (count != 2) { _atlasDistance = 0; return true; }
                 Vector2 b = At(1);
@@ -148,23 +212,27 @@ namespace Zhulu.Presentation
                 if (_atlasDistance > 0)
                 {
                     ZoomAtlas(distance / _atlasDistance, _atlasMid - viewport.center);
-                    _atlasCenter -= (mid - _atlasMid) / _cellSize;
+                    if (!_realm.Sandbox || !AtWorldOverview)
+                        _atlasCenter -= (mid - _atlasMid) / _cellSize;
                 }
                 _atlasMid = mid;
                 _atlasDistance = distance;
             }
             else if (phase == WorldPhase.Began && AtlasAccepts(viewport,p))
             {
-                _pointerStart = p;
-                _initialCenter = _atlasCenter;
+                BeginAtlasDrag(viewport,p);
                 _atlasFinger = id;
                 _moving = false;
             }
             else if (id == _atlasFinger && phase != WorldPhase.Canceled)
             {
-                if (Vector2.Distance(_pointerStart, p) > 7) _moving = true;
-                if (_moving) _atlasCenter = _initialCenter - (p - _pointerStart) / _cellSize;
-                else if (phase == WorldPhase.Ended && AtlasAccepts(viewport,p)) SelectAtlasPosition(viewport, p);
+                ContinueAtlasDrag(viewport,p);
+                if (phase==WorldPhase.Ended)
+                {
+                    if (!_moving && !_dragPreview && AtlasAccepts(viewport,p)) SelectAtlasPosition(viewport,p);
+                    _dragPreview=false;
+                    _atlasFinger=-1;
+                }
             }
             ClampAtlas();
             return true;
@@ -173,6 +241,9 @@ namespace Zhulu.Presentation
         private void AtlasInput(Rect viewport)
         {
             var ev = Event.current;
+            // A drag that began on an IMGUI control belongs to that control up to release,
+            // even when its last synthetic mouse event is now over the map.
+            if (ev.isMouse && GUIUtility.hotControl != 0) return;
             if (AtlasTouch(viewport))
             {
                 if (ev.isMouse && AtlasAccepts(viewport,ev.mousePosition)) ev.Use();
@@ -181,27 +252,38 @@ namespace Zhulu.Presentation
             Vector2 p = ev.mousePosition;
             if (ev.type == EventType.ScrollWheel && AtlasAccepts(viewport,p))
             {
-                ZoomAtlas(ev.delta.y > 0 ? .8f : 1.25f, p - viewport.center);
+                if (ev.delta.y != 0)
+                    ZoomAtlas(ev.delta.y > 0 ? .8f : 1.25f, p - viewport.center);
+                // If a wheel event arrives while dragging, subsequent deltas
+                // must start at the new camera transform.
+                if (_grabbed && !_dragPreview)
+                {
+                    ClampAtlas();
+                    _initialCenter = _atlasCenter;
+                    _pointerStart = p;
+                    _moving = true;
+                }
                 ev.Use();
             }
             if (ev.type == EventType.MouseDown && ev.button == 0 && AtlasAccepts(viewport,p))
             {
-                _pointerStart = p;
-                _initialCenter = _atlasCenter;
+                BeginAtlasDrag(viewport,p);
                 _grabbed = true;
                 _moving = false;
                 ev.Use();
             }
             else if (ev.type == EventType.MouseDrag && _grabbed)
             {
-                if (Vector2.Distance(p, _pointerStart) > 6) _moving = true;
-                if (_moving) _atlasCenter = _initialCenter - (p - _pointerStart) / _cellSize;
+                ContinueAtlasDrag(viewport,p);
                 ev.Use();
             }
             else if (ev.type == EventType.MouseUp && _grabbed)
             {
                 _grabbed = false;
-                if (!_moving && AtlasAccepts(viewport,p))
+                ContinueAtlasDrag(viewport,p);
+                bool grabbedPreview=_dragPreview;
+                _dragPreview=false;
+                if (!_moving && !grabbedPreview && AtlasAccepts(viewport,p))
                 {
                     SelectAtlasPosition(viewport, p);
                 }
@@ -227,7 +309,7 @@ namespace Zhulu.Presentation
             {
                 _worldView ??= new WorldAtlasView(_realm, Catalog);
                 _worldView.SetSelections(_worldSelectedPawns,_worldSelectedBuildings);
-                _worldView.Draw(viewport, _atlasCenter, _cellSize, _land, _originLand, _placingCapital, _candidate, _worldPawn, _realm.Time+(Paused ? 0 : _accumulator), _worldBlueprint);
+                _worldView.Draw(viewport, _atlasCenter, _cellSize, _land, _originLand, _placingCapital && !StrategicView, _candidate, _worldPawn, _realm.Time+_accumulator, _worldBlueprint);
                 return;
             }
             GUI.BeginGroup(viewport);
@@ -423,7 +505,7 @@ namespace Zhulu.Presentation
             void TreatyButton(int index, string key, string title, long until)
             {
                 float top = y + 74 + index / 2 * 47;
-                if (Btn(x+index%2*(col+6), top, col, 43, title + " · " + Remaining(until - now), until > now))
+                if (Btn(x+index%2*(col+6), top, col, 43, title + " · " + Remaining(until - now), selected: until > now))
                 {
                     _declareAgainst = -1;
                     Result(_realm.Sign(_otherSide, key), "协定生效");
@@ -440,7 +522,7 @@ namespace Zhulu.Presentation
                 if (Btn(x, y+168, col, 43, "增援对方 4 队")) Result(_realm.Sign(_otherSide,"aid"), "援军已出发");
                 if (Btn(x+col+6, y+168, col, 43, "请援4队 · 15 金属")) Result(_realm.Sign(_otherSide,"request"), "盟军已出发");
             }
-            if (!war && Btn(x,y+215,width,43,_declareAgainst==_otherSide ? "确认终止全部协定并宣战" : "宣战 · 6 小时", _declareAgainst==_otherSide))
+            if (!war && Btn(x,y+215,width,43,_declareAgainst==_otherSide ? "确认终止全部协定并宣战" : "宣战 · 6 小时", warm: _declareAgainst==_otherSide))
             {
                 if (_declareAgainst != _otherSide) _declareAgainst = _otherSide;
                 else
@@ -480,7 +562,7 @@ namespace Zhulu.Presentation
             {
                 float col = (width - 5) / 2;
                 string title = i == 0 ? "收回委托" : i == 1 ? "优先建设" : i == 2 ? "议会共建" : "优先征募";
-                if (Btn(x + i % 2 * (col + 5), y + 151 + i / 2 * 49, col, 44, title, f.Policy == i))
+                if (Btn(x + i % 2 * (col + 5), y + 151 + i / 2 * 49, col, 44, title, selected: f.Policy == i))
                     Result(_realm.Delegate(i), i == 0 ? "已收回委托" : "已委托六小时，最多投入 180 物资，保留 80 物资");
             }
         }

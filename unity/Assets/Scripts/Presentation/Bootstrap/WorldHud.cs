@@ -36,8 +36,9 @@ namespace Zhulu.Presentation
         {
             if (!viewport.Contains(point)) return false;
             if (!_realm.Sandbox) return true;
-            if (point.y<70) return false;
+            if (point.x<0 || point.x>=W || point.y<70 || point.y>=H) return false;
             if (_worldBuildOpen) return false;
+            if (StrategicView) return true;
             return !((_worldBuilding>=0 || _worldSiteSelected || _placingCapital) && WorldContext.Contains(point));
         }
 
@@ -75,14 +76,14 @@ namespace Zhulu.Presentation
             SelectCue();
         }
 
-        private bool WorldIconButton(float x,int icon,string title,bool active=false)
+        private bool WorldIconButton(float x,int icon,string title,bool active=false,bool selected=false)
         {
             var r=new Rect(x,8,55,52);
-            bool click=GUI.Button(r,GUIContent.none,GUIStyle.none);
-            bool down=GUIUtility.hotControl!=0 && r.Contains(Event.current.mousePosition);
-            ChibiTheme.Surface(r,active,down);
-            ChibiTheme.Icon(new Rect(x+12,9+(down?2:0),31,30),icon);
-            Label(new Rect(x,38+(down?2:0),55,19),title,12,ChibiTheme.Ink,TextAnchor.MiddleCenter);
+            bool click=ChibiTheme.Tap(r,true,out bool down);
+            bool primary=active || selected;
+            float y=r.y+ChibiTheme.Control(r,primary,down,selected:selected);
+            ChibiTheme.Icon(new Rect(x+14,y+3,27,27),icon);
+            Label(new Rect(x,y+30,55,18),title,12,ChibiTheme.Caption(primary),TextAnchor.MiddleCenter);
             if (click) SelectCue();
             return click;
         }
@@ -90,21 +91,30 @@ namespace Zhulu.Presentation
         private void DrawWorldResources()
         {
             var f=_realm.Local;
-            ChibiTheme.Surface(new Rect(8,8,81,52));
-            Label(new Rect(11,11,75,25),f.Name,16,ChibiTheme.Ink,TextAnchor.MiddleCenter,true);
-            Label(new Rect(11,35,75,18),$"第 {_realm.Time/86400+1} 日",11,ChibiTheme.Ink,TextAnchor.MiddleCenter);
-            int[] value={f.Food,f.Wood,f.Metal,f.Coins,f.Horses,_realm.Population};
-            string[] title={"粮食","木材","铁矿","铜钱","战马","人口"};
-            float width=(W-342)/6;
-            for (int i=0;i<6;i++)
+            int letters=Math.Min(8,f.Name?.Length??0);
+            float nameWidth=Mathf.Max(81,letters*14+16);
+            ChibiTheme.Info(new Rect(8,8,nameWidth,52));
+            Label(new Rect(11,10,nameWidth-6,25),f.Name,letters>4?14:16,ChibiTheme.Ink,TextAnchor.MiddleCenter,true);
+            Label(new Rect(11,35,nameWidth-6,20),$"第 {_realm.Time/86400+1} 日",11,ChibiTheme.Muted,TextAnchor.MiddleCenter);
+
+            // Leave the full lower line for totals even at the narrowest safe width.
+            float left=nameWidth+15, width=(W-305-left)/6;
+            void Resource(int index,string title,int value)
             {
-                var r=new Rect(96+i*width,10,width-5,48);
-                ChibiTheme.Surface(r);
-                float icon=Mathf.Min(32,width*.35f);
-                ChibiTheme.Icon(new Rect(r.x+2,r.y+7,icon,icon),i);
-                Label(new Rect(r.x+icon,r.y+2,r.width-icon,18),title[i],10,ChibiTheme.Ink,TextAnchor.MiddleCenter);
-                Label(new Rect(r.x+icon,r.y+18,r.width-icon-1,26),value[i].ToString(),13,ChibiTheme.Ink,TextAnchor.MiddleCenter);
+                var r=new Rect(left+index*width,8,width-5,52);
+                ChibiTheme.Info(r);
+                ChibiTheme.Icon(new Rect(r.center.x-27,r.y+3,23,23),index);
+                Label(new Rect(r.center.x-3,r.y+3,32,23),title,11,ChibiTheme.Muted,TextAnchor.MiddleCenter);
+                string total=value.ToString();
+                int size=Mathf.Min(14,Mathf.FloorToInt((r.width-10)/(.61f*total.Length)));
+                Label(new Rect(r.x+1,r.y+26,r.width-2,23),total,size,ChibiTheme.Ink,TextAnchor.MiddleCenter);
             }
+            Resource(0,"粮食",f.Food);
+            Resource(1,"木材",f.Wood);
+            Resource(2,"铁矿",f.Metal);
+            Resource(3,"铜钱",f.Coins);
+            Resource(4,"战马",f.Horses);
+            Resource(5,"人口",_realm.Population);
         }
 
         private void OpenWorldBuild()
@@ -121,7 +131,22 @@ namespace Zhulu.Presentation
             _worldBlueprint=kind; _worldBuildOpen=false; _placingCapital=true;
             var c=_realm.Cells[_realm.Local.Capital];
             _candidate=new Vector2(c.X,c.Y);
-            _notice="点地面选择位置，再确认建造";
+            // Start secondary previews on the nearest legal tile, outside the city.
+            if(kind!="base")
+            {
+                int best=int.MaxValue, radius=_realm.BuildRadius;
+                for(int y=c.Y-radius;y<=c.Y+radius;y++)
+                for(int x=c.X-radius;x<=c.X+radius;x++)
+                {
+                    int d=(x-c.X)*(x-c.X)+(y-c.Y)*(y-c.Y);
+                    if(d>=best || _realm.CanBuildWorld(kind,x,y)!="") continue;
+                    best=d;
+                    _candidate=new Vector2(x,y);
+                }
+            }
+            // Building can also start from a distant viewport or the overview.
+            FrameHome(c);
+            _notice="拖动建筑或点地面选址，确认后位置固定";
             CancelAtlasInput();
         }
 
@@ -131,20 +156,24 @@ namespace Zhulu.Presentation
             ChibiTheme.Panel(pane);
             ChibiTheme.Icon(new Rect(pane.x+13,pane.y+8,38,38),10);
             Txt(pane.x+57,pane.y+10,300,36,"建造 · 放置后自动建设",20);
-            if (Btn(pane.xMax-72,pane.y+9,60,38,"关闭")) _worldBuildOpen=false;
+            if (Btn(pane.xMax-78,pane.y+6,66,44,"关闭")) _worldBuildOpen=false;
             float width=(pane.width-32)/4;
             for (int i=0;i<RealmState.WorldBuildKinds.Length;i++)
             {
                 string kind=RealmState.WorldBuildKinds[i];
                 var r=new Rect(pane.x+10+i%4*(width+4),pane.y+57+i/4*122,width,111);
-                bool disabled=kind=="base" ? _realm.Local.Founded : !_realm.Local.Founded;
-                bool click=GUI.Button(r,GUIContent.none,GUIStyle.none);
-                ChibiTheme.Surface(r,false,GUIUtility.hotControl!=0 && r.Contains(Event.current.mousePosition),disabled);
-                ChibiTheme.Icon(new Rect(r.x+7,r.y+5,35,35),kind=="base"?6:kind=="farm"?0:kind=="lumber"?1:kind=="ore"?2:kind=="market"?3:kind=="stable"?4:10);
-                Label(new Rect(r.x+42,r.y+7,r.width-45,29),RealmState.WorldBuildName(kind),16,ChibiTheme.Ink,TextAnchor.MiddleLeft);
-                Label(new Rect(r.x+3,r.y+43,r.width-6,26),RealmState.WorldBuildCost(kind),11,ChibiTheme.Ink,TextAnchor.MiddleCenter);
-                Label(new Rect(r.x+3,r.y+71,r.width-6,30),disabled ? kind=="base"?"主城已建成":"请先建造主城" : RealmState.WorldBuildPurpose(kind),11,ChibiTheme.Ink,TextAnchor.MiddleCenter);
-                if (click && !disabled) ChooseWorldBlueprint(kind);
+                bool disabled=kind=="base" ? _realm.Local.Founded || _realm.Buildings.Exists(b=>b.Kind=="base") : !_realm.Local.Founded;
+                bool click=ChibiTheme.Tap(r,!disabled,out bool down);
+                r.y+=ChibiTheme.Control(r,down:down,disabled:disabled);
+                var color=ChibiTheme.Caption(disabled:disabled);
+                int icon=kind switch { "base"=>6, "farm"=>0, "lumber"=>1, "ore"=>2, "market"=>3, "stable"=>4, _=>10 };
+                ChibiTheme.Icon(new Rect(r.x+7,r.y+5,35,35),icon);
+                Label(new Rect(r.x+45,r.y+7,r.width-49,30),RealmState.WorldBuildName(kind),16,color,TextAnchor.MiddleLeft);
+                Label(new Rect(r.x+3,r.y+43,r.width-6,26),RealmState.WorldBuildCost(kind),12,color,TextAnchor.MiddleCenter);
+                string detail=RealmState.WorldBuildPurpose(kind);
+                if (disabled) detail=kind!="base" ? "请先建造主城" : _realm.Local.Founded ? "主城已建成" : "主城建设中";
+                Label(new Rect(r.x+3,r.y+71,r.width-6,30),detail,12,color,TextAnchor.MiddleCenter);
+                if (click) { SelectCue(); ChooseWorldBlueprint(kind); }
             }
         }
 
@@ -159,10 +188,12 @@ namespace Zhulu.Presentation
             if (_placingCapital)
             {
                 string error=_realm.CanBuildWorld(_worldBlueprint,(int)_candidate.x,(int)_candidate.y);
-                Label(new Rect(pane.x+12,pane.y+4,pane.width-194,27),RealmState.WorldBuildName(_worldBlueprint)+" · "+RealmState.WorldBuildCost(_worldBlueprint),13,ChibiTheme.Ink,TextAnchor.MiddleLeft);
-                Label(new Rect(pane.x+12,pane.y+30,pane.width-194,25),error==""?"位置可用 · 点击确认施工":error,12,ChibiTheme.Ink,TextAnchor.MiddleLeft);
-                if (Btn(pane.xMax-179,pane.y+10,105,44,"确认建造",error=="")) ConfirmSettlement();
-                if (Btn(pane.xMax-67,pane.y+10,56,44,"取消")) _placingCapital=false;
+                bool valid=error=="";
+                Label(new Rect(pane.x+12,pane.y+4,pane.width-207,26),RealmState.WorldBuildName(_worldBlueprint)+" · "+RealmState.WorldBuildCost(_worldBlueprint),13,ChibiTheme.Ink,TextAnchor.MiddleLeft);
+                Label(new Rect(pane.x+12,pane.y+30,pane.width-207,25),valid?"可建造 · 确认后位置固定":error,12,
+                    valid?ChibiTheme.Pine:ChibiTheme.Danger,TextAnchor.MiddleLeft);
+                if (Btn(pane.xMax-187,pane.y+10,105,44,"确认建造",active:true,disabled:!valid)) ConfirmSettlement();
+                if (Btn(pane.xMax-74,pane.y+10,63,44,"取消")) { _placingCapital=false; CancelAtlasInput(); }
                 return;
             }
             var site=_realm.Cells[_land];
@@ -172,9 +203,9 @@ namespace Zhulu.Presentation
             Txt(pane.x+14,pane.y+3,pane.width-233,29,title,17);
             Txt(pane.x+14,pane.y+32,pane.width-233,22,detail,12);
             bool recruit=building!=null ? building.Ready && building.Kind=="camp" : site.Capital && site.Owner==_realm.Player;
-            if (recruit && Btn(pane.xMax-213,pane.y+11,132,42,"招募 +2",true))
+            if (recruit && Btn(pane.xMax-214,pane.y+10,132,44,"招募 +2",active:true))
                 Result(_realm.Build(_realm.Local.Capital,"raise"),"开始训练 · "+_realm.BuildCostText(_realm.Player,"raise"));
-            if (Btn(pane.xMax-74,pane.y+11,63,42,"关闭")) ClearWorldSelection();
+            if (Btn(pane.xMax-74,pane.y+10,63,44,"关闭")) ClearWorldSelection();
         }
 
         private void DrawWorldHud()
@@ -185,7 +216,7 @@ namespace Zhulu.Presentation
             ResizeAtlas(view);
             if (_viewingRealm!=_realm)
             {
-                ReleaseWorldView(); _viewingRealm=_realm;
+                ReleaseWorldView(); _viewingRealm=_realm; _returnScale=0;
                 _realm.EnableDirectControl(); ClearWorldSelection(); WorldHome();
             }
             TimeScale=1;
@@ -193,6 +224,8 @@ namespace Zhulu.Presentation
             DrawAtlas(view);
             DrawWorldResources();
             float x=W-240;
+            if (WorldIconButton(x-59,AtWorldOverview?13:12,AtWorldOverview?"返回":"全图",selected:AtWorldOverview))
+                ToggleWorldOverview();
             if (WorldIconButton(x,6,"主城"))
             {
                 ClearWorldSelection(); WorldHome();
@@ -204,12 +237,12 @@ namespace Zhulu.Presentation
                     else ChooseWorldBlueprint("base");
                 }
             }
-            if (WorldIconButton(x+59,10,_realm.InBattle?"前线":"建造",_worldBuildOpen))
+            if (WorldIconButton(x+59,_realm.InBattle?15:10,_realm.InBattle?"前线":"建造",active:true,selected:_worldBuildOpen))
             { if (_realm.InBattle) ViewFront(); else OpenWorldBuild(); }
-            if (WorldIconButton(x+118,7,Paused?"继续":"暂停",Paused)) Paused=!Paused;
+            if (WorldIconButton(x+118,Paused?14:7,Paused?"继续":"暂停",selected:Paused)) Paused=!Paused;
             if (WorldIconButton(x+177,9,"菜单")) { ShowMenu(); return; }
-            DrawWorldContext();
             if (_worldBuildOpen) DrawWorldBuildMenu();
+            else if (!StrategicView) DrawWorldContext();
         }
     }
 }

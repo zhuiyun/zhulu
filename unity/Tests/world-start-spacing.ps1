@@ -39,12 +39,15 @@ public static class StartSpacingProbe
         var json=new JsonSerializerOptions { IncludeFields=true,IgnoreReadOnlyProperties=true };
         for(int map=0;map<5;map++)
         {
-            int minHome=int.MaxValue,minCamp=int.MaxValue;
+            int minHome=int.MaxValue,minCamp=int.MaxValue,minPair=int.MaxValue;
             for(uint seed=0;seed<96;seed++) for(int side=0;side<4;side++)
             {
                 cases++;
                 var world=RealmState.CreateWorld(seed,map,side,0,1,maps[map]);
                 string context=$"map={map} seed={seed} player={side}";
+                int scale=map==RealmState.CampaignWorld ? 2 : 1;
+                Check(world.Width==1200*scale && world.WorldHeight==800*scale,context+": wrong world bounds");
+                Check(world.FactionClearance==180*scale && world.CampClearance==100*scale,context+": wrong opening buffers");
                 int n=RealmState.Starts[map];
                 int authored=BitConverter.ToUInt16(maps[map],maps[map].Length-12*n*2+(int)(seed%12)*n*2);
                 var origin=world.Cells[world.Local.Capital];
@@ -58,8 +61,19 @@ public static class StartSpacingProbe
                     Check(world.IsBuildable(seat.Id,seat.X,seat.Y),context+": relocation cannot found a city");
                     Check(seat.ResourceXY.Length==6 && power.Workers==4 && power.Scouts==1,context+": missing starting economy");
                     if(power==world.Local) continue;
+                    if(map==RealmState.CampaignWorld)
+                    {
+                        foreach(var other in world.Powers)
+                        {
+                            if(other==world.Local || other.Capital>=seat.Id) continue;
+                            var site=world.Cells[other.Capital];
+                            long between=Square(site.X-seat.X,site.Y-seat.Y);
+                            Check(between>=120*120,context+": relocated AI overlapped a neighbour");
+                            minPair=Math.Min(minPair,(int)Math.Sqrt(between));
+                        }
+                    }
                     long distance=Square(seat.X-origin.X,seat.Y-origin.Y);
-                    int safe=RealmState.OpeningFactionDistance+2*world.FoundRadius;
+                    int safe=world.FactionClearance+2*world.FoundRadius;
                     Check(distance>=(long)safe*safe && hops[seat.Id]>=4,context+": enemy too close");
                     minHome=Math.Min(minHome,(int)Math.Sqrt(distance));
                 }
@@ -67,7 +81,7 @@ public static class StartSpacingProbe
                     world.Cells.Count(c=>c.Site==WorldSite.Mountain)==n/2,context+": removed camps instead of relocating them");
                 foreach(var camp in world.Cells.Where(c=>c.Site==WorldSite.Bandits || c.Site==WorldSite.Mountain))
                 {
-                    Check(Outside(world,camp,RealmState.OpeningCampDistance,3),context+": camp in opening buffer");
+                    Check(Outside(world,camp,world.CampClearance,3),context+": camp in opening buffer");
                     minCamp=Math.Min(minCamp,(int)Math.Sqrt(Square(camp.X-origin.X,camp.Y-origin.Y)));
                 }
                 Check(origin.Links.All(id=>world.Cells[id].Owner==-1 && world.Cells[id].Site!=WorldSite.Bandits &&
@@ -87,17 +101,18 @@ public static class StartSpacingProbe
                 {
                     var seat=world.Cells[power.Capital];
                     double available=Math.Sqrt(Square(seat.X-px,seat.Y-py))-world.FoundRadius;
-                    Check(available>=RealmState.OpeningFactionDistance,context+": legal city placement breaks gap");
+                    Check(available>=world.FactionClearance,context+": legal city placement breaks gap");
                 }
                 world=JsonSerializer.Deserialize<RealmState>(JsonSerializer.Serialize(world,json),json);
                 world.Advance(86400);
                 Check(world.ValidWorld(),context+": invalid saved day replay");
                 foreach(var power in world.Powers.Skip(n))
-                    Check(Outside(world,world.Cells[power.Capital],RealmState.OpeningFactionDistance,4),context+": new faction spawned too close");
+                    Check(Outside(world,world.Cells[power.Capital],world.FactionClearance,4),context+": new faction spawned too close");
                 foreach(var camp in world.Cells.Where(c=>c.ResourceXY!=null &&
                     (c.Site==WorldSite.Bandits || c.Site==WorldSite.Mountain || c.Site==WorldSite.Stronghold) && !c.Capital))
-                    Check(Outside(world,camp,RealmState.OpeningCampDistance,3),context+": returning camp spawned too close");
+                    Check(Outside(world,camp,world.CampClearance,3),context+": returning camp spawned too close");
             }
+            if(map==RealmState.CampaignWorld) Console.WriteLine($"Minimum AI separation >= {minPair} map units");
             Console.WriteLine($"Map {map}: nearest opening faction >= {minHome}, camp >= {minCamp} map units");
         }
         Console.WriteLine($"Start spacing PASS: {cases} starts, 5 maps, 12 layouts, 4 factions, 8 seed variants; preserved player/army/resource slots, city footprints, neutral exits, saved 24-hour growth");

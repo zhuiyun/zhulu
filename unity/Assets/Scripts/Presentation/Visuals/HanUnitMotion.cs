@@ -20,6 +20,7 @@ namespace Zhulu.Presentation
 
         internal void SetCrowd(bool reduced) => _model.SetCrowd(reduced);
 
+        internal string WorkTarget { get; set; }
         internal bool Mounted { get; }
         internal bool Vehicle { get; }
         internal float SelectionRadius { get; }
@@ -31,6 +32,7 @@ namespace Zhulu.Presentation
             _kind=unit.Kind;
             _boat=unit.Role==UnitRole.Boat;
             _cargo=unit.Cargo;
+            _stride=Mathf.Repeat(unit.Id*.381966f,1f);
             Mounted=model.Has("Trot");
             Vehicle=model.Has("Move");
             _attackSeconds=_kind switch
@@ -114,9 +116,9 @@ namespace Zhulu.Presentation
             // between walking and running must not reset the current footfall.
             _pace=Mathf.Lerp(_pace,Mathf.Min(7f,travel/dt),1-Mathf.Exp(-dt*7));
             _running=state?.Pursuing==true || state?.Order==CommandType.Advance ||
-                _pace>(_running ? 2.85f : 3.15f);
+                _pace>(Mounted || Vehicle ? (_running ? 2.85f : 3.15f) : (_running ? 1.35f : 1.65f));
             float stride=Vehicle ? (_boat ? 5.4f : 3.35f)*_scale :
-                Mounted ? (_running ? 2.75f : 2.1f) : (_running ? 1.85f : 1.34f);
+                Mounted ? (_running ? 2.75f : 2.1f) : (_running ? 1.16f : .72f);
             _stride=Mathf.Repeat(_stride+travel/stride,1f);
         }
 
@@ -166,7 +168,15 @@ namespace Zhulu.Presentation
                 if (state.Work=="build" && _model.Has("Build")) { Loop("Build",clock); return; }
                 if (state.Work=="gather" && _model.Has("Gather"))
                 {
-                    Loop(state.Load>0 && _model.Has("Carry") ? "Carry" : "Gather",clock);
+                    if(state.Load>0) Loop(_model.Has("Carry") ? "Carry" : "Idle",clock);
+                    else if(WorkTarget=="ore" || WorkTarget=="wood")
+                    {
+                        bool mining=WorkTarget=="ore";
+                        string clip=mining ? "Build" : "Attack";
+                        Loop(_model.Has(clip) ? clip : "Gather",clock);
+                        _model.WorkProps(mining ? 2 : 1);
+                    }
+                    else Loop("Gather",clock);
                     return;
                 }
                 if (tick>0 && state.HelpingTick==tick && _model.Has("Repair")) { Loop("Repair",clock); return; }
@@ -187,14 +197,14 @@ namespace Zhulu.Presentation
                     float age=Mathf.Repeat(_calm-_restDelay,29f);
                     if (age<_model.Duration("Rest")) { Loop("Rest",age); return; }
                 }
-                if (state.Stationary>=15 && _kind=="pike") { _model.Sample("Brace",.5f); return; }
+                if (state.Stationary>=15 && _kind=="pike") { Loop("Brace",clock); return; }
                 if (state.Stationary>=(state.Prepared ? 10 : 20) && _kind=="guard")
                 {
-                    _model.Sample("Guard",.5f);
+                    Loop("Guard",clock);
                     return;
                 }
             }
-            Loop("Idle",clock);
+            Loop(state?.Engaged==true && _model.Has("Combat") ? "Combat" : "Idle",clock);
         }
 
         private void Loop(string name, float seconds)

@@ -37,6 +37,7 @@ namespace Zhulu.Presentation
         private readonly HanModelAsset _asset;
         private readonly Transform[] _bones;
         private readonly SkinnedMeshRenderer _renderer;
+        private readonly Transform Grain, Tool;
         private bool _crowd;
         private MeshFilter _upgrade;
         private MeshRenderer _upgradeRenderer;
@@ -72,6 +73,11 @@ namespace Zhulu.Presentation
                 part.SetParent(joint.Parent < 0 ? Root.transform : _bones[joint.Parent], false);
                 part.localPosition = joint.Offset;
                 _bones[i] = part;
+            }
+            if(asset.name=="C_farmer")
+            {
+                Grain=Bone("Shield");
+                Tool=Bone("Blade");
             }
             _renderer = Root.AddComponent<SkinnedMeshRenderer>();
             _renderer.sharedMesh = asset.Geometry;
@@ -175,6 +181,25 @@ namespace Zhulu.Presentation
 
         private static Quaternion Rotation(Vector4 k) => new Quaternion(k.x, k.y, k.z, k.w);
 
+        internal void WorkProps(int resource)
+        {
+            // C_farmer uses the common Shield socket for the sheaf of rice.
+            if(Grain!=null) Grain.localScale=resource==0 ? Vector3.one : Vector3.one*.001f;
+            if(Tool==null) return;
+            if(resource<0) { Tool.localRotation=Quaternion.identity; return; }
+            // The farmer's pick is gripped near the head in the bind pose.
+            // Slide the haft through the closed hand on the downstroke and
+            // direct the cutting edge forward instead of across the chest.
+            var root=Root.transform;
+            var hand=root.InverseTransformPoint(Tool.parent.position);
+            float swing=Mathf.SmoothStep(0,1,Mathf.InverseLerp(1.19f,.69f,hand.y));
+            float pitch=Mathf.Lerp(-14,resource==1 ? 87 : 119,swing);
+            float sweep=resource==1 ? Mathf.Lerp(42,-16,swing) : -9;
+            Tool.rotation=root.rotation*Quaternion.AngleAxis(sweep,Vector3.up)*
+                Quaternion.AngleAxis(pitch,Vector3.right)*Quaternion.AngleAxis(-90,Vector3.up);
+            Tool.position=Tool.parent.position+Tool.up*(swing*.37f*root.localScale.y);
+        }
+
         internal void Sample(string clip, float normalizedTime)
         {
             var next = _asset.Find(clip);
@@ -190,6 +215,11 @@ namespace Zhulu.Presentation
                     _bones[j].localScale = Vector3.one;
                 }
                 _active = next;
+            }
+            if(Tool!=null)
+            {
+                Tool.localPosition=Vector3.zero;
+                WorkProps(-1);
             }
             float t = Mathf.Clamp01(normalizedTime);
             foreach (var track in next.Tracks)

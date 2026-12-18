@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.IO.Compression;
 using System.Text;
+using System.Threading.Tasks;
 using UnityEngine;
 using UnityEngine.Rendering;
 using Object = UnityEngine.Object;
@@ -14,18 +15,25 @@ namespace Zhulu.Presentation
     /// compressed terrain patches and models. All Unity object work is main-thread.
     /// Only the current view can request content. Panning discards stale queue entries.
     /// </summary>
-    internal sealed class WorldArt : IDisposable
+    internal sealed partial class WorldArt : IDisposable
     {
         private const string Folder = "ZhuluWorld/Stream/";
         private const int TileCount=16, TileLimit=6, ModelLimit=24, RequestLimit=2;
         private const int Columns=120, Rows=80, Stride=Columns+3;
-        private const float Step=2.5f, Width=Columns*Step, Depth=Rows*Step;
+        private readonly float _mapScale;
+        private float Step => 2.5f*_mapScale;
+        private float Width => Columns*Step;
+        private float Depth => Rows*Step;
         private const float HeightUnit=1f/256;
+        // Bridge ends and railings can overhang the patch that owns the mesh.
+        private const float BridgeMargin=14f;
         private readonly Transform _root;
         private readonly Shader _shader;
         private readonly int _world;
-        private readonly Texture2D _fog;
+        private bool Campaign => _world==4 && _mapScale==2;
         private readonly Texture _groundAtlas;
+        private Texture2D _grain;
+        private Material _detailMaterial;
         private readonly float _worldUnit;
         private readonly Zhulu.Simulation.Province _home;
         internal int VisibleScenery => _used;
@@ -64,10 +72,10 @@ namespace Zhulu.Presentation
 
         private sealed class Tile
         {
-            public int Stamp;
+            public int Stamp,DetailFaces;
             public GameObject Root;
             public readonly List<Object> Assets=new List<Object>(6);
-            public readonly short[] Heights=new short[Stride*(Rows+3)];
+            public Relief Relief;
             public Decoration[] Props;
             public readonly List<Decoration> Bridges=new List<Decoration>();
             public void Release()
@@ -86,49 +94,101 @@ namespace Zhulu.Presentation
         private readonly struct Job
         {
             public readonly string Key,ModelId;
-            public readonly int TileId;
-            public Job(int world,int tile)
+            public readonly int World,TileId;
+            public Job(int world,int tile,bool campaign)
             {
-                TileId=tile; ModelId=null; Key=Folder+"Tile"+world+"_"+tile;
+                World=world; TileId=tile; ModelId=null; Key=Folder+(campaign?"CampaignProps":"Tile")+world+"_"+tile;
             }
             public Job(string id)
             {
-                TileId=-1; ModelId=id; Key=Folder+"Model_"+id;
+                World=-1; TileId=-1; ModelId=id; Key=Folder+(id[0]=='@'?"CampaignModel_"+id.Substring(1):"Model_"+id);
             }
         }
 
-        // A completed request never retains a scene or a TextAsset. Closing the
-        // atlas during IO is safe, including immediately reopening the same map.
+        // A tile owns one slot through the paint request, the relief request
+        // and decompression. Never share its mutable upload queue across views.
+        // Neither the worker nor the callbacks retain the scene when it closes.
         private sealed class Load
         {
-            private static readonly Dictionary<string,Load> Active=new Dictionary<string,Load>();
+            private static readonly HashSet<string> Active=new HashSet<string>();
             public readonly Job Job;
+            private readonly float _mapScale;
             public byte[] Bytes;
-            public bool Ready;
+            private byte[] _ground;
+            public Task<Prototype[]> Batch;
+            public Task<Relief> Decoded;
+            public Exception Error;
+            public bool Ready => Batch!=null ? Batch.IsCompleted : Decoded!=null ? Decoded.IsCompleted :
+                Error!=null || (Job.TileId<0 && Bytes!=null);
 
-            private Load(Job job) { Job=job; }
+            private Load(Job job,float scale) { Job=job; _mapScale=scale; }
 
-            public static Load Start(Job job)
+            public static Load Start(Job job,float scale)
             {
-                if (Active.TryGetValue(job.Key,out var load)) return load;
-                if (Active.Count>=RequestLimit) return null;
-                load=new Load(job);
-                Active.Add(job.Key,load);
+                lock (Active)
+                    if (Active.Count>=RequestLimit || !Active.Add(job.Key)) return null;
+                var load=new Load(job,scale);
                 try { Resources.LoadAsync<TextAsset>(job.Key).completed+=load.Complete; }
-                catch { Active.Remove(job.Key); throw; }
+                catch (Exception error) { load.Error=error; load.Release(); }
                 return load;
+            }
+
+            private void Release()
+            {
+                lock (Active) Active.Remove(Job.Key);
             }
 
             private void Complete(AsyncOperation operation)
             {
-                var source=((ResourceRequest)operation).asset as TextAsset;
-                try { if (source!=null) Bytes=source.bytes; }
-                finally
+                try
                 {
-                    Active.Remove(Job.Key);
-                    Ready=true;
-                    if (source!=null) Resources.UnloadAsset(source);
+                    var source=((ResourceRequest)operation).asset as TextAsset;
+                    if (source==null) throw new FileNotFoundException(Job.Key);
+                    byte[] data;
+                    try { data=source.bytes; }
+                    finally { Resources.UnloadAsset(source); }
+                    if (Job.TileId<0 && Job.ModelId[0]=='@')
+                    {
+                        Batch=Task.Run(() =>
+                        {
+                            try { return DecodeModels(data); }
+                            catch (Exception error) { Error=error; return null; }
+                            finally { Release(); }
+                        });
+                        return;
+                    }
+                    if (Job.TileId<0) Bytes=data;
+                    else if (Bytes==null)
+                    {
+                        Bytes=data;
+                        string key=Folder+(_mapScale==2?"CampaignGround":"Relief")+Job.World+"_"+Job.TileId;
+                        Resources.LoadAsync<TextAsset>(key).completed+=Complete;
+                        return;
+                    }
+                    else
+                    {
+                        if (_mapScale==2 && _ground==null)
+                        {
+                            _ground=data;
+                            Resources.LoadAsync<TextAsset>(Folder+"Relief"+Job.World+"_"+Job.TileId).completed+=Complete;
+                            return;
+                        }
+                        Decoded=Task.Run(() =>
+                        {
+                            try
+                            {
+                                var relief=DecodeRelief(data,Job.World,Job.TileId,_mapScale);
+                                if (_ground!=null) DecodeCampaignTile(relief,Job.TileId,Bytes,_ground);
+                                return relief;
+                            }
+                            catch (Exception error) { Error=error; return null; }
+                            finally { Release(); }
+                        });
+                        return;
+                    }
                 }
+                catch (Exception error) { Error=error; }
+                Release();
             }
         }
 
@@ -136,12 +196,13 @@ namespace Zhulu.Presentation
         public Material ModelMaterial { get; private set; }
         public bool Detailed => _desired!=0;
 
-        public WorldArt(int world,Transform root,ArtCatalog catalog,Texture2D fog,Zhulu.Simulation.Province home,float worldUnit=1)
+        public WorldArt(int world,Transform root,ArtCatalog catalog,Texture2D fog,Zhulu.Simulation.Province home,float worldUnit=1,int worldWidth=1200)
         {
             _world=world; _home=home;
             _worldUnit=worldUnit;
+            _mapScale=worldWidth/1200f;
             _root=root;
-            _fog=fog;
+
             _groundAtlas=catalog!=null && catalog.TerrainMaterial!=null ? catalog.TerrainMaterial.GetTexture("_Atlas") : null;
             _shader=catalog!=null && catalog.WorldShader!=null
                 ? catalog.WorldShader : Resources.Load<Shader>("ZhuluWorld/WorldMap");
@@ -155,7 +216,7 @@ namespace Zhulu.Presentation
         public float SiteYaw(int id) => (uint)id<_sites.Length ? _sites[id].Yaw : 0f;
         public float SiteScale(int id) => (uint)id<_sites.Length ? _sites[id].Size*_worldUnit : Scale;
 
-        private static int Cell(float x,float y) =>
+        private int Cell(float x,float y) =>
             Mathf.Clamp((int)(x/Width),0,3)+4*Mathf.Clamp((int)(y/Depth),0,3);
 
         public bool ReadyAt(float x,float y)
@@ -168,9 +229,32 @@ namespace Zhulu.Presentation
         // Fine terrain reproduces the same triangle diagonal as the buildability mask.
         public float Height(float x,float y,float fallback)
         {
+            if (Campaign)
+            {
+                int id=Cell(x,y), col=id%4, row=id/4;
+                float u=x-col*Width,v=y-row*Depth;
+                float height=ReadyAt(x,y) ? FloorAt(_tiles[id],u,v) : OverviewHeight(x,y);
+                if (!Detailed) return height;
+                // Sample only the owner and active neighbours within reach. The
+                // deck can arrive before the terrain under its far abutment.
+                int x0=u<BridgeMargin && col>0 ? col-1 : col;
+                int x1=u>Width-BridgeMargin && col<3 ? col+1 : col;
+                int y0=v<BridgeMargin && row>0 ? row-1 : row;
+                int y1=v>Depth-BridgeMargin && row<3 ? row+1 : row;
+                for (int j=y0;j<=y1;j++)
+                for (int i=x0;i<=x1;i++)
+                {
+                    int at=j*4+i;
+                    if ((_desired & (1<<at))==0) continue;
+                    var tile=_tiles[at];
+                    if (tile?.Relief.Decks!=null && tile.Root.activeSelf)
+                        height=tile.Relief.Decks.Sample(x,-y,height);
+                }
+                return height;
+            }
             foreach(var tile in _tiles)
             {
-                if(tile==null) continue;
+                if(tile==null || !tile.Root.activeSelf) continue;
                 foreach(var bridge in tile.Bridges)
                 {
                     if(!_models.TryGetValue(bridge.Id,out var model)) continue;
@@ -184,10 +268,15 @@ namespace Zhulu.Presentation
             if (ReadyAt(x,y))
             {
                 int id=Cell(x,y);
-                float s=Mathf.Clamp((x-(id%4)*Width)/Step,0,Columns);
-                float t=Mathf.Clamp((y-(id/4)*Depth)/Step,0,Rows);
-                return SampleGround(_tiles[id].Heights,s,t);
+                return FloorAt(_tiles[id],x-id%4*Width,y-id/4*Depth);
             }
+            return OverviewHeight(x,y);
+        }
+
+        private float OverviewHeight(float x,float y)
+        {
+            // The overview and its resource samples remain in atlas units.
+            x/=_mapScale; y/=_mapScale;
             if (x==(int)x && y==(int)y && _samples.TryGetValue((int)y*1200+(int)x,out float sample)) return sample;
             float gx=Mathf.Clamp(x/20,0,60), gy=Mathf.Clamp(y/20,0,40);
             int ix=Mathf.Min((int)gx,59), iy=Mathf.Min((int)gy,39);
@@ -197,7 +286,7 @@ namespace Zhulu.Presentation
         }
 
         // Order the 4 x 4 grid by distance to the actual viewport. The top edge
-        // of a relief tile can project up to 38 units north of its footprint.
+        // of the highest peaks projects over 42 units north of its footprint.
         public void BeginView(Rect view,float pixelsPerUnit)
         {
             _queue.Clear();
@@ -210,9 +299,16 @@ namespace Zhulu.Presentation
             for(int i=0;i<TileCount;i++)
             {
                 float x=(i%4)*Width, y=(i/4)*Depth;
-                if (!view.Overlaps(new Rect(x,y-40,Width,Depth+42))) continue;
-                _visible|=1<<i;
-                _distance[i]=(view.center-new Vector2(x+Width*.5f,y+Depth*.5f)).sqrMagnitude;
+                bool visible=view.Overlaps(new Rect(x,y-48,Width,Depth+50));
+                if (visible) _visible|=1<<i;
+                // At close range a bridge end can be the only visible part of a
+                // neighbour. Allow two more units north for its projected height,
+                // without displacing visible terrain or fetching overview detail.
+                else if (!Campaign || pixelsPerUnit<WorldAtlasView.OverviewScale ||
+                    !view.Overlaps(new Rect(x-BridgeMargin,y-BridgeMargin-2,
+                        Width+2*BridgeMargin,Depth+2*BridgeMargin+2))) continue;
+                _distance[i]=visible ? (view.center-new Vector2(x+Width*.5f,y+Depth*.5f)).sqrMagnitude
+                    : float.PositiveInfinity;
                 int at=count++;
                 while (at>0 && _distance[_ordered[at-1]]>_distance[i])
                 {
@@ -221,14 +317,14 @@ namespace Zhulu.Presentation
                 }
                 _ordered[at]=i;
             }
-            if (pixelsPerUnit>=1.20f && view.width<=650 && view.height<=430)
+            if (pixelsPerUnit>=WorldAtlasView.OverviewScale)
             {
                 for (int j=0;j<Mathf.Min(TileLimit,count);j++)
                 {
                     int id=_ordered[j];
                     _detailCount++;
                     _desired|=1<<id;
-                    if (_tiles[id]==null) Enqueue(new Job(_world,id));
+                    if (_tiles[id]==null) Enqueue(new Job(_world,id,Campaign));
                     else _tiles[id].Stamp=_clock;
                 }
             }
@@ -247,6 +343,7 @@ namespace Zhulu.Presentation
         public Mesh MeshFor(string id)
         {
             if (!Detailed || string.IsNullOrEmpty(id)) return null;
+            if (Campaign && (id=="base" || id=="Village")) return CampaignMesh(id,id);
             bool first=!_wanted.Contains(id);
             if (first)
             {
@@ -264,9 +361,10 @@ namespace Zhulu.Presentation
 
         public void EndView()
         {
+            if (Campaign) DrawCampaign();
             // Scene props share a small reusable pool. No object is created for
             // a hidden decoration, and inactive filters don't pin evicted meshes.
-            for (int order=0;order<TileCount && order<TileLimit;order++)
+            for (int order=0;!Campaign && order<TileCount && order<TileLimit;order++)
             {
                 if (order>=_detailCount) break;
                 int i=_ordered[order];
@@ -301,7 +399,7 @@ namespace Zhulu.Presentation
                 _props[i].gameObject.SetActive(false);
                 _props[i].sharedMesh=null;
             }
-            if (!Detailed && (_resident>0 || _models.Count>0)) TrimInactive();
+            if (!Detailed) TrimInactive();
         }
 
         private void Enqueue(Job job)
@@ -319,17 +417,17 @@ namespace Zhulu.Presentation
                 foreach (var request in _pending)
                     if (request.Job.Key==job.Key) { loading=true; break; }
                 if (loading) continue;
-                var next=Load.Start(job);
+                var next=Load.Start(job,_mapScale);
                 if (next==null) break;
                 _pending.Add(next);
             }
         }
 
-        // Repaint calls this even for a stationary map. At most one finished
-        // terrain or mesh is inflated and uploaded per frame. No idle redraws.
+        // Repaint calls this even for a stationary map. Upload terrain with its
+        // water, then at most one more submesh on each available frame.
         public bool Pump()
         {
-            if (_lastTick==Time.frameCount || (_pending.Count==0 && _queue.Count==0)) return false;
+            if (_lastTick==Time.frameCount) return false;
             _lastTick=Time.frameCount;
             for (int i=0;i<_pending.Count;i++)
             {
@@ -341,8 +439,9 @@ namespace Zhulu.Presentation
                     continue;
                 try
                 {
-                    if (load.Bytes==null) throw new FileNotFoundException(job.Key);
-                    if (job.TileId>=0) ReadTile(job.TileId,load.Bytes);
+                    if (load.Error!=null) throw load.Error;
+                    if (job.TileId>=0) ReadTile(job.TileId,load.Bytes,load.Decoded.GetAwaiter().GetResult());
+                    else if (load.Batch!=null) UploadModels(job.ModelId,load.Batch.GetAwaiter().GetResult());
                     else ReadModel(job.ModelId,load.Bytes);
                     return true;
                 }
@@ -355,6 +454,19 @@ namespace Zhulu.Presentation
                 }
             }
             Schedule();
+            for (int i=0;i<_detailCount;i++)
+            {
+                var tile=_tiles[_ordered[i]];
+                if (tile==null || !tile.Root.activeSelf || tile.Relief.Parts.Count==0) continue;
+                try { UploadPart(tile,_detailMaterial); }
+                catch(Exception error)
+                {
+                    // Keep the ground and water usable on a failed detail upload.
+                    tile.Relief.Parts.Clear();
+                    Debug.LogWarning("已保留地形和水面 "+_ordered[i]+" · "+error.Message);
+                }
+                return true;
+            }
             return false;
         }
 
@@ -386,6 +498,7 @@ namespace Zhulu.Presentation
             for(int i=0;i<TileCount;i++)
                 if (_tiles[i]!=null && (_desired & (1<<i))==0) DropTile(i);
             while (DropOldestModel()) { }
+            ReleaseCampaignModels();
         }
 
         private static void Free(List<Object> assets)
@@ -399,7 +512,9 @@ namespace Zhulu.Presentation
         {
             using var packed=new MemoryStream(bytes,false);
             using var gzip=new GZipStream(packed,CompressionMode.Decompress);
-            var data=new MemoryStream(160*1024);
+            // Relief packets expand by roughly 1.5–1.7x. Reserve once to avoid
+            // repeated large buffer copies during a fast pan.
+            var data=new MemoryStream(Math.Max(160*1024,bytes.Length*2));
             gzip.CopyTo(data);
             data.Position=0;
             var input=new BinaryReader(data,Encoding.ASCII);
@@ -424,9 +539,10 @@ namespace Zhulu.Presentation
             var paint=new Material(_shader) {name=name,enableInstancing=palette};
             assets.Add(paint);
             paint.SetTexture("_BaseMap",tex);
-            paint.SetTexture("_FogTex",_fog);
+            paint.SetFloat("_MapScale",_mapScale);
             paint.SetFloat("_LightAmount",light);
-            paint.SetFloat("_GroundDetail",!palette && light>0 && _groundAtlas!=null ? 1 : 0);
+            paint.SetFloat("_GroundDetail",!palette && light>0 ? (_groundAtlas!=null ? 1 : 2) : 0);
+            if (!palette && light>0) paint.SetTexture("_Soil",_grain);
             paint.SetFloat("_Water",!palette && light==0 ? 1 : 0);
             paint.SetFloat("_DetailScale",1/_worldUnit);
             if(_groundAtlas!=null) paint.SetTexture("_GroundAtlas",_groundAtlas);
@@ -448,14 +564,23 @@ namespace Zhulu.Presentation
             for(int i=0;i<_sites.Length;i++)
                 _sites[i]=new Site {Id=ReadName(input),Yaw=input.ReadSingle(),Size=input.ReadSingle()};
             for(int i=0;i<_low.Length;i++) _low[i]=input.ReadInt16();
+            _grain=BuildSoil();
+            _detailMaterial=new Material(_shader){name="河岸、驿道与草石"};
+            _permanent.Add(_detailMaterial);
+            _detailMaterial.SetFloat("_MapScale",_mapScale);
+            _detailMaterial.SetFloat("_Meadow",1);
+            _detailMaterial.SetFloat("_LightAmount",.45f);
             _land=Paint(input,"全境略图",.25f,_permanent);
             ModelMaterial=Paint(input,"全境设色",1f,_permanent,true);
+            if (Campaign) PrepareCampaign();
             // A continuous water floor also covers relief exposed at the north
             // boundary and gaps while visible terrain chunks are being swapped.
             var sea=new Material(_shader){name="远海"};_permanent.Add(sea);
             sea.SetColor("_BaseColor",new Color(.12f,.48f,.57f));
-            sea.SetTexture("_FogTex",_fog);sea.SetFloat("_LightAmount",0);sea.SetFloat("_Water",1);
-            var plane=Build("全境水底",new[]{new Vector3(-60,-.04f,60),new Vector3(1260,-.04f,60),new Vector3(-60,-.04f,-860),new Vector3(1260,-.04f,-860)},
+            sea.SetFloat("_LightAmount",0);sea.SetFloat("_Water",1);
+            sea.SetFloat("_MapScale",_mapScale);
+            float edge=60*_mapScale, east=4*Width+edge, south=4*Depth+edge;
+            var plane=Build("全境水底",new[]{new Vector3(-edge,-.16f,edge),new Vector3(east,-.16f,edge),new Vector3(-edge,-.16f,-south),new Vector3(east,-.16f,-south)},
                 new[]{Vector3.up,Vector3.up,Vector3.up,Vector3.up},new[]{Vector2.zero,Vector2.right,Vector2.up,Vector2.one},new[]{0,1,2,2,1,3},_permanent,
                 new[]{new Vector2(8,0),new Vector2(8,0),new Vector2(8,0),new Vector2(8,0)});
             Place(_root,plane,sea);
@@ -467,7 +592,7 @@ namespace Zhulu.Presentation
             }
         }
 
-        private static Mesh Build(string name,Vector3[] positions,Vector3[] normals,Vector2[] uv,int[] faces,List<Object> owner,Vector2[] depth=null)
+        private static Mesh Build(string name,Vector3[] positions,Vector3[] normals,Vector2[] uv,int[] faces,List<Object> owner,Vector2[] depth=null,Color32[] colors=null)
         {
             var mesh=new Mesh {name=name};
             owner?.Add(mesh);
@@ -475,6 +600,7 @@ namespace Zhulu.Presentation
             mesh.normals=normals;
             mesh.uv=uv;
             if(depth!=null) mesh.uv2=depth;
+            if(colors!=null) mesh.colors32=colors;
             mesh.triangles=faces;
             mesh.UploadMeshData(true);
             return mesh;
@@ -526,7 +652,7 @@ namespace Zhulu.Presentation
             return go;
         }
 
-        private void ReadTile(int id,byte[] bytes)
+        private void ReadTile(int id,byte[] bytes,Relief relief)
         {
             if (_tiles[id]!=null) return;
             if (_resident>=TileLimit)
@@ -538,75 +664,122 @@ namespace Zhulu.Presentation
                 if (victim<0) return;
                 DropTile(victim);
             }
+            if (Campaign)
+            {
+                ReadCampaignTile(id,relief);
+                return;
+            }
             using var input=Open(bytes,"ZWT2");
             if (input.ReadByte()!=_world || input.ReadByte()!=id) throw new InvalidDataException("地形块序号错误");
-            var tile=new Tile {Stamp=_clock,Props=new Decoration[input.ReadUInt16()]};
+            var tile=new Tile {Stamp=_clock,Relief=relief,Props=new Decoration[input.ReadUInt16()]};
             try
             {
-                for(int i=0;i<tile.Heights.Length;i++) tile.Heights[i]=input.ReadInt16();
+                // Legacy ZWT2 paint packs include the superseded coarse heights.
+                input.BaseStream.Seek(Stride*(Rows+3)*sizeof(short),SeekOrigin.Current);
+                float clearingRadius=9*_mapScale;
+                int count=0;
                 for(int i=0;i<tile.Props.Length;i++)
                 {
-                    tile.Props[i]=new Decoration {
+                    var prop=new Decoration {
                         Id=ReadName(input),
-                        Position=new Vector3(input.ReadSingle(),input.ReadSingle(),input.ReadSingle()),
+                        Position=new Vector3(input.ReadSingle()*_mapScale,input.ReadSingle(),input.ReadSingle()*_mapScale),
                         Yaw=input.ReadSingle(),
                         Scale=new Vector3(input.ReadSingle(),input.ReadSingle(),input.ReadSingle())
                     };
+                    if (prop.Id is "Bridge" or "ArchBridge")
+                    {
+                        prop.Scale.x*=_mapScale;
+                        prop.Scale.z*=_mapScale;
+                        tile.Bridges.Add(prop);
+                    }
+                    else if (!(prop.Id is "Junk" or "Sampan"))
+                    {
+                        float x=prop.Position.x,y=-prop.Position.z;
+                        // Match the Blender home clearing and the planted root depth.
+                        if (_mapScale>1 && new Vector2(x-_home.X,y-_home.Y).sqrMagnitude<=clearingRadius*clearingRadius) continue;
+                        prop.Position.y=FloorAt(tile,x-id%4*Width,y-id/4*Depth)-.045f*Mathf.Max(prop.Scale.x,prop.Scale.z);
+                    }
+                    tile.Props[count++]=prop;
                 }
-                foreach(var prop in tile.Props) if(prop.Id=="Bridge" || prop.Id=="ArchBridge") tile.Bridges.Add(prop);
-                var land=Paint(input,"山川与驿道",.29f,tile.Assets);
-                if (_home.ResourceXY!=null && _home.ResourceXY.Length>=6)
+                if (count!=tile.Props.Length) Array.Resize(ref tile.Props,count);
+                // Enlarge the canopy only where the original planting and
+                // projected crown both clear the opening and its work lanes.
+                for(int i=0;i<tile.Props.Length;i++)
                 {
+                    var prop=tile.Props[i];
+                    if(!(prop.Id is "Pine" or "Maple" or "Bamboo" or "Willow" or "Peach")) continue;
+                    var offset=new Vector2(prop.Position.x-_home.X,-prop.Position.z-_home.Y);
+                    float unit=Scale/_worldUnit;
+                    if(offset.sqrMagnitude>unit*unit*900) continue;
+                    float clearance=offset.magnitude-unit*11.5f;
                     var xy=_home.ResourceXY;
-                    land.SetVector("_CampPaths",new Vector4(_home.X,_home.Y,xy[0],xy[1]));
-                    land.SetVector("_WorkPaths",new Vector4(xy[2],xy[3],xy[4],xy[5]));
-                    land.SetFloat("_TrackWidth",Scale/_worldUnit*.59f);
+                    if(xy!=null) for(int j=0;j+1<xy.Length;j+=2)
+                    {
+                        var axis=new Vector2(xy[j]-_home.X,xy[j+1]-_home.Y);
+                        float t=Mathf.Clamp01(Vector2.Dot(axis,offset)/Mathf.Max(.01f,axis.sqrMagnitude));
+                        clearance=Mathf.Min(clearance,(offset-axis*t).magnitude-3.6f*unit);
+                    }
+                    float radius=3.8f*Mathf.Max(prop.Scale.x,prop.Scale.z);
+                    tile.Props[i].Scale*=Mathf.Clamp(clearance/Mathf.Max(.01f,radius),1,1.62f);
                 }
+                var land=Paint(input,"山川与驿道",.29f,tile.Assets);
                 var sea=Paint(input,"江海",0,tile.Assets);
-                tile.Root=Place(_root,Ground(id,tile.Heights,tile.Assets),land);
+                tile.Root=Place(_root,Ground(id,tile,tile.Assets),land);
                 // Swap the backdrop and detail together at the next BeginView.
                 tile.Root.SetActive(false);
-                Place(tile.Root.transform,Water(id,tile.Heights,tile.Assets),sea);
+                UploadPart(tile,sea);
                 _tiles[id]=tile;
                 _resident++;
             }
             catch { tile.Release(); throw; }
         }
 
-        private static float SampleGround(short[] heights,float s,float t)
+        // Packed repeatable variation, gravel and hand-shaped grass marks.
+        // One mipmapped detail texture shared by all tiles, including the overview.
+        private Texture2D BuildSoil()
         {
-            s=Mathf.Clamp(s,-1,Columns+1);t=Mathf.Clamp(t,-1,Rows+1);
-            int x=Mathf.Min(Mathf.FloorToInt(s),Columns),y=Mathf.Min(Mathf.FloorToInt(t),Rows);
-            int a=(y+1)*Stride+x+1;float u=s-x,v=t-y;
-            return HeightUnit*Mathf.Lerp(Mathf.Lerp(heights[a],heights[a+1],u),Mathf.Lerp(heights[a+Stride],heights[a+Stride+1],u),v);
-        }
-
-        private Mesh Water(int id,short[] heights,List<Object> assets)
-        {
-            const int nx=Columns*2,ny=Rows*2,row=nx+1;
-            var points=new Vector3[row*(ny+1)];var normals=new Vector3[points.Length];
-            var uv=new Vector2[points.Length];var depth=new Vector2[points.Length];
-            var faces=new int[nx*ny*6];int k=0;
-            for(int y=0;y<=ny;y++) for(int x=0;x<=nx;x++)
+            const int n=256;
+            var noise=new Texture2D(n,n,TextureFormat.RGBA32,true,true)
+                {name="砂砾与草纹",filterMode=FilterMode.Trilinear,wrapMode=TextureWrapMode.Repeat};
+            _permanent.Add(noise);
+            var rng=new System.Random(5908);
+            var colors=new Color32[n*n];
+            for(int i=0;i<colors.Length;i++)
+                colors[i]=new Color32((byte)rng.Next(256),128,0,255);
+            void Mark(int x,int y,byte tone,byte stone)
             {
-                int v=y*row+x;float s=x*.5f,t=y*.5f;
-                points[v]=new Vector3(id%4*Width+s*Step,0,-(id/4*Depth+t*Step));normals[v]=Vector3.up;
-                uv[v]=new Vector2((16+x*1.6f)/416,1-(16+y*1.6f)/288);
-                depth[v]=new Vector2(-SampleGround(heights,s,t),0);
-                if(x==nx || y==ny) continue;
-                faces[k++]=v;faces[k++]=v+1;faces[k++]=v+row;
-                faces[k++]=v+row;faces[k++]=v+1;faces[k++]=v+row+1;
+                int i=(y&255)*n+(x&255);
+                colors[i].g=tone;
+                colors[i].b=stone;
             }
-            return Build("水面 "+id,points,normals,uv,faces,assets,depth);
+            for(int i=0;i<530;i++)
+            {
+                int x=rng.Next(n),y=rng.Next(n);
+                if(i<160)
+                {
+                    int r=rng.Next(1,4);
+                    for(int u=-r;u<=r;u++) for(int v=-r;v<=r;v++)
+                        if(u*u+v*v*2<=r*r) Mark(x+u,y+v,(byte)(v<0?203:62),175);
+                }
+                else for(int blade=-1;blade<=1;blade++)
+                {
+                    int len=rng.Next(2,6);
+                    for(int j=0;j<len;j++) Mark(x+blade*j/2,y-j,(byte)(j==0?47:184),0);
+                }
+            }
+            noise.SetPixels32(colors);
+            noise.Apply(true,true);
+            return noise;
         }
 
-        private Mesh Ground(int id,short[] heights,List<Object> assets)
+        private Mesh Ground(int id,Tile tile,List<Object> assets)
         {
-            bool fine=heights!=null;
-            int nx=fine?Columns*2:Columns/8, ny=fine?Rows*2:Rows/8;
+            bool fine=tile!=null;
+            int nx=fine?FineX:Columns/8, ny=fine?FineY:Rows/8;
             int x0=id%4*nx,y0=id/4*ny;
-            int row=nx+1,total=row*(ny+1),perimeter=2*(nx+ny);
-            float spacing=fine?Step*.5f:Step*8;
+            int row=fine?FineRow:nx+1,total=row*(ny+1),perimeter=2*(nx+ny);
+            float spacing=fine?Pitch:Step*8;
+            var bed=tile?.Relief.Bed;
             var pts=new Vector3[total+perimeter];
             var normals=new Vector3[pts.Length];
             var uv=new Vector2[pts.Length];
@@ -620,16 +793,17 @@ namespace Zhulu.Presentation
                 if (fine)
                 {
                     // The one-sample apron gives identical normals across tile boundaries.
-                    float s=x*.5f,t=y*.5f;
-                    h=SampleGround(heights,s,t);
-                    float dx=SampleGround(heights,s-1,t)-SampleGround(heights,s+1,t);
-                    float dz=SampleGround(heights,s,t+1)-SampleGround(heights,s,t-1);
-                    normals[v]=new Vector3(dx,Step*2,dz).normalized;
+                    int at=(y+1)*HaloRow+x+1;
+                    h=bed[at]/512f;
+                    float dx=(bed[at-1]-bed[at+1])/512f;
+                    float dz=(bed[at+HaloRow]-bed[at-HaloRow])/512f;
+                    normals[v]=new Vector3(dx,spacing*2,dz).normalized;
                     uv[v]=new Vector2((16+2*x)/512f,1-(16+2*y)/352f);
                 }
                 else
                 {
                     h=_low[(y0+y)*61+x0+x]*HeightUnit;
+                    if (Campaign) h=Mathf.Max(0,h);
                     uv[v]=new Vector2((x0+x)/60f,1-(y0+y)/40f);
                     normals[v]=Vector3.up;
                 }
@@ -662,7 +836,17 @@ namespace Zhulu.Presentation
                 indices[k++]=a;indices[k++]=b;indices[k++]=c;
                 indices[k++]=c;indices[k++]=b;indices[k++]=d;
             }
-            return Build((fine?"地形 ":"略图 ")+id,pts,normals,uv,indices,assets);
+            Color32[] colors=null;
+            if (fine && Campaign)
+            {
+                colors=new Color32[pts.Length];
+                var rgb=tile.Relief.Ground;
+                for(int j=0;j<total;j++)
+                    colors[j]=new Color32(rgb[j*3],rgb[j*3+1],rgb[j*3+2],255);
+                for(int j=0;j<perimeter;j++) colors[total+j]=colors[Edge(j)];
+                tile.Relief.Ground=null;
+            }
+            return Build((fine?"地形 ":"略图 ")+id,pts,normals,uv,indices,assets,null,colors);
         }
 
         public void Dispose()
