@@ -33,7 +33,7 @@ namespace Zhulu.Presentation
 
         private bool WriteSlot(string key,int autoIndex=-1)
         {
-            if(IsNetworked || (InRealm ? !Campaign(_realm) : Host==null)) return false;
+            if(IsSpectating || IsNetworked || (InRealm ? !Campaign(_realm) : Host==null)) return false;
             bool automatic=autoIndex>=0;
             try
             {
@@ -61,6 +61,7 @@ namespace Zhulu.Presentation
 
         private bool AutoSave()
         {
+            if (IsSpectating || IsNetworked) return false;
             _autoAt=Time.realtimeSinceStartup+90;
             int n=PlayerPrefs.GetInt(Prefix+".next",0)%3;
             return WriteSlot(Prefix+"A"+n,n);
@@ -193,7 +194,7 @@ namespace Zhulu.Presentation
 
         private void Slots()
         {
-            if(IsNetworked) return;
+            if(IsSpectating || IsNetworked) return;
             _previous=_page;
             _page=Page.Slots;
             _slotTab=0;

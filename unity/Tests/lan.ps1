@@ -42,7 +42,7 @@ $loopback = '127.0.0.1'
 $code = [string](Get-Random -Minimum 100000 -Maximum 1000000)
 $server = $guest = $denied = $other = $null
 try {
-    Assert-Lan ([LanLink]::Protocol -eq 'ZL083') 'ruleset handshake'
+    Assert-Lan ([LanLink]::Protocol -eq 'ZL084') 'ruleset handshake'
     foreach ($mode in [Enum]::GetValues([MatchMode])) {
         foreach ($map in [Enum]::GetValues([MapKind])) {
             $check = [FordGameHost]::new()

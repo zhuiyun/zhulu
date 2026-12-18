@@ -21,6 +21,8 @@ namespace Zhulu.Presentation
         float _nextImpact;
         double _homeHitPoints;
         bool _nearEnemy;
+        bool _spectating, _omniscient;
+        int _listenerSide;
         float _master, _voiceGain, _music, _nextMix, _nextStep, _nextBuild, _nextNote, _duckUntil, _changed;
         float _waterLevel;
         int _lastId, _voicePriority, _phase, _wanted, _beat;
@@ -180,7 +182,8 @@ namespace Zhulu.Presentation
             if (t < _duckUntil && (code == "fight" || code == "order" || code == "select" || code == "cargo")) return;
             _cooldown[code] = t + Wait(code);
             if (Urgency(code) >= 4) _duckUntil = t + 1.1f;
-            Speak(code, t, speed);
+            // The commander voice addresses a player and would imply a side.
+            if (!_spectating) Speak(code, t, speed);
             ApplyVolumes();
             var clip = Effect(_industrial && code == "tide" ? "dispatch" : code);
             if (clip != null) _effects.PlayOneShot(clip);
@@ -195,16 +198,25 @@ namespace Zhulu.Presentation
             return p.SupplyTicks > 150 ? "hunger" : "shortage";
         }
 
-        void RecentEvent(SimState state, int side)
+        void RecentEvent(FordGameHost host, int side)
         {
+            var state = host.State;
             // A snapshot can cover dozens of training completions and
             // engagements. Pick a single recent event; never enqueue stale cues.
             string best = null;
             int priority = -1;
             foreach (var e in state.Events)
             {
-                if (e.Id <= _lastId || (e.Side != side && e.Side != -1) || state.Tick - e.Tick >= 15) continue;
-                string code = AlertCode(e.Code, state.Players[side]);
+                if (e.Id <= _lastId || state.Tick - e.Tick >= 15) continue;
+                // Follow the same visibility filter as the spectator feed. A camera
+                // switch must not reproduce private warnings, traps or orders.
+                if (_spectating)
+                {
+                    if (e.Code is not ("capture" or "trade" or "wave" or "lost") ||
+                        !host.SpectatorEventVisible(e, _omniscient ? -1 : side)) continue;
+                }
+                else if (e.Side != side && e.Side != -1) continue;
+                string code = _spectating ? e.Code : AlertCode(e.Code, state.Players[side]);
                 if (_cooldown.TryGetValue(code, out float until) && Time.unscaledTime < until) continue;
                 int weight = Urgency(code);
                 if (weight < priority) continue;
@@ -215,11 +227,17 @@ namespace Zhulu.Presentation
             Cue(best);
         }
 
-        public void Sync(FordGameHost host, int side, bool playing, Vec2 center)
+        public void Sync(FordGameHost host, int side, bool playing, Vec2 center,
+            bool spectating = false, bool omniscient = false)
         {
             var state = host?.State;
             bool active = !_background && playing && state != null && state.Winner == -2;
-            if (state != null && state.Tick < _lastTick) ResetMatch();
+            omniscient &= spectating;
+            if (state != null && state.Tick < _lastTick || _spectating != spectating ||
+                spectating && (_listenerSide != side || _omniscient != omniscient)) ResetMatch();
+            _spectating = spectating;
+            _omniscient = omniscient;
+            _listenerSide = side;
             if (_running != active)
             {
                 _running = active;
@@ -231,7 +249,7 @@ namespace Zhulu.Presentation
             if (!_ended && state.Winner != -2)
             {
                 _ended = true;
-                Cue(state.Winner == -1 ? "draw" : state.Winner == side ? "victory" : "defeat");
+                if (!_spectating) Cue(state.Winner == -1 ? "draw" : state.Winner == side ? "victory" : "defeat");
             }
             // Ignore old notifications after restore and client snapshot replacement.
             if (_lastTick < 0 || !active || _master <= 0) _lastId = state.EventId;
@@ -239,7 +257,7 @@ namespace Zhulu.Presentation
             {
                 if (_lastTick >= 0 && _lastTick < 3300 && state.Tick >= 3300 && state.Tick < 3310) Cue("warning");
                 if (_lastTick >= 0 && _lastTick < 3600 && state.Tick >= 3600 && state.Tick < 3610) Cue("tide");
-                if (_lastId < state.EventId) RecentEvent(state, side);
+                if (_lastId < state.EventId) RecentEvent(host, side);
                 float now = Time.unscaledTime;
                 if (now >= _nextMix)
                 {
@@ -267,9 +285,9 @@ namespace Zhulu.Presentation
             {
                 if (u.Hp <= 0) continue;
                 bool own = u.Side == side;
-                if (!own && !host.IsVisible(side, u.Pos)) continue;
-                if (!own && u.Side == 1 - side && Vec2.Distance(u.Pos, home) < 12) approaching = true;
-                if (own && u.Engaged) contact = true;
+                if (!_omniscient && !own && !host.IsVisible(side, u.Pos)) continue;
+                if (!_spectating && !own && u.Side == 1 - side && Vec2.Distance(u.Pos, home) < 12) approaching = true;
+                if ((own || _spectating) && u.Engaged) contact = true;
                 double d = Vec2.Distance(center, u.Pos);
                 if (u.NextAttackTick > s.Tick)
                 {
@@ -281,7 +299,8 @@ namespace Zhulu.Presentation
                         nearestStrike = d;
                     }
                 }
-                if (own && u.Route.Count > 0 && d < nearest) { moving = u; nearest = d; }
+                bool step = _spectating ? u.MovedAt > 0 && s.Tick - u.MovedAt <= 1 : own && u.Route.Count > 0;
+                if (step && d < nearest) { moving = u; nearest = d; }
             }
             (_lastStrikes, _strikes) = (_strikes, _lastStrikes);
             if (strike != null)
@@ -296,8 +315,9 @@ namespace Zhulu.Presentation
             }
             foreach (var b in s.Buildings)
             {
-                if (b.Side != side || b.Hp <= 0) continue;
-                if (b.Kind == "base")
+                if (b.Hp <= 0 || _spectating && b.Kind == "trap") continue;
+                if (b.Side != side && !_omniscient && (!_spectating || !host.IsVisible(side, b.Pos))) continue;
+                if (!_spectating && b.Kind == "base")
                 {
                     danger = b.Hp < _homeHitPoints || b.Hp < b.MaxHp * .3;
                     _homeHitPoints = b.Hp;
@@ -374,6 +394,7 @@ namespace Zhulu.Presentation
         {
             StopAll();
             _running = _contact = _baseInDanger = _nearEnemy = _ended = false;
+            _spectating = _omniscient = false;
             _nextImpact = 0;
             _homeHitPoints = 0;
             _lastStrikes.Clear();

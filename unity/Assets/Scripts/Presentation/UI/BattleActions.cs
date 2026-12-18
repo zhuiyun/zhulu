@@ -59,6 +59,7 @@ namespace Zhulu.Presentation
         private void OnButton(string key, bool held)
         {
             if (key == null || key == "-") return;
+            if (Bootstrap.IsSpectating) { SpectatorButton(key, held); return; }
             switch (key)
             {
                 case "menu": Bootstrap.ShowMenu(); return;

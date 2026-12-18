@@ -30,7 +30,7 @@ namespace Zhulu.Presentation
         // Keep existing actors and their labels in sync for the whole match.
         // This preference is local, never sent to the host or stored in a save.
         private bool CanChangeVehicleStyle => Host==null && !InRealm && !IsNetworked &&
-            (_page==Page.WorldSetup || (_page==Page.Sound && _previous==Page.Home));
+            (_page==Page.WorldSetup || _page==Page.Setup || (_page==Page.Sound && _previous==Page.Home));
 
         private void DrawVehicleStyle(float x,float y,float width)
         {

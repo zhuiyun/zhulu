@@ -29,10 +29,10 @@ namespace Zhulu.Presentation
         public FordGameHost Host { get; private set; }
         public int PlayerSide { get; private set; }
         public bool IsNetworked => _link!=null;
-        public bool IsPlaying => _page==Page.Battle && Host!=null && !_background && _debt<=0 && (!IsNetworked || _link.Online);
+        public bool IsPlaying => _page==Page.Battle && Host!=null && !_background && _debt<=0 && (!IsNetworked || _link.Online) && !WatchDisconnected;
         public bool InRealm => _realm!=null;
 
-        private enum Page { Home, WorldSetup, Battle, World, Pause, Slots, Help, Sound, Result }
+        private enum Page { Home, Setup, WorldSetup, Battle, World, Pause, Slots, Help, Sound, Network, Lobby, Result, Watch, WatchLobby }
         private Page _page, _previous, _resume;
         private RealmState _realm;
         private RtsInputController _input;
@@ -69,6 +69,7 @@ namespace Zhulu.Presentation
 
         public string Issue(SimCommand cmd)
         {
+            if(IsSpectating) return "观战期间不能下令";
             if(!IsPlaying || Host.State.Winner!=-2) return "对局未开始";
             string error;
             if(IsNetworked && !_link.Online) error="正在重连";
@@ -98,6 +99,7 @@ namespace Zhulu.Presentation
             _sound.ResetMatch();
             CameraController.ResetView(side);
             CameraController.Focus(TerrainMeshBuilder.SimToWorld(host.Map,host.Home(side),host.State.Tick));
+            if(IsSpectating) CameraController.ToggleOverview();
             TimeScale=1;
             _page=Page.Battle;
             _notice="";
@@ -116,7 +118,7 @@ namespace Zhulu.Presentation
             ClearRecovery();
             OpenBattle(host,side);
             if(InRealm) _realm.UpdateFront(host.State);
-            if(!IsNetworked) AutoSave();
+            if(!IsNetworked && !IsSpectating) AutoSave();
         }
 
         private void EnterFront(int from,int to,int count)
@@ -158,6 +160,7 @@ namespace Zhulu.Presentation
             _quickSleeping=_skipResumeDelta=false;
             _sleepStart=0;
             CloseNetwork();
+            ResetWatch();
             ClearScene();
             _realm=null;
             Host=null;
@@ -170,9 +173,9 @@ namespace Zhulu.Presentation
         }
 
         private bool Active => _page==Page.Battle || _page==Page.World;
-        private bool Running => IsNetworked
+        private bool Running => !RemoteViewer && (IsNetworked
             ? _link.Server && _link.Online && _started && Host!=null && Host.State.Winner==-2
-            : Active && !Paused && !_suspendCatchUp;
+            : (Active || IsLocalSpectator && Broadcasting && Host?.State.Winner == -2) && !Paused && !_suspendCatchUp);
 
         private void Update()
         {
@@ -183,12 +186,17 @@ namespace Zhulu.Presentation
             // Do not keep the atlas alongside an active tactical 3D view.
             if(_worldView!=null && (!InRealm || _page==Page.Battle)) ReleaseWorldView();
             if(IsNetworked) PumpNetwork();
+            else if(RemoteViewer) ReceiveWatch();
             if(Running && !WaitingForRecoveryChoice)
             {
-                float rate=IsNetworked || _realm?.InBattle==true ? 1 : TimeScale;
+                bool grand = IsLocalSpectator && FordGameHost.IsGrandBattle(Host?.State.Config);
+                float rate=IsNetworked || Broadcasting || grand || _realm?.InBattle==true ? 1 : TimeScale;
                 if(_debt<=0)
                 {
                     if(!_skipResumeDelta) _accumulator+=Time.unscaledDeltaTime*rate;
+                    // A slow device may lag the wall clock. Never skip a simulation
+                    // tick or let one large AI frame cause an unbounded catch-up loop.
+                    if(grand) _accumulator=Math.Min(_accumulator,2*FordGameHost.StepSeconds);
                 }
                 else
                 {
@@ -225,7 +233,7 @@ namespace Zhulu.Presentation
                             _page=Page.Result;
                             _debt=_accumulator=0;
                             if(IsNetworked) SendSnapshot();
-                            else if(!_catchingUp) AutoSave();
+                            else if(!IsSpectating && !_catchingUp) AutoSave();
                         }
                         break;
                     }
@@ -246,14 +254,15 @@ namespace Zhulu.Presentation
                     }
                 }
                 if(_catchingUp && _debt<=0) EndRecovery();
-                if(!IsNetworked && Active && Time.realtimeSinceStartup>=_autoAt) AutoSave();
+                if(!IsNetworked && !IsSpectating && Active && Time.realtimeSinceStartup>=_autoAt) AutoSave();
             }
+            if(Broadcasting) PublishWatch();
             _skipResumeDelta=false;
             // The last strike ends the simulation immediately. Keep only the visible
             // playfield alive briefly so destroying a main hall still has an impact.
             if (_page != Page.Result) _collapseRemaining = 0;
             else if (wasBattle && Host != null && Host.State.Ruins.Exists(r => r.Kind == "base" &&
-                r.Tick == Host.State.Tick && (r.Side == PlayerSide || Host.IsVisible(PlayerSide, r.Pos))))
+                r.Tick == Host.State.Tick && (SpectatorOmniscient || !IsSpectating && r.Side == PlayerSide || Host.IsVisible(PlayerSide, r.Pos))))
                 _collapseRemaining = 2f;
             else if (_collapseRemaining > 0) _collapseRemaining -= Time.unscaledDeltaTime;
             bool show=(_page==Page.Battle && _debt<=0 && !WaitingForRecoveryChoice) || _collapseRemaining>0;
@@ -264,7 +273,8 @@ namespace Zhulu.Presentation
             }
             UpdateMobilePower(show);
             var center=CameraController==null ? new Vec2(42,25) : TerrainMeshBuilder.WorldToSim(CameraController.Pivot);
-            _sound.Sync(Host,PlayerSide,IsPlaying && !Paused,center);
+            _sound.Sync(Host, PlayerSide, IsPlaying && (IsSpectating ? SpectatorPlaying : !Paused),
+                center, IsSpectating, SpectatorOmniscient);
         }
 
         private void OnApplicationPause(bool background)
@@ -275,6 +285,13 @@ namespace Zhulu.Presentation
             {
                 if(_scene!=null && _scene.activeSelf) _scene.SetActive(false);
                 UpdateMobilePower(false);
+            }
+            _watchLink?.Suspend(background);
+            if(IsSpectating)
+            {
+                // Spectators neither accrue offline debt nor touch the current save.
+                if(!background) { _skipResumeDelta=true; _sentCount=-1; }
+                return;
             }
             if(IsNetworked)
             {
@@ -310,8 +327,9 @@ namespace Zhulu.Presentation
         {
             _sleepStart=0;
             _quickSleeping=false;
-            if(!IsNetworked && _store!=null && (InRealm || Host?.State.Winner==-2)) AutoSave();
+            if(!IsSpectating && !IsNetworked && _store!=null && (InRealm || Host?.State.Winner==-2)) AutoSave();
             CloseNetwork();
+            ResetWatch();
         }
 
         private void OnDestroy()
@@ -320,6 +338,7 @@ namespace Zhulu.Presentation
             ClearWorldCards(true);
             ReleaseWorldView();
             CloseNetwork();
+            ResetWatch();
             ClearScene();
         }
     }

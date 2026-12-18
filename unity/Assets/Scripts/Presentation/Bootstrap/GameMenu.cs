@@ -90,7 +90,7 @@ namespace Zhulu.Presentation
         private void OnGUI()
         {
             if(_store==null || _collapseRemaining>0) return;
-            bool waiting=IsNetworked && _started && !_link.Online;
+            bool waiting=WatchDisconnected || IsNetworked && _started && !_link.Online;
             if(_page==Page.Battle && !waiting && _debt<=0) return;
             Rect safe=ScreenLayout.Current;
             if (_menuRevision != ScreenLayout.Revision)
@@ -121,15 +121,18 @@ namespace Zhulu.Presentation
                 switch(_page)
                 {
                     case Page.Home: DrawHome(); break;
+                    case Page.Watch: case Page.WatchLobby: DrawWatchMenu(); break;
+                    case Page.Network: case Page.Lobby: DrawNetwork(); break;
+                    case Page.Setup: DrawRoomSetup(); break;
                     case Page.WorldSetup: DrawCampaignSetup(); break;
                     case Page.World: DrawRealm(); break;
                     case Page.Slots: DrawSlots(); break;
                     case Page.Pause: case Page.Result: DrawPause(); break;
                     case Page.Sound: case Page.Help: DrawOptions(); break;
                     case Page.Battle:
-                        ChibiTheme.Panel(new Rect(W/2-235,H/2-49,470,98));
-                        Txt(W/2-210,H/2-29,315,58,"连接中断，战局暂停，等待重连");
-                        if(Btn(W/2+100,H/2-24,105,48,"退出房间",warm:true)) Leave();
+                        ChibiTheme.Panel(new Rect(W/2-295,H/2-49,590,98));
+                        Txt(W/2-272,H/2-29,400,58,RemoteViewer ? _watchLink.Status : "连接中断，战局暂停，等待重连");
+                        if(Btn(W/2+145,H/2-24,126,48,RemoteViewer ? "退出观战" : "退出房间",warm:true)) Leave();
                         break;
                 }
                 if (_page==Page.World && _notice!=_visibleWorldNotice)
@@ -182,6 +185,9 @@ namespace Zhulu.Presentation
             float half=(width-10)/2;
             if(Btn(x,y+270,half,50,"继续游戏")) ContinueCampaign();
             if(Btn(x+half+10,y+270,half,50,"我的存档")) Slots();
+            if(Btn(x,y+330,half,50,"局域网对战"))
+            { _page=Page.Network; _pin=""; _notice=""; }
+            if(Btn(x+half+10,y+330,half,50,"观战",true)) EnterWatchMenu();
             if(Btn(22,H-70,half,48,"玩法说明"))
             { _previous=Page.Home; _page=Page.Help; _notice=""; }
             if(Btn(32+half,H-70,half,48,"游戏设置"))
@@ -240,6 +246,7 @@ namespace Zhulu.Presentation
 
         private void DrawPause()
         {
+            if (IsSpectating) { DrawWatchPause(); return; }
             float x=W/2-245, y=H/2-204;
             if(_page==Page.Result)
             {
@@ -253,6 +260,8 @@ namespace Zhulu.Presentation
             Txt(x,y,490,54,IsNetworked ? "局域网对局仍在进行" : "战局已暂停",28);
             if(Btn(x,y+73,490,54,"返回战局",true)) { _page=_resume; _notice=""; }
             if(!IsNetworked && Btn(x,y+138,490,51,"保存与读取")) Slots();
+            if(Broadcasting) DrawAudienceAccess(x,y+138,490);
+            else if(IsNetworked) Txt(x,y+138,490,51,"房间观战  ·  "+WatchRuleName(_watchRule));
             if(Btn(x,y+200,240,51,"操作与鸣谢")) { _previous=Page.Pause; _page=Page.Help; _notice=""; }
             if(Btn(x+250,y+200,240,51,"声音、画质与操作")) { _previous=Page.Pause; _page=Page.Sound; _notice=""; }
             if(Btn(x,y+282,490,54,IsNetworked ? "离开房间" : "保存并退出",warm:IsNetworked))

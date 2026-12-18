@@ -3,7 +3,8 @@ set -euo pipefail
 mkdir -p evidence
 pkg=com.zhuiyun.zhulu
 mapShots=(city-4 overview city-return northwest crossing home-return)
-shots=(home setup world-4 motion-{0..3} preview-4 "${mapShots[@]}")
+watchShots=(watch-lobby watch-all watch-west watch-east watch-crowd watch-fight watch-grand-{opening,battle,close})
+shots=(home setup world-4 motion-{0..3} preview-4 "${mapShots[@]}" "${watchShots[@]}")
 adb install -r apk/*.apk
 adb shell wm size 1088x1536
 # New API 33 emulators otherwise pause Unity behind ImmersiveModeConfirmation.
@@ -44,11 +45,22 @@ for attempt in $(seq 1 480); do
     exit 1
   fi
   if grep -q MAP_DONE evidence/logcat.txt; then
-    grep MAP_ evidence/logcat.txt
+    grep -E 'MAP_|WATCH_PASS|WATCH_SCALE|WATCH_GRAND' evidence/logcat.txt
     collect
     trap - EXIT
     grep -q 'MAP_ENTRY 4 .*powers=72 limit=108' evidence/logcat.txt
     grep -q 'MAP_PASS 4 ' evidence/logcat.txt
+    grep -q 'WATCH_PASS' evidence/logcat.txt
+    grep -q 'WATCH_SCALE tick 240 ' evidence/logcat.txt
+    grep -q 'WATCH_SCALE tick 326 ' evidence/logcat.txt
+    # Short live windows on the emulator, with raw wall-clock frame intervals.
+    # Fail on missing evidence or a stalled simulation, never on a device FPS target.
+    grep 'WATCH_GRAND ' evidence/logcat.txt >evidence/watch-grand.txt
+    grep -q 'WATCH_GRAND STEP ' evidence/watch-grand.txt
+    for phase in opening battle close; do
+      grep -q "WATCH_GRAND SHOT $phase " evidence/watch-grand.txt
+      grep -q "WATCH_GRAND LIVE $phase .* requestedSpeed=1 .* simulationTicksPerSecond=.* fps=.* frameMs=" evidence/watch-grand.txt
+    done
     for shot in "${mapShots[@]}"; do
       grep -q "MAP_PIXELS $shot " evidence/logcat.txt
       grep -q "MAP_SHOT $shot " evidence/logcat.txt

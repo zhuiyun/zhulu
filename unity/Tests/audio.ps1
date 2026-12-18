@@ -144,6 +144,44 @@ public static class AudioChecks
         Time.unscaledTime=24;
         mixer.Sync(host,0,true,ship.Pos);
         Check(log.Contains("oars") && log.Contains("arrow") && !log.Contains("walk"),"fleet audio");
+
+        // The spectator gets motion without private waypoints. Camera placement
+        // alone must never make hidden footsteps or construction audible.
+        s.Units.Clear();
+        s.Tick=55;
+        var east=host.Home(1);
+        var enemy=host.SpawnUnit(1,"gunboat",east);
+        enemy.MovedAt=s.Tick;
+        enemy.NextAttackTick=s.Tick+5;
+        enemy.Engaged=true;
+        s.Buildings.Add(new SimBuilding{Id="east-work",Side=1,Kind="house",Pos=east,Ready=false,Hp=20});
+        host.RefreshVision();
+        Check(!host.IsVisible(0,east) && enemy.Route.Count==0,"observer fog fixture");
+        void Observe(float at,int side,bool all)
+        {
+            Time.unscaledTime=at;
+            mixer.Sync(host,side,true,east,true,all);
+        }
+        log.Clear();
+        Observe(25,0,false);
+        host.Emit(-1,"capture","北渡易主",east);
+        Observe(26,0,false);
+        Check(!log.Exists(a=>a=="oars" || a=="arrow" || a=="construct" || a=="capture"),"fog revealed by audio");
+        Observe(27,0,true);
+        Check(log.Contains("oars") && log.Contains("arrow") && log.Contains("construct"), "full-map field audio");
+        host.Emit(1,"lost","建筑被摧毁",east);
+        host.Emit(1,"snare","陷阱触发",east);
+        Observe(28,0,true);
+        Check(log.Contains("lost") && !log.Contains("snare") && !log.Exists(a=>a.StartsWith("ZhuluVoice/")),
+              "spectator voice, trap or faction bias");
+        log.Clear();
+        Observe(29,0,false);
+        Check(!log.Exists(a=>a=="oars" || a=="arrow" || a=="construct" || a=="lost"),"perspective retained enemy audio");
+        Observe(30,1,false);
+        Check(log.Contains("oars") && log.Contains("arrow"),"east perspective");
+        s.Winner=1;
+        Observe(31,1,false);
+        Check(!log.Contains("victory") && !log.Contains("defeat"),"victory or defeat addressed to observer");
     }
 }
 '@

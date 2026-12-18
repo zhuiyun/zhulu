@@ -64,7 +64,7 @@ namespace Zhulu.Presentation
 
         private void PreviewSite(bool sceneChanged)
         {
-            if(!IsPlaying || Catalog==null || Blueprint==null || _input.PreviewKind==null)
+            if(IsSpectating || !IsPlaying || Catalog==null || Blueprint==null || _input.PreviewKind==null)
             {
                 if(_ghost!=null) ClearPreview();
                 return;

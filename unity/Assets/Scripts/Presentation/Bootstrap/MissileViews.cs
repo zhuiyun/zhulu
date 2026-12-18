@@ -18,14 +18,34 @@ namespace Zhulu.Presentation
         private readonly List<UnitVisualActor> _falling=new List<UnitVisualActor>();
         private int FlightLimit => _detail==1 ? 40 : _detail==2 ? 90 : 160;
 
+        private void ResetViewEffects()
+        {
+            foreach(var flight in _flights)
+            {
+                flight.Flying=false;
+                flight.Model.SetActive(false);
+            }
+            foreach(var actor in _actors.Values) actor.CancelFlight();
+            foreach(var actor in _falling)
+            {
+                actor.gameObject.SetActive(false);
+                Destroy(actor.gameObject);
+            }
+            _falling.Clear();
+        }
+
         // Flight and hit feedback are cosmetic. Damage was resolved on the authoritative tick.
         private void Fire(SimUnit unit,Vector3 start,long now)
         {
             if (Catalog==null || unit.FiredAt<=0 || unit.FiredAt<=_visualTick || _visualTick<0 ||
-                now-unit.FiredAt>3 || !Host.IsVisible(PlayerSide,unit.AttackPoint)) return;
+                now-unit.FiredAt>3 || (!SpectatorOmniscient && !Host.IsVisible(PlayerSide,unit.AttackPoint))) return;
             bool stone=unit.Kind=="breaker" || unit.Role==UnitRole.Boat;
             bool rifle=unit.Kind=="bow" && Host.State.Config.Era==Era.Industry;
             if (!stone && unit.Role!=UnitRole.Bow && !rifle) return;
+            // Remote projections already remove shots revealing a hidden trap.
+            if(IsLocalSpectator)
+                foreach(var building in Host.State.Buildings)
+                    if(building.Kind=="trap" && building.Pos.Equals(unit.AttackPoint)) return;
             var prefab=stone ? Catalog.RockShot : Catalog.Arrow;
             if(rifle ? Catalog.Markers==null : prefab==null) return;
             Flight flight=null;
@@ -98,7 +118,8 @@ namespace Zhulu.Presentation
                 if(!f.Flying) continue;
                 f.Age+=dt;
                 float t=f.Age/f.Duration;
-                if(t>=1 || strategic)
+                if(t>=1 || strategic || (IsSpectating && !SpectatorOmniscient &&
+                    !Host.IsVisible(PlayerSide,TerrainMeshBuilder.WorldToSim(f.End))))
                 {
                     f.Flying=false;
                     f.Model.SetActive(false);
@@ -106,7 +127,7 @@ namespace Zhulu.Presentation
                 }
                 if(t<0) continue;
                 Vector3 flight=Vector3.Lerp(f.Start,f.End,t)+Vector3.up*(4*f.Arc*t*(1-t));
-                bool visible=Host.IsVisible(PlayerSide,TerrainMeshBuilder.WorldToSim(flight));
+                bool visible=SpectatorOmniscient || Host.IsVisible(PlayerSide,TerrainMeshBuilder.WorldToSim(flight));
                 if(visible!=f.Model.activeSelf) f.Model.SetActive(visible);
                 f.Model.transform.position=flight;
                 if(f.Trace!=null)
@@ -118,7 +139,9 @@ namespace Zhulu.Presentation
                     f.End-f.Start+Vector3.up*(4*f.Arc*(1-2*t)));
             }
             for(int i=_falling.Count-1;i>=0;i--)
-                if(strategic || _falling[i].Fall(dt))
+                if(strategic || (IsSpectating && !SpectatorOmniscient &&
+                    !Host.IsVisible(PlayerSide,TerrainMeshBuilder.WorldToSim(_falling[i].gameObject.transform.position))) ||
+                    _falling[i].Fall(dt))
                 {
                     Destroy(_falling[i].gameObject);
                     _falling.RemoveAt(i);

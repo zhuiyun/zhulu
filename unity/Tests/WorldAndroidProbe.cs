@@ -3,6 +3,7 @@ using System.Collections;
 using System.IO;
 using UnityEngine;
 using Zhulu.Simulation;
+using Stopwatch = System.Diagnostics.Stopwatch;
 
 namespace Zhulu.Presentation
 {
@@ -129,6 +130,12 @@ namespace Zhulu.Presentation
 
         internal Vector2 ProbeFarmer => _pawnHits.Find(h=>h.Id==0).Body.center;
         internal Vector2 ProbeCamp => _campLabels[0].Bounds.center;
+    }
+
+    public sealed partial class RtsInputController
+    {
+        // Keep the automatic director from changing the camera mid-sample.
+        internal void ProbeManualCamera() => TakeCamera();
     }
 
     public sealed partial class BattleBootstrap
@@ -397,7 +404,276 @@ namespace Zhulu.Presentation
             yield return WaitForMapFrame(()=>_worldView.ProbeCity);
             if(!CheckMapShot("home-return",_worldView.ProbeCity)) yield break;
             Debug.Log($"MAP_PASS {map} {_worldView.ProbeState}");
+            yield return TestSpectator();
+        }
+
+        // PR only. Exercise the real presenter, simulation and loopback transport.
+        IEnumerator TestSpectator()
+        {
+            static MatchConfig WatchConfig() => new MatchConfig {
+                AiMask = 3, LayoutVersion = FordGameHost.CurrentLayoutVersion,
+                Factions = new[] { RealmState.Nations[0], RealmState.Nations[1] }
+            };
+
+            Leave();
+            yield return new WaitForSecondsRealtime(1);
+            EnterWatchMenu();
+            yield return new WaitForEndOfFrame();
+            CaptureWatch("lobby");
+            var watch = WatchConfig();
+            watch.Mode = MatchMode.Points;
+            watch.Map = MapKind.Guandu;
+            watch.InitialArmy = 36;
+            watch.Seed = 2718;
+            BeginAiWatch(watch,false);
+            if (!IsLocalSpectator || !SpectatorOmniscient || Host == null)
+            { Debug.LogError("MAP_FAIL spectator startup "+_notice); yield break; }
+
+            float timeout = Time.realtimeSinceStartup+45;
+            while (Host.State.Tick < 15 && Time.realtimeSinceStartup < timeout) yield return null;
+            Paused = true;
+            long tick = Host.State.Tick;
+            if (tick < 15 || Issue(new SimCommand {Type=CommandType.Stop}) != "观战期间不能下令")
+            { Debug.LogError("MAP_FAIL spectator clock or input"); yield break; }
+            foreach (int view in new[] { -1, 0, 1 })
+            {
+                SetSpectatorPerspective(view);
+                yield return null;
+                yield return new WaitForEndOfFrame();
+                int visible=0;
+                foreach (var u in Host.State.Units)
+                    if (u.Hp>0 && (view<0 || u.Side==view || Host.IsVisible(view,u.Pos))) ++visible;
+                if (tick!=Host.State.Tick || _actors.Count!=visible || visible==0 ||
+                    _visualPerspective!=view || _input.PlayerSide!=System.Math.Max(0,view))
+                { Debug.LogError($"MAP_FAIL spectator view {view} visible {visible} actors {_actors.Count}"); yield break; }
+                CaptureWatch(view<0 ? "all" : view==0 ? "west" : "east");
+            }
+            SetSpectatorPerspective(-1);
+            Paused=false;
+            OpenAudience(WatchAll,watch,"127.0.0.1");
+            using (var audience = new SpectatorLink(false,"127.0.0.1",_watchPin))
+            {
+                timeout = Time.realtimeSinceStartup + 45;
+                bool received = false;
+                while (Time.realtimeSinceStartup < timeout)
+                {
+                    string message = audience.Latest();
+                    if (message != null)
+                    {
+                        var packet=JsonUtility.FromJson<WatchFrame>(message);
+                        if (packet!=null && packet.Count==1 && packet.Started && packet.Playing &&
+                            packet.Policy==WatchAll && packet.Session==_watchId &&
+                            FordGameHost.ValidSpectatorView(packet.State,watch,tick+1,WatchAll))
+                        { received = true; break; }
+                    }
+                    yield return null;
+                }
+                if (!received)
+                { Debug.LogError("MAP_FAIL spectator loopback "+audience.Status); yield break; }
+            }
+            Debug.Log($"WATCH_PASS 3 views, read-only controls, paused tick {tick}, TCP live tick {Host.State.Tick}");
+            Leave();
+            yield return new WaitForSecondsRealtime(1);
+
+            // Sample two deterministic battle instants through the real scene.
+            // Step the match in short batches. This measures units, not FPS.
+            var siege = WatchConfig();
+            siege.Mode = MatchMode.Siege;
+            siege.Map = MapKind.Changban;
+            siege.Seed = 2718;
+            siege.InitialArmy = 60;
+            siege.Difficulty = siege.Defender = 1;
+            siege.Personality = 0;
+            siege.Era = Era.Kingdom;
+            BeginAiWatch(siege, false);
+            if (Host == null || !SpectatorOmniscient)
+            { Debug.LogError("MAP_FAIL spectator siege "+_notice); yield break; }
+            Paused = true;
+            foreach (int target in new[] { 240, 326 })
+            {
+                while (Host.State.Tick < target && Host.State.Winner == -2)
+                {
+                    for (int step=0; step<10 && Host.State.Tick<target && Host.State.Winner==-2; step++)
+                        Host.Step();
+                    yield return null;
+                }
+                yield return new WaitForEndOfFrame();
+                int alive=0, vehicles=0, engaged=0, engines=0;
+                foreach (var u in Host.State.Units)
+                {
+                    if (u.Hp<=0) continue;
+                    bool vehicle = u.Role==UnitRole.Cart || u.Role==UnitRole.Boat;
+                    ++alive;
+                    if (vehicle) ++vehicles;
+                    if (!u.Engaged) continue;
+                    ++engaged;
+                    if (vehicle) ++engines;
+                }
+                Debug.Log($"WATCH_SCALE tick {Host.State.Tick} actors {_actors.Count} alive {alive} vehicles {vehicles} engaged {engaged} engagedVehicles {engines}");
+                if (Host.State.Tick!=target || _actors.Count!=alive || alive<1 ||
+                    (target==240 && alive<120) || (target==326 && engaged==0))
+                { Debug.LogError("MAP_FAIL spectator siege at "+target); yield break; }
+                CaptureWatch(target==240 ? "crowd" : "fight");
+            }
+            Leave();
+            yield return new WaitForSecondsRealtime(1);
+            yield return TestGrandBattle();
+        }
+
+        // Pick a cluster once, outside the measured window. A map-wide average
+        // can put the camera on empty ground between two separate fights.
+        int FocusGrandBattle()
+        {
+            var units=Host.State.Units;
+            int best=0;
+            Vec2 focus=default;
+            foreach(var center in units)
+            {
+                if(center.Hp<=0 || !center.Engaged) continue;
+                int count=0;
+                double x=0,y=0;
+                foreach(var u in units)
+                {
+                    if(u.Hp<=0 || !u.Engaged || Vec2.Distance(center.Pos,u.Pos)>5) continue;
+                    ++count;
+                    x+=u.Pos.X;
+                    y+=u.Pos.Y;
+                }
+                if(count<=best) continue;
+                best=count;
+                focus=new Vec2(x/count,y/count);
+            }
+            if(best>0) CameraController.Focus(TerrainMeshBuilder.SimToWorld(Host.Map,focus,Host.State.Tick),45);
+            return best;
+        }
+
+        int GrandModels()
+        {
+            int count=0;
+            foreach(var actor in _actors.Values) if(actor.DetailedModelVisible) ++count;
+            return count;
+        }
+
+        IEnumerator TestGrandBattle()
+        {
+            const int fightTick=405;
+            var end=new WaitForEndOfFrame();
+            BeginGrandBattle();
+            if(Host==null || !IsLocalSpectator || !SpectatorOmniscient || Broadcasting ||
+                !FordGameHost.IsGrandBattle(Host.State.Config) || TimeScale!=1 || Host.State.Tick!=0)
+            { Debug.LogError("MAP_FAIL grand startup "+_notice); yield break; }
+            _input.ProbeManualCamera();
+            Paused=true;
+            var state=Host.State;
+            foreach(string phase in new[] {"opening","battle","close"})
+            {
+                bool close=phase=="close";
+                if(phase=="battle")
+                {
+                    // Only time Step() itself. Yield between batches so the Android
+                    // player can still service input, upload assets and draw frames.
+                    long startTick=state.Tick, total=0, worst=0;
+                    while(state.Tick<fightTick && state.Winner==-2)
+                    {
+                        long batch=Stopwatch.GetTimestamp();
+                        for(int i=0;i<16 && state.Tick<fightTick && state.Winner==-2;i++)
+                        {
+                            long start=Stopwatch.GetTimestamp();
+                            Host.Step();
+                            long cost=Stopwatch.GetTimestamp()-start;
+                            total+=cost;
+                            worst=System.Math.Max(worst,cost);
+                            if(Stopwatch.GetTimestamp()-batch>=Stopwatch.Frequency/10) break;
+                        }
+                        yield return null;
+                    }
+                    long steps=state.Tick-startTick;
+                    if(state.Tick!=fightTick || steps<=0)
+                    { Debug.LogError($"MAP_FAIL grand simulation {startTick}->{state.Tick}"); yield break; }
+                    double ms=1000.0/Stopwatch.Frequency;
+                    Debug.Log($"WATCH_GRAND STEP ticks={startTick}->{state.Tick} steps={steps} totalMs={total*ms:F2} meanMs={total*ms/steps:F3} maxMs={worst*ms:F3}");
+                }
+
+                int cluster=close ? FocusGrandBattle() : 0;
+                yield return null;
+                yield return end;
+                if(close)
+                {
+                    // Allow the budgeted 3D model queue to fill. The camera move,
+                    // warm-up and PNG readback are all outside the live FPS window.
+                    int visible=0,stable=0;
+                    for(int i=0;i<40;i++)
+                    {
+                        int next=GrandModels();
+                        stable=next==visible ? stable+1 : 0;
+                        visible=next;
+                        if(visible>=Mathf.Min(20,cluster) && stable>=2) break;
+                        yield return null;
+                        yield return end;
+                    }
+                    if(cluster==0 || GrandModels()<Mathf.Min(20,cluster))
+                    { Debug.LogError($"MAP_FAIL grand models cluster={cluster} visible={GrandModels()}"); yield break; }
+                }
+
+                int west=0,east=0,engaged=0,visibleFighters=0;
+                foreach(var u in state.Units)
+                {
+                    if(u.Hp<=0) continue;
+                    if(u.Side==0) ++west;
+                    if(u.Side==1) ++east;
+                    if(!u.Engaged) continue;
+                    ++engaged;
+                    if(close && _actors.TryGetValue(u.Id,out var actor) && actor.DetailedModelVisible)
+                        ++visibleFighters;
+                }
+                if((close && visibleFighters==0) || _actors.Count!=west+east || _visualTick!=state.Tick || CameraController.IsStrategicZoom==close ||
+                    (phase=="opening" ? west!=200 || east!=200 || state.Units.Count!=400 : engaged==0))
+                { Debug.LogError($"MAP_FAIL grand {phase} tick={state.Tick} west={west} east={east} engaged={engaged} actors={_actors.Count}"); yield break; }
+                Debug.Log($"WATCH_GRAND SHOT {phase} tick={state.Tick} west={west} east={east} engaged={engaged} actors={_actors.Count} models={GrandModels()} visibleFighters={visibleFighters} cluster={cluster} distance={CameraController.Distance:F1}");
+                CaptureWatch("grand-"+phase);
+                yield return null;
+                yield return end;
+
+                // CI uses Android SwiftShader. These are short 1x end-of-frame
+                // intervals including Update, rendering and frame pacing. They
+                // are neither isolated GPU times nor a physical device FPS target.
+                var intervals=new double[32];
+                int frames=0,firstFrame=Time.frameCount;
+                long firstTick=state.Tick;
+                long heap=System.GC.GetTotalMemory(false);
+                int collections=System.GC.CollectionCount(0);
+                Paused=false;
+                double elapsed=0,worstMs=0;
+                var clock=Stopwatch.StartNew();
+                do
+                {
+                    yield return null;
+                    yield return end;
+                    double now=clock.Elapsed.TotalMilliseconds;
+                    intervals[frames++]=now-elapsed;
+                    worstMs=System.Math.Max(worstMs,now-elapsed);
+                    elapsed=now;
+                } while(frames<8 || (state.Tick==firstTick && frames<intervals.Length));
+                clock.Stop();
+                Paused=true;
+                long heapAfter=System.GC.GetTotalMemory(false);
+                int gc=System.GC.CollectionCount(0)-collections;
+                if(state.Tick<=firstTick || !IsPlaying || _visualTick!=state.Tick || elapsed<=0 ||
+                    Time.frameCount-firstFrame!=frames || CameraController.IsStrategicZoom==close ||
+                    (close && GrandModels()==0))
+                { Debug.LogError($"MAP_FAIL grand live {phase} ticks={firstTick}->{state.Tick} frames={frames}"); yield break; }
+                string perFrame=string.Join(",",System.Array.ConvertAll(intervals,
+                    v=>v.ToString("F2",System.Globalization.CultureInfo.InvariantCulture)),0,frames);
+                double tickRate=1000.0*(state.Tick-firstTick)/elapsed;
+                Debug.Log($"WATCH_GRAND LIVE {phase} api={SystemInfo.graphicsDeviceType} screen={Screen.width}x{Screen.height} "+
+                    $"requestedSpeed=1 ticks={firstTick}->{state.Tick} simulationTicksPerSecond={tickRate:F2} "+
+                    $"frames={frames} fps={1000*frames/elapsed:F2} meanMs={elapsed/frames:F2} maxMs={worstMs:F2} "+
+                    $"managedBytes={heap}->{heapAfter} gc0={gc} frameMs=[{perFrame}]");
+            }
+            Leave();
             Debug.Log("MAP_DONE");
         }
+
+        private static void CaptureWatch(string view) => CaptureMapFrame("watch-"+view);
     }
 }

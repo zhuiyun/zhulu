@@ -24,6 +24,7 @@ namespace Zhulu.Presentation
         private readonly List<string> _removeTowns=new List<string>();
         private readonly HashSet<int> _occupiedGround=new HashSet<int>();
         private long _visualTick=-1;
+        private int _visualPerspective;
         private bool _lowTide;
         private BuildingDamageEffects _damageEffects;
         private ArtCatalog _loadedField;
@@ -135,6 +136,7 @@ namespace Zhulu.Presentation
                 {filterMode=FilterMode.Bilinear,wrapMode=TextureWrapMode.Clamp};
             Shader.SetGlobalTexture("_ZhuluVision",_fog);
             RefreshTerrain();
+            _visualPerspective=SpectatorPerspective;
             SyncScene();
         }
 
@@ -158,13 +160,23 @@ namespace Zhulu.Presentation
             _props.Root.transform.SetParent(_scene.transform,false);
         }
 
+        // Keep terrain footprints, buildings and damage effects on the same visibility rule.
+        // A spectator never sees a concealed trap, even with a local all-AI match.
+        private bool SceneBuildingVisible(SimBuilding b) =>
+            b.Hp>0 && (!IsSpectating || b.Kind!="trap") &&
+            (SpectatorOmniscient || b.Side==PlayerSide || Host.IsVisible(PlayerSide,b.Pos));
+
         private void UpdateVision()
         {
             bool dirty=_visualTick<0;
-            for(int i=0;i<_mask.Length;i++)
+            bool all=SpectatorOmniscient;
+            // Full vision is constant until the spectator changes perspective. Never
+            // write it back to the simulation's scouting or AI observation data.
+            int cells=all && !dirty ? 0 : _mask.Length;
+            for(int i=0;i<cells;i++)
             {
                 var p=new Vec2(i%FordMapSim.Width,i/FordMapSim.Width);
-                byte light=Host.IsVisible(PlayerSide,p) ? (byte)255 : Host.IsExplored(PlayerSide,p) ? (byte)73 : (byte)0;
+                byte light=all || Host.IsVisible(PlayerSide,p) ? (byte)255 : Host.IsExplored(PlayerSide,p) ? (byte)73 : (byte)0;
                 if(_visualTick>=0 && _mask[i].r==light) continue;
                 _mask[i]=new Color32(light,light,light,255);
                 dirty=true;
@@ -179,7 +191,7 @@ namespace Zhulu.Presentation
             _occupiedGround.Clear();
             foreach(var b in Host.State.Buildings)
             {
-                if(b.Hp<=0 || (b.Side!=PlayerSide && !Host.IsVisible(PlayerSide,b.Pos))) continue;
+                if(!SceneBuildingVisible(b)) continue;
                 double d=FordEconomySim.BuildRadius(b.Kind)+.65;
                 for(int y=(int)(b.Pos.Y-d);y<=b.Pos.Y+d;y++)
                     for(int x=(int)(b.Pos.X-d);x<=b.Pos.X+d;x++)
@@ -219,6 +231,14 @@ namespace Zhulu.Presentation
         private void SyncScene()
         {
             var s=Host.State;
+            // Switching while paused must invalidate the terrain mask, hidden towns,
+            // ruins and previous projectiles without changing the battle clock.
+            if(IsSpectating && _visualPerspective!=SpectatorPerspective)
+            {
+                _visualPerspective=SpectatorPerspective;
+                _visualTick=-1;
+                ResetViewEffects();
+            }
             ShowSupportRange();
             AtmosphereRig.FollowClock(s.Tick,s.Config.Seed,CameraController.Pivot);
             bool changed=_visualTick!=s.Tick;
@@ -231,7 +251,7 @@ namespace Zhulu.Presentation
                 _forts.Clear();
                 foreach(var b in s.Buildings)
                 {
-                    if(b.Hp<=0 || (b.Side!=PlayerSide && !Host.IsVisible(PlayerSide,b.Pos))) continue;
+                    if(!SceneBuildingVisible(b)) continue;
                     _standing.Add(b.Id);
                     int level=b.Side>=0 && b.Side<2 ? s.Players[b.Side].Level : 1;
                     if(!_towns.TryGetValue(b.Id,out var item))
@@ -246,7 +266,7 @@ namespace Zhulu.Presentation
                         _towns.Add(b.Id,item);
                     }
                     else item.SyncState(b,level);
-                    item.Observe(b,Host,PlayerSide);
+                    item.Observe(b,Host,SpectatorOmniscient ? -1 : PlayerSide,IsSpectating);
                     _damageEffects?.Observe(b, item);
                     if(b.Ready && IsFort(b.Kind))
                         _forts[b.Pos]=new FortPiece(b.Kind,b.Side,b.QuarterTurns,item.transform.position,item.WallSurface);
@@ -266,7 +286,7 @@ namespace Zhulu.Presentation
 
             PreviewSite(changed);
             bool zoom=CameraController.IsStrategicZoom;
-            float speed=_collapseRemaining>0 ? 1 : RunningOrGuest() ? (IsNetworked || InRealm ? 1 : TimeScale) : 0;
+            float speed=_collapseRemaining>0 ? 1 : RunningOrGuest() ? (IsNetworked || Broadcasting || InRealm ? 1 : TimeScale) : 0;
             float elapsed=Time.unscaledDeltaTime*speed;
             _damageEffects?.Render(elapsed, zoom, CameraController.transform.rotation);
             foreach(var town in _towns.Values) town.Animate(elapsed,zoom);
@@ -287,33 +307,43 @@ namespace Zhulu.Presentation
             int groupLimit = stressed || _detail == 1 ? 10 : 30;
             _crowdMode = Quality <= 1 && _actors.Count >= (_crowdMode ? groupLimit - 4 : groupLimit)
                 && CameraController.Distance >= (_crowdMode ? 29f : 34f);
+            bool armyWatch=s.Config.InitialArmy==200 && s.Config.AiMask==3;
+            int standardRigs=12, priorityRigs=10;
             _shown.Clear();
             foreach(var u in s.Units)
             {
-                if(u.Hp<=0 || (u.Side!=PlayerSide && !Host.IsVisible(PlayerSide,u.Pos))) continue;
+                if(u.Hp<=0 || (!SpectatorOmniscient && u.Side!=PlayerSide && !Host.IsVisible(PlayerSide,u.Pos))) continue;
                 _shown.Add(u.Id);
                 var pos=TerrainMeshBuilder.SimToWorld(Host.Map,u.Pos,s.Tick);
                 if(u.Role==UnitRole.Boat) pos.y=TerrainMeshBuilder.WaterY;
-                bool moving=u.Route.Count!=0;
+                // Spectator frames deliberately omit private paths.
+                bool moving=IsSpectating ? u.MovedAt>0 && s.Tick-u.MovedAt<=1 : u.Route.Count!=0;
+                string faction=u.Side>=0 && u.Side<2 ? s.Players[u.Side].Faction : null;
                 if(!_actors.TryGetValue(u.Id,out var actor))
                 {
                     var go=new GameObject($"Unit_{u.Id}_{u.Kind}");
                     go.transform.SetParent(_scene.transform,false);
                     go.transform.position=pos;
                     actor=go.AddComponent<UnitVisualActor>();
-                    actor.Initialize(u,s.Config.Era,Catalog,u.Side>=0 && u.Side<2 ? s.Players[u.Side].Faction : null);
+                    actor.Initialize(u,s.Config.Era,Catalog,faction,armyWatch);
                     _actors.Add(u.Id,actor);
                 }
+                float sq=(CameraController.Pivot-pos).sqrMagnitude;
+                bool selected=_selected.Contains(u.Id);
+                if(armyWatch && !actor.PrepareArmyView(u,s.Config.Era,faction,pos,zoom,selected,sq<324f,
+                    changed && speed<=0,ref standardRigs,ref priorityRigs)) continue;
                 if(!zoom && changed) Fire(u,pos,s.Tick);
                 moving|=(pos-actor.transform.position).sqrMagnitude>0.02f;
-                float sq=(CameraController.Pivot-pos).sqrMagnitude;
-                int detail=sq>2304 ? 1 : sq>784 ? Mathf.Min(2,_detail) : _detail;
+                // Distant actors keep their animated crowd mesh and combat beats
+                // but do not need individual particle emitters or full-rate poses.
+                bool distant=armyWatch && !selected && (sq>324f || CameraController.Distance>=50f);
+                int detail=distant || sq>2304 ? 1 : sq>784 ? Mathf.Min(2,_detail) : _detail;
                 SimResource workTarget=null;
                 if(u.Work=="gather" && u.Load==0 && u.Route.Count==0 && !u.Engaged)
                     foreach(var node in s.Resources)
                         if(node.Id==u.ResourceId) { workTarget=node; break; }
-                actor.UpdateVisual(pos,moving && speed>0,_selected.Contains(u.Id),zoom,
-                    Mathf.Clamp01(Time.unscaledDeltaTime*12),u,detail,speed,s.Tick,RangeTint(u),_crowdMode,workTarget);
+                actor.UpdateVisual(pos,moving && speed>0,selected,zoom,
+                    Mathf.Clamp01(Time.unscaledDeltaTime*12),u,detail,speed,s.Tick,RangeTint(u),_crowdMode || distant,workTarget);
             }
             _removeUnits.Clear();
             foreach(var pair in _actors) if(!_shown.Contains(pair.Key)) _removeUnits.Add(pair.Key);
@@ -321,7 +351,9 @@ namespace Zhulu.Presentation
             {
                 var retired=_actors[id];
                 // Losing sight must not announce an enemy death or reveal its last movement.
-                if(!zoom && speed>0 && (retired.Side==PlayerSide || !IsNetworked &&
+                if(!zoom && speed>0 && _visualTick>=0 && (!armyWatch || retired.gameObject.activeSelf) &&
+                    (SpectatorOmniscient || retired.Side==PlayerSide ||
+                    !IsNetworked && (!IsSpectating || IsLocalSpectator) &&
                     Host.IsVisible(PlayerSide,TerrainMeshBuilder.WorldToSim(retired.transform.position)) &&
                     !s.Units.Exists(u=>u.Id==id))) _falling.Add(retired);
                 else Destroy(retired.gameObject);
@@ -330,6 +362,6 @@ namespace Zhulu.Presentation
             _visualTick=s.Tick;
         }
 
-        private bool RunningOrGuest() => IsNetworked ? _link.Online : Running;
+        private bool RunningOrGuest() => IsSpectating ? SpectatorPlaying : IsNetworked ? _link.Online : Running;
     }
 }

@@ -4,7 +4,7 @@
 $ErrorActionPreference = 'Stop'
 $root = Join-Path $PSScriptRoot '../Assets/Scripts'
 $files = @((Get-ChildItem "$root/Simulation" -Recurse -Filter '*.cs').FullName)
-$files += @('Input/Construction.cs','UI/ConstructionHud.cs','UI/BattleActions.cs','UI/BattleMap.cs') |
+$files += @('Input/Construction.cs','UI/ConstructionHud.cs','UI/BattleActions.cs','UI/BattleMap.cs','UI/SpectatorHud.cs','Input/SpectatorCamera.cs') |
     ForEach-Object { Join-Path "$root/Presentation" $_ }
 $trees = @($files | ForEach-Object {
     [Microsoft.CodeAnalysis.CSharp.CSharpSyntaxTree]::ParseText([IO.File]::ReadAllText($_))
@@ -24,7 +24,7 @@ function Get-HudMembers([string]$path, [string[]]$methods, [switch]$state) {
     }
 }
 $members = Get-HudMembers 'Input/RtsInputController.cs' -state -methods @(
-    'ResetBattle','ShowReport','Notice','Friendly','Visible','Find','HasWorker','Choose','EndPlan','SetPlan','Send','SelectedCue',
+    'ResetBattle','ShowReport','Notice','Friendly','Visible','DisplayBuilding','Find','HasWorker','Choose','EndPlan','SetPlan','Send','SelectedCue',
     'Direct','Pin','FinishPins','Line','UseGroup','SelectAllArmy','RefreshSelection','BuildingLabelHeight','Nearest','WaterHit','SelectedBoats','ForceSize','IndexSelection'
 )
 $members += Get-HudMembers 'UI/BattleHud.cs' -state -methods @(
@@ -32,10 +32,10 @@ $members += Get-HudMembers 'UI/BattleHud.cs' -state -methods @(
     'ButtonFace','Button','HeaderButton'
 ) | Where-Object { $_ -notmatch 'private (GUIStyle _textStyle|readonly List<.*> _buttons)' }
 $members += Get-HudMembers 'Input/RtsGestures.cs' -state -methods @(
-    'Ui','ScreenPoint','Begin','Drag','Release','GrabSite','CancelPointer','InBox','Back','CanOpenSites','TouchFrame','MouseFrame'
+    'Ui','ScreenPoint','Begin','Drag','Release','GrabSite','CancelPointer','InBox','Back','CanOpenSites','TouchFrame','MouseFrame','Shortcuts','OrderKeys'
 )
 
-$han = Get-HudMembers 'Visuals/HanStyle.cs' -state -methods 'Text'
+$han = Get-HudMembers 'Visuals/HanStyle.cs' -state -methods @('Text','FactionColor')
 $driver = @'
 using System;
 using System.Collections.Generic;
@@ -179,6 +179,7 @@ namespace Zhulu.Presentation
         public void TransformView(Camera c,Vector2 a,Vector2 b,float x,float y) { ViewChanges++; }
         public int Overviews;
         public void ToggleOverview() { Overviews++; }
+        public void Pan(float dx, float dy) { ViewChanges++; }
     }
 
     public class BattleBootstrap
@@ -187,12 +188,17 @@ namespace Zhulu.Presentation
         public RtsCameraController CameraController = new RtsCameraController();
         public Texture2D OrdersArt = new Texture2D();
         public bool Paused, IsPlaying=true, IsNetworked, InRealm;
+        public bool IsSpectating, CanSwitchPerspective=true, CanControlSpectatorTime=true, SpectatorPlaying=true;
+        public int SpectatorPerspective = -1;
+        public bool SpectatorOmniscient => IsSpectating && SpectatorPerspective==-1;
+        public void SetSpectatorPerspective(int side) { if(CanSwitchPerspective) SpectatorPerspective=side; }
+        public int MenuCount;
         public bool LeftHanded, ColorAssist, TutorialEnabled=true, Haptics, DragToMarch;
         public int Quality;
         public void FinishTutorial() { TutorialEnabled=false; }
         public float TimeScale=1;
         public string Issue(SimCommand cmd) => Host.Submit(0,cmd);
-        public void ShowMenu() {}
+        public void ShowMenu() { MenuCount++; }
         public void ReturnToRealm() {}
         public void SelectCue() {}
     }
@@ -260,12 +266,16 @@ namespace Zhulu.Presentation
             ChibiTheme.Icons.Clear();
             rendered.Clear();
             RefreshSelection();
-            DrawWorld();
-            DrawHeader();
-            DrawMini();
-            DrawDock();
-            if (_panel!=Panel.None) DrawPanel();
-            DrawMessages();
+            if (Bootstrap.IsSpectating) DrawSpectatorHud();
+            else
+            {
+                DrawWorld();
+                DrawHeader();
+                DrawMini();
+                DrawDock();
+                if (_panel!=Panel.None) DrawPanel();
+                DrawMessages();
+            }
             draws++;
             for(int i=0; i<_buttons.Count; i++)
             {
@@ -287,6 +297,144 @@ namespace Zhulu.Presentation
             Draw();
             Check(_buttons.Exists(button=>button.key==key),"missing " + key + " on " + _panel);
             OnButton(key,hold);
+        }
+
+        void CheckSpectator(Era era)
+        {
+            Host.CreateMatch(new MatchConfig { Mode=MatchMode.Points, Era=era, AiMask=3, InitialArmy=12 });
+            Bootstrap.IsSpectating=true;
+            PlayerSide=0;
+            ResetBattle();
+            Time.unscaledTime=30;
+            State.Units.Clear();
+            State.Buildings.Clear();
+            var west=Host.SpawnUnit(0,"guard",new Vec2(33,29));
+            var east=Host.SpawnUnit(1,"guard",new Vec2(55,29));
+            var home = new SimBuilding { Id="w", Kind="base", Side=0, Hp=750, MaxHp=750, Ready=true, Pos=new Vec2(24,28) };
+            State.Buildings.Add(home);
+            State.Buildings.Add(new SimBuilding { Id="trap", Kind="trap", Side=1, Hp=50, MaxHp=50, Ready=true, Pos=new Vec2(46,29) });
+            Host.RefreshVision();
+            Host.Emit(1,"built","东部兵营建成",east.Pos);
+            Host.Emit(1,"rejected","私有订单",east.Pos);
+            Host.Emit(0,"trained","西岸招募",west.Pos);
+            Draw();
+            Check(_buttons.Any(x=>x.key=="mini") && !_buttons.Any(x=>new[]{"sites","orders","train","troops","undo","speed","pause","home","g1"}.Contains(x.key)),
+                "spectator exposed player actions");
+            Check(_buttons.Count(x=>x.key.StartsWith("event/"))==2,"private event in watch feed");
+            Check(Target("menu").Contains(ChibiTheme.Icons[9].center) && ChibiTheme.Faces[Target("watchAuto")].selected,
+                "spectator missing menu icon or director highlight");
+            CheckPress("watchWest", BankName(0));
+            void Tap(Vector2 p, float hold=.08f)
+            {
+                var at=ScreenPoint(p);
+                Begin(at,true);
+                Release(at,hold);
+            }
+            Project(east.Pos,out var target);
+            Tap(target);
+            Check(_watchUnit==east.Id && !_directing && _follow<0,"tap visible opponent");
+            Time.unscaledTime+=.15f;
+            Tap(target);
+            Check(_follow==east.Id,"spectator cannot follow");
+            east.Pos=new Vec2(56,30);
+            Draw();
+            Check(Rig.Pivot.x==112,"follow ignored movement");
+            State.Units.Remove(east);
+            Draw();
+            Check(_follow<0 && _watchUnit<0 && Rig.Pivot.x==112,"dead actor followed");
+            State.Units.Add(east);
+            Project(home.Pos,out var capital);
+            Tap(capital,.8f);
+            Draw();
+            Check(_watchBuilding=="w" && _panel==Panel.None,"spectator opened player facilities");
+            Project(new Vec2(46,29),out var trap);
+            Tap(trap);
+            Check(_watchBuilding==null && ObserveForce(1).Structures==0,"spectator revealed trap");
+            Press("watchAuto");
+            int before=Rig.ViewChanges;
+            Begin(ScreenPoint(capital),true);
+            Release(ScreenPoint(target),1);
+            Check(!_directing && _motion==Motion.Idle && Rig.ViewChanges==before+1,"drag did not take over");
+            Press("watchAuto");
+            Tap(Mini.center);
+            Check(!_directing,"minimap did not take over");
+            Press("watchAuto");
+            MouseFrame(ScreenPoint(target),1,false,false,false,false,false);
+            Check(!_directing,"scroll did not take over");
+            Press("watchAuto");
+            TouchFrame(2,new Contact(1,Phase.Began,ScreenPoint(capital),1,1),new Contact(2,Phase.Began,ScreenPoint(target),1,1));
+            TouchFrame(2,new Contact(1,Phase.Moved,ScreenPoint(capital),1,1.1),new Contact(2,Phase.Moved,ScreenPoint(trap),1,1.1));
+            TouchFrame(1,new Contact(1,Phase.Ended,ScreenPoint(capital),1,1.2),default);
+            TouchFrame(0,default,default);
+            Check(!_directing && _watchBuilding==null && _watchUnit<0,"spectator pinch issued tap or retained director");
+            Press("watchStats");
+            Draw();
+            Check(rendered.Any(t=>t.Contains("金属")),"missing public spectator totals");
+            Press("watchView");
+            Draw();
+            Check(!Bootstrap.SpectatorOmniscient && _watchView==0 && rendered.Contains("对方库存与补给未公开"),"bank switch ignored");
+            Check(ObserveForce(1).Total==0 && !DisplayUnit(east),"hidden army counted");
+            Press("watchStats");
+            Draw();
+            Check(_buttons.Count(x=>x.key.StartsWith("event/"))==1,"other bank event disclosed");
+            east.Pos=new Vec2(37,29);
+            Host.RefreshVision();
+            Project(east.Pos,out var contact);
+            Tap(contact);
+            Tap(contact);
+            Check(_follow==east.Id,"visible enemy could not be followed");
+            east.Pos=new Vec2(56,30);
+            Host.RefreshVision();
+            Draw();
+            Check(_follow<0 && _watchUnit<0 && Rig.Pivot.x==74,"director followed enemy into fog");
+            Bootstrap.CanSwitchPerspective=false;
+            Bootstrap.CanControlSpectatorTime=false;
+            Bootstrap.IsNetworked=true;
+            Press("watchView");
+            Check(_watchView==0 && ChibiTheme.Faces[Target("watchView")].disabled,
+                "locked perspective changed or looked enabled");
+            OnButton("event/1",false);
+            OnButton("orders",false);
+            OnButton("sites",false);
+            OnButton("stop",false);
+            OnButton("pause",false);
+            OnButton("speed",false);
+            SelectAllArmy();
+            OrderKeys(true,true,true,true);
+            Shortcuts(false,false,false,false,false,true,true,false,false);
+            Check(SelectedIds.Count==0 && State.PendingOrders.Count==0 && !HasBuildPreview && _panel==Panel.None &&
+                _plan==Plan.Direct && Bootstrap.TimeScale==1 && !Bootstrap.Paused,"spectator sent player commands");
+            Press("watchHide");
+            Draw();
+            Check(_buttons.Count==0 && rendered.Count==0,"cinema failed to hide HUD");
+            Tap(target);
+            Draw();
+            Check(!_cleanScreen && _buttons.Count>0,"tap failed to restore cinema HUD");
+            Time.unscaledTime=50;
+            State.Events.Clear();
+            east.Engaged=true;
+            StartDirector(-1);
+            Draw();
+            Check(Rig.Pivot.x==home.Pos.X*2,"director pointed into fog");
+            west.Engaged=true;
+            Time.unscaledTime=52;
+            Draw();
+            Check(Rig.Pivot.x==home.Pos.X*2,"director cut too soon");
+            Time.unscaledTime=57;
+            Draw();
+            Check(Rig.Pivot.x==west.Pos.X*2,"director missed visible combat");
+            home.Hp=100;
+            Time.unscaledTime=58;
+            Draw();
+            Check(Rig.Pivot.x==home.Pos.X*2,"base alarm not prioritized");
+            Press("watchEast",true);
+            Check(_watchSide==1 && _directing,"hold to follow team");
+            int menus=Bootstrap.MenuCount;
+            Press("menu");
+            Check(Bootstrap.MenuCount==menus+1,"spectator menu inaccessible");
+            Bootstrap.IsSpectating=false;
+            ResetBattle();
+            Check(!_directing && _watchUnit<0 && _watchBuilding==null && !_cleanScreen && !_watchStats,"spectator state survived exit");
         }
 
         void CheckFortControls(Era era)
@@ -1050,6 +1198,7 @@ namespace Zhulu.Presentation
             CheckDenseSelection(era);
             CheckFleet(era);
             CheckDetailedHud(era);
+            CheckSpectator(era);
             return era+" "+width+"x"+height+" left="+left+": "+draws+" layouts and gesture checks passed";
         }
     }
