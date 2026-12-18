@@ -1,0 +1,376 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Runtime.InteropServices;
+using UnityEngine;
+using UnityEngine.Rendering;
+using Object = UnityEngine.Object;
+
+namespace Zhulu.Presentation
+{
+    // ZCM1 prototypes and ZCP1 per-tile placements share one streaming queue with
+    // the terrain. The overview holds neither detailed meshes nor instance arrays.
+    internal sealed partial class WorldArt
+    {
+        [StructLayout(LayoutKind.Sequential,Pack=4)]
+        struct Vertex
+        {
+            public Vector3 Position,Normal;
+            public Color32 Color;
+        }
+
+        sealed class Prototype
+        {
+            public string Key;
+            public Vertex[] Vertices;
+            public int[] Indices;
+        }
+
+        sealed class PropGroup
+        {
+            public string Pack,Key,Mid,Far;
+            public Decoration[] Items;
+            public int Priority;
+        }
+
+        static readonly VertexAttributeDescriptor[] Layout={
+            new VertexAttributeDescriptor(VertexAttribute.Position,VertexAttributeFormat.Float32,3),
+            new VertexAttributeDescriptor(VertexAttribute.Normal,VertexAttributeFormat.Float32,3),
+            new VertexAttributeDescriptor(VertexAttribute.Color,VertexAttributeFormat.UNorm8,4)
+        };
+        readonly Dictionary<string,Mesh> _campaignMeshes=new Dictionary<string,Mesh>();
+        readonly HashSet<Mesh> _painted=new HashSet<Mesh>();
+        readonly HashSet<string> _loadedPacks=new HashSet<string>();
+        Material _roadPaint,_stonePaint,_groundPaint,_waterPaint;
+        MeshFilter _avenue;
+        float _capitalX,_capitalY,_avenueLength;
+        bool _avenueFitted;
+        internal bool CapitalBuilt { get; private set; }
+        internal bool AvenueVisible => _avenue!=null && _avenue.gameObject.activeSelf;
+
+        public Material MaterialFor(Mesh m) => _painted.Contains(m) ? _stonePaint : ModelMaterial;
+
+        public void SetCapital(bool built,float x,float y,float length)
+        {
+            if (!Campaign) return;
+            if (built!=CapitalBuilt || x!=_capitalX || y!=_capitalY || length!=_avenueLength)
+            {
+                CapitalBuilt=built;
+                _capitalX=x;_capitalY=y;_avenueLength=length;
+                _avenueFitted=false;
+                if (_avenue!=null) _avenue.gameObject.SetActive(false);
+                _roadPaint.SetVector("_KeepFootprint",new Vector4(x,y,built?1:0,0));
+            }
+        }
+
+        Material CampaignPaint(string name,float mode,float strength)
+        {
+            var m=new Material(_shader){name=name,enableInstancing=true};
+            _permanent.Add(m);
+            m.SetFloat("_GroundDetail",mode);
+            m.SetFloat("_LightAmount",strength);
+            m.SetFloat("_Meadow",1);
+            m.SetFloat("_DetailScale",1);
+            m.SetFloat("_MapScale",_mapScale);
+            m.SetTexture("_Soil",_grain);
+            return m;
+        }
+
+        void PrepareCampaign()
+        {
+            // The single overview is baked from the same Blender geometry. Keep
+            // it readable while the detailed chunks are still on the worker.
+            var data=Resources.Load<TextAsset>(Folder+"CampaignOverview");
+            if (data==null) throw new FileNotFoundException("CampaignOverview");
+            try
+            {
+                var tex=new Texture2D(2,2,TextureFormat.RGB24,true,false)
+                    {name="万里山河全图",filterMode=FilterMode.Trilinear,wrapMode=TextureWrapMode.Clamp};
+                _permanent.Add(tex);
+                if(!ImageConversion.LoadImage(tex,data.bytes,true)) throw new InvalidDataException(tex.name);
+                _land.SetTexture("_BaseMap",tex);
+                _land.SetFloat("_GroundDetail",0);
+                _land.SetFloat("_LightAmount",0);
+            }
+            finally { Resources.UnloadAsset(data); }
+            _roadPaint=CampaignPaint("官道车辙",4,.7f);
+            _groundPaint=CampaignPaint("山河地表",3,.65f);
+            _stonePaint=CampaignPaint("王城与山林",4,1);
+            _waterPaint=CampaignPaint("江河",0,0);
+            _waterPaint.SetFloat("_Water",1);
+            _waterPaint.SetFloat("_Meadow",0);
+            _detailMaterial.SetFloat("_GroundDetail",4);
+            _detailMaterial.SetTexture("_Soil",_grain);
+            _detailMaterial.SetFloat("_DetailScale",1);
+            _detailMaterial.SetFloat("_LightAmount",.7f);
+        }
+
+        // A sequential position, normal and sRGB colour is directly uploadable.
+        // Unpack off the render thread including all index validation.
+        static Prototype[] DecodeModels(byte[] data)
+        {
+            using var r=Open(data,"ZCM1");
+            int count=r.ReadUInt16();
+            if(count<1 || count>128 || !BitConverter.IsLittleEndian || Marshal.SizeOf<Vertex>()!=28)
+                throw new InvalidDataException("模型数据布局不符");
+            var group=new Prototype[count];
+            for(int i=0;i<count;i++)
+            {
+                string id=ReadName(r);
+                int n=r.ReadInt32(),m=r.ReadInt32();
+                if(n<=0 || n>1000000 || m<=0 || m>1100000 || m%3!=0)
+                    throw new InvalidDataException(id);
+                var verts=MemoryMarshal.Cast<byte,Vertex>(r.ReadBytes(n*28).AsSpan()).ToArray();
+                var indices=MemoryMarshal.Cast<byte,int>(r.ReadBytes(m*4).AsSpan()).ToArray();
+                if(verts.Length!=n || indices.Length!=m) throw new EndOfStreamException(id);
+                foreach(int k in indices) if((uint)k>=n) throw new InvalidDataException(id);
+                group[i]=new Prototype{Key=id,Vertices=verts,Indices=indices};
+            }
+            if(r.BaseStream.Position!=r.BaseStream.Length) throw new InvalidDataException("模型包长度不符");
+            return group;
+        }
+
+        static Mesh Upload(Prototype item,bool readable)
+        {
+            var m=new Mesh {name=item.Key,indexFormat=item.Vertices.Length>65535?IndexFormat.UInt32:IndexFormat.UInt16};
+            try
+            {
+                m.SetVertexBufferParams(item.Vertices.Length,Layout);
+                m.SetVertexBufferData(item.Vertices,0,0,item.Vertices.Length);
+                m.SetIndices(item.Indices,MeshTopology.Triangles,0,true);
+                m.UploadMeshData(!readable);
+                return m;
+            }
+            catch { Object.Destroy(m);throw; }
+        }
+
+        Vertex[] _avenueSource;
+        void UploadModels(string pack,Prototype[] items)
+        {
+            if (_loadedPacks.Contains(pack)) return;
+            var added=new List<Mesh>();
+            try
+            {
+                foreach(var item in items)
+                {
+                    bool avenue=item.Key=="Avenue";
+                    var mesh=Upload(item,avenue);
+                    added.Add(mesh);
+                    _campaignMeshes.Add(item.Key,mesh);
+                    _painted.Add(mesh);
+                    if(avenue) _avenueSource=item.Vertices;
+                }
+                _loadedPacks.Add(pack);
+            }
+            catch
+            {
+                foreach(var m in added)
+                {
+                    _campaignMeshes.Remove(m.name);_painted.Remove(m);Object.Destroy(m);
+                }
+                throw;
+            }
+        }
+
+        void ReleaseCampaignModels()
+        {
+            if (_avenue!=null)
+            {
+                _avenue.gameObject.SetActive(false);
+                Object.Destroy(_avenue.gameObject);
+                _avenue=null;
+            }
+            foreach(var mesh in _campaignMeshes.Values) Object.Destroy(mesh);
+            _campaignMeshes.Clear();_painted.Clear();_loadedPacks.Clear();
+            _avenueSource=null;_avenueFitted=false;
+        }
+
+        Mesh CampaignMesh(string pack,string key)
+        {
+            if (_campaignMeshes.TryGetValue(key,out var mesh)) return mesh;
+            string id="@"+pack;
+            if (!_loadedPacks.Contains(id) && _wanted.Add(id)) Enqueue(new Job(id));
+            return null;
+        }
+
+        static void DecodeCampaignTile(Relief relief,int tile,byte[] props,byte[] ground)
+        {
+            if (ground.Length!=FineRow*(FineY+1)*3) throw new InvalidDataException("地表颜色长度不符");
+            relief.Ground=ground;
+            using var input=Open(props,"ZCP1");
+            if (input.ReadByte()!=tile) throw new InvalidDataException("景物分区不符");
+            int groups=input.ReadUInt16(),bridges=input.ReadUInt16();
+            if (groups>128 || bridges>256) throw new InvalidDataException("景物组数超限");
+            relief.Groups=new PropGroup[groups];
+            for(int i=0;i<groups;i++)
+            {
+                string pack=ReadName(input),key=ReadName(input);
+                int n=input.ReadInt32();
+                if(n<1 || n>50000) throw new InvalidDataException(key);
+                int priority=pack=="Bridges"?0:pack=="Ridges"?1:pack=="Canopy"?2:
+                    key.StartsWith("Field",StringComparison.Ordinal)?3:4;
+                var g=relief.Groups[i]=new PropGroup{Pack=pack,Key=key,Mid=key+"Mid",Far=key+"Far",
+                    Priority=priority,Items=new Decoration[n]};
+                for(int j=0;j<n;j++)
+                    g.Items[j]=new Decoration{
+                        Id=key,Position=new Vector3(input.ReadSingle(),input.ReadSingle(),input.ReadSingle()),
+                        Yaw=input.ReadSingle(),Scale=new Vector3(input.ReadSingle(),input.ReadSingle(),input.ReadSingle())
+                    };
+            }
+            if(bridges>0) ReadDecks(input,bridges,tile,relief);
+            if(input.BaseStream.Position!=input.BaseStream.Length) throw new InvalidDataException("景物包长度不符");
+        }
+
+        // Turn measured centre lines into narrow walkable strips; the rails
+        // and submerged pilings must never be mistaken for a deck.
+        static void ReadDecks(BinaryReader input,int bridges,int tile,Relief relief)
+        {
+            var verts=new List<Vector3>();
+            var tris=new List<ushort>();
+            for(int i=0;i<bridges;i++)
+            {
+                int n=input.ReadUInt16();
+                if(n<2 || n>512 || verts.Count+2*n>65535) throw new InvalidDataException("桥面采样不符");
+                var line=new Vector3[n];var widths=new float[n];
+                for(int j=0;j<n;j++)
+                {
+                    float x=input.ReadSingle(),y=input.ReadSingle(),h=input.ReadSingle();
+                    widths[j]=input.ReadSingle();
+                    line[j]=new Vector3(x,h,-y);
+                }
+                for(int j=0;j<n;j++)
+                {
+                    var dir=line[Math.Min(j+1,n-1)]-line[Math.Max(j-1,0)];
+                    float r=widths[j]/Math.Max(.0001f,(float)Math.Sqrt(dir.x*dir.x+dir.z*dir.z));
+                    var side=new Vector3(dir.z*r,0,-dir.x*r);
+                    int k=verts.Count;
+                    verts.Add(line[j]-side);verts.Add(line[j]+side);
+                    if(j==0) continue;
+                    tris.Add((ushort)(k-2));tris.Add((ushort)(k-1));tris.Add((ushort)k);
+                    tris.Add((ushort)k);tris.Add((ushort)(k-1));tris.Add((ushort)(k+1));
+                }
+            }
+            var deck=relief.Decks=new RoadSurface(verts.ToArray(),tris.Count/3,tile%4*600,tile/4*400,12.5f);
+            for(int i=0;i<tris.Count;i+=3) deck.Add(i/3,tris[i],tris[i+1],tris[i+2]);
+        }
+
+        void ReadCampaignTile(int id,Relief relief)
+        {
+            var tile=new Tile {Stamp=_clock,Relief=relief};
+            try
+            {
+                tile.Root=Place(_root,Ground(id,tile,tile.Assets),_groundPaint);
+                tile.Root.SetActive(false);
+                UploadPart(tile,_waterPaint);
+                _tiles[id]=tile;
+                _resident++;
+            }
+            catch { tile.Release(); throw; }
+        }
+
+        void DrawAvenue()
+        {
+            if(_avenue!=null) _avenue.gameObject.SetActive(false);
+            if(!CapitalBuilt || _avenueLength<12 ||
+                !_view.Overlaps(new Rect(_capitalX-6,_capitalY-8,12,_avenueLength+12))) return;
+            var mesh=CampaignMesh("Avenue","Avenue");
+            if(mesh==null) return;
+            if(!_avenueFitted)
+            {
+                // Do not fit to an overview sample while a neighbouring tile loads.
+                for(int i=0;i<TileCount;i++)
+                {
+                    var box=new Rect(i%4*Width,i/4*Depth,Width,Depth);
+                    if(box.Overlaps(new Rect(_capitalX-3,_capitalY+9,6,_avenueLength-9)) &&
+                        (_tiles[i]==null || !_tiles[i].Root.activeSelf)) return;
+                }
+                var v=new Vertex[_avenueSource.Length];
+                Array.Copy(_avenueSource,v,v.Length);
+                for(int j=0;j<v.Length;j++)
+                {
+                    var p=v[j].Position;
+                    p.z=-Mathf.LerpUnclamped(9.45f,_avenueLength,(-p.z-9.45f)/(30.30f-9.45f));
+                    float x=p.x+_capitalX,y=_capitalY-p.z;
+                    int id=Cell(x,y);
+                    p.y+=FloorAt(_tiles[id],x-id%4*Width,y-id/4*Depth);
+                    v[j].Position=p;
+                }
+                mesh.SetVertexBufferData(v,0,0,v.Length);
+                mesh.RecalculateBounds();
+                mesh.UploadMeshData(false);
+                _avenueFitted=true;
+                _roadPaint.SetVector("_KeepFootprint",new Vector4(_capitalX,_capitalY,1,_avenueLength));
+            }
+            if(_avenue==null) _avenue=Place(_root,mesh,_stonePaint).GetComponent<MeshFilter>();
+            _avenue.transform.localPosition=new Vector3(_capitalX,0,-_capitalY);
+            _avenue.gameObject.SetActive(true);
+        }
+
+        const int InstanceLimit=512;
+
+        void DrawCampaign()
+        {
+            if (!Detailed) return;
+            DrawAvenue();
+            // Bridges are guaranteed a slot before distant scenery. Detail is
+            // chosen by projected object size, never by whether a finger is down.
+            for(int pass=0;pass<5 && _used<InstanceLimit;pass++)
+            {
+                if(pass==4 && _scale<6) break;
+                for(int order=0;order<_detailCount && _used<InstanceLimit;order++)
+                {
+                    var tile=_tiles[_ordered[order]];
+                    if(tile==null || !tile.Root.activeSelf) continue;
+                    foreach(var group in tile.Relief.Groups)
+                    {
+                        if(group.Priority!=pass || _used>=InstanceLimit) continue;
+                        DrawGroup(group);
+                    }
+                }
+            }
+        }
+
+        void DrawGroup(PropGroup group)
+        {
+            int pass=group.Priority;
+            bool ready=_campaignMeshes.TryGetValue(group.Key,out var full);
+            _campaignMeshes.TryGetValue(group.Mid,out var middle);
+            _campaignMeshes.TryGetValue(group.Far,out var far);
+            float pad=pass==0 ? 74 : pass==1 ? 24 : pass==2 ? 8 : pass==3 ? 7 : 1.6f;
+            float x0=_view.xMin-pad,x1=_view.xMax+pad,y0=_view.yMin-pad,y1=_view.yMax+pad;
+            bool ridge=pass==1 && !group.Key.StartsWith("Boulder",StringComparison.Ordinal);
+            foreach(var d in group.Items)
+            {
+                if(_used>=InstanceLimit) break;
+                float x=d.Position.x,y=-d.Position.z;
+                if(x<x0 || x>x1) continue;
+                float projected=y-.82f*d.Position.y;
+                if(projected<y0 || projected>y1) continue;
+                float pixels=_scale*Mathf.Max(d.Scale.x,d.Scale.z);
+                if(pass==4 && pixels<3.6f) continue;
+                if(pass>0 && CapitalBuilt)
+                {
+                    float u=Math.Abs(x-_capitalX),v=y-_capitalY;
+                    if((u<10 && v>=-8.5f && v<11) || (u<3.65f && v>9 && v<_avenueLength)) continue;
+                }
+                if(!ready)
+                {
+                    CampaignMesh(group.Pack,group.Key);
+                    break;
+                }
+                Mesh mesh=full;
+                if(far!=null && pixels<(ridge?1.6f:pass==3?3f:4.3f)) mesh=far;
+                else if(middle!=null && pixels<(ridge?5.4f:16f)) mesh=middle;
+                if(_used==_props.Count)
+                    _props.Add(Place(_root,mesh,_stonePaint).GetComponent<MeshFilter>());
+                var slot=_props[_used++];
+                if(slot.sharedMesh!=mesh) slot.sharedMesh=mesh;
+                var t=slot.transform;
+                t.localPosition=d.Position;
+                t.localRotation=Quaternion.Euler(0,d.Yaw,0);
+                t.localScale=d.Scale;
+                if(!slot.gameObject.activeSelf) slot.gameObject.SetActive(true);
+            }
+        }
+    }
+}

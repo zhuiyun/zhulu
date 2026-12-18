@@ -14,6 +14,13 @@ foreach($map in 0..4) { foreach($seed in 0..11) {
     Check ($r.Pawns.Count -eq 5 -and $r.Population -eq 5 -and $r.ValidWorld()) "invalid direct start $map/$seed"
     Check ($r.GatherLeft(0) -eq 60 -and $r.GatherLeft(1) -eq 60 -and $r.GatherLeft(2) -eq 60) 'allowance depleted deposits'
     $farmer=$r.Pawns.Find([Predicate[WorldPawn]]{param($p) $p.Kind -eq [WorldPawnKind]::Farmer -and $p.Worker -eq 0})
+    if($map -eq [RealmState]::CampaignWorld) {
+        Check ($r.Width -eq 2400 -and $r.WorldHeight -eq 1600 -and $r.WorldDistanceScale -eq 5) 'campaign geometry or speed changed'
+        Check ($r.FoundRadius -eq 14 -and $r.SiteRadius -eq 5 -and $openingSite.BuildRows.Length -eq 29) 'construction radius changed asset scale'
+        Check ($farmer.X -eq $openingSite.X-2.5 -and $farmer.Y -eq $openingSite.Y+3.125) 'farmer spacing tied to expanded mask'
+        Check ($r.IsBuildable($openingSite.Id,$openingSite.X+10,$openingSite.Y)) 'expanded clearing is unusable'
+        Check (!$r.IsBuildable($openingSite.Id,$openingSite.X+15,$openingSite.Y)) 'past edge of clearing'
+    }
     $iron=$r.Local.Metal
     Check ($r.AssignWorker(0,2) -eq '') 'farmer could not receive mine order'
     Check ($farmer.Order -eq [WorldPawnOrder]::Gather -and $farmer.Arrives -gt $r.Time) 'mine order does not move farmer'
@@ -33,6 +40,10 @@ foreach($map in 0..4) { foreach($seed in 0..11) {
     $costFood=$r.Local.Food; $r.Advance(30); $copy.Advance(30)
     Check ((Save $r) -ceq (Save $copy) -and $r.Local.Food -eq $costFood) 'automatic main city replay or double charge'
     Check ($r.Local.Founded -and $openingSite.Garrison -eq 6 -and $r.Population -eq 11) 'city not completed after timer'
+    if($map -eq [RealmState]::CampaignWorld) {
+        Check ($r.CanBuildWorld('farm',$openingSite.X+2,$openingSite.Y) -ne '') 'capital footprint collapsed'
+        Check ($r.CanBuildWorld('farm',$openingSite.X+3,$openingSite.Y) -eq '') 'capital footprint grew with expanded mask'
+    }
     $guards=@($r.Pawns | Where-Object Kind -eq Army)
     Check ($guards.Count -eq 5) 'soldiers must be individually selectable'
     $scout=$r.Pawns.Find([Predicate[WorldPawn]]{param($p) $p.Kind -eq [WorldPawnKind]::Scout})
@@ -93,3 +104,26 @@ Write-Host 'PASS terrain detours, blocked destination, corner preservation, rout
 
 $legacy=Load (Save $r); $legacy.WorldDistanceScale=0
 Check ($legacy.WorldUnit -eq 1 -and $legacy.ValidWorld()) 'legacy map metric rejected'
+
+# Exercise the expanded half, non-divisible edge cells and the bounded A* budget.
+$r=[RealmState]::CreateWorld(4,4,0,0,1,[IO.File]::ReadAllBytes("$assets/Resources/ZhuluWorld/Map4.bytes"))
+$r.EnableDirectControl()
+$scout=@($r.Pawns|Where-Object Kind -eq Scout)[0]
+$inside=[Func[single,single,bool]]{ param($x,$y)
+    if($x -lt 0 -or $x -ge 2400 -or $y -lt 0 -or $y -ge 1600){throw 'routing sampled past edge'}
+    return $true
+}
+Check ($null -eq [WorldRouting]::Find(1,1,1300,900,$inside)) 'legacy bounds lost'
+Check ($null -eq [WorldRouting]::Find(1,1,2400,900,$inside,1,2400,1600)) 'far edge accepted'
+Check ($null -ne [WorldRouting]::Find(.01,.01,2399.9,1599.9,$inside,.4,2400,1600)) 'long open-ground route exhausted budget'
+Check ($r.MovePawn($scout.Id,2399.9,1599.9) -eq '') 'new southeast corner unreachable'
+$route=[WorldRouting]::Find($scout.FromX,$scout.FromY,$scout.ToX,$scout.ToY,$inside,1.7,$r.Width,$r.WorldHeight)
+Check ($r.SetPawnRoute($scout.Id,$route) -eq '') 'new quadrant route rejected'
+$copy=Load (Save $r)
+Check ($copy.ValidWorld()) 'new quadrant route lost on save'
+$copy.Pawn($scout.Id).Route[1]=1600
+Check (!$copy.ValidWorld()) 'out-of-bounds route on new map'
+Check ($r.MovePawn($scout.Id,2400,1500) -ne '' -and $r.MovePawn($scout.Id,2399,1600) -ne '') 'pawn left map'
+$copy=Load (Save $r); $copy.Width=1200
+Check (!$copy.ValidWorld()) 'expanded grid accepted with legacy bounds'
+Write-Host 'PASS 2400x1600 movement and save validation, long-range routes, independent building footprints'

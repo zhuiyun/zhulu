@@ -4,6 +4,103 @@ namespace Zhulu.Presentation
 {
     public sealed partial class BattleBootstrap
     {
+        private static readonly string[] Maps={"涿郡桃溪","剑阁雄关","荆襄水网","汉中台地","凉州绿洲","洞庭群岛","夷陵深林","赤壁江湾","洛阳城郭","长坂险坡","官渡粮道","祁山栈道"};
+        private static readonly string[] Modes={"开疆立国","护送商队","三津争夺","破城决胜","快速遭遇","攻城之战","无尽坚守"};
+        private static readonly string[] Objectives={
+            "从四名农民起家，采集资源、建兵营、招募军士，攻破敌方主城。30 分钟结算。",
+            "护送商队回到己方，集齐 8 张商票或摧毁对方主基地。20 分钟结算。",
+            "开战 3 分钟后，控制至少两处据点开始计分。先到 420 分获胜。",
+            "两岸正面对决，保护主基地并摧毁对手的主基地。20 分钟结算。",
+            "15 分钟决胜。第 1 分钟后，每处有效据点每秒得 1 分，摧毁主城可直接获胜。",
+            "攻方带两部自备补给的攻城器，守方有坚城和望楼。45 分钟未破城则守方胜。",
+            "守方有坚城和望楼，攻方每 90 秒增援一波，攻破敌方主城获胜。"};
+        private static readonly int[] Army={2,6,12,36,60};
+        private static readonly string[] Doctrines={"随机","强攻","固守","兴业","游骑","控点","护运","均衡"};
+        private bool _hosting, _switchDefender;
+        private int _personality, _armyIndex=2;
+        private int DefendingSide => (Mode==MatchMode.Survival ? 0 : 1)^(_switchDefender ? 1 : 0);
+
+        private void Reroll()
+        {
+            var previous=FordGameHost.RollWestHome(new MatchConfig{Seed=Seed,Map=Map});
+            if(!uint.TryParse(_seedField,out uint current)) current=Seed;
+            var oldChoice=FordGameHost.RollWestHome(new MatchConfig{Seed=current,Map=Map});
+            var next=new MatchConfig{Map=Map};
+            Vec2 home;
+            do
+            {
+                next.Seed=(uint)UnityEngine.Random.Range(1,int.MaxValue);
+                home=FordGameHost.RollWestHome(next);
+            } while(home.Equals(previous) || home.Equals(oldChoice));
+            _seedField=next.Seed.ToString();
+        }
+
+        private MatchConfig Config(int mask) => new MatchConfig {
+            Seed=Seed, Map=Map, Mode=Mode, Era=Era, InitialArmy=Army[_armyIndex],
+            Personality=_personality, Defender=DefendingSide,
+            Factions=new[]{RealmState.Nations[0],RealmState.Nations[1]},
+            Difficulty=_hosting ? 1 : _difficulty, AiMask=mask, LayoutVersion=FordGameHost.CurrentLayoutVersion
+        };
+
+        private void DrawRoomSetup()
+        {
+            float x=W/2-420, y=H/2-234;
+            if(Btn(x,y,98,42,"返回"))
+            {
+                _page=_aiSetup ? Page.Watch : Page.Network;
+                _aiSetup=false;
+                _notice="";
+                return;
+            }
+            Txt(x+126,y,447,42,_aiSetup ? "观战   /   双方 AI 设定" : "局域网   /   房主设定",24);
+            if(Era==Era.Industry) DrawVehicleStyle(x+591,y,244);
+            y+=59;
+            for(int i=0;i<Eras.Length;i++) if(Btn(x+i*210,y,204,46,Eras[i],selected:(int)Era==i)) Era=(Era)i;
+            if(_hosting)
+            {
+                if(Btn(x+428,y,410,46,"观战权限  ·  "+WatchRuleName(_plannedWatch)+"  ⇄",selected:_plannedWatch!=WatchClosed))
+                    _plannedWatch=_plannedWatch==1 ? WatchClosed : _plannedWatch+1;
+            }
+            else for(int i=0;i<Levels.Length;i++)
+                if(Btn(x+428+i*138,y,132,46,Levels[i],selected:i==_difficulty)) _difficulty=i;
+            y+=55;
+            for(int i=0;i<Modes.Length;i++)
+                if(Btn(x+i*120,y,115,44,Modes[i],selected:(int)Mode==i))
+                {
+                    Mode=(MatchMode)i;
+                    _switchDefender=false;
+                }
+            for(int i=0;i<Maps.Length;i++)
+                if(Btn(x+i%6*140,y+50+i/6*50,135,46,Maps[i],selected:(int)Map==i)) Map=(MapKind)i;
+            float row=y+151;
+            if(_aiSetup)
+            {
+                Txt(x,row,196,43,"西岸 AI    对    东岸 AI",16);
+                if(Btn(x+199,row,246,43,_shareAi ? "局域网共享 · 全图" : "仅本机观看",selected:_shareAi))
+                    _shareAi=!_shareAi;
+            }
+            else Txt(x,row,435,43,"西岸房主    对    东岸访客",16);
+            if(Mode==MatchMode.Lords) Txt(x+463,row,195,43,"双方各 4 名农民");
+            else if(Btn(x+453,row,196,43,"初始兵力  "+Army[_armyIndex]+" 人 / 方")) _armyIndex=(_armyIndex+1)%Army.Length;
+            if(Mode==MatchMode.Siege || Mode==MatchMode.Survival)
+            {
+                if(Btn(x+655,row,179,43,DefendingSide==0 ? "西岸守城 ⇄" : "东岸守城 ⇄")) _switchDefender=!_switchDefender;
+            }
+            else if(_aiSetup && Btn(x+655,row,179,43,"双方方略  "+Doctrines[_personality]))
+                _personality=(_personality+1)%Doctrines.Length;
+            Txt(x,y+196,838,27,Objectives[(int)Mode],15);
+            y+=246;
+            Txt(x,y,88,46,"种子");
+            _seedField=Field(x+67,y,193,_seedField,10);
+            if(Btn(x+269,y,154,46,"重抽出生点")) Reroll();
+            if(Btn(x+456,y,379,48,_aiSetup ? "开始 AI 观战" : "创建房间",true))
+            {
+                if(!uint.TryParse(_seedField,out Seed)) { _notice="请填写有效种子"; return; }
+                if(_aiSetup) BeginAiWatch(Config(3), _shareAi);
+                else if(_hosting) Connect(true);
+            }
+        }
+
         private bool _shareAi;
         private static string WatchRuleName(int value) => value switch {
             WatchAll => "开放全图", 0 => "仅看西岸", 1 => "仅看东岸", _ => "关闭"

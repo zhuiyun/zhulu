@@ -56,23 +56,27 @@ namespace Zhulu.Simulation
                 b.Worker=-1; b.Automatic=true;
             }
             var home = Cells[Local.Capital];
-            float s = FoundRadius / 8f;
+            float s = SiteRadius / 8f;
             for (int i = 0; i < Math.Min(4, Local.Workers); i++)
             {
                 if (Pawns.Exists(p => p.Kind == WorldPawnKind.Farmer && p.Worker == i)) continue;
                 var p = AddPawn(WorldPawnKind.Farmer, home.Id, Local.HomeX + (i % 2 == 0 ? -4 : 4) * s,
-                    Local.HomeY + (Local.Founded ? 9 : 5) * s + i / 2 * 5 * s);
+                    Local.HomeY + (HasCampaignPlots ? 11.75f+i/2*1.5f : (Local.Founded ? 9 : 5)*s+i/2*5*s));
                 p.Worker = i;
                 int task = WorkerResource(i);
                 if (task >= 0) AssignWorker(i, task);
             }
             if (Local.Scouts > 0 && !Pawns.Exists(p => p.Kind == WorldPawnKind.Scout))
-                AddPawn(WorldPawnKind.Scout, home.Id, Local.HomeX + 8 * s, Local.HomeY);
+                AddPawn(WorldPawnKind.Scout, home.Id, Local.HomeX + 8 * s, Local.HomeY+(HasCampaignPlots?11.75f:0));
             SyncWorldArmies();
+            // Migrate old fogged saves without retiming a current save on load.
+            if (Cells.Exists(c => !c.Known || !c.Visible)) Observe();
         }
 
         WorldPawn AddPawn(WorldPawnKind kind, int site, float x, float y)
         {
+            // A long garrison formation may extend past the last row of a border town.
+            x=Math.Clamp(x,0,Width-.01f); y=Math.Clamp(y,0,WorldHeight-.01f);
             var p = new WorldPawn { Id = NextPawnId++, Kind = kind, Site = site,
                 X = x, Y = y, FromX = x, FromY = y, ToX = x, ToY = y };
             Pawns.Add(p);
@@ -90,9 +94,13 @@ namespace Zhulu.Simulation
                 int wanted=c.Garrison-1;
                 var idle=Pawns.FindAll(p=>p.Kind==WorldPawnKind.Army && p.Site==c.Id && p.Soldiers==0);
                 for (int i=idle.Count-1;i>=wanted;i--) Pawns.Remove(idle[i]);
-                float x=c.Capital?Local.HomeX:c.X, y=c.Capital?Local.HomeY:c.Y, s=FoundRadius/8f;
+                float x=c.Capital?Local.HomeX:c.X, y=c.Capital?Local.HomeY:c.Y, s=SiteRadius/8f;
                 for (int i=idle.Count;i<wanted;i++)
-                    AddPawn(WorldPawnKind.Army,c.Id,x+(8+(i%4)*2.3f)*s,y+(8+(i/4)*2.5f)*s);
+                {
+                    if(HasCampaignPlots && c.Id==Local.Capital && Local.Founded)
+                        AddPawn(WorldPawnKind.Army,c.Id,x+(i%5-2)*.86f,y+11.05f+i/5*.86f);
+                    else AddPawn(WorldPawnKind.Army,c.Id,x+(8+(i%4)*2.3f)*s,y+(8+(i/4)*2.5f)*s);
+                }
             }
         }
 
@@ -128,12 +136,14 @@ namespace Zhulu.Simulation
         {
             PawnPosition(p, Time, out p.X, out p.Y);
             p.Route=null; p.RouteLength=0;
+            CapitalApproach(ref x,ref y);
             p.FromX = p.X; p.FromY = p.Y; p.ToX = x; p.ToY = y;
             p.Started = Time;
             double speed = PawnSpeed(p);
             double dx = x - p.X, dy = y - p.Y;
             p.Arrives = Time + Math.Max(1, (long)Math.Ceiling(Math.Sqrt(dx * dx + dy * dy) / speed));
             p.Order = order; p.TargetSite = site;
+            RouteAroundCapital(p);
         }
 
         double PawnSpeed(WorldPawn p) => (p.Kind==WorldPawnKind.Scout?5:p.Kind==WorldPawnKind.Farmer?3:2.5)*WorldUnit;
@@ -143,7 +153,7 @@ namespace Zhulu.Simulation
             var p = Pawn(id);
             if (!DirectControl || p == null) return "请先点选己方单位";
             if (Paused || InBattle) return "请先继续游戏";
-            if (!Finite(x) || !Finite(y) || x < 0 || x >= 1200 || y < 0 || y >= 800) return "请点地图内的地面";
+            if (!Finite(x) || !Finite(y) || x < 0 || x >= Width || y < 0 || y >= WorldHeight) return "请点地图内的地面";
             if (p.Kind == WorldPawnKind.Farmer) { CancelWorldConstruction(p.Id); AssignWorker(p.Worker, -1); }
             if (p.Kind == WorldPawnKind.Army)
             {
@@ -221,8 +231,6 @@ namespace Zhulu.Simulation
             if (!DirectControl || InBattle) return next;
             foreach (var p in Pawns)
                 if (p.Arrives > Time) next = Math.Min(next, p.Arrives);
-            // Moving scouts reveal their surroundings during travel, not just at arrival.
-            if (Pawns.Exists(p => p.Kind == WorldPawnKind.Scout && p.Arrives > Time)) next = Math.Min(next, Time + 1);
             return next;
         }
 
@@ -233,7 +241,6 @@ namespace Zhulu.Simulation
             foreach (var p in Pawns)
             {
                 PawnPosition(p, Time, out p.X, out p.Y);
-                if (p.Kind == WorldPawnKind.Scout && p.Order == WorldPawnOrder.Move) changed = true;
                 if (p.Arrives > Time || p.Order == WorldPawnOrder.Idle || p.Order == WorldPawnOrder.Gather || p.Order == WorldPawnOrder.Attack || p.Order == WorldPawnOrder.Build) continue;
                 if (p.Order == WorldPawnOrder.Found)
                 {
@@ -252,18 +259,6 @@ namespace Zhulu.Simulation
             return changed;
         }
 
-        void RevealPawns()
-        {
-            if (!DirectControl || Pawns == null) return;
-            foreach (var p in Pawns)
-            {
-                PawnPosition(p, Time, out float x, out float y);
-                float radius = p.Kind == WorldPawnKind.Scout ? 54 : 22;
-                foreach (var c in Cells)
-                    if ((c.X - x) * (c.X - x) + (c.Y - y) * (c.Y - y) <= radius * radius) c.Visible = true;
-            }
-        }
-
         static bool Finite(float n) => !float.IsNaN(n) && !float.IsInfinity(n);
         bool ValidPawns()
         {
@@ -273,7 +268,7 @@ namespace Zhulu.Simulation
             foreach (var p in Pawns)
                 if (p == null || !ids.Add(p.Id) || p.Id < 0 || p.Id >= NextPawnId || (uint)p.Kind > 2 || (uint)p.Order > 5 ||
                     !Finite(p.X) || !Finite(p.Y) || !Finite(p.FromX) || !Finite(p.FromY) || !Finite(p.ToX) || !Finite(p.ToY) ||
-                    p.ToX < 0 || p.ToX >= 1200 || p.ToY < 0 || p.ToY >= 800 || p.Arrives < p.Started || p.Soldiers < 0 ||
+                    p.ToX < 0 || p.ToX >= Width || p.ToY < 0 || p.ToY >= WorldHeight || p.Arrives < p.Started || p.Soldiers < 0 ||
                     (uint)p.Site >= Cells.Count || p.TargetSite < -1 || p.TargetSite >= Cells.Count ||
                     (p.Kind == WorldPawnKind.Farmer && (uint)p.Worker >= 4)) return false;
             foreach (var p in Pawns)
@@ -281,7 +276,7 @@ namespace Zhulu.Simulation
                 if (p.Route==null || p.Route.Length==0) continue;
                 if (p.Route.Length<4 || p.Route.Length>2048 || p.Route.Length%2!=0 || !Finite(p.RouteLength) || p.RouteLength<0) return false;
                 for (int i=0;i<p.Route.Length;i+=2)
-                    if (!Finite(p.Route[i]) || !Finite(p.Route[i+1]) || p.Route[i]<0 || p.Route[i]>=1200 || p.Route[i+1]<0 || p.Route[i+1]>=800) return false;
+                    if (!Finite(p.Route[i]) || !Finite(p.Route[i+1]) || p.Route[i]<0 || p.Route[i]>=Width || p.Route[i+1]<0 || p.Route[i+1]>=WorldHeight) return false;
             }
             return true;
         }

@@ -63,7 +63,6 @@ namespace Zhulu.Presentation
             LoadPreferences();
             _store=new SlotStore(Path.Combine(Application.persistentDataPath,"zhulu"));
             _seedField=Seed.ToString();
-            _armyIndex=Math.Max(0,Array.IndexOf(Army,InitialArmy));
             _page=Page.Home;
             BeginMobilePower();
         }

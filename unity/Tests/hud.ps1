@@ -27,9 +27,10 @@ $members = Get-HudMembers 'Input/RtsInputController.cs' -state -methods @(
     'ResetBattle','ShowReport','Notice','Friendly','Visible','DisplayBuilding','Find','HasWorker','Choose','EndPlan','SetPlan','Send','SelectedCue',
     'Direct','Pin','FinishPins','Line','UseGroup','SelectAllArmy','RefreshSelection','BuildingLabelHeight','Nearest','WaterHit','SelectedBoats','ForceSize','IndexSelection'
 )
-$members += Get-HudMembers 'UI/BattleHud.cs' -methods @(
-    'RefreshBudget','GuildReserve','PlanHint','DrawDock','DrawPanel','DrawSupplies','DrawSelection','DrawHeader','Stat','DrawMessages'
-)
+$members += Get-HudMembers 'UI/BattleHud.cs' -state -methods @(
+    'RefreshBudget','GuildReserve','PlanHint','DrawDock','DrawPanel','DrawSupplies','DrawSelection','DrawHeader','Stat','DrawMessages',
+    'ButtonFace','Button','HeaderButton'
+) | Where-Object { $_ -notmatch 'private (GUIStyle _textStyle|readonly List<.*> _buttons)' }
 $members += Get-HudMembers 'Input/RtsGestures.cs' -state -methods @(
     'Ui','ScreenPoint','Begin','Drag','Release','GrabSite','CancelPointer','InBox','Back','CanOpenSites','TouchFrame','MouseFrame','Shortcuts','OrderKeys'
 )
@@ -77,12 +78,14 @@ namespace UnityEngine
         public static Matrix4x4 matrix;
         public static void DrawTexture(Rect rect,Texture2D image) {}
         public static readonly HashSet<int> Portraits = new HashSet<int>();
+        public static readonly List<Rect> PortraitAreas = new List<Rect>();
         public static void DrawTextureWithTexCoords(Rect area, Texture2D texture, Rect uv)
         {
             if (area.width!=area.height || uv.x<=0 || uv.y<=0 || uv.xMax>=1 || uv.yMax>=1 ||
                 Math.Abs(uv.width*4-.94)>.001 || Math.Abs(uv.height*3-.94)>.001)
                 throw new Exception("Invalid portrait crop");
             Portraits.Add((int)(uv.x*4)+4*(2-(int)(uv.y*3)));
+            PortraitAreas.Add(area);
         }
     }
     public struct RaycastHit {}
@@ -94,7 +97,9 @@ namespace UnityEngine
     }
     public struct Color
     {
-        public Color(float a,float b,float c,float d) {}
+        public readonly int Tag;
+        public Color(int tag) { Tag=tag; }
+        public Color(float a,float b,float c,float d) { Tag=0; }
         public static Color Lerp(Color a,Color b,float t)=>a;
     }
     public enum TextAnchor { MiddleLeft, MiddleRight, MiddleCenter }
@@ -143,7 +148,21 @@ namespace UnityEngine
 
 namespace Zhulu.Presentation
 {
-    static class ChibiTheme { public static Color Cream; public static void Surface(Rect r,bool selected=false,bool down=false,bool disabled=false) {} }
+    // Record style requests while exercising the production button, card and hit-area logic.
+    static class ChibiTheme
+    {
+        public static readonly Color Ink=new Color(1), Muted=new Color(2), Porcelain=new Color(3),
+            Gold=new Color(4), Edge=new Color(5), Pine=new Color(6), Danger=new Color(7), Cream=new Color(8);
+        public static readonly Dictionary<Rect,(bool active,bool down,bool disabled,bool warm,bool selected)> Faces = new();
+        public static readonly Dictionary<int,Rect> Icons = new();
+        public static void Icon(Rect r,int index) => Icons[index]=r;
+        public static float Control(Rect r,bool active=false,bool down=false,bool disabled=false,bool warm=false,bool selected=false)
+        {
+            Faces[r]=(active,down,disabled,warm,selected);
+            return down && !disabled ? 2 : 0;
+        }
+        public static Color Caption(bool active=false,bool disabled=false) => disabled ? Muted : active ? Porcelain : Ink;
+    }
     public static class HanStyle { /* label members */ }
     public static class TerrainMeshBuilder
     {
@@ -187,9 +206,6 @@ namespace Zhulu.Presentation
     public sealed partial class RtsInputController
     {
         /* production members */
-        static Color Jade, Accent, Ink, Danger, Muted, Paper, Stroke, Slate, Pine, Scroll, Seal;
-        private long _budgetTick = -1;
-        private int _income, _buildingsIncome, _stationsIncome, _guildIncome, _upkeep, _transport, _guildReserve;
         Vector3 World(Vec2 p) => new Vector3((float)p.X*2,0,(float)p.Y*2);
         bool Project(Vec2 p,out Vector2 v,float h=0)
         {
@@ -205,7 +221,7 @@ namespace Zhulu.Presentation
         void Plate(Rect r) {}
         static void Fill(Rect r,Color c,float n=0) {}
         void Border(Rect r,Color c,float w=1) {}
-        Dictionary<string,string> hints = new Dictionary<string,string>();
+        readonly List<(Rect rect,string text,Color color)> labels = new();
         HashSet<string> rendered = new HashSet<string>();
         string HudHit(Vector2 p)
         {
@@ -217,12 +233,22 @@ namespace Zhulu.Presentation
         {
             Check(r.width>0 && r.height>0,"bad text rect "+s);
             rendered.Add(s);
+            labels.Add((r,s,c));
         }
         List<(Rect rect,string key)> _buttons = new List<(Rect,string)>();
-        void Button(Rect r,string key,string title,bool selected=false,string hint=null,bool muted=false)
+        Rect Target(string key) => _buttons.First(b=>b.key==key).rect;
+        string Hint(string key) => labels.Last(l=>Target(key).Contains(l.rect.center)).text;
+
+        void CheckPress(string key,string title)
         {
-            _buttons.Add((r,key));
-            hints[key]=hint;
+            var target=Target(key);
+            float Top() => labels.First(l=>target.Contains(l.rect.center) && l.text==title).rect.y;
+            float before=Top();
+            Begin(ScreenPoint(target.center),true);
+            Draw();
+            Check(Target(key).Equals(target) && ChibiTheme.Faces[target].down &&
+                Top()==before+2,"pressed control moved its hit area or left its text behind: "+key);
+            CancelPointer();
         }
 
         static void Check(bool ok,string reason)
@@ -234,7 +260,10 @@ namespace Zhulu.Presentation
         void Draw()
         {
             _buttons.Clear();
-            hints.Clear();
+            labels.Clear();
+            GUI.PortraitAreas.Clear();
+            ChibiTheme.Faces.Clear();
+            ChibiTheme.Icons.Clear();
             rendered.Clear();
             RefreshSelection();
             if (Bootstrap.IsSpectating) DrawSpectatorHud();
@@ -251,6 +280,7 @@ namespace Zhulu.Presentation
             for(int i=0; i<_buttons.Count; i++)
             {
                 var (a,key)=_buttons[i];
+                Check(key=="mini" || ChibiTheme.Faces.ContainsKey(a),"button bypassed the theme: "+key);
                 Check(a.x>=0 && a.xMax<=_width && a.y>=0 && a.yMax<=_height &&
                     a.width>0 && a.height>0,"outside safe area " + key);
                 for(int j=0; j<i; j++)
@@ -291,6 +321,9 @@ namespace Zhulu.Presentation
             Check(_buttons.Any(x=>x.key=="mini") && !_buttons.Any(x=>new[]{"sites","orders","train","troops","undo","speed","pause","home","g1"}.Contains(x.key)),
                 "spectator exposed player actions");
             Check(_buttons.Count(x=>x.key.StartsWith("event/"))==2,"private event in watch feed");
+            Check(Target("menu").Contains(ChibiTheme.Icons[9].center) && ChibiTheme.Faces[Target("watchAuto")].selected,
+                "spectator missing menu icon or director highlight");
+            CheckPress("watchWest", BankName(0));
             void Tap(Vector2 p, float hold=.08f)
             {
                 var at=ScreenPoint(p);
@@ -358,7 +391,8 @@ namespace Zhulu.Presentation
             Bootstrap.CanControlSpectatorTime=false;
             Bootstrap.IsNetworked=true;
             Press("watchView");
-            Check(_watchView==0,"locked perspective changed");
+            Check(_watchView==0 && ChibiTheme.Faces[Target("watchView")].disabled,
+                "locked perspective changed or looked enabled");
             OnButton("event/1",false);
             OnButton("orders",false);
             OnButton("sites",false);
@@ -471,6 +505,8 @@ namespace Zhulu.Presentation
             Press("demolish");
             var firstTap=_buttons.Find(b=>b.key=="demolish").rect.center;
             Draw();
+            Check(ChibiTheme.Faces[Target("confirmDemolish")].warm && !ChibiTheme.Faces[Target("facility")].warm,
+                "destructive confirmation needs a distinct face");
             Check(HudHit(firstTap)!="confirmDemolish" && State.PendingOrders.Count==0,
                 "double tap could demolish a building");
             Back();
@@ -660,6 +696,15 @@ namespace Zhulu.Presentation
             Check(_motion==Motion.Box,"box needs a time window");
             Release(goal);
             Check(_selected.Count==2,"late drag lost units");
+            Bootstrap.OrdersArt=new Texture2D();
+            Draw();
+            var portrait=Target("unit/"+g.Id);
+            float PortraitTop() => GUI.PortraitAreas.Single(r=>portrait.Contains(r.center)).y;
+            float oldTop=PortraitTop();
+            Begin(ScreenPoint(portrait.center),true);
+            Draw();
+            Check(ChibiTheme.Faces[portrait].down && PortraitTop()==oldTop+2,"pressed portrait detached from its button");
+            CancelPointer();
             Press("unit/"+g.Id,true);
             Check(_selected.Count==1 && _selected[0]==h.Id,"individual removal");
             Press("orders");
@@ -667,8 +712,17 @@ namespace Zhulu.Presentation
             foreach(string item in new[]{"station","return","patrol","stop"})
                 Check(_buttons.Exists(b=>b.key==item),"missing quick command "+item);
             Press("formation");
+            Draw();
+            Check(ChibiTheme.Faces[Target("form/0")].selected && !ChibiTheme.Faces[Target("form/7")].selected,
+                "initial formation not distinguished");
             Press("form/7");
             Check(_formation==FormationKind.Ring,"formation picker");
+            Press("orders");
+            Press("formation");
+            Draw();
+            Check(!ChibiTheme.Faces[Target("form/0")].selected && ChibiTheme.Faces[Target("form/7")].selected &&
+                labels.Any(l=>l.text=="当前 · 圆阵" && l.color.Tag==ChibiTheme.Porcelain.Tag),"ring highlight did not follow selection");
+            EndPlan();
             for(int i=0;i<11;i++) Pin(new Vec2(28+i*2,25));
             Check(State.PendingOrders.Count==0,"early waypoint send");
             Pin(new Vec2(50,25));
@@ -772,8 +826,8 @@ namespace Zhulu.Presentation
                 {
                     Draw();
                     improve|=_buttons.Exists(button=>button.key=="improve");
-                    if (hints.ContainsKey("improve"))
-                        Check(hints["improve"]==PriceText(ImprovementCost(kind)),"improvement price "+kind);
+                    if (_buttons.Exists(button=>button.key=="improve"))
+                        Check(Hint("improve")==PriceText(ImprovementCost(kind)),"improvement price "+kind);
                     training|=_buttons.Exists(button=>button.key.StartsWith("train/"));
                     if(!_buttons.Exists(button=>button.key=="next"))break;
                     OnButton("next",false);
@@ -796,7 +850,16 @@ namespace Zhulu.Presentation
             Host.CreateMatch(new MatchConfig { Mode=MatchMode.Base, Front=true, FrontAttack=4, FrontDefense=4, AiMask=0, Era=era });
             ResetBattle();
             Draw();
+            Bootstrap.InRealm=true;
+            Draw();
             Check(!_buttons.Exists(b=>b.key=="sites" || b.key=="supplies"),"front should use world economy");
+            Check(Target("realm").Contains(ChibiTheme.Icons[12].center),"missing return-to-map icon");
+            Press("pause");
+            Draw();
+            Check(Target("pause").Contains(ChibiTheme.Icons[14].center) && ChibiTheme.Faces[Target("pause")].selected,
+                "missing resume icon or pause highlight");
+            Press("pause");
+            Bootstrap.InRealm=false;
             Host.CreateMatch(new MatchConfig { Mode=MatchMode.Base, AiMask=0, InitialArmy=12, Era=era });
             ResetBattle();
             Bootstrap.IsNetworked=true;
@@ -927,6 +990,10 @@ namespace Zhulu.Presentation
             var worker=State.Units.Find(u=>u.Side==0 && u.Kind=="builder");
             Draw();
             Check(!_buttons.Any(b=>b.key=="g3" || b.key=="mini"),"unselected scene has persistent controls");
+            float menuIcon=ChibiTheme.Icons[9].y;
+            CheckPress("menu","菜单");
+            Check(ChibiTheme.Icons[9].y==menuIcon+2,"menu icon did not depress with label");
+            CheckPress("supplies","账簿");
             Choose(worker,false,true); Draw();
             float g3=_buttons.Find(x=>x.key=="g3").rect.x;
             Check((Mini.x>width/2)==left,"map position");
@@ -977,15 +1044,25 @@ namespace Zhulu.Presentation
             }
             Check(kinds.SetEquals(BuildableKinds),"unreachable buildings");
             while(_page>0)Press("prev");
+            Draw();
+            var card=Target("build/camp");
+            var cost=labels.Single(l=>card.Contains(l.rect.center) && l.text.StartsWith("物") && l.text.Contains("金"));
+            Check(cost.color.Tag==ChibiTheme.Caption(disabled:ChibiTheme.Faces[card].disabled).Tag,
+                "building cost must use readable caption color");
+            CheckPress("build/camp",cost.text);
             Press("build/camp");
             Check(HasBuildPreview && !PreviewValid,"occupied starting site");
             Press("done");
-            Check(State.PendingOrders.Count==0,"invalid confirmation");
+            Check(State.PendingOrders.Count==0 && ChibiTheme.Faces[Target("done")].disabled,"invalid confirmation");
             for(int i=-10; i<=10 && !PreviewValid; i++)
                 for(int j=-10; j<=10 && !PreviewValid; j++)
                     PositionSite(new Vec2(home.Pos.X+i,home.Pos.Y+j));
             var p=PreviewPosition;
             Check(PreviewValid,"no free site");
+            Draw();
+            var confirm=ChibiTheme.Faces[Target("done")];
+            Check(confirm.active && !confirm.warm && !confirm.disabled,"valid construction needs primary action");
+            CheckPress("done","长按继续建");
             Press("reselect");
             Press("build/tower");
             Check(PreviewPosition.Equals(p),"site lost on changing blueprint");
@@ -1013,6 +1090,10 @@ namespace Zhulu.Presentation
                 _options.Exists(o=>o.Key=="upgrade/drill" && o.Title.Contains("+8%") && o.Title.Contains("-15%")),
                 "upgrade branches lost their economic or military effects");
             Press("five");
+            Draw();
+            Check(ChibiTheme.Faces[Target("five")].selected && !ChibiTheme.Faces[Target("once")].selected,
+                "batch highlight missing");
+            CheckPress("train/builder",_options.First(o=>o.Key=="train/builder").Title);
             Press("train/builder");
             Host.Step();
             Check(home.Queue.Count==5,"farmer batch");
@@ -1043,7 +1124,7 @@ namespace Zhulu.Presentation
                 State.Points[0].Owner=State.Points[0].Active=0;
                 State.Points[0].Contested=false;
                 Draw();
-                Check(hints["north/0/"+firstId]=="可调度" && hints["south/0/"+firstId]=="需控"+State.Points[2].Name,"wrong station hint");
+                Check(Hint("north/0/"+firstId)=="可调度" && Hint("south/0/"+firstId)=="需控"+State.Points[2].Name,"wrong station hint");
                 Press("north/0/"+firstId);
                 Host.Step();
                 Check(camp.Queue[0].Site==0,"controlled station order");
@@ -1059,6 +1140,9 @@ namespace Zhulu.Presentation
             for(int i=0; i<10; i++) Press("bulk");
             Check(_batch==BatchSize,"batch size limit");
             Local.Food=1;
+            Press("train/guard",true);
+            Check(ChibiTheme.Faces[Target("train/guard")].disabled && _notice.Contains("正面") &&
+                State.PendingOrders.Count==0,"muted recruits lost long-press tactics");
             Press("train/guard");
             Check(State.PendingOrders.Count==0,"insufficient budget accepted");
             foreach (int slot in new[] {0,1,2,3,7,8,9,10,11})

@@ -1,6 +1,6 @@
 # Each module compiles its own source set using PowerShell 7's Roslyn compiler.
 $ErrorActionPreference = 'Stop'
-foreach ($test in 'orientation','fullscreen','fullscreen-camera','mobile-power','art','fieldkit','chibi','building-art','scenery-art','ground-art','unit-art','han-models','han-3d','environment-models','han-sprites','audio','economy','fort-build','fort-paths','fort-preview','building-damage','missile-pool','ruin-history','recruit-preview','progression','hud','combat','match','scenarios','recovery','realm','world-3d','world-opening-controls','world-hud','world-direct','world-start-spacing','lan','spectator-view','spectator-lan') {
+foreach ($test in 'orientation','fullscreen','fullscreen-camera','mobile-power','art','fieldkit','chibi','building-art','scenery-art','ground-art','unit-art','han-models','han-3d','environment-models','han-sprites','audio','economy','fort-build','fort-paths','fort-preview','building-damage','missile-pool','ruin-history','recruit-preview','progression','chibi-controls','hud','combat','match','scenarios','recovery','realm','world-3d','world-opening-controls','world-hud','world-direct','world-start-spacing','world-capital','lan','spectator-view','spectator-lan') {
     Write-Host "Running $test"
     & pwsh -NoProfile -NonInteractive -File (Join-Path $PSScriptRoot "$test.ps1")
     if ($LASTEXITCODE -ne 0) { throw "Test failed: $test" }

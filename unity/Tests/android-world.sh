@@ -2,6 +2,9 @@
 set -euo pipefail
 mkdir -p evidence
 pkg=com.zhuiyun.zhulu
+mapShots=(city-4 overview city-return northwest crossing home-return)
+watchShots=(watch-lobby watch-all watch-west watch-east watch-crowd watch-fight)
+shots=(home setup world-4 motion-{0..3} preview-4 "${mapShots[@]}" "${watchShots[@]}")
 adb install -r apk/*.apk
 adb shell wm size 1088x1536
 # New API 33 emulators otherwise pause Unity behind ImmersiveModeConfirmation.
@@ -10,13 +13,12 @@ adb logcat -c
 collect() {
   adb logcat -d >evidence/logcat.txt || true
   adb exec-out screencap -p >evidence/screen.png || true
-  for view in lobby all west east crowd fight; do
-    adb pull "/sdcard/Android/data/$pkg/files/watch-$view.png" evidence/ || true
+  for shot in "${shots[@]}"; do
+    adb pull "/sdcard/Android/data/$pkg/files/$shot.png" evidence/ || true
   done
-  for kind in world city; do
-    for i in 0 1 2 3 4; do
-      adb pull "/sdcard/Android/data/$pkg/files/$kind-$i.png" evidence/ || true
-    done
+  mkdir -p review
+  for shot in overview crossing home-return; do
+    adb pull "/sdcard/Android/data/$pkg/files/$shot.jpg" review/ || true
   done
 }
 trap collect EXIT
@@ -38,7 +40,7 @@ PY
 fi
 for attempt in $(seq 1 480); do
   adb logcat -d >evidence/logcat.txt
-  if grep -Eq 'MAP_FAIL|FATAL EXCEPTION|Fatal signal|NullReferenceException|三维地图加载失败' evidence/logcat.txt; then
+  if grep -Eq 'MAP_FAIL|RenderPass: Attachment|FATAL EXCEPTION|Fatal signal|NullReferenceException|三维地图加载失败' evidence/logcat.txt; then
     tail -100 evidence/logcat.txt
     exit 1
   fi
@@ -46,16 +48,16 @@ for attempt in $(seq 1 480); do
     grep -E 'MAP_|WATCH_PASS|WATCH_SCALE' evidence/logcat.txt
     collect
     trap - EXIT
+    grep -q 'MAP_ENTRY 4 .*powers=72 limit=108' evidence/logcat.txt
+    grep -q 'MAP_PASS 4 ' evidence/logcat.txt
     grep -q 'WATCH_PASS' evidence/logcat.txt
-    for view in lobby all west east crowd fight; do
-      test -s "evidence/watch-$view.png"
+    grep -q 'WATCH_SCALE tick 240 ' evidence/logcat.txt
+    grep -q 'WATCH_SCALE tick 326 ' evidence/logcat.txt
+    for shot in "${mapShots[@]}"; do
+      grep -q "MAP_PIXELS $shot " evidence/logcat.txt
+      grep -q "MAP_SHOT $shot " evidence/logcat.txt
     done
-    for kind in world city; do
-      for i in 0 1 2 3 4; do
-        test -s "evidence/$kind-$i.png"
-        grep -q "MAP_PASS $i " evidence/logcat.txt
-      done
-    done
+    for shot in "${shots[@]}"; do test -s "evidence/$shot.png"; done
     exit 0
   fi
   sleep 2

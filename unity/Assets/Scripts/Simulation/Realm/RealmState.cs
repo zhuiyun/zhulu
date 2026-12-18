@@ -177,19 +177,27 @@ namespace Zhulu.Simulation
 
         public void Observe()
         {
-            foreach (var c in Cells) c.Visible = false;
-            RevealPawns();
-            foreach (var job in Jobs)
-                if (job.Side == Player && job.Kind == "move")
-                {
-                    Cells[job.At].Visible = true;
-                    foreach (int i in Neighbors(job.At)) Cells[i].Visible = true;
-                }
-            foreach (var c in Cells)
+            // A campaign is open information, including snapshots loaded with
+            // old exploration flags. Keep the separate district rules intact.
+            if (Sandbox)
             {
-                if (c.Owner != Player && c.Id != FrontTo) continue;
-                c.Visible = true;
-                foreach (int i in Neighbors(c.Id)) Cells[i].Visible = true;
+                foreach (var c in Cells) c.Visible = true;
+            }
+            else
+            {
+                foreach (var c in Cells) c.Visible = false;
+                foreach (var job in Jobs)
+                    if (job.Side == Player && job.Kind == "move")
+                    {
+                        Cells[job.At].Visible = true;
+                        foreach (int i in Neighbors(job.At)) Cells[i].Visible = true;
+                    }
+                foreach (var c in Cells)
+                {
+                    if (c.Owner != Player && c.Id != FrontTo) continue;
+                    c.Visible = true;
+                    foreach (int i in Neighbors(c.Id)) Cells[i].Visible = true;
+                }
             }
             foreach (var c in Cells)
             {

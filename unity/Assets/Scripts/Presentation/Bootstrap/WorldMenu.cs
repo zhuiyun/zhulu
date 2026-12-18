@@ -7,22 +7,16 @@ namespace Zhulu.Presentation
     public sealed partial class BattleBootstrap
     {
         private bool _placingCapital, _pickPower;
-        private int _worldIndex = 2, _powerPage;
+        private int _powerPage;
         private Vector2 _candidate;
         private WorldAtlasView _worldView;
-        private Rect _worldViewport;
+        private Rect _worldViewport, _worldFrame;
+        private Vector2 _returnFocus;
+        private float _returnScale;
         private const float MaxWorldScale = 120f;
-        private Texture2D[] _worldPreviews;
+        private Texture2D _campaignPreview;
+        private bool _previewRequested;
         private string _worldName;
-
-        private static readonly string[] WorldBriefs =
-        {
-            "守剑门，绕阴平，穿行山谷争夺关隘。",
-            "沿绿洲夺商埠，翻越祁连山直取马场。",
-            "诸侯逐鹿中原，北争官渡，南下江夏。",
-            "夺取湖心双岛，控制渡口，迂回南岸。",
-            "草原、平原与江海相接，多线扩张守粮道。"
-        };
 
         private void RerollWorld()
         {
@@ -34,72 +28,45 @@ namespace Zhulu.Presentation
             _notice = "";
         }
 
-        private int _loadedCards, _lastCardFrame = -1;
-
         partial void ClearWorldCards(bool force)
         {
-            if (_worldPreviews == null || (!force && _page == Page.WorldSetup)) return;
-            foreach (var image in _worldPreviews) if (image != null) Destroy(image);
-            _worldPreviews = null;
-            _loadedCards = 0;
+            if(!force && _page==Page.WorldSetup) return;
+            if(_campaignPreview!=null) Destroy(_campaignPreview);
+            _campaignPreview=null;
+            _previewRequested=false;
         }
 
-        private void LoadNextCard()
+        private void DrawCampaignMap(float x,float y)
         {
-            _worldPreviews ??= new Texture2D[RealmState.WorldNames.Length];
-            if (Event.current.type != EventType.Repaint || _lastCardFrame == Time.frameCount ||
-                _loadedCards >= _worldPreviews.Length) return;
-            _lastCardFrame = Time.frameCount;
-            int index = _loadedCards++;
-            var source = Resources.Load<TextAsset>("ZhuluWorld/Card" + index);
-            if (source == null) return;
-            var image = new Texture2D(2, 2, TextureFormat.RGB24, false) { wrapMode = TextureWrapMode.Clamp };
-            try
+            const int map=RealmState.CampaignWorld;
+            if(!_previewRequested && Event.current.type==EventType.Repaint)
             {
-                if (ImageConversion.LoadImage(image, source.bytes, true)) _worldPreviews[index] = image;
-            }
-            finally
-            {
-                Resources.UnloadAsset(source);
-                if (_worldPreviews[index] == null) Destroy(image);
-            }
-        }
-
-        private void DrawWorldChoices(float x, float y)
-        {
-            LoadNextCard();
-            for (int i = 0; i < _worldPreviews.Length; i++)
-            {
-                bool selected = _worldIndex == i;
-                var card = new Rect(x + i * 168, y, 162, 133);
-                if (GUI.Button(card, GUIContent.none, GUIStyle.none))
+                _previewRequested=true;
+                var source=Resources.Load<TextAsset>("ZhuluWorld/Card"+map);
+                if(source!=null)
                 {
-                    _worldIndex = i;
-                    _notice = "";
-                    SelectCue();
+                    var image=new Texture2D(2,2,TextureFormat.RGB24,false) {wrapMode=TextureWrapMode.Clamp};
+                    try
+                    {
+                        if(ImageConversion.LoadImage(image,source.bytes,true)) _campaignPreview=image;
+                    }
+                    finally
+                    {
+                        Resources.UnloadAsset(source);
+                        if(_campaignPreview==null) Destroy(image);
+                    }
                 }
-                ChibiTheme.Surface(card, selected);
-                var image = new Rect(card.x + 4, y + 4, 154, 78);
-                if (_worldPreviews[i] != null)
-                    GUI.DrawTexture(image, _worldPreviews[i], ScaleMode.ScaleAndCrop);
-                else Label(image, RealmState.WorldNames[i].Substring(0, 1), 36, Paper, TextAnchor.MiddleCenter);
-                if (!selected) Box(image.x, image.y, image.width, image.height, new Color32(12, 26, 27, 50));
-                Label(new Rect(card.x, y + 82, 162, 26), RealmState.WorldNames[i], 18,
-                    selected ? Gold : Paper, TextAnchor.MiddleCenter);
-                Label(new Rect(card.x, y + 106, 162, 23),
-                    $"{RealmState.Starts[i]} 家开局  ·  上限 {RealmState.Limits[i]}", 13, Paper, TextAnchor.MiddleCenter);
             }
-            int n = RealmState.Starts[_worldIndex];
-            string layout = uint.TryParse(_seedField, out uint seed) ? $"开局 {seed % 12 + 1:00} / 12" : "种子待填写";
-            Label(new Rect(x, y + 204, 835, 27),
-                $"{layout}     中立据点 {6 * n}    土匪营 {n / 2}    山贼寨 {n / 2}      {WorldBriefs[_worldIndex]}",
-                16, Gold, TextAnchor.MiddleLeft);
-            _worldName ??= PlayerPrefs.GetString("zhulu.world.name", "云");
-            Txt(x, y + 151, 84, 40, "名称", 17);
-            _worldName = Field(x + 69, y + 148, 220, _worldName, 16);
-            Label(new Rect(x + 302, y + 148, 533, 23), "主城：" + RealmState.CapitalTitle(_worldName.Trim()) + "   旗号：" + _worldName.Trim(),
-                15, Gold, TextAnchor.MiddleLeft, true);
-            Txt(x + 302, y + 177, 533, 22, "1–8 字 · 开局粮 1200 / 木 900 / 铁 400，附近保留资源点", 13);
+            ChibiTheme.Panel(new Rect(x,y,832,166));
+            if(_campaignPreview!=null)
+                GUI.DrawTexture(new Rect(x+10,y+10,286,146),_campaignPreview,ScaleMode.ScaleAndCrop);
+            else Label(new Rect(x+10,y+10,286,146),"逐鹿",38,Gold,TextAnchor.MiddleCenter);
+            Txt(x+318,y+13,250,38,RealmState.WorldNames[map],26);
+            string layout=uint.TryParse(_seedField,out uint seed) ? $"出生点  {seed%12+1:00} / 12" : "请填写种子";
+            Label(new Rect(x+608,y+14,201,36),layout,16,Gold,TextAnchor.MiddleRight);
+            Txt(x+318,y+54,498,30,$"{RealmState.CampaignWidth} × {RealmState.CampaignHeight}     {RealmState.Starts[map]} 家势力开局     上限 {RealmState.Limits[map]} 家",18);
+            Txt(x+318,y+88,498,27,"草原、平原与江海相接，沿驿道拓土，扼渡口守城。");
+            Txt(x+318,y+121,498,27,"初始物资    粮 1200    木 900    铁 400",15);
         }
 
         private bool StartWorld()
@@ -108,20 +75,28 @@ namespace Zhulu.Presentation
             if (nameError != "") { _notice = nameError; return false; }
             try
             {
-                var bytes = Resources.Load<TextAsset>("ZhuluWorld/Map" + _worldIndex);
+                var bytes = Resources.Load<TextAsset>("ZhuluWorld/Map" + RealmState.CampaignWorld);
                 if (bytes == null)
                 {
-                    _notice = "未找到这张地图的数据，请切换地图";
+                    _notice = "万里山河地图文件缺失，请检查安装包";
                     return false;
                 }
                 RealmState world;
-                try { world = RealmState.CreateWorld(Seed, _worldIndex, 0, Era, _difficulty, bytes.bytes); }
+                try { world = RealmState.CreateWorld(Seed, RealmState.CampaignWorld, 0, Era, _difficulty, bytes.bytes); }
                 finally { Resources.UnloadAsset(bytes); }
                 if (world == null || !world.ValidWorld())
                 {
-                    _notice = "这张地图的数据不完整，请切换地图";
+                    _notice = "万里山河数据不完整，请检查安装包";
                     return false;
                 }
+                var plots = Resources.Load<TextAsset>("ZhuluWorld/CampaignPlots");
+                if (plots == null)
+                {
+                    _notice = "万里山河建设地块缺失，请检查安装包";
+                    return false;
+                }
+                try { world.InstallCampaignPlots(plots.bytes); }
+                finally { Resources.UnloadAsset(plots); }
                 nameError = world.SetOpeningName(_worldName);
                 if (nameError != "") { _notice = nameError; return false; }
                 PlayerPrefs.SetString("zhulu.world.name", world.Local.Name);
@@ -147,22 +122,82 @@ namespace Zhulu.Presentation
             CancelAtlasInput();
         }
 
-        private void ResizeAtlas(Rect viewport)
+        // IMGUI draws over the full display. Place the subject in the usable area
+        // below the HUD, including on folded screens where these centres differ.
+        private Vector2 WorldFocus
         {
-            if (_worldViewport == viewport) return;
-            var previous = _worldViewport;
-            bool sameWorld = _viewingRealm == _realm && _realm.Sandbox;
-            bool overview = _cellSize <= WorldFit + .001f;
-            _worldViewport = viewport;
-            if (!sameWorld || previous.width <= 0 || previous.height <= 0) return;
-
-            // Keep the zoom mode and unconfirmed location when folding the device
-            // or opening a taskbar. Do not restart the map or reset the candidate.
-            float ratio = Mathf.Min(viewport.width, viewport.height) / Mathf.Min(previous.width, previous.height);
-            _cellSize = overview ? WorldFit : Mathf.Clamp(_cellSize * ratio, WorldFit, MaxWorldScale);
+            get => _atlasCenter + (_worldFrame.center - _worldViewport.center) / _cellSize;
+            set => _atlasCenter = value + (_worldViewport.center - _worldFrame.center) / _cellSize;
         }
 
-        private float WorldFit => Mathf.Max(_worldViewport.width / 1200, _worldViewport.height / 800);
+        // Projected relief and roofs can extend above the northern map edge.
+        private float WorldFit => Mathf.Min(_worldFrame.width / (_realm.Width + 24f),
+            _worldFrame.height / (_realm.WorldHeight + 112f));
+        private bool AtWorldOverview => _cellSize <= WorldFit * 1.0001f;
+        private bool StrategicView => _cellSize < WorldAtlasView.OverviewScale;
+
+        private void ResizeAtlas(Rect viewport)
+        {
+            var frame = new Rect(8, 74, W - 16, H - 82);
+            if (_worldViewport == viewport && _worldFrame == frame) return;
+            var previous = _worldFrame;
+            bool sameWorld = _viewingRealm == _realm && _realm.Sandbox;
+            bool overview = AtWorldOverview;
+            var focus = WorldFocus;
+            _worldViewport = viewport;
+            _worldFrame = frame;
+            if (!sameWorld || previous.width <= 0 || previous.height <= 0) return;
+
+            float ratio = Mathf.Min(frame.width, frame.height) / Mathf.Min(previous.width, previous.height);
+            _returnScale = Mathf.Min(_returnScale * ratio, MaxWorldScale);
+            if (overview || _cellSize * ratio <= WorldFit) FitWorld();
+            else
+            {
+                _cellSize = Mathf.Min(_cellSize * ratio, MaxWorldScale);
+                WorldFocus = focus;
+            }
+        }
+
+        // Only a fit request recentres the atlas. Subsequent drags must remain
+        // free to inspect either axis without changing the chosen magnification.
+        private void FitWorld()
+        {
+            _cellSize = WorldFit;
+            WorldFocus = new Vector2(_realm.Width*.5f, _realm.WorldHeight*.5f);
+        }
+
+        private void RememberWorldView()
+        {
+            _returnFocus = WorldFocus;
+            _returnScale = _cellSize;
+        }
+
+        private void ToggleWorldOverview()
+        {
+            CancelAtlasInput();
+            _worldBuildOpen = false;
+            if (!AtWorldOverview)
+            {
+                RememberWorldView();
+                FitWorld();
+            }
+            else if (_returnScale > WorldFit)
+            {
+                _cellSize = _returnScale;
+                WorldFocus = _returnFocus;
+            }
+            else FrameHome(_realm.Cells[_realm.Local.Capital]);
+            ClampAtlas();
+        }
+
+        // A strategic tap navigates only. Even a previously selected army or a
+        // pending construction must not receive an order at overview scale.
+        private void FocusWorldPoint(Vector2 point)
+        {
+            _cellSize = Mathf.Clamp(Mathf.Min(_worldFrame.width, _worldFrame.height) / 68f, 3f, 18f);
+            WorldFocus = point;
+            ClampAtlas();
+        }
 
         private Vector2 WorldPoint(Province c)
         {
@@ -188,23 +223,38 @@ namespace Zhulu.Presentation
             int home=_realm.Local.Capital;
             InspectLand(home);
             _worldView ??= new WorldAtlasView(_realm,Catalog);
-            var c=_realm.Cells[home];
-            var center=WorldPoint(c);
-            // Fit the actual deposits. Their coordinates are independent of travel speed.
-            float r=_realm.FoundRadius;
-            var lo=center-Vector2.one*(1.55f*r);
-            var hi=center+Vector2.one*(1.55f*r);
+            FrameHome(_realm.Cells[home]);
+        }
+
+        private void FrameHome(Province c)
+        {
+            // The legal footprint stays centered on the clearing even when
+            // a player builds at its edge. Keep model padding independent of it.
+            var anchor=WorldAtlasView.Project(new Vector2(c.X,c.Y),c.Elevation);
+            float r=_realm.SiteRadius;
+            float reach=(_placingCapital && _worldBlueprint!="base" ? _realm.BuildRadius : _realm.FoundRadius)+.75f;
+            var city=WorldPoint(c);
+            var lo=Vector2.Min(anchor-Vector2.one*reach,city-Vector2.one*(1.25f*r));
+            var hi=Vector2.Max(anchor+Vector2.one*reach,city+Vector2.one*(1.5f*r));
+            if (_realm.Width==RealmState.CampaignWidth)
+            {
+                lo=Vector2.Min(lo,city-new Vector2(10,17));
+                hi=Vector2.Max(hi,city+new Vector2(10,10));
+            }
             for(int j=0;j<3;j++)
             {
                 var point=GatherPoint(c,j);
-                lo=Vector2.Min(lo,point-Vector2.one*(.77f*r));
+                lo=Vector2.Min(lo,point-new Vector2(.55f*r,r));
                 hi=Vector2.Max(hi,point+Vector2.one*(.55f*r));
             }
-            float top=96, bottom=32;
+            // The terrain fills the window, but W/H are safe-area coordinates.
+            // Leave room for resource labels, notifications and the build bar.
+            float top=_placingCapital ? 138 : 104;
+            float bottom=H-(_placingCapital || _realm.Local.Founded ? 88 : 28);
             var span=hi-lo;
-            _cellSize=Mathf.Clamp(Mathf.Min((_worldViewport.width-80)/span.x,
-                (_worldViewport.height-top-bottom)/span.y),WorldFit,MaxWorldScale);
-            _atlasCenter=(lo+hi)*.5f-Vector2.up*((top-bottom)*.5f/_cellSize);
+            _cellSize=Mathf.Clamp(Mathf.Min((W-96)/span.x,(bottom-top)/span.y),WorldFit,MaxWorldScale);
+            var focus=new Vector2(W*.5f,(top+bottom)*.5f);
+            _atlasCenter=(lo+hi)*.5f+(_worldViewport.center-focus)/_cellSize;
             ClampAtlas();
         }
 
@@ -219,8 +269,8 @@ namespace Zhulu.Presentation
             var raw=_worldView?.GroundPoint(point) ?? point-WorldAtlasView.Project(Vector2.zero,home.Elevation);
             if (_placingCapital)
             {
-                _candidate=new Vector2(Mathf.RoundToInt(raw.x),Mathf.RoundToInt(raw.y));
-                _notice=""; return;
+                SetPreviewCell(raw);
+                return;
             }
             int hit=_worldView?.PickPawn(point) ?? -1;
             if (hit>=0) { SelectWorldPawn(hit); return; }
@@ -266,10 +316,7 @@ namespace Zhulu.Presentation
                 else
                 {
                     for (int i=0;i<_worldSelectedPawns.Count;i++)
-                    {
-                        float offset=_worldSelectedPawns.Count>1?(i%4-1.5f)*1.8f*_realm.WorldUnit:0;
-                        MoveWorldPawn(_worldSelectedPawns[i],new Vector2(Mathf.Clamp(raw.x+offset,0,1199.9f),Mathf.Clamp(raw.y+i/4*1.8f*_realm.WorldUnit,0,799.9f)));
-                    }
+                        MoveWorldPawn(_worldSelectedPawns[i],WorldMoveTarget(raw,i,_worldSelectedPawns.Count));
                 }
                 return;
             }
@@ -281,10 +328,19 @@ namespace Zhulu.Presentation
             ClearWorldSelection();
         }
 
+        private Vector2 WorldMoveTarget(Vector2 point,int index,int count)
+        {
+            float spacing=1.8f*_realm.WorldUnit;
+            float offset=count>1 ? (index%4-1.5f)*spacing : 0;
+            return new Vector2(Mathf.Clamp(point.x+offset,0,_realm.Width-.1f),
+                Mathf.Clamp(point.y+index/4*spacing,0,_realm.WorldHeight-.1f));
+        }
+
         private void MoveWorldPawn(int id,Vector2 target,int site=-1)
         {
             var p=_realm.Pawn(id);
             if (p==null) return;
+            _realm.CapitalApproach(ref target.x,ref target.y);
             var route=_worldView?.Route(p,target);
             if (route==null) { _notice="此处没有可通行路线，请避开水面、陡坡和建筑"; return; }
             string error=_realm.MovePawn(id,target.x,target.y,site);
@@ -326,7 +382,7 @@ namespace Zhulu.Presentation
                 if (left <= 0) title = title.Substring(0, 2) + " · 已采尽";
                 bool needed = i == 0 ? f.Food < RealmState.FoundFood : i == 1 ? f.Wood < RealmState.FoundWood :
                     f.Metal < RealmState.FoundIron;
-                if (Btn(x + (part + 5) * i, y, part, 42, title, !f.Founded && needed && left > 0))
+                if (Btn(x + (part + 5) * i, y, part, 42, title, !f.Founded && needed, disabled: left <= 0))
                     GatherResource(i);
                 Label(new Rect(x + (part + 5) * i, y + 42, part, 23),
                     "剩余 " + left * (i == 0 ? 40 : i == 1 ? 30 : 15), 13, Paper, TextAnchor.MiddleCenter);
@@ -369,7 +425,7 @@ namespace Zhulu.Presentation
             bool allowed = string.IsNullOrEmpty(reason);
             Txt(x, y + 135, width, 28, $"城址  ({cx}, {cy})     可建半径 {_realm.FoundRadius}", 15);
             Label(new Rect(x, y + 163, width, 29), allowed ? "位置可用 · 确认后建城" : reason, 14,
-                allowed ? Gold : new Color32(255, 182, 135, 255), TextAnchor.MiddleLeft);
+                allowed ? ChibiTheme.Pine : ChibiTheme.Danger, TextAnchor.MiddleLeft);
             float part = (width - 15) / 4;
             for (int i = 0; i < 4; i++)
             {
@@ -384,7 +440,7 @@ namespace Zhulu.Presentation
                 WorldHome();
                 _worldWorker = -1;
             }
-            if (Btn(x + width * .31f + 6, y + 247, width * .69f - 6, 47, "确认建城", allowed))
+            if (Btn(x + width * .31f + 6, y + 247, width * .69f - 6, 47, "确认建城", active: true, disabled: !allowed))
             {
                 ConfirmSettlement();
             }
@@ -392,9 +448,11 @@ namespace Zhulu.Presentation
 
         private void ConfirmSettlement()
         {
+            if (!_placingCapital) return;
             string error=_realm.PlaceWorldBuilding(_worldBlueprint,(int)_candidate.x,(int)_candidate.y);
             if (error!="") { _notice=error; return; }
             _placingCapital=false;
+            CancelAtlasInput();
             _notice=RealmState.WorldBuildName(_worldBlueprint)+"已开始自动建设";
             AutoSave();
         }
@@ -487,7 +545,7 @@ namespace Zhulu.Presentation
                 if (slot < 0 || slot >= pageSize) continue;
                 float col = (width - 6) * .5f;
                 string label = power.Name + " · " + RealmState.PersonalityName(power.Personality);
-                if (!Btn(x + slot % 2 * (col + 6), y + 35 + slot / 2 * 45, col, 41, label, i == _otherSide)) continue;
+                if (!Btn(x + slot % 2 * (col + 6), y + 35 + slot / 2 * 45, col, 41, label, selected: i == _otherSide)) continue;
                 _otherSide = i;
                 _pickPower = false;
                 _declareAgainst = -1;

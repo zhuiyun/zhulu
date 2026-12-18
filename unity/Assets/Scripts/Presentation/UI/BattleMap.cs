@@ -13,10 +13,11 @@ namespace Zhulu.Presentation
         private Rect Mini => new Rect(Bootstrap.LeftHanded ? _width - 158 : 10, _height - 98, 148, 88);
         private Color Team(int side)
         {
-            if (side < 0 || side > 1) return Accent;
+            // Unlike text on cream controls, the team marks sit on dark bars and terrain.
+            if (side < 0 || side > 1) return new Color32(255, 199, 99, 255);
             if (Bootstrap.IsSpectating && !Bootstrap.ColorAssist)
                 return HanStyle.FactionColor(State.Players[side].Faction, side);
-            if (!Bootstrap.ColorAssist) return side == PlayerSide ? Jade : Danger;
+            if (!Bootstrap.ColorAssist) return side == PlayerSide ? new Color32(66, 218, 172, 255) : new Color32(255, 113, 84, 255);
             return side == PlayerSide ? new Color32(94, 202, 255, 255) : new Color32(255, 171, 32, 255);
         }
 
@@ -110,6 +111,8 @@ namespace Zhulu.Presentation
             Plate(new Rect(mini.x - 4, mini.y - 4, mini.width + 8, mini.height + 8));
             _buttons.Add((mini, "mini"));
             GUI.DrawTexture(mini, _mapTexture);
+            // Highlight the drag surface without moving the map under the pointer.
+            if (_motion == Motion.Mini) Border(mini, ChibiTheme.Porcelain, 2);
             foreach (var p in State.Points)
                 if (Bootstrap.IsSpectating || Host.IsExplored(PlayerSide, p.Pos))
                     Dot(p.Pos, Bootstrap.IsSpectating || Visible(p.Pos) ? Team(p.Owner) : Muted, 3.5f);
@@ -139,10 +142,10 @@ namespace Zhulu.Presentation
                 bool foe = cell.Side == 1 - PlayerSide;
                 var dot = new Rect(at.x - r, at.y - r, r * 2, r * 2);
                 if (cell.Fighting)
-                    Border(new Rect(at.x - r - 2, at.y - r - 2, r * 2 + 4, r * 2 + 4), Paper);
+                    Border(new Rect(at.x - r - 2, at.y - r - 2, r * 2 + 4, r * 2 + 4), ChibiTheme.Porcelain);
                 Fill(dot, Team(cell.Side), foe && Bootstrap.ColorAssist ? 5 : 0);
-                if (cell.Selected) Border(dot, Paper);
-                if (cell.Boats > 0) Fill(new Rect(dot.x - 1, dot.yMax + 1, dot.width + 2, 1), Paper);
+                if (cell.Selected) Border(dot, ChibiTheme.Porcelain);
+                if (cell.Boats > 0) Fill(new Rect(dot.x - 1, dot.yMax + 1, dot.width + 2, 1), ChibiTheme.Porcelain);
                 if (foe && Bootstrap.ColorAssist) Fill(new Rect(at.x - 1, at.y - 1, 2, 2), Ink);
             }
             foreach (var c in State.Carts)
@@ -156,7 +159,7 @@ namespace Zhulu.Presentation
             var center = MapPoint(new Vec2(Rig.Pivot.x / 2f, Rig.Pivot.z / 2f));
             float radius = Mathf.Clamp(Rig.Distance * .24f, 3f, 31f);
             Border(Rect.MinMaxRect(Mathf.Max(mini.x, center.x - radius * 1.45f), Mathf.Max(mini.y, center.y - radius),
-                Mathf.Min(mini.xMax, center.x + radius * 1.45f), Mathf.Min(mini.yMax, center.y + radius)), Paper);
+                Mathf.Min(mini.xMax, center.x + radius * 1.45f), Mathf.Min(mini.yMax, center.y + radius)), ChibiTheme.Porcelain);
         }
 
         private void Marker(Vec2 at, string label, Color color, float y = 20)
@@ -165,9 +168,9 @@ namespace Zhulu.Presentation
             float w = 10 + HanStyle.Text(label).Length * 11;
             var r = new Rect(p.x - w / 2, p.y - y - 9, w, 18);
             if (r.x < 0 || r.xMax > _width || r.y < 52 || r.yMax > _height) return;
-            Fill(r, Bootstrap.IsSpectating ? ChibiTheme.Cream : Ink, 3);
-            Text(r, label, 11, color);
-            Fill(new Rect(p.x - 2, p.y - 2, 4, 4), color);
+            Fill(r, Ink, 6);
+            Text(r, label, 11, Color.Lerp(color, ChibiTheme.Porcelain, .55f));
+            if (y >= 12) Fill(new Rect(p.x - 2, p.y - 2, 4, 4), color);
         }
 
         private static void Segment(Vector2 a, Vector2 b, Color color)
@@ -199,7 +202,7 @@ namespace Zhulu.Presentation
             var r = new Rect(x - width / 2, y, width, 5);
             Fill(r, Ink);
             Fill(new Rect(r.x + 1, y + 1, (width - 2) * ratio, 3), Team(side));
-            if (ratio < .3f) Fill(new Rect(r.x - 3, y, 2, 5), Paper);
+            if (ratio < .3f) Fill(new Rect(r.x - 3, y, 2, 5), ChibiTheme.Porcelain);
         }
 
         private void DrawArmy(bool detailed)
@@ -239,12 +242,12 @@ namespace Zhulu.Presentation
                 float w = (c.Count < 10 ? 26 : 36) + (c.Boats > 0 ? 12 : 0);
                 if (Bootstrap.IsSpectating) w += 10;
                 var badge = new Rect(p.x - w / 2, y, w, 20);
-                Fill(badge, Bootstrap.IsSpectating ? ChibiTheme.Cream : Ink, 3);
-                if (c.Selected || c.Fighting) Border(badge, c.Selected ? Paper : Danger);
+                Fill(badge, Ink, 3);
+                if (c.Selected || c.Fighting) Border(badge, c.Selected ? ChibiTheme.Porcelain : Danger);
                 string mark = Bootstrap.ColorAssist ? (c.Side == PlayerSide ? "我" : c.Side == 2 ? "野" : "敌") : "";
                 if (Bootstrap.IsSpectating && c.Side < 2) mark = c.Side == 0 ? "西" : "东";
                 if (c.Boats == c.Count) mark += "舰";
-                Text(badge, mark + c.Count, 11, Team(c.Side));
+                Text(badge, mark + c.Count, 11, Color.Lerp(Team(c.Side), ChibiTheme.Porcelain, .55f));
                 DrawHealth(p.x, y + 16, w, c.Hp, c.MaxHp, c.Side);
             }
         }
@@ -365,7 +368,7 @@ namespace Zhulu.Presentation
                 var r = new Rect(Mathf.Clamp(Box.center.x - width / 2, 0, _width - width),
                     Mathf.Clamp(Box.yMin - 24, 54, _height - 23), width, 22);
                 Fill(r, Ink, 4);
-                Text(r, ForceSize(count, boats), 13, Jade);
+                Text(r, ForceSize(count, boats), 13, ChibiTheme.Porcelain);
             }
             if (_motion == Motion.Line) Segment(_start, _at, Accent);
             Vector2 previous = _start;

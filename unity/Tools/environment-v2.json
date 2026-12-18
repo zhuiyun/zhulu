@@ -550,7 +550,7 @@
   "worldTriangles": {
     "City": 14491,
     "Stronghold": 14981,
-    "Village": 3776,
+    "Village": 9995,
     "Market": 8605,
     "Mine": 12520,
     "Stable": 14857,
@@ -562,12 +562,18 @@
     "Maple": 4854,
     "Peach": 4854,
     "Reeds": 3628,
-    "Wood": 14883
+    "Wood": 2191,
+    "Food": 3872,
+    "Ore": 2022,
+    "Crag": 4760,
+    "Peak": 4760,
+    "Mountain": 4760,
+    "Outcrop": 1736
   },
   "worldSha256": {
     "City": "88e446618294a952abe468e98ac725a82550288f9346e744d730277dfff3302e",
     "Stronghold": "c9b1ce71e3952c035ed61765c0724c3097acafc68c2a0453f37c5f8b24c68a6e",
-    "Village": "62f95da7af2baea588e4dacff2d1a2b26805016e0ede24ef2445c1500dc90c93",
+    "Village": "24e86215091b018e24f8c81aee974f0ce07580cd2c552c689873a542f591c350",
     "Market": "28e80f53346d19197d004ba3aa8b706b8c14661e8caa9094db1045986604e58f",
     "Mine": "69e1f18437ebcd524e567fc2c3374e0277d283b139c0d4f0a548b9f4e8ded06e",
     "Stable": "6ef50e78c5ebc5079e79992e7ef973647bf5cfd11fa13f0b49be94636f746181",
@@ -579,6 +585,12 @@
     "Maple": "878db4462e42bb31e8f9cadd8379780cf36d518bfb64446156adb7b535795343",
     "Peach": "fb577d3fff681ca9600d954d95ef0fadeac09b879b52d8536be3c3e4663c3109",
     "Reeds": "472634fc4697dd580c03d8fd8ce44fd71f9e3a9cc835c4f44bc77a7df2484a6d",
-    "Wood": "6832c153d5e1dbc4d0806dc8bc0b05cf227464be2e42a177c1bdcbfc4aa625e2"
+    "Wood": "f9f2e6c2d01dd3c317771861877999dde2f77eee6f8ab79d0eb131cb90872863",
+    "Food": "88d402839cde573817d43f4e12fe0a14c9cb0718d234c493e805f85017defbe5",
+    "Ore": "a8e2846cb22dbdc2f294bce8ee66a12231c3423c99ee58d7a1f8ae09d405a747",
+    "Crag": "da6a7c810a001b95b9dd59cec9080d7ea33f489958e906bf994d546936b13591",
+    "Peak": "ae1fcde73fbd49e2b869402c493b54ede1eec8e4f734f9ce2573259b7509bb53",
+    "Mountain": "c07933bad9484064fd2a7807a05635858bf6e8b9af13fc4a3cf5fd3dc0038f63",
+    "Outcrop": "a1433589ce2ac90c8a3f3d115d797975926a1b633b211437303fed79a07d292b"
   }
 }

@@ -33,7 +33,8 @@ namespace Zhulu.Presentation
                     _addresses=LanLink.Addresses();
                     _room=Config(0);
                     _room.LayoutVersion=FordGameHost.CurrentLayoutVersion;
-                    if(!FordGameHost.ValidRoom(_room)) throw new ArgumentException("请重新选择对战方案");
+                    if(!FordGameHost.ValidRoom(_room) || _plannedWatch<WatchClosed || _plannedWatch>1)
+                        throw new ArgumentException("请重新选择对战方案");
                 }
                 _link=new LanLink(server,server ? "" : _ip.Trim(),_pin);
                 if(server && _plannedWatch!=WatchClosed) OpenAudience(_plannedWatch,_room);
@@ -151,10 +152,12 @@ namespace Zhulu.Presentation
                 if(Btn(x,134,600,56,"在本机开房    ·    选择战场",true))
                 {
                     _hosting=true;
+                    _aiSetup=false;
                     _plannedWatch=WatchClosed;
                     Reroll();
                     _page=Page.Setup;
                     _notice="";
+                    return;
                 }
                 Txt(x,215,365,34,"房主的 IPv4 地址");
                 Txt(x+375,215,220,34,"六位房间码");

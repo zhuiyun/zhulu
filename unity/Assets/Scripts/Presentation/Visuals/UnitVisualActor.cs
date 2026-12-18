@@ -34,6 +34,7 @@ namespace Zhulu.Presentation
         private Quaternion _neutralRotation;
         private float _sampleWait;
         private bool _missedPose, _lastWalking;
+        private float _stepHold;
         private static readonly Plane[] ViewPlanes = new Plane[6];
         private static int _viewFrame = -1;
         private static bool _hasCamera;
@@ -157,12 +158,17 @@ namespace Zhulu.Presentation
                 new Vector3(0, -.15f, _mounted ? .88f : .55f);
         }
 
-        public void UpdateVisual(Vector3 targetPos, bool moving, bool selected, bool strategicZoom, float lerpFactor, SimUnit state = null, int detail=2, float speed=1f, long tick=0, Color? rangeTint=null, bool crowd=false)
+        public void UpdateVisual(Vector3 targetPos, bool moving, bool selected, bool strategicZoom, float lerpFactor, SimUnit state = null, int detail=2, float speed=1f, long tick=0, Color? rangeTint=null, bool crowd=false, SimResource workTarget=null)
         {
             Vector3 delta = targetPos - transform.position;
             delta.y = 0;
             Quaternion heading = state != null ? Heading(state.Facing) :
                 delta.sqrMagnitude > 0.0005f ? Quaternion.LookRotation(delta) : transform.rotation;
+            if(workTarget!=null && state!=null)
+            {
+                var toward=new Vector3((float)(workTarget.Pos.X-state.Pos.X),0,(float)(workTarget.Pos.Y-state.Pos.Y));
+                if(toward.sqrMagnitude>.0001f) heading=Quaternion.LookRotation(toward);
+            }
             if (speed <= 0) lerpFactor = 0;
             transform.rotation = Quaternion.Slerp(transform.rotation, heading, lerpFactor);
             transform.position = Vector3.Lerp(transform.position, targetPos, lerpFactor);
@@ -182,7 +188,6 @@ namespace Zhulu.Presentation
                 if (_mount != null) _mount.Rider.SetActive(!strategicZoom);
             }
             _fighting = state?.Engaged == true;
-            bool walking = moving && !_fighting && delta.sqrMagnitude > 0.00001f;
             float elapsed=Time.unscaledDeltaTime*Mathf.Max(0,speed);
             _elapsed+=elapsed;
             _hitTime+=elapsed;
@@ -191,7 +196,18 @@ namespace Zhulu.Presentation
                 if(_lastHp>(float)state.Hp) _hitTime=0;
                 _lastHp=(float)state.Hp;
             }
-            float travel = walking ? delta.magnitude * Mathf.Clamp01(lerpFactor) : 0;
+            // A route can disappear on the last simulation tick while the
+            // rendered unit is still approaching. Measure rendered travel.
+            float travel=delta.magnitude*Mathf.Clamp01(lerpFactor);
+            if(elapsed>0)
+            {
+                if(travel>.0005f && (moving || delta.sqrMagnitude>.0004f))
+                    _stepHold=(float)FordGameHost.StepSeconds+.015f;
+                else _stepHold=Mathf.Max(0,_stepHold-elapsed);
+            }
+            bool walking=_stepHold>0 && !(_fighting && state.FiredAt==tick && tick>0);
+            bool gaitChanged=walking!=_lastWalking;
+            if(_han!=null) _han.WorkTarget=workTarget?.Kind;
             _distance += travel;
             if (elapsed>0) _lastWalking=walking;
             _han?.Advance(state,walking,travel,elapsed,tick);
@@ -234,7 +250,7 @@ namespace Zhulu.Presentation
             bool releasing=_han?.ReleaseDue(_lastAttack,_swingTime)==true;
             // Selection rings update immediately above. Selecting an army must
             // not switch every visible rig to full-rate animation on mobile.
-            if(_sampleWait>0 && _swingTime>elapsed && _hitTime>0 && !releasing) return;
+            if(!gaitChanged && _sampleWait>0 && _swingTime>elapsed && _hitTime>0 && !releasing) return;
             _sampleWait=detail==1 ? .08f : detail==2 ? .035f : 0;
             if (!_boat && detail>1 && walking && _dust == null && _catalog?.Dust != null) _dust = CreateMarchDust();
             if (_dust != null)

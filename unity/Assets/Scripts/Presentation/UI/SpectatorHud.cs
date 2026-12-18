@@ -49,9 +49,9 @@ namespace Zhulu.Presentation
             string measure = mode == MatchMode.Trade ? "商票 " + State.Score[side] :
                 mode == MatchMode.Points || mode == MatchMode.Quick ? "积分 " + State.Score[side] :
                 "主城 " + force.Headquarters;
-            Button(rect, side == 0 ? "watchWest" : "watchEast", BankName(side), _watchSide == side,
-                measure + " · 可见 " + force.Total);
-            Fill(new Rect(rect.x + 6, rect.y + 11, 4, 19), Team(side), 2);
+            var face = Button(rect, side == 0 ? "watchWest" : "watchEast", BankName(side),
+                hint: measure + " · 可见 " + force.Total, selected: _watchSide == side);
+            Fill(new Rect(face.x + 6, face.y + 11, 4, 19), Team(side), 2);
         }
 
         private void DrawWatchHeader(ObservedForce west, ObservedForce east)
@@ -74,8 +74,8 @@ namespace Zhulu.Presentation
                 ? $"AI 观战 {Bootstrap.TimeScale}×" : "联机观战";
             string clock = (limit > 0 ? "剩余 " : "已过 ") + $"{time / 60:00}:{time % 60:00}";
             Plate(new Rect(6, 5, _width - 12, 50));
-            Button(new Rect(10, 8, 57, 42), "menu", "菜单");
-            Button(new Rect(_width - 67, 8, 57, 42), "watchStats", "统计", _watchStats);
+            HeaderButton(10, 57, "menu", "菜单", 9);
+            Button(new Rect(_width - 67, 8, 57, 42), "watchStats", "统计", selected: _watchStats);
             float bank = Mathf.Min(201, (_width - 350) * .5f);
             DrawBank(new Rect(72, 8, bank, 42), 0, west);
             DrawBank(new Rect(_width - 72 - bank, 8, bank, 42), 1, east);
@@ -91,7 +91,8 @@ namespace Zhulu.Presentation
             Plate(r);
             void Line(int index, string label) =>
                 Text(new Rect(r.x + 14, r.y + 13 + index * 24, r.width - 28, 23), label, 13, Ink, TextAnchor.MiddleLeft);
-            Text(new Rect(r.x, r.y + 10, r.width, 25), BankName(side), 16, Team(side));
+            Fill(new Rect(r.x + 14, r.y + 14, 6, 17), Team(side), 3);
+            Text(new Rect(r.x, r.y + 10, r.width, 25), BankName(side), 16, Ink);
             Line(1, $"主城 {f.Headquarters}    可见建筑 {f.Structures}");
             Line(2, $"可见陆军 {f.Soldiers}    农民 {f.Builders}    舰船 {f.Ships}");
             Line(3, $"其中骑兵 {f.Mounted}    弓兵 {f.Ranged}");
@@ -131,9 +132,9 @@ namespace Zhulu.Presentation
             float controls = right - 295;
             string perspective = Bootstrap.SpectatorOmniscient ? "全图" : PlayerSide == 0 ? "西岸" : "东岸";
             string camera = !_directing ? "自动导播" : _watchSide == 0 ? "导播·西" : _watchSide == 1 ? "导播·东" : "导播中";
-            Button(new Rect(controls, y, 80, 43), "watchAuto", camera, _directing);
+            Button(new Rect(controls, y, 80, 43), "watchAuto", camera, selected: _directing);
             Button(new Rect(controls + 84, y, 80, 43), "watchView",
-                (Bootstrap.CanSwitchPerspective ? "视野·" : "锁定·") + perspective, false, null, !Bootstrap.CanSwitchPerspective);
+                (Bootstrap.CanSwitchPerspective ? "视野·" : "锁定·") + perspective, muted: !Bootstrap.CanSwitchPerspective);
             Button(new Rect(controls + 168, y, 59, 43), "watchMap", "全景");
             Button(new Rect(controls + 231, y, 59, 43), "watchHide", "净屏");
             var unit = WatchedUnit();

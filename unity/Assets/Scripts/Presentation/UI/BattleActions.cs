@@ -206,18 +206,19 @@ namespace Zhulu.Presentation
         private readonly struct Option
         {
             public readonly string Key, Title, Hint;
-            public readonly bool Muted;
-            public Option(string key, string title, string hint, bool muted)
+            public readonly bool Muted, Selected;
+            public Option(string key, string title, string hint, bool muted, bool selected)
             {
                 Key = key;
                 Title = title;
                 Hint = hint;
                 Muted = muted;
+                Selected = selected;
             }
         }
         private readonly List<Option> _options = new List<Option>();
-        private void Item(string key, string title, string hint = null, bool muted = false)
-            => _options.Add(new Option(key, title, hint, muted));
+        private void Item(string key, string title, string hint = null, bool muted = false, bool selected = false)
+            => _options.Add(new Option(key, title, hint, muted, selected));
 
         private void PriceItem(string key, string name, UnitCard c)
             => Item(key, name, PriceText(c), Local.Food < c.FoodCost || Local.Metal < c.MetalCost);
@@ -263,7 +264,10 @@ namespace Zhulu.Presentation
             if (_panel == Panel.Formation)
             {
                 for (int i = 0; i < Formations.Length; i++)
-                    Item("form/" + i, (int)_formation == i ? "当前 · " + Formations[i] : Formations[i], FormationTips[i]);
+                {
+                    bool current = (int)_formation == i;
+                    Item("form/" + i, current ? "当前 · " + Formations[i] : Formations[i], FormationTips[i], selected: current);
+                }
                 Item("orders", "返回军令");
                 return "列阵 · 选择后点地面";
             }

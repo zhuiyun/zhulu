@@ -1,0 +1,265 @@
+"""Offline contract checks for the Blender campaign. Python standard library only."""
+from collections import Counter
+import gzip
+import math
+from pathlib import Path
+import struct
+import unittest
+import zlib
+
+STREAM = Path(__file__).resolve().parents[1] / 'Assets/Resources/ZhuluWorld/Stream'
+VERTEX = struct.Struct('<6f4B')       # Unity position, normal, sRGB + alpha
+TRANSFORM = struct.Struct('<7f')      # east, height, north, degrees, XYZ scale
+PROFILE = struct.Struct('<4f')        # east, south, deck height, usable half-width
+GROUPS = ('Canopy', 'Ridges', 'Herbs', 'Bridges')
+UNIQUE = ('base', 'Avenue', 'Village')
+DECK_MARGIN = 14  # Extra cells loaded around a tile for neighbouring bridge decks.
+
+
+def unpack(path, limit):
+    with gzip.open(path, 'rb') as stream:
+        data = stream.read(limit + 1)
+    if len(data) > limit:
+        raise ValueError(f'Oversize packet {path.name}')
+    return Packet(data)
+
+
+class Packet:
+    def __init__(self, data):
+        self.data = memoryview(data)
+        self.at = 0
+
+    def take(self, count):
+        start = self.at
+        self.at += count
+        if self.at > len(self.data):
+            raise ValueError(f'Truncated packet at {start} (wanted {count} bytes)')
+        return self.data[start:self.at]
+
+    def fields(self, fmt):
+        return struct.unpack(fmt, self.take(struct.calcsize(fmt)))
+
+    def name(self):
+        raw = self.take(self.fields('<B')[0])
+        if not raw:
+            raise ValueError('Empty asset name')
+        return bytes(raw).decode('ascii')
+
+
+class CampaignPackets(unittest.TestCase):
+    def test_mesh_upload_layout(self):
+        # CampaignArt addresses uploaded meshes by name across all bundles.
+        names = set()
+        for group in GROUPS + UNIQUE:
+            with self.subTest(group=group):
+                pack = unpack(STREAM / f'CampaignModel_{group}.bytes', 40 << 20)
+                magic, size = pack.fields('<4sH')
+                self.assertEqual(magic, b'ZCM1')
+                self.assertTrue(1 <= size <= 128)
+                meshes = {}
+                for _ in range(size):
+                    key = pack.name()
+                    self.assertNotIn(key, names)
+                    names.add(key)
+                    vertices, indices = pack.fields('<II')
+                    self.assertTrue(3 <= vertices <= 1_000_000)
+                    self.assertTrue(3 <= indices <= 1_100_000 and indices % 3 == 0)
+                    raw = pack.take(vertices * VERTEX.size)
+                    lo, hi = [math.inf]*3, [-math.inf]*3
+                    for x, y, z, u, v, w, r, g, b, a in VERTEX.iter_unpack(raw):
+                        if not (abs(x) < 64 and abs(y) < 64 and abs(z) < 64 and
+                                .998 < u*u+v*v+w*w < 1.002 and a == 255):
+                            self.fail(f'Invalid vertex in {key}')
+                        if x < lo[0]: lo[0] = x
+                        if y < lo[1]: lo[1] = y
+                        if z < lo[2]: lo[2] = z
+                        if x > hi[0]: hi[0] = x
+                        if y > hi[1]: hi[1] = y
+                        if z > hi[2]: hi[2] = z
+                    used = bytearray(vertices)
+                    for a, b, c in struct.iter_unpack('<III', pack.take(indices*4)):
+                        if max(a, b, c) >= vertices or a == b or b == c or a == c:
+                            self.fail(f'Invalid triangle in {key}')
+                        used[a] = used[b] = used[c] = 1
+                    self.assertTrue(all(used), key)
+                    meshes[key] = (indices//3, lo, hi)
+                self.assertEqual(pack.at, len(pack.data))
+                if group in UNIQUE:
+                    self.assertEqual(set(meshes), {group})
+                if group == 'base':
+                    triangles, lo, hi = meshes[group]
+                    self.assertGreater(triangles, 300_000)
+                    self.assertTrue(-9.5 < lo[0] < -9 and 9 < hi[0] < 9.5)
+                    self.assertTrue(11 < hi[1] < 12 and -11 < lo[2] < -10)
+                elif group == 'Avenue':
+                    triangles, lo, hi = meshes[group]
+                    self.assertGreater(triangles, 40_000)
+                    self.assertTrue(-3 < lo[0] < -2.8 and 2.8 < hi[0] < 3)
+                    self.assertTrue(-31 < lo[2] < -30 and -10 < hi[2] < -9)
+                elif group == 'Village':
+                    self.assertLess(meshes[group][2][1], 6)
+                elif group in ('Canopy', 'Ridges'):
+                    for key, (tris, lo, hi) in meshes.items():
+                        if key.endswith(('Far', 'Mid')):
+                            continue
+                        far, start, end = meshes[key+'Far']
+                        self.assertTrue(far < meshes[key+'Mid'][0] < tris, key)
+                        # Zooming out must not shift the canopy or sink a ridge.
+                        for a, b in zip(lo + hi, start + end):
+                            self.assertAlmostEqual(a, b, places=3, msg=key)
+
+    def check_decks(self, pack, bridges, count, tile):
+        self.assertEqual(len(bridges), count)
+        x0, y0 = tile%4*600, tile//4*400
+        crossings = []
+        strip_vertices = 0
+        for _ in range(count):
+            size, = pack.fields('<H')
+            self.assertTrue(2 <= size <= 512)
+            strip_vertices += 2*size
+            self.assertLessEqual(strip_vertices, 65535)
+            pts = list(PROFILE.iter_unpack(pack.take(size * PROFILE.size)))
+            overhang = 0
+            for j, (x, y, h, width) in enumerate(pts):
+                self.assertTrue(0 <= x <= 2400 and 0 <= y <= 1600)
+                self.assertTrue(0 < h < 8 and 1 < width < 3)
+                # As in ReadDecks, project the half-width perpendicular to the
+                # local tangent. Both strip edges must fit within the margin.
+                p, q = pts[max(0, j-1)], pts[min(size-1, j+1)]
+                dx, dy = q[0]-p[0], q[1]-p[1]
+                scale = width / max(.0001, math.hypot(dx, dy))
+                rx, ry = abs(dy)*scale, abs(dx)*scale
+                overhang = max(overhang, x0-x+rx, x-x0-600+rx, y0-y+ry, y-y0-400+ry)
+            self.assertLessEqual(overhang, DECK_MARGIN, f'Tile {tile}, deck at {pts[0]}')
+            if overhang > 0:
+                crossings.append(tile)
+            for p, q in zip(pts, pts[1:]):
+                self.assertTrue(0 < math.dist(p[:2], q[:2]) < 2)
+                self.assertLess(abs(p[2]-q[2]), .4)
+            # The model records are grouped by species. The independent deck
+            # lists are in Blender scene order; match each geometric centre once.
+            mid = pts[size//2]
+            distances = [math.hypot(mid[0]-v[0], mid[1]+v[2]) for _, v in bridges]
+            self.assertLess(min(distances), .7)
+            name, (x, h, z, yaw, sx, sy, sz) = bridges.pop(distances.index(min(distances)))
+            if name.startswith('BridgeTrestle'):
+                self.assertGreater(size, 140)
+                length = sum(math.dist(p[:2], q[:2]) for p, q in zip(pts, pts[1:]))
+                self.assertGreater(length, math.dist(pts[0][:2], pts[-1][:2]) + 1)
+            else:
+                # First and last plank samples are 4.99 local units from origin.
+                angle = math.radians(yaw)
+                for p, end in [(pts[0], -4.99), (pts[-1], 4.99)]:
+                    self.assertAlmostEqual(p[0], x+end*sx*math.cos(angle), places=3)
+                    self.assertAlmostEqual(p[1], -z+end*sx*math.sin(angle), places=3)
+                self.assertAlmostEqual(mid[2], h+sy*(2.254 if name == 'ArchBridge' else .882),
+                                       delta=.03)
+                self.assertAlmostEqual(mid[3], sz*(1.14 if name == 'ArchBridge' else 1.09),
+                                       places=4)
+        return crossings
+
+    def test_scatter_and_bridges(self):
+        expected = set()
+        for group in GROUPS:
+            pack = unpack(STREAM / f'CampaignModel_{group}.bytes', 40 << 20)
+            for _ in range(pack.fields('<4sH')[1]):
+                key = pack.name()
+                expected.add((group, key))
+                vertices, indices = pack.fields('<II')
+                pack.take(vertices*VERTEX.size + indices*4)
+        counts = Counter()
+        deck_count, crossings = 0, []
+        landmarks = {
+            'BridgeCreek': (331.41, 908, 1), 'ArchBridge': (1344.8, 601.2, 10),
+            'Bamboo': (1648, 1392, 24), 'Green': (784, 288, 24),
+            'SnowA': (135, 812, 64), 'FieldRice': (1499.4, 543.8, 24),
+        }
+        for tile in range(16):
+            pack = unpack(STREAM / f'CampaignProps4_{tile}.bytes', 2 << 20)
+            magic, index, size, decks = pack.fields('<4sBHH')
+            self.assertEqual((magic, index), (b'ZCP1', tile))
+            self.assertTrue(1 <= size <= 128 and decks <= 256)
+            seen, bridges = set(), []
+            for _ in range(size):
+                group, key = pack.name(), pack.name()
+                self.assertIn(group, GROUPS)
+                self.assertNotIn((group, key), seen)
+                self.assertFalse(key.endswith(('Mid', 'Far')))
+                seen.add((group, key))
+                n, = pack.fields('<I')
+                self.assertTrue(0 < n <= 50_000)
+                counts[group, key] += n
+                for tr in TRANSFORM.iter_unpack(pack.take(n*TRANSFORM.size)):
+                    x, h, z, yaw, sx, sy, sz = tr
+                    self.assertTrue(0 <= x < 2400 and -1600 < z <= 0 and -4 < h < 64)
+                    self.assertEqual(int(x//600) + 4*int(-z//400), tile)
+                    self.assertTrue(math.isfinite(yaw) and all(0 < s < 8 for s in (sx, sy, sz)))
+                    self.assertFalse(abs(x-372) < 9.28 and 892 < -z < 910.56,
+                                     f'{key} intersects the reviewed keep')
+                    if key in landmarks:
+                        u, v, radius = landmarks[key]
+                        if math.hypot(x-u, z+v) < radius:
+                            del landmarks[key]
+                    if group == 'Bridges' and key.startswith(('Bridge', 'ArchBridge')):
+                        bridges.append((key, tr))
+            crossings.extend(self.check_decks(pack, bridges, decks, tile))
+            deck_count += decks
+            self.assertEqual(pack.at, len(pack.data))
+        self.assertEqual(deck_count, 204)
+        self.assertEqual(crossings, [2, 4, 6, 7, 8, 9, 10, 13])
+        self.assertFalse(landmarks, f'Missing landmarks: {landmarks}')
+        references = set(counts)
+        for group, key in counts:
+            if group in ('Canopy', 'Ridges'):
+                references.add((group, key+'Mid'))
+            if group in ('Canopy', 'Ridges') or key.startswith('Field'):
+                references.add((group, key+'Far'))
+        self.assertEqual(references, expected)
+        self.assertGreater(sum(counts.values()), 160_000)
+        self.assertEqual({k:n for (g,k),n in counts.items() if g == 'Bridges'
+                          and k not in ('Junk', 'Sampan')},
+                         {'ArchBridge':45, 'Bridge':91, 'BridgeCreek':65,
+                          'BridgeTrestle_059':1, 'BridgeTrestle_130':1, 'BridgeTrestle_557':1})
+
+    def test_ground_colours(self):
+        blocks = []
+        row = 241 * 3
+        for tile in range(16):
+            data = (STREAM / f'CampaignGround4_{tile}.bytes').read_bytes()
+            self.assertEqual(len(data), row*161)
+            self.assertGreater(len(set(data)), 60)
+            if tile % 4:
+                for i in range(0, len(data), row):
+                    self.assertEqual(blocks[-1][i+row-3:i+row], data[i:i+3])
+            if tile >= 4:
+                self.assertEqual(blocks[-4][-row:], data[:row])
+            blocks.append(data)
+
+    def test_overview_png(self):
+        data = (STREAM / 'CampaignOverview.bytes').read_bytes()
+        self.assertLess(len(data), 8 << 20)
+        png = Packet(data)
+        self.assertEqual(bytes(png.take(8)), b'\x89PNG\r\n\x1a\n')
+        self.assertEqual(data[12:16], b'IHDR')
+        compressed = bytearray()
+        while True:
+            length, kind = png.fields('>I4s')
+            payload = png.take(length)
+            self.assertEqual(png.fields('>I')[0], zlib.crc32(payload, zlib.crc32(kind)))
+            self.assertNotIn(kind, (b'tEXt', b'iTXt', b'zTXt'))
+            if kind == b'IHDR':
+                self.assertEqual(struct.unpack('>IIBBBBB', payload), (2400,1600,8,2,0,0,0))
+            elif kind == b'IDAT':
+                compressed.extend(payload)
+            elif kind == b'IEND':
+                self.assertEqual(length, 0)
+                break
+        self.assertEqual(png.at, len(data))
+        pixels = zlib.decompress(compressed)
+        row = 2400*3 + 1
+        self.assertEqual(len(pixels), 1600*row)
+        self.assertTrue(all(f <= 4 for f in pixels[::row]))
+
+
+if __name__ == '__main__':
+    unittest.main()

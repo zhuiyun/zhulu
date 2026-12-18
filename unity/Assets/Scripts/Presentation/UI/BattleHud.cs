@@ -9,17 +9,11 @@ namespace Zhulu.Presentation
     public sealed partial class RtsInputController
     {
         // Repaint-only IMGUI. Input and hit targets share the same safe-area transform.
-        private static readonly Color Ink = new Color32(86, 55, 36, 255);
-        private static readonly Color Slate = new Color32(255, 243, 211, 250);
-        private static readonly Color Accent = new Color32(168, 91, 30, 255);
-        private static readonly Color Paper = new Color32(86, 55, 36, 255);
-        private static readonly Color Muted = new Color32(137, 105, 75, 255);
-        private static readonly Color Jade = new Color32(47, 133, 93, 255);
-        private static readonly Color Danger = new Color32(183, 67, 47, 255);
-        private static readonly Color Stroke = new Color32(229, 161, 78, 174);
-        private static readonly Color Seal = new Color32(173, 48, 35, 255);
-        private static readonly Color Scroll = new Color32(255, 227, 171, 255);
-        private static readonly Color Pine = new Color32(30, 105, 80, 255);
+        private static readonly Color Ink = ChibiTheme.Ink;
+        private static readonly Color Accent = ChibiTheme.Gold;
+        private static readonly Color Muted = ChibiTheme.Muted;
+        private static readonly Color Jade = ChibiTheme.Pine;
+        private static readonly Color Danger = ChibiTheme.Danger;
         private GUIStyle _textStyle;
         private long _budgetTick = -1;
         private int _income, _buildingsIncome, _stationsIncome, _guildIncome, _upkeep, _transport, _guildReserve;
@@ -84,19 +78,30 @@ namespace Zhulu.Presentation
             ChibiTheme.Panel(r);
         }
 
-        private void Button(Rect r, string key, string title, bool selected = false, string hint = null, bool muted = false)
+        // Keep the hit area fixed, even while its content moves. Muted actions still
+        // receive input so the player can ask why, or hold a recruit to view tactics.
+        private Rect ButtonFace(Rect r, string key, bool active = false, bool muted = false,
+            bool warm = false, bool selected = false)
         {
             _buttons.Add((r, key));
             bool down = _motion == Motion.Hud && _pressed == key && r.Contains(_at);
-            ChibiTheme.Surface(r, selected, down, muted);
-            bool light = true;
-            var primary = muted ? Muted : ChibiTheme.Ink;
+            float offset = ChibiTheme.Control(r, active, down, muted, warm, selected);
+            return new Rect(r.x, r.y + offset, r.width, r.height - 2);
+        }
+
+        private Rect Button(Rect r, string key, string title, bool active = false, string hint = null,
+            bool muted = false, bool warm = false, bool selected = false)
+        {
+            active |= selected || warm;
+            r = ButtonFace(r, key, active, muted, warm, selected);
+            var primary = ChibiTheme.Caption(active, muted);
             if (hint == null) Text(r, title, 14, primary);
             else
             {
                 Text(new Rect(r.x, r.y + 1, r.width, r.height * .54f), title, title.Length >= 9 ? 12 : 14, primary);
-                Text(new Rect(r.x, r.y + r.height * .51f, r.width, r.height * .43f), hint, 11, light ? Ink : muted ? Danger : Muted);
+                Text(new Rect(r.x, r.y + r.height * .51f, r.width, r.height * .43f), hint, 11, active || muted ? primary : Muted);
             }
+            return r;
         }
 
         private void OnGUI()
@@ -133,17 +138,27 @@ namespace Zhulu.Presentation
             }
         }
 
+        private void HeaderButton(float x, float width, string key, string title, int icon,
+            bool active = false, bool selected = false)
+        {
+            var face = ButtonFace(new Rect(x, 8, width, 42), key, active || selected, selected: selected);
+            ChibiTheme.Icon(new Rect(face.center.x - 11, face.y + 2, 22, 22), icon);
+            Text(new Rect(x, face.y + 23, width, 15), title, 11, ChibiTheme.Caption(active || selected));
+        }
+
         private void DrawHeader()
         {
             Plate(new Rect(6, 5, _width - 12, 48));
-            Button(new Rect(9, 8, 53, 42), "menu", "菜单");
+            HeaderButton(9, 53, "menu", "菜单", 9);
             float end = _width - 9;
             if (!Bootstrap.IsNetworked)
             {
-                Button(new Rect(end - 55, 8, 55, 42), "pause", Bootstrap.Paused ? "继续" : "暂停", Bootstrap.Paused);
-                if (Bootstrap.InRealm) Button(new Rect(end - 106, 8, 47, 42), "realm", "全境");
-                else if (!State.Config.Front) Button(new Rect(end - 106, 8, 47, 42), "sites", "建造");
-                else Button(new Rect(end - 106, 8, 47, 42), "home", "主城");
+                HeaderButton(end - 55, 55, "pause", Bootstrap.Paused ? "继续" : "暂停",
+                    Bootstrap.Paused ? 14 : 7, selected: Bootstrap.Paused);
+                if (Bootstrap.InRealm) HeaderButton(end - 106, 47, "realm", "全境", 12);
+                else if (!State.Config.Front) HeaderButton(end - 106, 47, "sites", "建造", 10,
+                    active: true, selected: _panel == Panel.Site || _plan == Plan.Build);
+                else HeaderButton(end - 106, 47, "home", "主城", 6);
                 end -= 110;
             }
             else
@@ -157,7 +172,7 @@ namespace Zhulu.Presentation
             long seconds = duration == 0 ? elapsed : Math.Max(0, duration - elapsed);
             string clock = seconds >= 3600 ? $"{seconds / 3600}:{seconds / 60 % 60:00}:{seconds % 60:00}"
                 : $"{seconds / 60:00}:{seconds % 60:00}";
-            Stat(end - 85, 85, duration == 0 ? "坚守时间" : "剩余时间", clock, Paper);
+            Stat(end - 85, 85, duration == 0 ? "坚守时间" : "剩余时间", clock, Ink);
             end -= 88;
             string score = $"{State.Score[PlayerSide]} · {State.Score[1 - PlayerSide]}";
             string goal = mode == MatchMode.Quick && elapsed < 60 ? $"计分前 {60 - elapsed}秒" :
@@ -177,27 +192,31 @@ namespace Zhulu.Presentation
             float x = 67;
             if (!State.Config.Front)
             {
-                Button(new Rect(x, 8, 62, 42), "home", $"主城 {Local.Level}");
+                HeaderButton(x, 62, "home", $"主城 {Local.Level}", 6);
                 x += 66;
                 RefreshBudget();
                 int balance = _income - _upkeep;
-                float unit = (end - x) / 5;
-                _buttons.Add((new Rect(x, 8, end - x, 42), "supplies"));
-                Stat(x, unit, "物资", Math.Floor(Local.Food).ToString(), Paper);
-                Stat(x + unit, unit, "金属", Math.Floor(Local.Metal).ToString(), Accent);
-                Stat(x + unit * 2, unit, "收/需·分", $"{_income}/{_upkeep}", Muted);
+                var ledger = ButtonFace(new Rect(x, 8, end - x, 42), "supplies");
+                float unit = (ledger.width - 32) / 5;
+                Text(new Rect(ledger.xMax - 32, ledger.y, 30, ledger.height), "账簿", 12, Jade);
+                Stat(x, unit, "物资", Math.Floor(Local.Food).ToString(), Ink, ledger.y);
+                Stat(x + unit, unit, "金属", Math.Floor(Local.Metal).ToString(), Accent, ledger.y);
+                Stat(x + unit * 2, unit, "收/需·分", $"{_income}/{_upkeep}", Muted, ledger.y);
                 bool shortfall = Local.Food < _guildReserve || balance < 0 && Local.Food <= Host.CostOfRecovery(PlayerSide);
                 Stat(x + unit * 3, unit, Local.SupplyDebt > 0 ? "欠粮·净" : shortfall ? "缺粮风险" : "净/分",
-                    balance.ToString("+0;-0;0"), balance < 0 || Local.SupplyDebt > 0 || shortfall ? Danger : Jade);
-                Stat(x + unit * 4, unit, "兵力", _living.Count.ToString(), Jade);
+                    balance.ToString("+0;-0;0"), balance < 0 || Local.SupplyDebt > 0 || shortfall ? Danger : Jade, ledger.y);
+                Stat(x + unit * 4, unit, "兵力", _living.Count.ToString(), Jade, ledger.y);
             }
-            else Text(new Rect(x, 8, end - x, 42), $"{Local.Faction}   ·   边境会战   ·   {ForceSize(_living.Count, _ships)}", 15, Paper);
+            else Text(new Rect(x, 8, end - x, 42), $"{Local.Faction}   ·   边境会战   ·   {ForceSize(_living.Count, _ships)}", 15, Ink);
         }
 
-        private void Stat(float x, float width, string title, string value, Color color)
+        private void Stat(float x, float width, string title, string value, Color color, float y = 8)
         {
-            Text(new Rect(x, 8, width, 17), title, 11, Muted);
-            Text(new Rect(x, 22, width, 26), value, value.Length > 8 && width <= 85 ? 11 : value.Length > 5 && width <= 85 ? 12 : 16, color);
+            Text(new Rect(x, y, width, 17), title, 11, Muted);
+            int size = value.Length > 8 ? 11 : value.Length > 5 ? 12 : 16;
+            if (width < 84 && value.Length > 0)
+                size = Mathf.Clamp((int)((width - 2) / (.6f * value.Length)), 10, size);
+            Text(new Rect(x, y + 14, width, 26), value, size, color);
         }
 
         private string PlanHint()
@@ -255,8 +274,8 @@ namespace Zhulu.Presentation
             for (int i = 0; i < 3; i++)
             {
                 var r = Slot(177 + (mirrored ? i : 2 - i) * 48, 44);
-                Button(r, "g" + (i + 1), (i + 1).ToString());
-                if (_groups[i].Count > 0) Fill(new Rect(r.x + 8, r.yMax - 5, 28, 2), Jade);
+                var group = Button(r, "g" + (i + 1), (i + 1).ToString());
+                if (_groups[i].Count > 0) Fill(new Rect(group.x + 8, group.yMax - 6, 28, 2), Jade, 1);
             }
             if (_selected.Count > 1 && _panel == Panel.None) DrawSelection(left, right, y);
             if (mirrored) left += 321;
@@ -265,7 +284,7 @@ namespace Zhulu.Presentation
             Plate(box);
             if (!selected)
             {
-                Text(new Rect(left, y, box.width, 23), Bootstrap.DragToMarch ? "拖兵行军 · 按住再拖框选" : "点选士兵 · 单指拖动框选", 13, Paper);
+                Text(new Rect(left, y, box.width, 23), Bootstrap.DragToMarch ? "拖兵行军 · 按住再拖框选" : "点选士兵 · 单指拖动框选", 13, Ink);
                 Text(new Rect(left, y + 21, box.width, 22), "双指平移、缩放和旋转", 11, Muted);
                 return;
             }
@@ -310,12 +329,12 @@ namespace Zhulu.Presentation
             {
                 var u = Find(_selected[first + i]);
                 if (u == null) continue;
-                var area = new Rect(x, y - 51, 41, 41);
-                _buttons.Add((area, "unit/" + u.Id));
-                if (!Portrait(area, u.Kind)) Stamp(area, u.Name.Substring(0, 1), Slate);
+                var area = ButtonFace(new Rect(x, y - 51, 41, 41), "unit/" + u.Id);
+                var face = new Rect(area.x + 6, area.y + 2, 29, 29);
+                if (!Portrait(face, u.Kind)) Stamp(face, u.Name.Substring(0, 1));
                 float ratio = Mathf.Clamp01((float)(u.Hp / Math.Max(1, u.MaxHp)));
-                Fill(new Rect(x, y - 14, 41, 4), Ink);
-                Fill(new Rect(x, y - 14, 41 * ratio, 4), ratio < .35f ? Danger : Jade);
+                Fill(new Rect(face.x, area.yMax - 7, face.width, 3), Ink, 1);
+                Fill(new Rect(face.x, area.yMax - 7, face.width * ratio, 3), ratio < .35f ? Danger : Jade, 1);
             }
             if (_portraitPage + 1 < pages)
                 Button(new Rect(x, y - 51, 41, 42), "nextUnits", "下页");
@@ -345,7 +364,7 @@ namespace Zhulu.Presentation
                 Local.SupplyTicks <= SupplyGraceTicks ? $"宽限剩余 {TimeLeft((SupplyGraceTicks + 1 - Local.SupplyTicks) * FordGameHost.StepSeconds)}" :
                 Local.DesertionTicks > 0 ? "军心不稳 · 有逃兵风险" : "急需补给";
             Text(new Rect(x, pane.y + 49, w, 26), $"物资 {Math.Floor(Local.Food)}    金属 {Math.Floor(Local.Metal)}    在役 {ForceSize(_living.Count, _ships)}",
-                14, Paper, TextAnchor.MiddleLeft);
+                14, Ink, TextAnchor.MiddleLeft);
             Text(new Rect(x, pane.y + 76, w, 26), $"每分钟    收入 {_income}    军需 {_upkeep}    净收支 {net:+0;-0;0}", 14,
                 net < 0 ? Danger : Jade, TextAnchor.MiddleLeft);
             Text(new Rect(x, pane.y + 103, w, 25), $"收入     主城 {basic}    产业 {_buildingsIncome}    据点 {_stationsIncome}    {extra}",
@@ -353,7 +372,7 @@ namespace Zhulu.Presentation
             Text(new Rect(x, pane.y + 128, w, 25), $"军需     在役 {_upkeep - _transport}    远征运输 {_transport}    前线粮仓和驿馆可减免运输",
                 13, Muted, TextAnchor.MiddleLeft);
             Text(new Rect(x, pane.y + 155, w, 26), estimate + "    " + warning, 13,
-                Local.SupplyDebt > 0 || available < _guildReserve || net < 0 ? Danger : Paper, TextAnchor.MiddleLeft);
+                Local.SupplyDebt > 0 || available < _guildReserve || net < 0 ? Danger : Ink, TextAnchor.MiddleLeft);
             string note = _guildIncome > 0 ? $"商会将在 {TimeLeft((Local.GuildNext-State.Tick)*FordGameHost.StepSeconds)} 后发放 {GuildDividendFood} 物资，建议预留 {_guildReserve} 物资。" :
                 recovery > 0 ? $"预留 {recovery} 物资重募农民，军需可用 {Math.Floor(available)} 物资。采集等额外收支另计。" :
                 siege > 0 ? "攻城补给仅覆盖开局援军器械的基础军需，器械损失后停止。" :
@@ -403,7 +422,7 @@ namespace Zhulu.Presentation
             if (titleWidth < 150 && split > 0)
             {
                 Text(new Rect(titleX, pane.y + 5, titleWidth, 22), title.Substring(0, split), 13, Accent, TextAnchor.MiddleLeft);
-                Text(new Rect(titleX, pane.y + 27, titleWidth, 20), title.Substring(split + 3), 12, Paper, TextAnchor.MiddleLeft);
+                Text(new Rect(titleX, pane.y + 27, titleWidth, 20), title.Substring(split + 3), 12, Ink, TextAnchor.MiddleLeft);
             }
             else Text(new Rect(titleX, pane.y + 5, titleWidth, 42), title, titleWidth < 180 ? 13 : 15, Accent, TextAnchor.MiddleLeft);
             float cell = (pane.width - 10) / 3;
@@ -412,7 +431,7 @@ namespace Zhulu.Presentation
                 var item = _options[first + i];
                 var rect = new Rect(pane.x + 7 + i % 3 * cell, pane.y + 53 + (i / 3 + (recruits ? 1 : 0)) * row, cell - 4, row - 5);
                 if (item.Key.StartsWith("train/", StringComparison.Ordinal)) RecruitButton(item, rect);
-                else Button(rect, item.Key, item.Title, false, item.Hint, item.Muted);
+                else Button(rect, item.Key, item.Title, hint: item.Hint, muted: item.Muted, selected: item.Selected);
             }
         }
 
@@ -438,7 +457,7 @@ namespace Zhulu.Presentation
                 float wReport = Math.Min(_width - 165, 26 + first * 13);
                 var notice = new Rect((_width - wReport) / 2, 58, wReport, second > 0 ? 52 : 31);
                 Fill(notice, ChibiTheme.Cream, 12);
-                Text(new Rect(notice.x, 60, notice.width, 26), _report.Substring(0, first), 13, Paper);
+                Text(new Rect(notice.x, 60, notice.width, 26), _report.Substring(0, first), 13, Ink);
                 if (second > 0) Text(new Rect(notice.x, 83, notice.width, 23), _report.Substring(first, second), 13, Accent);
                 return;
             }
@@ -470,7 +489,7 @@ namespace Zhulu.Presentation
                     "选择同队士兵，长按下方数字编队";
                 var lesson = new Rect(_width / 2 - 202, 58, 404, 48);
                 Plate(lesson);
-                Text(new Rect(lesson.x + 6, 58, 322, 48), "演练 · " + task, 13, Paper);
+                Text(new Rect(lesson.x + 6, 58, 322, 48), "演练 · " + task, 13, Ink);
                 Button(new Rect(lesson.xMax - 67, 61, 61, 42), "skipTutorial", "跳过");
                 return;
             }
@@ -478,7 +497,7 @@ namespace Zhulu.Presentation
             float w = Mathf.Clamp(msg.Length * 14f + 25, 96, _width - 165);
             var rect = new Rect((_width - w) / 2, 58, w, 31);
             Fill(rect, ChibiTheme.Cream, 12);
-            Text(rect, msg, 13, Paper);
+            Text(rect, msg, 13, Ink);
         }
     }
 }
