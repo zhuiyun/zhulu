@@ -9,6 +9,9 @@ namespace Zhulu.Presentation
 {
     internal sealed partial class WorldArt
     {
+        internal bool ProbeCityLayers => ReadyAt(_capitalX,_capitalY) &&
+            _tiles[Cell(_capitalX,_capitalY)].Relief.Parts.Count==0 &&
+            _campaignMeshes.ContainsKey("Green");
         internal int ProbeResident => _resident;
         internal bool ProbeBounded => _resident>0 && _resident<=TileLimit && _resident<TileCount;
 
@@ -28,8 +31,7 @@ namespace Zhulu.Presentation
         internal bool ProbeReady => _ready && _art!=null && _art.ProbeBounded && _art.VisibleScenery>=3 && _art.DetailFaces>0 &&
             _actorsSeen.Count>=5 && _resourceHits.Count==3 && _campLabels.Count==1;
         private bool ProbeKeep(Mesh mesh) => mesh!=null &&
-            (_scale>=9f ? mesh.name=="base" && mesh.GetIndexCount(0)>900000 :
-                           mesh.name=="baseFar" && mesh.GetIndexCount(0)<105000);
+            mesh.name=="base" && mesh.GetIndexCount(0)>900000;
         internal bool ProbePreview => _placing && _valid && _cityPreview!=null && _cityPreview.activeSelf &&
             _cityPreview.GetComponent<MeshFilter>().sharedMesh is Mesh preview && ProbeKeep(preview);
         internal bool ProbeRendered => _ready && _art!=null && _drawn==_requested &&
@@ -37,7 +39,8 @@ namespace Zhulu.Presentation
         internal bool ProbeOverview => ProbeRendered && !_art.Detailed && _art.ProbeResident==0;
         internal bool ProbeEdge => ProbeRendered && _art.ProbeBounded && _art.ReadyAt(12,12);
         internal bool ProbeBridge => ProbeRendered && _art.ProbeBounded && _art.ProbeCrossing;
-        internal bool ProbeCity => ProbeRendered && !_placing && _art.ProbeBounded &&
+        internal bool ProbeCloseCity => _scale>=16 && ProbeCity;
+        internal bool ProbeCity => ProbeRendered && !_placing && _art.ProbeBounded && _art.ProbeCityLayers &&
             _art.DetailFaces>0 && _siteHits.Exists(h=>h.Id==_realm.Local.Capital) && _campLabels.Count==0 &&
             _art.CapitalBuilt && _art.AvenueVisible && _instances.Exists(slot=>slot.gameObject.activeSelf &&
                 ProbeKeep(slot.sharedMesh));
@@ -195,7 +198,7 @@ namespace Zhulu.Presentation
                 image.ReadPixels(new Rect(0,0,Screen.width,Screen.height),0,0,false);
                 image.Apply(false,false);
                 File.WriteAllBytes(Path.Combine(Application.persistentDataPath,name+".png"),image.EncodeToPNG());
-                if(name=="home-return" || name=="overview" || name=="crossing")
+                if(name=="home-return" || name=="city-close" || name=="overview" || name=="crossing")
                     File.WriteAllBytes(Path.Combine(Application.persistentDataPath,name+".jpg"),image.EncodeToJPG(92));
                 return !checkBattle || CheckWatchPixels(image,name);
             }
@@ -436,6 +439,12 @@ namespace Zhulu.Presentation
             WorldHome();
             yield return WaitForMapFrame(()=>_worldView.ProbeCity);
             if(!CheckMapShot("home-return",_worldView.ProbeCity)) yield break;
+            // Measure a close view after the round trip, with the gate and roof both in frame.
+            ZoomAtlas(19f/_cellSize,Vector2.zero);
+            WorldFocus=WorldPoint(_realm.Cells[_realm.Local.Capital])-Vector2.up*2;
+            ClampAtlas();
+            yield return WaitForMapFrame(()=>_worldView.ProbeCloseCity);
+            if(!CheckMapShot("city-close",_worldView.ProbeCloseCity)) yield break;
             Debug.Log($"MAP_PASS {map} {_worldView.ProbeState}");
             yield return TestSpectator();
         }

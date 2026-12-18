@@ -118,7 +118,7 @@ Shader "Zhulu/URP/WorldMap"
                         // Apply the same palette to both sides of each shared tile edge.
                         half grass=smoothstep(.62h,.94h,n.y)*(1-smoothstep(4,9,profile));
                         half snow=smoothstep(.50h,.82h,pigment.b);
-                        half3 lime=half3(.36h,.59h,.068h);
+                        half3 lime=half3(.335h,.47h,.078h);
                         half3 granite=half3(.34h,.26h,.25h);
                         #if defined(UNITY_COLORSPACE_GAMMA)
                             lime=sqrt(lime); granite=sqrt(granite);
@@ -136,7 +136,7 @@ Shader "Zhulu/URP/WorldMap"
                     if (_QSurface>3.5h)
                     {
                         half luma=dot(pigment,half3(.23h,.65h,.12h));
-                        pigment=saturate(lerp(luma.xxx,pigment,1.14h)*1.08h);
+                        pigment=saturate(lerp(luma.xxx,pigment,1.06h)*1.035h);
                     }
                     p.shade*=pigment;
                 }
@@ -188,7 +188,7 @@ Shader "Zhulu/URP/WorldMap"
                         half blades=marks.r-.5h;
                         half meadow=smoothstep(.76h,.96h,p.surface.z)*(1-smoothstep(3,6,p.surface.x));
                         half green=meadow*smoothstep(-.18h,.15h,patchiness+mottling*.65h);
-                        rgb*=lerp(half3(1,1,1),half3(.82h,1.13h,.78h),green);
+                        rgb*=lerp(half3(1,1,1),half3(.94h,1.04h,.87h),green);
                         half strokes=(marks.g-.5h)*.55h+marks.b*.12h;
                         detail=1+.29h*mottling+.24h*grit+.20h*patchiness-.12h*wet+(.21h*blades+strokes)*meadow;
                     }

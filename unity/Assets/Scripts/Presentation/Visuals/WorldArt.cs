@@ -347,7 +347,7 @@ namespace Zhulu.Presentation
             {
                 // Keep the fitted high-detail roof, wall, stair and gate meshes at close range.
                 // While a zoom requests another bundle, keep the current silhouette on screen.
-                bool near=_scale>=9f;
+                bool near=_scale>=5f;
                 var keep=near ? CampaignMesh("base","base") : CampaignMesh("Village","baseFar");
                 if (keep!=null) return keep;
                 _campaignMeshes.TryGetValue(near ? "baseFar" : "base",out var previous);

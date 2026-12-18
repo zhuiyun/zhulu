@@ -364,7 +364,7 @@ namespace Zhulu.Presentation
                 }
                 Mesh mesh=full;
                 if(far!=null && pixels<(ridge?1.6f:pass==3?3f:4.3f)) mesh=far;
-                else if(middle!=null && pixels<(ridge?5.4f:16f)) mesh=middle;
+                else if(middle!=null && pixels<(ridge?5.4f:9f)) mesh=middle;
                 if(_used==_props.Count)
                     _props.Add(Place(_root,mesh,_stonePaint).GetComponent<MeshFilter>());
                 var slot=_props[_used++];
