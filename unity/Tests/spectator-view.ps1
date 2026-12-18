@@ -45,6 +45,32 @@ foreach ($mode in [Enum]::GetValues([MatchMode])) {
         }
     }
 }
+# Keep the 400-unit exhibition out of player rooms. Verify both large
+# wire frames and the restricted view during actual contact.
+$grand = [FordGameHost]::GrandBattle()
+Assert-View ([FordGameHost]::ValidSpectatorRoom($grand)) 'grand battle not accepted'
+$grand.AiMask = 0
+Assert-View (![FordGameHost]::ValidRoom($grand) -and ![FordGameHost]::ValidSpectatorRoom($grand)) 'large player lobby accepted'
+$grand.AiMask = 3
+$grand.InitialArmy = 201
+Assert-View (![FordGameHost]::ValidSpectatorRoom($grand)) 'unsupported exhibition size'
+$grand = [FordGameHost]::GrandBattle()
+$hostGame.CreateMatch($grand)
+foreach ($team in 0,1) {
+    Assert-View ($hostGame.State.Units.Where({$_.Side -eq $team}).Count -eq 200) 'grand battle opening size'
+}
+foreach ($tick in 0,405) {
+    while ($hostGame.State.Tick -lt $tick -and $hostGame.State.Winner -eq -2) { $hostGame.Step() }
+    $s = $hostGame.State
+    Assert-View ($s.Tick -eq $tick -and ($tick -eq 0 -or $s.Units.Where({$_.Engaged}).Count -ge 80)) 'grand battle contact'
+    foreach ($side in -1,0,1) {
+        $frame = Read-Frame ($hostGame.SpectatorView($side))
+        Assert-View ([FordGameHost]::ValidSpectatorView($frame,$grand,0,$side)) "grand battle round trip $tick/$side"
+        if ($side -eq -1) { Assert-View ($frame.Units.Count -eq $s.Units.Count) 'missing grand battle units' }
+        $display.Restore($frame)
+    }
+}
+
 foreach ($bad in 1,2,4,-1) {
     $room = [MatchConfig]@{AiMask=$bad;LayoutVersion=2}
     Assert-View (![FordGameHost]::ValidSpectatorRoom($room)) "unexpected AI mask $bad"

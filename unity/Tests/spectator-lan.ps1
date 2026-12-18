@@ -21,7 +21,7 @@ function Wait-Watch([scriptblock]$condition, [string]$reason) {
     }
 }
 function Expect-Frame([SpectatorLink]$viewer, [string]$expected) {
-    Wait-Watch { $viewer.Latest() -ceq $expected } "Missing frame $expected ($($viewer.Status))"
+    Wait-Watch { $viewer.Latest() -ceq $expected } "Missing frame of $($expected.Length) characters ($($viewer.Status))"
     Assert-Watch ($null -eq $viewer.Latest()) 'Latest must consume the snapshot'
 }
 function Send-Raw([NetworkStream]$stream, [string]$text) {
@@ -42,6 +42,29 @@ function New-RawViewer {
     $peer = [TcpClient]::new($loopback, [SpectatorLink]::Port)
     $peer.ReceiveTimeout = 4000
     $peer
+}
+function Assert-RejectedFrame([TcpListener]$listener, [int]$length, [byte[]]$data, [string]$why) {
+    $observer = [SpectatorLink]::new($false, $loopback, $code)
+    $sender = $null
+    try {
+        Wait-Watch { $listener.Pending() } 'connect to test host'
+        $sender = $listener.AcceptTcpClient()
+        $sender.ReceiveTimeout = 4000
+        $stream = $sender.GetStream()
+        Assert-Watch ((Read-Raw $stream) -ceq $hello) 'unexpected handshake'
+        Send-Raw $stream $ok
+        $header = [BitConverter]::GetBytes([Net.IPAddress]::HostToNetworkOrder($length))
+        $stream.Write($header, 0, 4)
+        if ($data.Length) { $stream.Write($data, 0, $data.Length) }
+        # Do not close our own side. The viewer must disconnect without
+        # acknowledging or publishing a broken frame.
+        Assert-Watch ($sender.Client.Poll(3000000, [SelectMode]::SelectRead) -and
+            $sender.Client.Available -eq 0 -and $null -eq $observer.Latest()) $why
+    }
+    finally {
+        $observer.Dispose()
+        if ($sender) { $sender.Dispose() }
+    }
 }
 
 $loopback = '127.0.0.1'
@@ -73,7 +96,7 @@ try {
     $server.Publish($lobby)
     Wait-Watch { $server.Online } 'listener started'
     $raw = New-RawViewer
-    Send-Raw $raw.GetStream() "ZL000-WATCH1 $code"
+    Send-Raw $raw.GetStream() "$([LanLink]::Protocol)-WATCH1 $code"
     Assert-Watch ((Read-Raw $raw.GetStream()) -ceq 'VERSION') 'old version accepted'
     $raw.Dispose()
     $denied = [SpectatorLink]::new($false, $loopback, $playerCode)
@@ -110,8 +133,34 @@ try {
     }
     Send-Raw $stream ''
     Assert-Watch ((Read-Raw $stream) -ceq '战局 130') 'stale frames queued behind a stalled peer'
+
+    # Small packets above have positive byte counts. A large repetitive
+    # snapshot must arrive compressed on the wire and unchanged in Latest().
+    $battlefield = '{"units":[' + ((1..400 | ForEach-Object { '{"name":"步兵","id":' + $_ + '}' }) -join ',') + ']}'
+    $server.Publish($battlefield)
+    Send-Raw $stream ''
+    $reader = [IO.BinaryReader]::new($stream, [Text.Encoding]::UTF8, $true)
+    try {
+        $length = [Net.IPAddress]::NetworkToHostOrder($reader.ReadInt32())
+        Assert-Watch ($length -lt 0 -and -$length -lt [Text.Encoding]::UTF8.GetByteCount($battlefield)) 'expected gzip'
+        $packed = $reader.ReadBytes(-$length)
+        Assert-Watch ($packed.Length -eq -$length -and $packed[0] -eq 31 -and $packed[1] -eq 139) 'bad gzip header'
+    } finally { $reader.Dispose() }
+    Expect-Frame $viewers[0] $battlefield
     $raw.Dispose()
     Wait-Watch { $server.Count -eq 1 } 'free slow seat'
+
+    # Exercise both the application byte limit and UTF-8 character expansion.
+    $limit = 16 * 1024 * 1024
+    $exact = ('界' * 5592405) + 'x'
+    Assert-Watch ([Text.Encoding]::UTF8.GetByteCount($exact) -eq $limit) 'incorrect limit fixture'
+    $server.Publish($exact)
+    Expect-Frame $viewers[0] $exact
+    $server.Publish($exact + 'x')
+    Start-Sleep -Milliseconds 250
+    Assert-Watch ($null -eq $viewers[0].Latest() -and $viewers[0].Online) 'oversize payload reached the wire'
+    $server.Publish('战局 130')
+    Expect-Frame $viewers[0] '战局 130'
 
     foreach ($index in 1..3) {
         $viewers += [SpectatorLink]::new($false, $loopback, $code)
@@ -149,7 +198,25 @@ try {
     $server.Dispose()
     Wait-Watch { $viewers[0].Status -like '*请重新加入*' } 'reconnect attempts did not stop'
     Assert-Watch (!$viewers[0].Online -and $server.Count -eq 0) 'stale online status'
-    Write-Output 'PASS spectator LAN: 2 players + 4 viewers, isolated handshake, lobby, mid-match join, read-only input, backpressure, capacity, pause/resume, bounded reconnect.'
+    foreach ($viewer in $viewers) { $viewer.Dispose() }
+    $listener = [TcpListener]::new([Net.IPAddress]::Loopback, [SpectatorLink]::Port)
+    try {
+        $listener.Start()
+        Assert-RejectedFrame $listener ($limit+1) @() 'oversize raw length'
+        Assert-RejectedFrame $listener ([int]::MinValue) @() 'compressed length overflow'
+        Assert-RejectedFrame $listener 2 @(0xc0,0x80) 'invalid UTF-8'
+        $broken = $packed.Clone()
+        $broken[-8] = $broken[-8] -bxor 1
+        Assert-RejectedFrame $listener $length $broken 'corrupt gzip CRC'
+        Assert-RejectedFrame $listener ($length+4) $packed[0..($packed.Length-5)] 'truncated trailer'
+        foreach ($size in 2048, ($limit + 1)) {
+            $broken = $packed.Clone()
+            [BitConverter]::GetBytes([int]$size).CopyTo($broken, $broken.Length-4)
+            Assert-RejectedFrame $listener $length $broken "invalid inflated size $size"
+        }
+    }
+    finally { $listener.Stop() }
+    Write-Output 'PASS spectator LAN: 2 players + 4 viewers, isolated handshake, lobby, mid-match join, read-only input, backpressure, capacity, pause/resume, bounded reconnect, gzip, 16 MiB limit and malformed frames.'
 }
 finally {
     foreach ($link in ($viewers + @($server, $hostPlayer, $guestPlayer, $bad, $denied, $raw, $extra))) {

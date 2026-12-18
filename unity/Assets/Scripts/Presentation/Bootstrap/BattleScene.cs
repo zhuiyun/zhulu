@@ -307,6 +307,8 @@ namespace Zhulu.Presentation
             int groupLimit = stressed || _detail == 1 ? 10 : 30;
             _crowdMode = Quality <= 1 && _actors.Count >= (_crowdMode ? groupLimit - 4 : groupLimit)
                 && CameraController.Distance >= (_crowdMode ? 29f : 34f);
+            bool armyWatch=s.Config.InitialArmy==200 && s.Config.AiMask==3;
+            int standardRigs=12, priorityRigs=10;
             _shown.Clear();
             foreach(var u in s.Units)
             {
@@ -316,25 +318,32 @@ namespace Zhulu.Presentation
                 if(u.Role==UnitRole.Boat) pos.y=TerrainMeshBuilder.WaterY;
                 // Spectator frames deliberately omit private paths.
                 bool moving=IsSpectating ? u.MovedAt>0 && s.Tick-u.MovedAt<=1 : u.Route.Count!=0;
+                string faction=u.Side>=0 && u.Side<2 ? s.Players[u.Side].Faction : null;
                 if(!_actors.TryGetValue(u.Id,out var actor))
                 {
                     var go=new GameObject($"Unit_{u.Id}_{u.Kind}");
                     go.transform.SetParent(_scene.transform,false);
                     go.transform.position=pos;
                     actor=go.AddComponent<UnitVisualActor>();
-                    actor.Initialize(u,s.Config.Era,Catalog,u.Side>=0 && u.Side<2 ? s.Players[u.Side].Faction : null);
+                    actor.Initialize(u,s.Config.Era,Catalog,faction,armyWatch);
                     _actors.Add(u.Id,actor);
                 }
+                float sq=(CameraController.Pivot-pos).sqrMagnitude;
+                bool selected=_selected.Contains(u.Id);
+                if(armyWatch && !actor.PrepareArmyView(u,s.Config.Era,faction,pos,zoom,selected,sq<324f,
+                    changed && speed<=0,ref standardRigs,ref priorityRigs)) continue;
                 if(!zoom && changed) Fire(u,pos,s.Tick);
                 moving|=(pos-actor.transform.position).sqrMagnitude>0.02f;
-                float sq=(CameraController.Pivot-pos).sqrMagnitude;
-                int detail=sq>2304 ? 1 : sq>784 ? Mathf.Min(2,_detail) : _detail;
+                // Distant actors keep their animated crowd mesh and combat beats
+                // but do not need individual particle emitters or full-rate poses.
+                bool distant=armyWatch && !selected && (sq>324f || CameraController.Distance>=50f);
+                int detail=distant || sq>2304 ? 1 : sq>784 ? Mathf.Min(2,_detail) : _detail;
                 SimResource workTarget=null;
                 if(u.Work=="gather" && u.Load==0 && u.Route.Count==0 && !u.Engaged)
                     foreach(var node in s.Resources)
                         if(node.Id==u.ResourceId) { workTarget=node; break; }
-                actor.UpdateVisual(pos,moving && speed>0,_selected.Contains(u.Id),zoom,
-                    Mathf.Clamp01(Time.unscaledDeltaTime*12),u,detail,speed,s.Tick,RangeTint(u),_crowdMode,workTarget);
+                actor.UpdateVisual(pos,moving && speed>0,selected,zoom,
+                    Mathf.Clamp01(Time.unscaledDeltaTime*12),u,detail,speed,s.Tick,RangeTint(u),_crowdMode || distant,workTarget);
             }
             _removeUnits.Clear();
             foreach(var pair in _actors) if(!_shown.Contains(pair.Key)) _removeUnits.Add(pair.Key);
@@ -342,7 +351,7 @@ namespace Zhulu.Presentation
             {
                 var retired=_actors[id];
                 // Losing sight must not announce an enemy death or reveal its last movement.
-                if(!zoom && speed>0 && _visualTick>=0 &&
+                if(!zoom && speed>0 && _visualTick>=0 && (!armyWatch || retired.gameObject.activeSelf) &&
                     (SpectatorOmniscient || retired.Side==PlayerSide ||
                     !IsNetworked && (!IsSpectating || IsLocalSpectator) &&
                     Host.IsVisible(PlayerSide,TerrainMeshBuilder.WorldToSim(retired.transform.position)) &&

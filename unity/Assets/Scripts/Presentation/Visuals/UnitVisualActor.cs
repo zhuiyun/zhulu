@@ -40,7 +40,11 @@ namespace Zhulu.Presentation
         private static bool _hasCamera;
         private static Quaternion _viewRotation;
 
-        public void Initialize(SimUnit unit, Era era, ArtCatalog catalog, string faction = null)
+        private bool _awaitingRig;
+        internal bool DetailedModelVisible => _modelRoot != null && _modelRoot.activeInHierarchy &&
+            !_strategic && InView(transform.position);
+
+        public void Initialize(SimUnit unit, Era era, ArtCatalog catalog, string faction = null, bool deferRig = false)
         {
             UnitId = unit.Id;
             Side = unit.Side;
@@ -53,6 +57,21 @@ namespace Zhulu.Presentation
             _swingTime=10;
             _tint = HanStyle.FactionColor(faction, unit.Side);
             _boat=unit.Kind=="gunboat";
+            _awaitingRig = deferRig;
+            if (!deferRig) CreateRig(unit, era, catalog, faction);
+            transform.rotation = Heading(unit.Facing);
+            if (catalog == null) return;
+            if (!deferRig) CreateRing(unit);
+            _counter = MakeOutline("Direction", _tint, 0.44f, 4);
+            _counter.SetPositions(new[] {
+                new Vector3(0,1.35f,1.6f), new Vector3(-1.25f,1.35f,-1),
+                new Vector3(0,1.35f,-0.5f), new Vector3(1.25f,1.35f,-1)
+            });
+            UpdateCounter();
+        }
+
+        private void CreateRig(SimUnit unit, Era era, ArtCatalog catalog, string faction)
+        {
             // A mounted rig includes its horse. Crewed vehicles include their
             // operator. Never layer the old sprite, wardrobe or rider on either.
             var model = catalog != null && catalog.HanModelMaterial != null
@@ -71,9 +90,10 @@ namespace Zhulu.Presentation
                 if (catalog != null) _catalog = catalog.Fallback();
                 InitializeFallback(unit,era,_catalog,faction);
             }
-            transform.rotation = Heading(unit.Facing);
-            if (catalog == null) return;
+        }
 
+        private void CreateRing(SimUnit unit)
+        {
             _ring = MakeOutline("Selection", _tint, 0.08f, 28);
             float radius = _mounted || unit.Role == UnitRole.Cavalry || unit.Role == UnitRole.Cart ? 1.28f : 0.86f;
             if (_han != null && _siege) radius=_han.SelectionRadius;
@@ -82,13 +102,49 @@ namespace Zhulu.Presentation
                 float phase = i * (Mathf.PI * 2f / 28f);
                 _ring.SetPosition(i, new Vector3(Mathf.Sin(phase) * radius, 0.11f, Mathf.Cos(phase) * radius));
             }
-            _counter = MakeOutline("Direction", _tint, 0.44f, 4);
-            _counter.SetPositions(new[] {
-                new Vector3(0,1.35f,1.6f), new Vector3(-1.25f,1.35f,-1),
-                new Vector3(0,1.35f,-0.5f), new Vector3(1.25f,1.35f,-1)
-            });
-            UpdateCounter();
             _ring.enabled = false;
+        }
+
+        // Large AI battles keep one marker per visible unit. Entering a close
+        // view builds the rigs over several frames, independently of simulation
+        // ticks. Hidden actors are still removed by the normal visibility pass.
+        internal bool PrepareArmyView(SimUnit unit, Era era, string faction, Vector3 position,
+            bool strategic, bool selected, bool near, bool snap, ref int standard, ref int priority)
+        {
+            if (!InView(position))
+            {
+                if (gameObject.activeSelf)
+                {
+                    CancelFlight();
+                    gameObject.SetActive(false);
+                }
+                return false;
+            }
+            if (!gameObject.activeSelf || snap)
+            {
+                // A camera cut or a paused snapshot must not retain the last
+                // on-screen position when there is no time left to interpolate.
+                transform.position = position;
+                transform.rotation = Heading(unit.Facing);
+                if (!gameObject.activeSelf) gameObject.SetActive(true);
+                _lastWalking = false;
+                _stepHold = 0;
+                _missedPose = true;
+            }
+            if (strategic) return true;
+            if (_awaitingRig)
+            {
+                // Reserve extra work for the action without starving other ranks.
+                if ((near || unit.Engaged) && priority > 0) priority--;
+                else if (standard > 0) standard--;
+                else if (!selected) return true;
+                _awaitingRig = false;
+                CreateRig(unit, era, _catalog, faction);
+                UpdateCounter();
+                _missedPose = true;
+            }
+            if (selected && _ring == null && _catalog != null) CreateRing(unit);
+            return true;
         }
 
         private void InitializeFallback(SimUnit unit, Era era, ArtCatalog catalog, string faction)

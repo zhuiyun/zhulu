@@ -189,10 +189,14 @@ namespace Zhulu.Presentation
             else if(RemoteViewer) ReceiveWatch();
             if(Running && !WaitingForRecoveryChoice)
             {
-                float rate=IsNetworked || Broadcasting || _realm?.InBattle==true ? 1 : TimeScale;
+                bool grand = IsLocalSpectator && FordGameHost.IsGrandBattle(Host?.State.Config);
+                float rate=IsNetworked || Broadcasting || grand || _realm?.InBattle==true ? 1 : TimeScale;
                 if(_debt<=0)
                 {
                     if(!_skipResumeDelta) _accumulator+=Time.unscaledDeltaTime*rate;
+                    // A slow device may lag the wall clock. Never skip a simulation
+                    // tick or let one large AI frame cause an unbounded catch-up loop.
+                    if(grand) _accumulator=Math.Min(_accumulator,2*FordGameHost.StepSeconds);
                 }
                 else
                 {

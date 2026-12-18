@@ -12,9 +12,22 @@ namespace Zhulu.Simulation
 
     public sealed partial class FordGameHost
     {
+        // A tactical AI exhibition. Normal LAN player rooms keep their army limits.
+        public const int GrandArmy = 200;
+        public static MatchConfig GrandBattle() => new MatchConfig {
+            Map = MapKind.Plateau, Mode = MatchMode.Base, Seed = 2720, Era = Era.Kingdom,
+            InitialArmy = GrandArmy, Personality = 4, Difficulty = 1, Defender = 1,
+            LayoutVersion = CurrentLayoutVersion, AiMask = 3,
+            Factions = new[] { RealmState.Nations[0], RealmState.Nations[1] }
+        };
+
+        public static bool IsGrandBattle(MatchConfig room) =>
+            room != null && room.AiMask == 3 && room.InitialArmy == GrandArmy &&
+            room.Mode == MatchMode.Base && room.Map == MapKind.Plateau && room.Era == Era.Kingdom;
+
         public static bool ValidSpectatorRoom(MatchConfig room) =>
             room != null && (room.AiMask == 0 || room.AiMask == 3) &&
-            room.FrontAttack == 0 && room.FrontDefense == 0 && ValidRoomSettings(room);
+            room.FrontAttack == 0 && room.FrontDefense == 0 && ValidRoomSettings(room, IsGrandBattle(room));
 
         public static bool SameSpectatorRoom(MatchConfig a, MatchConfig b) =>
             ValidSpectatorRoom(a) && ValidSpectatorRoom(b) && a.AiMask == b.AiMask && SameRoomSettings(a, b);

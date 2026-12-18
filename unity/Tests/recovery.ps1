@@ -832,6 +832,17 @@ namespace Zhulu.Presentation
             app.Frame(.5f);
             Check(app._page==Page.Result && !app.Running, "AI watch settlement");
             app.Leave();
+            app.BeginAiWatch(FordGameHost.GrandBattle(),false);
+            Check(app.Host.State.Units.Count==400 && app.IsLocalSpectator, "200 vs 200 opening");
+            app.TimeScale=4;
+            app.Frame(.1f);
+            Check(app.Host.State.Tick==1, "grand battle should stay at 1x");
+            app.Frame(4);
+            Check(app.Host.State.Tick==3 && app._accumulator<.001, "grand battle burst was unbounded");
+            app.Paused=true;
+            app.Frame(2);
+            Check(app.Host.State.Tick==3, "grand battle pause");
+            app.Leave();
             Check(!app.IsSpectating && !remote.IsSpectating && app.TimeScale==1 &&
                 SlotStore.Writes==writes && latest==PlayerPrefs.Latest &&
                 legacyNext==PlayerPrefs.GetInt("battle.next",0) && practiceNext==PlayerPrefs.GetInt("practice.next",0) &&

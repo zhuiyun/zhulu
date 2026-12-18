@@ -9,7 +9,7 @@ namespace Zhulu.Simulation
         // array indices, map selectors or the local view's team assignment.
         public static bool ValidRoom(MatchConfig room) => room?.AiMask == 0 && ValidRoomSettings(room);
 
-        private static bool ValidRoomSettings(MatchConfig room)
+        private static bool ValidRoomSettings(MatchConfig room, bool grandBattle = false)
         {
             if (room.Front || room.LayoutVersion != CurrentLayoutVersion ||
                 !Enum.IsDefined(typeof(MatchMode), room.Mode) || !Enum.IsDefined(typeof(MapKind), room.Map) ||
@@ -18,7 +18,7 @@ namespace Zhulu.Simulation
                 room.Personality < 0 || room.Personality > 7 || room.Factions[0] == room.Factions[1]) return false;
             if (Array.IndexOf(RealmState.Nations, room.Factions[0]) < 0 ||
                 Array.IndexOf(RealmState.Nations, room.Factions[1]) < 0) return false;
-            return room.InitialArmy is 2 or 6 or 12 or 36 or 60 ||
+            return grandBattle || room.InitialArmy is 2 or 6 or 12 or 36 or 60 ||
                 room.Mode == MatchMode.Lords && room.InitialArmy == 4;
         }
 

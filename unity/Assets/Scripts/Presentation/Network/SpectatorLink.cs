@@ -1,6 +1,8 @@
 using System;
+using System.Buffers;
 using System.Collections.Generic;
 using System.IO;
+using System.IO.Compression;
 using System.Net;
 using System.Net.Sockets;
 using System.Text;
@@ -14,8 +16,10 @@ namespace Zhulu.Presentation
     {
         public const int Port = 39269;
         public const int Capacity = 4;
-        public const string Protocol = LanLink.Protocol + "-WATCH1";
+        public const string Protocol = LanLink.Protocol + "-WATCH2";
         private const int SnapshotLimit = 16 * 1024 * 1024;
+        private const int CompressionThreshold = 1024;
+        private static readonly UTF8Encoding StrictUtf8 = new UTF8Encoding(false, true);
         private const int Retries = 8;
         private readonly bool _server;
         private readonly IPAddress _address;
@@ -63,15 +67,73 @@ namespace Zhulu.Presentation
             lock (_gate)
             {
                 if (_disposed) return;
-                _snapshot = new Lazy<byte[]>(() => Encoding.UTF8.GetBytes(json));
+                _snapshot = new Lazy<byte[]>(() => EncodeSnapshot(json));
                 Monitor.PulseAll(_gate);
             }
         }
 
         public string Latest() => Interlocked.Exchange(ref _received, null);
 
-        // Big-endian byte length. Zero is a heartbeat/acknowledgement; after
-        // the handshake this is the only accepted input from a spectator.
+        // WATCH2: positive byte count for plain text, negative for gzip.
+        // Include the header in the immutable buffer shared by all writers.
+        private static byte[] EncodeSnapshot(string json)
+        {
+            int size = Encoding.UTF8.GetByteCount(json);
+            var plain = ArrayPool<byte>.Shared.Rent(size);
+            try
+            {
+                Encoding.UTF8.GetBytes(json, 0, json.Length, plain, 0);
+                if (size >= CompressionThreshold)
+                {
+                    using var packed = new MemoryStream(size / 8 + 64);
+                    packed.Position = 4;
+                    using (var gzip = new GZipStream(packed, CompressionLevel.Fastest, true))
+                        gzip.Write(plain, 0, size);
+                    int length = (int)packed.Length - 4;
+                    if (length < size)
+                    {
+                        var frame = packed.ToArray();
+                        BitConverter.GetBytes(IPAddress.HostToNetworkOrder(-length)).CopyTo(frame, 0);
+                        return frame;
+                    }
+                }
+                var raw = new byte[size + 4];
+                BitConverter.GetBytes(IPAddress.HostToNetworkOrder(size)).CopyTo(raw, 0);
+                Buffer.BlockCopy(plain, 0, raw, 4, size);
+                return raw;
+            }
+            finally { ArrayPool<byte>.Shared.Return(plain); }
+        }
+
+        // Gzip ISIZE is little-endian. Treat it as an untrusted bound, not
+        // proof of length. Drain the stream to verify the trailer and CRC,
+        // rejecting extra output even if the advertised size was plausible.
+        private static string DecodeSnapshot(byte[] packed)
+        {
+            int n = packed.Length;
+            if (n < 18 || packed[0] != 0x1f || packed[1] != 0x8b || packed[2] != 8)
+                throw new InvalidDataException();
+            int size = packed[n-4] | packed[n-3] << 8 | packed[n-2] << 16 | packed[n-1] << 24;
+            if (size <= n || size > SnapshotLimit) throw new InvalidDataException();
+            var plain = ArrayPool<byte>.Shared.Rent(size);
+            try
+            {
+                using var input = new MemoryStream(packed, false);
+                using var gzip = new GZipStream(input, CompressionMode.Decompress);
+                for (int offset = 0; offset < size;)
+                {
+                    int read = gzip.Read(plain, offset, size - offset);
+                    if (read == 0) throw new InvalidDataException();
+                    offset += read;
+                }
+                if (gzip.ReadByte() != -1) throw new InvalidDataException();
+                return StrictUtf8.GetString(plain, 0, size);
+            }
+            finally { ArrayPool<byte>.Shared.Return(plain); }
+        }
+
+        // Control frames are never compressed. Zero is a heartbeat or ACK,
+        // the only accepted input from a spectator after the handshake.
         private static void Write(NetworkStream stream, byte[] data)
         {
             var length = BitConverter.GetBytes(IPAddress.HostToNetworkOrder(data.Length));
@@ -94,8 +156,13 @@ namespace Zhulu.Presentation
         private static string Read(NetworkStream stream, int limit)
         {
             int length = IPAddress.NetworkToHostOrder(BitConverter.ToInt32(ReadBytes(stream, 4), 0));
-            if (length < 0 || length > limit) throw new InvalidDataException();
-            return length == 0 ? "" : Encoding.UTF8.GetString(ReadBytes(stream, length));
+            if (length < 0)
+            {
+                if (limit != SnapshotLimit || length <= -SnapshotLimit) throw new InvalidDataException();
+                return DecodeSnapshot(ReadBytes(stream, -length));
+            }
+            if (length > limit) throw new InvalidDataException();
+            return length == 0 ? "" : StrictUtf8.GetString(ReadBytes(stream, length));
         }
 
         private static NetworkStream Stream(TcpClient client)
@@ -106,7 +173,8 @@ namespace Zhulu.Presentation
         }
 
         private static bool NetworkError(Exception e) =>
-            e is SocketException || e is IOException || e is InvalidOperationException || e is InvalidDataException;
+            e is SocketException || e is IOException || e is InvalidOperationException || e is InvalidDataException ||
+            e is DecoderFallbackException;
 
         private void Listen(int generation)
         {
@@ -188,7 +256,12 @@ namespace Zhulu.Presentation
                         if (generation != _generation) return;
                         current = _snapshot;
                     }
-                    Write(stream, current == last ? Array.Empty<byte>() : current.Value);
+                    if (current == last) Write(stream, Array.Empty<byte>());
+                    else
+                    {
+                        byte[] frame = current.Value;
+                        stream.Write(frame, 0, frame.Length);
+                    }
                     last = current;
                     Read(stream, 0);
                 }
