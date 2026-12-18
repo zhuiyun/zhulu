@@ -1,0 +1,22 @@
+name: Stop Zhulu cloud playtest
+on:
+  push:
+    branches:
+      - qa/player-experience-build36
+permissions:
+  actions: write
+  contents: read
+jobs:
+  cancel_requested_test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - name: Cancel the running playtest at the user request
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          status=$(gh api repos/zhuiyun/zhulu/actions/runs/50070751209 --jq .status)
+          if [ "$status" != completed ]; then
+            gh api --method POST repos/zhuiyun/zhulu/actions/runs/50070751209/cancel
+          fi
