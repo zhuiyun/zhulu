@@ -494,13 +494,16 @@ namespace Zhulu.Presentation
             // Inspect the authored full meshes, never a replacement scene.
             foreach(var spot in new[] {
                 (shot:"wheat",mesh:"FieldFarm",at:new Vector2(1497.82f,528.674f),height:3.5f,width:15f),
-                (shot:"stone-arch",mesh:"ArchBridge",at:new Vector2(1341.172f,600.993f),height:2f,width:37f) })
+                (shot:"stone-arch",mesh:"ArchBridge",at:new Vector2(1341.172f,600.993f),height:2f,width:23f) })
             {
+                bool arch=spot.shot=="stone-arch";
+                if(arch) TurnAtlas(-63,anchor);
                 ZoomAtlas(Mathf.Min(_worldFrame.width,_worldFrame.height)/spot.width/_cellSize,anchor);
-                WorldFocus=spot.at-Vector2.up*(spot.height*.82f);
+                WorldFocus=MapBearing.Forward(spot.at)-Vector2.up*(spot.height*.82f);
                 ClampAtlas();
                 yield return WaitForMapFrame(()=>_worldView.ProbeScenery(spot.mesh,spot.at));
                 if(!CheckMapShot(spot.shot,_worldView.ProbeScenery(spot.mesh,spot.at))) yield break;
+                if(arch) TurnAtlas(63,anchor);
             }
             WorldHome();
             Debug.Log($"MAP_PASS {map} {_worldView.ProbeState}");

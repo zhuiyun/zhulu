@@ -514,13 +514,14 @@ def crossings():
             continue
         stone=k=='ArchBridge'
         height=_arch if stone else _road
-        c=STONE if stone else WOOD
+        c='d6a574' if stone else WOOD
         m=Shape()
         # Warp a continuous slab and separate stone courses onto the surveyed profile.
         for i in range(40):
             x=-4.875+.25*i
             t=.17+(.26+.06*abs(x) if stone else 0)
-            m.beam((x,-t/2,0),(.132,t/2,1.36),c if i%2 else ('ffe1bd' if stone else 'bc7540'))
+            m.beam((x,-t/2,0),(.132,t/2,1.36),
+                   (c if i%3 else 'f0ca93') if stone else (c if i%2 else 'bc7540'))
         for side in (-1,1):
             z=1.32*side
             for j in range(11):
@@ -531,7 +532,8 @@ def crossings():
                         m.link((x,.06,z),(x+1,.51,z),.055,'884225')
                         m.link((x,.51,z),(x+1,.06,z),.055,'884225')
                     if stone:
-                        m.beam((x+.5,.24,z),(.49,.26,.105),'cba584')
+                        m.beam((x+.5,.24,z),(.49,.26,.105),
+                               ('c28c60','ddb17f','efca99')[j%3])
                 if j%2==0:
                     x=max(-4.82,min(4.82,x))
                     m.beam((x,.37,z),(.14,.46,.135),c)
@@ -543,9 +545,16 @@ def crossings():
                     x=(j-12)*.36
                     start=len(m.p)
                     m.beam((x,-.42-.028*x*x,side*1.33),(.177,.27,.105),
-                           ('f8daba','dfbd9c','ebcfae')[j%3])
+                           ('efc792','c98f61','dca975')[j%3])
                     for v in m.p[start:]:
                         v[1]-=.056*x*(v[0]-x)
+            # A recessed shadow under the arch separates the warm stone ring
+            # from the bright deck at the actual strategic camera angle.
+            for side in (-1,1):
+                for j in range(19):
+                    x=(j-9)*.43
+                    m.beam((x,-.78-.035*x*x,side*1.345),(.211,.115,.055),
+                           '8f654b' if j%2 else 'a97853')
         for xyz in m.p:
             xyz[1]+=height(xyz[0])
         for x in ([-4.3,4.3] if stone else [-4.45,-2.5,0,2.5,4.45]):
