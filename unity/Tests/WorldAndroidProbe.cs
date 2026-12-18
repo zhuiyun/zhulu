@@ -10,6 +10,15 @@ namespace Zhulu.Presentation
     {
         internal int ProbeResident => _resident;
         internal bool ProbeBounded => _resident>0 && _resident<=TileLimit && _resident<TileCount;
+
+        // The bridge centred on (1801.694, 667.888) lives in tile 7.
+        // Its western third projects over tile 6. Check the actual planks on
+        // both sides, as well as the mesh that should be visible to the player.
+        internal bool ProbeCrossing => ReadyAt(1796,671) && ReadyAt(1805,666) &&
+            Mathf.Abs(Height(1796.385f,670.641f,0)-1.197f)<.04f &&
+            Mathf.Abs(Height(1804.88f,666.236f,0)-1.198f)<.04f &&
+            _props.Exists(p=>p.gameObject.activeSelf && p.sharedMesh!=null &&
+                p.sharedMesh.name=="Bridge" && Mathf.Abs(p.transform.localPosition.x-1801.694f)<.01f);
     }
 
     internal sealed partial class WorldAtlasView
@@ -24,6 +33,7 @@ namespace Zhulu.Presentation
             _target!=null && _target.IsCreated() && _realm.Cells.TrueForAll(c=>c.Visible && c.Known);
         internal bool ProbeOverview => ProbeRendered && !_art.Detailed && _art.ProbeResident==0;
         internal bool ProbeEdge => ProbeRendered && _art.ProbeBounded && _art.ReadyAt(12,12);
+        internal bool ProbeBridge => ProbeRendered && _art.ProbeBounded && _art.ProbeCrossing;
         internal bool ProbeCity => ProbeRendered && !_placing && _art.ProbeBounded &&
             _art.DetailFaces>0 && _siteHits.Exists(h=>h.Id==_realm.Local.Capital) && _campLabels.Count==0 &&
             _art.CapitalBuilt && _art.AvenueVisible && _instances.Exists(slot=>slot.gameObject.activeSelf &&
@@ -146,6 +156,8 @@ namespace Zhulu.Presentation
                 image.ReadPixels(new Rect(0,0,Screen.width,Screen.height),0,0,false);
                 image.Apply(false,false);
                 File.WriteAllBytes(Path.Combine(Application.persistentDataPath,name+".png"),image.EncodeToPNG());
+                if(name=="home-return" || name=="overview" || name=="crossing")
+                    File.WriteAllBytes(Path.Combine(Application.persistentDataPath,name+".jpg"),image.EncodeToJPG(92));
             }
             finally { RenderTexture.active=old; Destroy(image); }
         }
@@ -364,6 +376,23 @@ namespace Zhulu.Presentation
                 _realm.Local.HomeX==(int)target.x && _realm.Local.HomeY==(int)target.y &&
                 _worldPawn==0 && farmer.Started==order &&
                 farmer.Order==WorldPawnOrder.Idle)) yield break;
+
+            // Navigate across the map and pan over a real tile seam at a
+            // closer zoom, without clearing the selected worker.
+            ToggleWorldOverview();
+            yield return WaitForMapFrame(()=>_worldView.ProbeOverview);
+            var westBank=new Vector2(1787,671);
+            var crossing=new Vector2(1801,667);
+            Tap(westBank);
+            float zoom=Mathf.Min(_worldFrame.width/51,_worldFrame.height/34);
+            ZoomAtlas(zoom/_cellSize,_worldFrame.center-_worldViewport.center);
+            BeginAtlasDrag(_worldViewport,_worldFrame.center);
+            ContinueAtlasDrag(_worldViewport,_worldFrame.center+(westBank-crossing)*_cellSize);
+            ClampAtlas();
+            CancelAtlasInput();
+            yield return WaitForMapFrame(()=>_worldView.ProbeBridge);
+            if(!CheckMapShot("crossing",_worldView.ProbeBridge && Vector2.Distance(WorldFocus,crossing)<.05f &&
+                _worldPawn==0 && farmer.Started==order && farmer.Order==WorldPawnOrder.Idle)) yield break;
             WorldHome();
             yield return WaitForMapFrame(()=>_worldView.ProbeCity);
             if(!CheckMapShot("home-return",_worldView.ProbeCity)) yield break;

@@ -528,3 +528,10 @@ jobs:
         with:
           name: android-world-evidence-${{ matrix.renderer }}
           path: evidence/
+      - name: Save full-map, crossing and city screenshots for review
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: android-map-review-${{ matrix.renderer }}
+          path: review/*.jpg
+          if-no-files-found: ignore

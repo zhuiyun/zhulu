@@ -2,7 +2,7 @@
 set -euo pipefail
 mkdir -p evidence
 pkg=com.zhuiyun.zhulu
-mapShots=(city-4 overview city-return northwest home-return)
+mapShots=(city-4 overview city-return northwest crossing home-return)
 shots=(home setup world-4 motion-{0..3} preview-4 "${mapShots[@]}")
 adb install -r apk/*.apk
 adb shell wm size 1088x1536
@@ -14,6 +14,10 @@ collect() {
   adb exec-out screencap -p >evidence/screen.png || true
   for shot in "${shots[@]}"; do
     adb pull "/sdcard/Android/data/$pkg/files/$shot.png" evidence/ || true
+  done
+  mkdir -p review
+  for shot in overview crossing home-return; do
+    adb pull "/sdcard/Android/data/$pkg/files/$shot.jpg" review/ || true
   done
 }
 trap collect EXIT

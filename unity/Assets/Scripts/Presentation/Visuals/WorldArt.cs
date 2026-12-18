@@ -25,6 +25,8 @@ namespace Zhulu.Presentation
         private float Width => Columns*Step;
         private float Depth => Rows*Step;
         private const float HeightUnit=1f/256;
+        // Bridge ends and railings can overhang the patch that owns the mesh.
+        private const float BridgeMargin=14f;
         private readonly Transform _root;
         private readonly Shader _shader;
         private readonly int _world;
@@ -227,14 +229,28 @@ namespace Zhulu.Presentation
         // Fine terrain reproduces the same triangle diagonal as the buildability mask.
         public float Height(float x,float y,float fallback)
         {
-            if (Campaign && ReadyAt(x,y))
+            if (Campaign)
             {
-                int id=Cell(x,y);
-                var tile=_tiles[id];
-                float bed=FloorAt(tile,x-id%4*Width,y-id/4*Depth);
-                if (tile.Relief.Decks!=null)
-                    return tile.Relief.Decks.Sample(x,-y,bed);
-                return bed;
+                int id=Cell(x,y), col=id%4, row=id/4;
+                float u=x-col*Width,v=y-row*Depth;
+                float height=ReadyAt(x,y) ? FloorAt(_tiles[id],u,v) : OverviewHeight(x,y);
+                if (!Detailed) return height;
+                // Sample only the owner and active neighbours within reach. The
+                // deck can arrive before the terrain under its far abutment.
+                int x0=u<BridgeMargin && col>0 ? col-1 : col;
+                int x1=u>Width-BridgeMargin && col<3 ? col+1 : col;
+                int y0=v<BridgeMargin && row>0 ? row-1 : row;
+                int y1=v>Depth-BridgeMargin && row<3 ? row+1 : row;
+                for (int j=y0;j<=y1;j++)
+                for (int i=x0;i<=x1;i++)
+                {
+                    int at=j*4+i;
+                    if ((_desired & (1<<at))==0) continue;
+                    var tile=_tiles[at];
+                    if (tile?.Relief.Decks!=null && tile.Root.activeSelf)
+                        height=tile.Relief.Decks.Sample(x,-y,height);
+                }
+                return height;
             }
             foreach(var tile in _tiles)
             {
@@ -254,6 +270,11 @@ namespace Zhulu.Presentation
                 int id=Cell(x,y);
                 return FloorAt(_tiles[id],x-id%4*Width,y-id/4*Depth);
             }
+            return OverviewHeight(x,y);
+        }
+
+        private float OverviewHeight(float x,float y)
+        {
             // The overview and its resource samples remain in atlas units.
             x/=_mapScale; y/=_mapScale;
             if (x==(int)x && y==(int)y && _samples.TryGetValue((int)y*1200+(int)x,out float sample)) return sample;
@@ -278,9 +299,16 @@ namespace Zhulu.Presentation
             for(int i=0;i<TileCount;i++)
             {
                 float x=(i%4)*Width, y=(i/4)*Depth;
-                if (!view.Overlaps(new Rect(x,y-48,Width,Depth+50))) continue;
-                _visible|=1<<i;
-                _distance[i]=(view.center-new Vector2(x+Width*.5f,y+Depth*.5f)).sqrMagnitude;
+                bool visible=view.Overlaps(new Rect(x,y-48,Width,Depth+50));
+                if (visible) _visible|=1<<i;
+                // At close range a bridge end can be the only visible part of a
+                // neighbour. Allow two more units north for its projected height,
+                // without displacing visible terrain or fetching overview detail.
+                else if (!Campaign || pixelsPerUnit<WorldAtlasView.OverviewScale ||
+                    !view.Overlaps(new Rect(x-BridgeMargin,y-BridgeMargin-2,
+                        Width+2*BridgeMargin,Depth+2*BridgeMargin+2))) continue;
+                _distance[i]=visible ? (view.center-new Vector2(x+Width*.5f,y+Depth*.5f)).sqrMagnitude
+                    : float.PositiveInfinity;
                 int at=count++;
                 while (at>0 && _distance[_ordered[at-1]]>_distance[i])
                 {

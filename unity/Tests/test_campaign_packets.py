@@ -13,6 +13,7 @@ TRANSFORM = struct.Struct('<7f')      # east, height, north, degrees, XYZ scale
 PROFILE = struct.Struct('<4f')        # east, south, deck height, usable half-width
 GROUPS = ('Canopy', 'Ridges', 'Herbs', 'Bridges')
 UNIQUE = ('base', 'Avenue', 'Village')
+DECK_MARGIN = 14  # Extra cells loaded around a tile for neighbouring bridge decks.
 
 
 def unpack(path, limit):
@@ -107,8 +108,10 @@ class CampaignPackets(unittest.TestCase):
                         for a, b in zip(lo + hi, start + end):
                             self.assertAlmostEqual(a, b, places=3, msg=key)
 
-    def check_decks(self, pack, bridges, count):
+    def check_decks(self, pack, bridges, count, tile):
         self.assertEqual(len(bridges), count)
+        x0, y0 = tile%4*600, tile//4*400
+        crossings = []
         strip_vertices = 0
         for _ in range(count):
             size, = pack.fields('<H')
@@ -116,9 +119,20 @@ class CampaignPackets(unittest.TestCase):
             strip_vertices += 2*size
             self.assertLessEqual(strip_vertices, 65535)
             pts = list(PROFILE.iter_unpack(pack.take(size * PROFILE.size)))
-            for x, y, h, width in pts:
+            overhang = 0
+            for j, (x, y, h, width) in enumerate(pts):
                 self.assertTrue(0 <= x <= 2400 and 0 <= y <= 1600)
                 self.assertTrue(0 < h < 8 and 1 < width < 3)
+                # As in ReadDecks, project the half-width perpendicular to the
+                # local tangent. Both strip edges must fit within the margin.
+                p, q = pts[max(0, j-1)], pts[min(size-1, j+1)]
+                dx, dy = q[0]-p[0], q[1]-p[1]
+                scale = width / max(.0001, math.hypot(dx, dy))
+                rx, ry = abs(dy)*scale, abs(dx)*scale
+                overhang = max(overhang, x0-x+rx, x-x0-600+rx, y0-y+ry, y-y0-400+ry)
+            self.assertLessEqual(overhang, DECK_MARGIN, f'Tile {tile}, deck at {pts[0]}')
+            if overhang > 0:
+                crossings.append(tile)
             for p, q in zip(pts, pts[1:]):
                 self.assertTrue(0 < math.dist(p[:2], q[:2]) < 2)
                 self.assertLess(abs(p[2]-q[2]), .4)
@@ -142,6 +156,7 @@ class CampaignPackets(unittest.TestCase):
                                        delta=.03)
                 self.assertAlmostEqual(mid[3], sz*(1.14 if name == 'ArchBridge' else 1.09),
                                        places=4)
+        return crossings
 
     def test_scatter_and_bridges(self):
         expected = set()
@@ -153,6 +168,7 @@ class CampaignPackets(unittest.TestCase):
                 vertices, indices = pack.fields('<II')
                 pack.take(vertices*VERTEX.size + indices*4)
         counts = Counter()
+        deck_count, crossings = 0, []
         landmarks = {
             'BridgeCreek': (331.41, 908, 1), 'ArchBridge': (1344.8, 601.2, 10),
             'Bamboo': (1648, 1392, 24), 'Green': (784, 288, 24),
@@ -186,8 +202,11 @@ class CampaignPackets(unittest.TestCase):
                             del landmarks[key]
                     if group == 'Bridges' and key.startswith(('Bridge', 'ArchBridge')):
                         bridges.append((key, tr))
-            self.check_decks(pack, bridges, decks)
+            crossings.extend(self.check_decks(pack, bridges, decks, tile))
+            deck_count += decks
             self.assertEqual(pack.at, len(pack.data))
+        self.assertEqual(deck_count, 204)
+        self.assertEqual(crossings, [2, 4, 6, 7, 8, 9, 10, 13])
         self.assertFalse(landmarks, f'Missing landmarks: {landmarks}')
         references = set(counts)
         for group, key in counts:
