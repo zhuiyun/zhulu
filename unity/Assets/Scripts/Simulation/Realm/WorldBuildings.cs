@@ -43,7 +43,7 @@ namespace Zhulu.Simulation
             if (!Local.Founded) return "请先建造主城";
             if (Cells[Local.Capital].Owner != Player) return "主城已经失守";
             if (!IsBuildable(Local.Capital, x, y)) return "请选择出生地的平坦空地，避开资源和水面";
-            float radius = Math.Max(.65f, FoundRadius * .22f * WorldUnit);
+            float radius = Math.Max(.65f, FoundRadius * .22f);
             if ((x-Local.HomeX)*(x-Local.HomeX)+(y-Local.HomeY)*(y-Local.HomeY) < radius*radius*4)
                 return "此处靠近主城，请留出通路";
             foreach (var b in Buildings)

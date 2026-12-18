@@ -187,8 +187,24 @@ namespace Zhulu.Presentation
             _placingCapital=_choosingTarget=false;
             int home=_realm.Local.Capital;
             InspectLand(home);
-            _atlasCenter=AtlasPos(home);
-            _cellSize=Mathf.Clamp(Mathf.Min(_worldViewport.width,_worldViewport.height)/((5*_realm.FoundRadius+10)*_realm.WorldUnit),WorldFit,MaxWorldScale);
+            _worldView ??= new WorldAtlasView(_realm,Catalog);
+            var c=_realm.Cells[home];
+            var center=WorldPoint(c);
+            // Fit the actual deposits. Their coordinates are independent of travel speed.
+            float r=_realm.FoundRadius;
+            var lo=center-Vector2.one*(1.55f*r);
+            var hi=center+Vector2.one*(1.55f*r);
+            for(int j=0;j<3;j++)
+            {
+                var point=GatherPoint(c,j);
+                lo=Vector2.Min(lo,point-Vector2.one*(.77f*r));
+                hi=Vector2.Max(hi,point+Vector2.one*(.55f*r));
+            }
+            float top=96, bottom=32;
+            var span=hi-lo;
+            _cellSize=Mathf.Clamp(Mathf.Min((_worldViewport.width-80)/span.x,
+                (_worldViewport.height-top-bottom)/span.y),WorldFit,MaxWorldScale);
+            _atlasCenter=(lo+hi)*.5f-Vector2.up*((top-bottom)*.5f/_cellSize);
             ClampAtlas();
         }
 
@@ -231,6 +247,11 @@ namespace Zhulu.Presentation
             int site=_worldView?.PickSite(point) ?? -1;
             if(site>=0 && _realm.Cells[site].Owner==_realm.Player)
             {
+                if(site==home.Id && !_realm.Local.Founded && !_realm.Buildings.Exists(b=>b.Kind=="base"))
+                {
+                    ChooseWorldBlueprint("base");
+                    return;
+                }
                 InspectLand(site); _worldSelectedPawns.Clear(); _worldSelectedBuildings.Clear();
                 _worldPawn=_worldWorker=_worldBuilding=-1; _worldSiteSelected=true; _worldBuildOpen=false;
                 SelectCue(); return;

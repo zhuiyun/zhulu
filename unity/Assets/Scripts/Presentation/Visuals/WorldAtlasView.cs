@@ -75,7 +75,7 @@ namespace Zhulu.Presentation
                 _root.transform.position = new Vector3(0,4096,0);
                 _fogTexture = new Texture2D(FogWidth,FogHeight,TextureFormat.RGBA32,false,true)
                 { name="全境探索", wrapMode=TextureWrapMode.Clamp, filterMode=FilterMode.Bilinear };
-                _art = new WorldArt(realm.WorldIndex,_root.transform,catalog,_fogTexture,realm.WorldUnit);
+                _art = new WorldArt(realm.WorldIndex,_root.transform,catalog,_fogTexture,realm.Cells[realm.Local.Capital],realm.WorldUnit);
 
                 var go = new GameObject("全境相机") {layer=AtlasLayer};
                 go.transform.SetParent(_root.transform,false);
@@ -246,10 +246,14 @@ namespace Zhulu.Presentation
             return found;
         }
 
+        private float LocalScale => _realm.FoundRadius / 8f;
+        private bool ShowCamp => _realm.DirectControl && !_placing && !_realm.Local.Founded &&
+            !_realm.Buildings.Exists(b=>b.Kind=="base");
+
         private void HomeDetails(Province c,Vector3 pos)
         {
             if (c.ResourceXY == null || c.ResourceXY.Length<6) return;
-            float s = _art.Scale;
+            float s = LocalScale;
             if (_scale*s < .75f) return;
             for(int j=0;j<3;j++)
             {
@@ -300,12 +304,25 @@ namespace Zhulu.Presentation
                 if (home) HomeDetails(c,pos);
                 var site=Site(c);
                 bool founding=Founder(c)!=null;
-                if (site==WorldSite.Clearing && !founding) continue;
+                if (site==WorldSite.Clearing && !founding)
+                {
+                    if (home && ShowCamp)
+                    {
+                        int start=_used;
+                        Instance("Village",pos,.9f*LocalScale);
+                        if (_used>start)
+                        {
+                            _detail[c.Id]=true;
+                            _siteHits.Add(ModelHit(c.Id,_instances[_used-1]));
+                        }
+                    }
+                    continue;
+                }
                 string model;
                 float size, yaw;
                 if (site==WorldSite.Clearing || (site==WorldSite.City && founding))
                 {
-                    model="City"; size=CapitalSize[_realm.WorldIndex]*_realm.WorldUnit; yaw=0;
+                    model="City"; size=CapitalSize[_realm.WorldIndex]; yaw=0;
                 }
                 else
                 {
@@ -367,7 +384,7 @@ namespace Zhulu.Presentation
             _cityPreview.GetComponent<MeshFilter>().sharedMesh=model;
             _previewTint.SetColor("_BaseColor",_valid ? new Color(.56f,1f,.95f) : new Color(1f,.51f,.38f));
             _cityPreview.transform.localPosition=new Vector3(x,Height(x,y,c.Elevation),-y);
-            _cityPreview.transform.localScale=Vector3.one*(_blueprint=="base"?CapitalSize[_realm.WorldIndex]:_realm.FoundRadius*.045f)*_realm.WorldUnit;
+            _cityPreview.transform.localScale=Vector3.one*(_blueprint=="base"?CapitalSize[_realm.WorldIndex]:_realm.FoundRadius*.045f);
             _cityPreview.SetActive(true);
         }
 
@@ -573,6 +590,13 @@ namespace Zhulu.Presentation
                 Circle(p,rad+1.5f,Ink,4);
                 Circle(p,rad,focus?Gold:Jade,2);
             }
+            if (IsHome(c) && ShowCamp && _detail[c.Id] && _ready)
+            {
+                var tag=p+Vector2.up*(6*LocalScale*_scale+14);
+                Label(tag,"营地 · 点此建城",Jade,true);
+                AddLabelHit(_campLabels,c.Id,tag,139);
+                return;
+            }
             if (!_detail[c.Id] || !_ready)
             {
                 Circle(p,5.8f,Ink,0);
@@ -615,7 +639,7 @@ namespace Zhulu.Presentation
 
         private void Overlay()
         {
-            _captions.Clear();
+            _captions.Clear(); _resourceLabels.Clear(); _campLabels.Clear();
             Province home=Exists(_realm.Local.Capital)?_realm.Cells[_realm.Local.Capital]:null;
             if (!_placing && !_realm.DirectControl) Connections();
             if (_realm.DirectControl) DirectOverlay();
@@ -635,13 +659,16 @@ namespace Zhulu.Presentation
                         }
                     }
                 if (_placing) HighlightArea(home);
-                if (_placing || _scale*(_art?.Scale??1)>=.75f)
+                if (_placing || _scale*LocalScale>=.75f)
                 {
                     for (int j=0;j<3;j++)
                     {
                         var p=ScreenPoint(ResourcePoint(home,j));
                         if (!OnScreen(p,0)) continue;
                         bool depleted=_realm.GatherLeftAt(home.Id,j)<=0;
+                        foreach(var hit in _resourceHits)
+                            if(hit.Id==j) { p.y=ScreenPoint(hit.Body.min).y-13; break; }
+                        if(!depleted) AddLabelHit(_resourceLabels,j,p,36);
                         Label(p,ResourceNames[j]+(depleted?" · 已采尽":""),depleted?OldReport:ResourceColors[j],true);
                     }
                 }
@@ -653,7 +680,7 @@ namespace Zhulu.Presentation
                     float radius=_realm.FoundRadius*_scale;
                     Circle(a,radius+1,Ink,4);
                     Circle(a,radius,Gold,2);
-                    float footprint=(_blueprint=="base"?CapitalSize[_realm.WorldIndex]*5:_realm.FoundRadius*.22f)*_realm.WorldUnit*_scale;
+                    float footprint=(_blueprint=="base"?CapitalSize[_realm.WorldIndex]*5:_realm.FoundRadius*.22f)*_scale;
                     Circle(b,Mathf.Max(8,footprint),tint,2.5f);
                     Line(b-Vector2.right*7,b+Vector2.right*7,2,tint);
                     Line(b-Vector2.up*7,b+Vector2.up*7,2,tint);

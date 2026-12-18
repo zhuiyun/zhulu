@@ -27,6 +27,8 @@ namespace Zhulu.Presentation
         private readonly Texture2D _fog;
         private readonly Texture _groundAtlas;
         private readonly float _worldUnit;
+        private readonly Zhulu.Simulation.Province _home;
+        internal int VisibleScenery => _used;
         private readonly Tile[] _tiles=new Tile[TileCount];
         private readonly GameObject[] _backdrop=new GameObject[TileCount];
         private readonly List<Object> _permanent=new List<Object>();
@@ -44,7 +46,7 @@ namespace Zhulu.Presentation
         private Site[] _sites;
         private Rect _view;
         private float _scale;
-        private int _clock, _visible, _desired, _resident, _used;
+        private int _detailCount, _clock, _visible, _desired, _resident, _used;
         private int _lastTick=-1;
 
         private struct Site
@@ -134,9 +136,9 @@ namespace Zhulu.Presentation
         public Material ModelMaterial { get; private set; }
         public bool Detailed => _desired!=0;
 
-        public WorldArt(int world,Transform root,ArtCatalog catalog,Texture2D fog,float worldUnit=1)
+        public WorldArt(int world,Transform root,ArtCatalog catalog,Texture2D fog,Zhulu.Simulation.Province home,float worldUnit=1)
         {
-            _world=world;
+            _world=world; _home=home;
             _worldUnit=worldUnit;
             _root=root;
             _fog=fog;
@@ -203,7 +205,7 @@ namespace Zhulu.Presentation
             _clock++;
             _view=view;
             _scale=pixelsPerUnit;
-            _visible=_desired=_used=0;
+            _detailCount=_visible=_desired=_used=0;
             int count=0;
             for(int i=0;i<TileCount;i++)
             {
@@ -224,6 +226,7 @@ namespace Zhulu.Presentation
                 for (int j=0;j<Mathf.Min(TileLimit,count);j++)
                 {
                     int id=_ordered[j];
+                    _detailCount++;
                     _desired|=1<<id;
                     if (_tiles[id]==null) Enqueue(new Job(_world,id));
                     else _tiles[id].Stamp=_clock;
@@ -263,9 +266,12 @@ namespace Zhulu.Presentation
         {
             // Scene props share a small reusable pool. No object is created for
             // a hidden decoration, and inactive filters don't pin evicted meshes.
-            for (int i=0;i<TileCount;i++)
+            for (int order=0;order<TileCount && order<TileLimit;order++)
             {
-                if ((_desired & (1<<i))==0 || _tiles[i]==null) continue;
+                if (order>=_detailCount) break;
+                int i=_ordered[order];
+                if ((_desired & (1<<i))==0) break;
+                if (_tiles[i]==null) continue;
                 foreach (var prop in _tiles[i].Props)
                 {
                     if (_used>=128) break;
@@ -420,7 +426,7 @@ namespace Zhulu.Presentation
             paint.SetTexture("_BaseMap",tex);
             paint.SetTexture("_FogTex",_fog);
             paint.SetFloat("_LightAmount",light);
-            paint.SetFloat("_GroundDetail",!palette && light>0 ? 1 : 0);
+            paint.SetFloat("_GroundDetail",!palette && light>0 && _groundAtlas!=null ? 1 : 0);
             paint.SetFloat("_Water",!palette && light==0 ? 1 : 0);
             paint.SetFloat("_DetailScale",1/_worldUnit);
             if(_groundAtlas!=null) paint.SetTexture("_GroundAtlas",_groundAtlas);
@@ -549,6 +555,13 @@ namespace Zhulu.Presentation
                 }
                 foreach(var prop in tile.Props) if(prop.Id=="Bridge" || prop.Id=="ArchBridge") tile.Bridges.Add(prop);
                 var land=Paint(input,"山川与驿道",.29f,tile.Assets);
+                if (_home.ResourceXY!=null && _home.ResourceXY.Length>=6)
+                {
+                    var xy=_home.ResourceXY;
+                    land.SetVector("_CampPaths",new Vector4(_home.X,_home.Y,xy[0],xy[1]));
+                    land.SetVector("_WorkPaths",new Vector4(xy[2],xy[3],xy[4],xy[5]));
+                    land.SetFloat("_TrackWidth",Scale/_worldUnit*.59f);
+                }
                 var sea=Paint(input,"江海",0,tile.Assets);
                 tile.Root=Place(_root,Ground(id,tile.Heights,tile.Assets),land);
                 // Swap the backdrop and detail together at the next BeginView.

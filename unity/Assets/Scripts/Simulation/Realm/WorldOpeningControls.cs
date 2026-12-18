@@ -52,7 +52,7 @@ namespace Zhulu.Simulation
             if(p==null) return;
             PawnPosition(p,Time,out float px,out float py);
             double angle=Math.Atan2(py-y,px-x)+(worker-1.5)*.16;
-            float radius=Math.Max(2.4f,FoundRadius*.38f)*WorldUnit;
+            float radius=Math.Max(2.4f,FoundRadius*.42f);
             x=Math.Clamp(x+(float)Math.Cos(angle)*radius,0,1199.9f);
             y=Math.Clamp(y+(float)Math.Sin(angle)*radius,0,799.9f);
         }

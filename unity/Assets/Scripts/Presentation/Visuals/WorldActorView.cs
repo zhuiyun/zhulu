@@ -28,14 +28,30 @@ namespace Zhulu.Presentation
             _actorsSeen.Clear(); _routeCount=0;
         }
 
+        readonly HashSet<string> _missingActors=new HashSet<string>();
+        void DrawSimplePawn(WorldPawn pawn,float x,float y,float ground)
+        {
+            string mesh=pawn.Kind==WorldPawnKind.Farmer?"Farmer":pawn.Kind==WorldPawnKind.Scout?"Scout":"Guard";
+            int start=_used;
+            Instance(mesh,new Vector3(x,ground,-y),LocalScale*(mesh=="Guard"?1.5f:2f));
+            if(_used==start) return;
+            _pawnHits.Add(ModelHit(pawn.Id,_instances[_used-1]));
+            if(pawn.Arrives>_clock && _selectedPawnIds.Contains(pawn.Id)) DrawRoute(pawn,x,y);
+        }
+
         void DrawActor(WorldPawn pawn,float x,float y,float ground)
         {
-            if(_actorMaterial==null || !_art.ReadyAt(x,y)) return;
+            if(!_art.ReadyAt(x,y)) return;
             if(!_actors.TryGetValue(pawn.Id,out var actor))
             {
                 string key=pawn.Kind==WorldPawnKind.Farmer?"C_farmer":pawn.Kind==WorldPawnKind.Scout?"K_scout":"K_guard";
-                var model=HanModelInstance.Create(key,_root.transform,_actorMaterial);
-                if(model==null) return;
+                var model=_missingActors.Contains(key) ? null : HanModelInstance.Create(key,_root.transform,_actorMaterial);
+                if(model==null)
+                {
+                    _missingActors.Add(key);
+                    DrawSimplePawn(pawn,x,y,ground);
+                    return;
+                }
                 model.Root.layer=AtlasLayer;
                 model.SetTeam(new Color32(70,187,146,255));
                 actor=new Actor {Model=model,Clock=_clock,Position=new Vector2(x,y)};
@@ -43,7 +59,7 @@ namespace Zhulu.Presentation
             }
             _actorsSeen.Add(pawn.Id); actor.Seen=_clock;
             var root=actor.Model.Root.transform;
-            float size=3.8f*_art.Scale/Mathf.Max(.1f,actor.Model.RestBounds.size.y);
+            float size=4.6f*LocalScale/Mathf.Max(.1f,actor.Model.RestBounds.size.y);
             root.localScale=Vector3.one*size;
             root.localPosition=new Vector3(x,ground-actor.Model.RestBounds.min.y*size,-y);
             actor.Model.Root.SetActive(true);
