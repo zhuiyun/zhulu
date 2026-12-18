@@ -47,7 +47,11 @@ namespace Zhulu.Presentation
         private const int AtlasLayer = 30;
         public const float OverviewScale = 1.25f;
         private bool Overview => _scale < OverviewScale;
-        private const float Slope = .82f;
+        // Keep enough side elevation at inspection zoom to read gates, terraces
+        // and bridge arches instead of flattening every authored mesh into its roof.
+        // Every HUD projection and ground pick uses the same value below.
+        internal const float ProjectionSlope = 1.05f;
+        private const float Slope = ProjectionSlope;
         private const float CameraHeight = 1550;
         private static readonly float Cosine = 1f / Mathf.Sqrt(1f + Slope * Slope);
         private static readonly Color Gold = new Color32(255,212,117,255);

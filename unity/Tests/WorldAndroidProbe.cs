@@ -487,7 +487,8 @@ namespace Zhulu.Presentation
             yield return WaitForMapFrame(()=>_worldView.ProbeCity);
             if(!CheckMapShot("city-framed",_worldView.ProbeCity)) yield break;
             ZoomAtlas(MaxWorldScale*1.01f/_cellSize,anchor);
-            WorldFocus=seatPoint+Vector2.up*5.35f;
+            // Maximum zoom must frame the complete landmark, not a roof-only crop.
+            WorldFocus=seatPoint-Vector2.up*2f;
             ClampAtlas();
             yield return WaitForMapFrame(()=>_worldView.ProbeCity);
             if(!CheckMapShot("city-close",_worldView.ProbeCity && Mathf.Approximately(_cellSize,MaxWorldScale))) yield break;
@@ -499,7 +500,7 @@ namespace Zhulu.Presentation
                 bool arch=spot.shot=="stone-arch";
                 if(arch) TurnAtlas(-63,anchor);
                 ZoomAtlas(Mathf.Min(_worldFrame.width,_worldFrame.height)/spot.width/_cellSize,anchor);
-                WorldFocus=MapBearing.Forward(spot.at)-Vector2.up*(spot.height*.82f);
+                WorldFocus=MapBearing.Forward(spot.at)-Vector2.up*(spot.height*WorldAtlasView.ProjectionSlope);
                 ClampAtlas();
                 yield return WaitForMapFrame(()=>_worldView.ProbeScenery(spot.mesh,spot.at));
                 if(!CheckMapShot(spot.shot,_worldView.ProbeScenery(spot.mesh,spot.at))) yield break;

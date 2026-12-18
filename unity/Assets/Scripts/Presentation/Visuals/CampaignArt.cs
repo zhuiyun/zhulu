@@ -358,7 +358,7 @@ namespace Zhulu.Presentation
                 float x=d.Position.x,y=-d.Position.z;
                 var planar=_bearing.Forward(new Vector2(x,y));
                 if(planar.x<x0 || planar.x>x1) continue;
-                float projected=planar.y-.82f*d.Position.y;
+                float projected=planar.y-WorldAtlasView.ProjectionSlope*d.Position.y;
                 if(projected<y0 || projected>y1) continue;
                 float pixels=_scale*Mathf.Max(d.Scale.x,d.Scale.z);
                 if(pass==4 && pixels<3.6f) continue;

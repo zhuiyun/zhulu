@@ -401,7 +401,7 @@ namespace Zhulu.Presentation
                     bool bridge=prop.Id=="Bridge" || prop.Id=="ArchBridge";
                     if (!bridge && span*_scale<11) continue;
                     var point=_bearing.Forward(new Vector2(prop.Position.x,-prop.Position.z));
-                    point.y-=.82f*prop.Position.y;
+                    point.y-=WorldAtlasView.ProjectionSlope*prop.Position.y;
                     if (!_projectedView.Overlaps(new Rect(point.x-span,point.y-span,span*2,span*2))) continue;
                     var mesh=MeshFor(prop.Id);
                     if (mesh==null) continue;
