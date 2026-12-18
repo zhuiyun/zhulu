@@ -86,7 +86,7 @@ namespace Zhulu.Presentation
                 _camera.backgroundColor = Ink;
                 _camera.allowHDR = _camera.useOcclusionCulling = false;
                 // RenderGraph must match the actual sample count even on GPUs without 2x MSAA.
-                _camera.allowMSAA = false;
+                _camera.allowDynamicResolution = false;
                 RenderPipelineManager.endCameraRendering += OnRendered;
             }
             catch (Exception e) { Fallback(e); }
@@ -419,18 +419,24 @@ namespace Zhulu.Presentation
 
         private void PrepareTarget(Rect viewport)
         {
-            float dpi = Mathf.Clamp(Mathf.Abs(GUI.matrix.m00),1,2f);
-            float resolution=Mathf.Min(dpi,Mathf.Min(1920f/viewport.width,1080f/viewport.height));
-            int width = Mathf.Max(64,Mathf.CeilToInt(viewport.width*resolution));
-            int height = Mathf.Max(64,Mathf.CeilToInt(viewport.height*resolution));
+            // The GUI uses design units. Match its physical pixel rectangle even on
+            // ultrawide devices. Zooming changes the frustum, never the framebuffer.
+            int limit=SystemInfo.maxTextureSize;
+            int width = Mathf.Clamp(Mathf.RoundToInt(viewport.width*Mathf.Abs(GUI.matrix.m00)),64,limit);
+            int height = Mathf.Clamp(Mathf.RoundToInt(viewport.height*Mathf.Abs(GUI.matrix.m11)),64,limit);
             if (_target!=null && _target.width==width && _target.height==height && _target.IsCreated()) return;
             ReleaseTarget();
-            _target = new RenderTexture(width,height,24,RenderTextureFormat.ARGB32)
+            var desc=new RenderTextureDescriptor(width,height,RenderTextureFormat.ARGB32,24)
+                {useMipMap=false,autoGenerateMips=false,useDynamicScale=false,msaaSamples=2};
+            desc.msaaSamples=Mathf.Clamp(SystemInfo.GetRenderTextureSupportedMSAASampleCount(desc),1,2);
+            _target=new RenderTexture(desc)
+                {name="全境画面",wrapMode=TextureWrapMode.Clamp,filterMode=FilterMode.Bilinear};
+            if (!_target.Create())
             {
-                name="全境画面", wrapMode=TextureWrapMode.Clamp, filterMode=FilterMode.Bilinear,
-                useMipMap=false, autoGenerateMips=false, antiAliasing=1
-            };
-            if (!_target.Create()) throw new InvalidOperationException("地图画面初始化失败");
+                _target.antiAliasing=1;
+                if (!_target.Create()) throw new InvalidOperationException("地图画面初始化失败");
+            }
+            _camera.allowMSAA=_target.antiAliasing>1;
             _camera.targetTexture=_target;
             _requested=default;
         }

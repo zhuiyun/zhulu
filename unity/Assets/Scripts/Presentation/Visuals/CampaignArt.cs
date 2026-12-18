@@ -91,11 +91,15 @@ namespace Zhulu.Presentation
                 _land.SetTexture("_BaseMap",tex);
                 _land.SetFloat("_GroundDetail",0);
                 _land.SetFloat("_LightAmount",0);
+                _land.SetFloat("_QSurface",1);
             }
             finally { Resources.UnloadAsset(data); }
             _roadPaint=CampaignPaint("官道车辙",4,.7f);
+            _roadPaint.SetFloat("_QSurface",3);
             _groundPaint=CampaignPaint("山河地表",3,.65f);
+            _groundPaint.SetFloat("_QSurface",2);
             _stonePaint=CampaignPaint("王城与山林",4,1);
+            _stonePaint.SetFloat("_QSurface",4);
             _waterPaint=CampaignPaint("江河",0,0);
             _waterPaint.SetFloat("_Water",1);
             _waterPaint.SetFloat("_Meadow",0);

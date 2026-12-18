@@ -85,10 +85,11 @@ class CampaignPackets(unittest.TestCase):
                     meshes[key] = (indices//3, lo, hi)
                 self.assertEqual(pack.at, len(pack.data))
                 if group in UNIQUE:
-                    self.assertEqual(set(meshes), {group})
+                    self.assertEqual(set(meshes), {group, 'baseFar'} if group=='Village' else {group})
                 if group == 'base':
                     triangles, lo, hi = meshes[group]
                     self.assertGreater(triangles, 300_000)
+                    near_bounds = lo + hi
                     self.assertTrue(-9.5 < lo[0] < -9 and 9 < hi[0] < 9.5)
                     self.assertTrue(11 < hi[1] < 12 and -11 < lo[2] < -10)
                 elif group == 'Avenue':
@@ -98,6 +99,9 @@ class CampaignPackets(unittest.TestCase):
                     self.assertTrue(-31 < lo[2] < -30 and -10 < hi[2] < -9)
                 elif group == 'Village':
                     self.assertLess(meshes[group][2][1], 6)
+                    faces, lo, hi = meshes['baseFar']
+                    self.assertTrue(20_000 < faces < 35_000)
+                    self.assertEqual(lo + hi, near_bounds)
                 elif group in ('Canopy', 'Ridges'):
                     for key, (tris, lo, hi) in meshes.items():
                         if key.endswith(('Far', 'Mid')):
@@ -214,6 +218,9 @@ class CampaignPackets(unittest.TestCase):
                 references.add((group, key+'Mid'))
             if group in ('Canopy', 'Ridges') or key.startswith('Field'):
                 references.add((group, key+'Far'))
+        for key in ('Food', 'Wood', 'Ore'):
+            self.assertNotIn(('Herbs', key), counts)
+            references.add(('Herbs', key))
         self.assertEqual(references, expected)
         self.assertGreater(sum(counts.values()), 160_000)
         self.assertEqual({k:n for (g,k),n in counts.items() if g == 'Bridges'

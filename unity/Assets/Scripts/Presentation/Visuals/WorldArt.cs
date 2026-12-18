@@ -343,7 +343,19 @@ namespace Zhulu.Presentation
         public Mesh MeshFor(string id)
         {
             if (!Detailed || string.IsNullOrEmpty(id)) return null;
-            if (Campaign && (id=="base" || id=="Village")) return CampaignMesh(id,id);
+            if (Campaign && id=="base")
+            {
+                // Keep the fitted high-detail roof, wall, stair and gate meshes at close range.
+                // While a zoom requests another bundle, keep the current silhouette on screen.
+                bool near=_scale>=9f;
+                var keep=near ? CampaignMesh("base","base") : CampaignMesh("Village","baseFar");
+                if (keep!=null) return keep;
+                _campaignMeshes.TryGetValue(near ? "baseFar" : "base",out var previous);
+                return previous;
+            }
+            if (Campaign && id=="Village") return CampaignMesh(id,id);
+            // Deposits are dynamic. Reuse the plant bundle without baking them into tile scatter.
+            if (Campaign && (id=="Food" || id=="Wood" || id=="Ore")) return CampaignMesh("Herbs",id);
             bool first=!_wanted.Contains(id);
             if (first)
             {
