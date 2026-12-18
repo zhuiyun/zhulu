@@ -118,7 +118,7 @@ Shader "Zhulu/URP/WorldMap"
                         // Apply the same palette to both sides of each shared tile edge.
                         half grass=smoothstep(.62h,.94h,n.y)*(1-smoothstep(4,9,profile));
                         half snow=smoothstep(.50h,.82h,pigment.b);
-                        half3 lime=half3(.335h,.47h,.078h);
+                        half3 lime=half3(.36h,.59h,.068h);
                         half3 granite=half3(.34h,.26h,.25h);
                         #if defined(UNITY_COLORSPACE_GAMMA)
                             lime=sqrt(lime); granite=sqrt(granite);
@@ -136,7 +136,7 @@ Shader "Zhulu/URP/WorldMap"
                     if (_QSurface>3.5h)
                     {
                         half luma=dot(pigment,half3(.23h,.65h,.12h));
-                        pigment=saturate(lerp(luma.xxx,pigment,1.06h)*1.035h);
+                        pigment=saturate(lerp(luma.xxx,pigment,1.14h)*1.08h);
                     }
                     p.shade*=pigment;
                 }
@@ -188,7 +188,7 @@ Shader "Zhulu/URP/WorldMap"
                         half blades=marks.r-.5h;
                         half meadow=smoothstep(.76h,.96h,p.surface.z)*(1-smoothstep(3,6,p.surface.x));
                         half green=meadow*smoothstep(-.18h,.15h,patchiness+mottling*.65h);
-                        rgb*=lerp(half3(1,1,1),half3(.94h,1.04h,.87h),green);
+                        rgb*=lerp(half3(1,1,1),half3(.82h,1.13h,.78h),green);
                         half strokes=(marks.g-.5h)*.55h+marks.b*.12h;
                         detail=1+.29h*mottling+.24h*grit+.20h*patchiness-.12h*wet+(.21h*blades+strokes)*meadow;
                     }
@@ -200,7 +200,19 @@ Shader "Zhulu/URP/WorldMap"
                     #if defined(UNITY_COLORSPACE_GAMMA)
                         detail=sqrt(detail);
                     #endif
-                    rgb*=lerp(detail,1.0h,_QSurface>0.5h ? .53h : 0.0h);
+                    // Fade the extra relief before individual marks become subpixel.
+                    float footprint=max(fwidth(uv.x),fwidth(uv.y));
+                    half nearWeight=1-smoothstep(.045,.17,footprint);
+                    if (_QSurface>1.5h && _QSurface<2.5h)
+                    {
+                        half bank=1-smoothstep(.08,.56,p.surface.x+.19*mottling);
+                        half cliff=1-smoothstep(.53h,.94h,p.surface.z);
+                        half seam=abs(frac(p.surface.x*.83+mottling*.24+grit*.08)-.5);
+                        half strata=(1-smoothstep(.025h,.13h,seam))*cliff*nearWeight;
+                        rgb*=lerp(half3(1,1,1),half3(.74h,.86h,.90h),bank);
+                        rgb*=1-.16h*strata;
+                    }
+                    rgb*=lerp(detail,1.0h,_QSurface>0.5h ? .53h-.29h*nearWeight : 0.0h);
                 }
                 else if (_GroundDetail>.5h)
                 {
@@ -267,6 +279,19 @@ Shader "Zhulu/URP/WorldMap"
                     half wash=(1-smoothstep(.025,.43,depth))*(.27h+.22h*lap+.29h*ripple);
                     half glint=smoothstep(.53,.86,p.surface.x+.34h*(ripple-.5h));
                     half thread=campaignWater ? (1-smoothstep(.012,.055,abs(depth-.14+.11*(ripple-.5h))))*smoothstep(.38,.74,ripple) : 0;
+                    if(campaignWater)
+                    {
+                        // World coordinates and shared depth keep moving crests continuous
+                        // across independently streamed water meshes.
+                        float2 flow=ground*float2(.78,2.86)+float2(.19,-.29)*_Time.y;
+                        half wave=WaterNoise(flow+float2(.8,-.5)*ripple);
+                        half resolved=1-smoothstep(.22,.74,max(fwidth(flow.x),fwidth(flow.y)));
+                        half crest=smoothstep(.74h,.93h,wave)*smoothstep(.34h,.69h,ripple);
+                        half rim=1-smoothstep(.015,.065,abs(depth-.34+.08*wave+.06*lap));
+                        half bed=shallow*(1-smoothstep(.04h,.28h,abs(wave-.54h)));
+                        rgb*=1+resolved*(.08h*(wave-.5h)+.052h*bed);
+                        thread=resolved*(thread+.61h*crest+.33h*rim*smoothstep(.31h,.71h,wave));
+                    }
                     rgb=lerp(rgb,foam,saturate(wash+glint*.21h+thread*.5h));
                 }
                 if (_QSurface>2.5h && _QSurface<3.5h)
@@ -277,7 +302,9 @@ Shader "Zhulu/URP/WorldMap"
                     stone.x+=frac(floor(stone.y)*.5);
                     float2 edge=abs(frac(stone)-.5);
                     half joint=smoothstep(.425,.498,max(edge.x,edge.y));
-                    rgb*=1.0h-.21h*joint*(1-smoothstep(.08,.36,span));
+                    half bevel=smoothstep(.32,.43,max(edge.x,edge.y))*(1-joint);
+                    half slab=frac(dot(floor(stone),float2(.754877,.56984)))-.5h;
+                    rgb*=1.0h+(.065h*slab+.038h*bevel-.23h*joint)*(1-smoothstep(.08,.36,span));
                 }
                 if (_QSurface>.5h && _QSurface<1.5h)
                 {

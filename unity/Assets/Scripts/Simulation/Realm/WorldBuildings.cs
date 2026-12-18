@@ -8,8 +8,11 @@ namespace Zhulu.Simulation
     {
         public int Id, Worker=-1, X, Y, Harvests;
         public string Kind;
-        public long Due;
-        public bool Ready, Automatic;
+        public long Due, ClearDue;
+        public List<int> Objects;
+        public int Salvage;
+        public bool Ready, Automatic, Silent, Shut, Spent;
+        public int Health=100, Facing, Priority;
     }
 
     public sealed partial class RealmState
@@ -17,19 +20,21 @@ namespace Zhulu.Simulation
         public List<WorldBuilding> Buildings = new List<WorldBuilding>();
         public int NextBuildingId;
         public static readonly string[] WorldBuildKinds = { "base", "camp", "farm", "lumber", "ore", "market", "stable" };
-        public static string WorldBuildName(string kind) => kind switch {
-            "base" => "主城", "camp" => "兵营", "farm" => "农田", "lumber" => "伐木场",
+        public static string WorldBuildName(string kind) => Array.IndexOf(Sites,kind)>=0?SiteLabels[Array.IndexOf(Sites,kind)]:kind switch {
+            "clear" => "开垦", "single" => "单个清除", "base" => "主城", "camp" => "兵营", "farm" => "农田", "lumber" => "伐木场",
             "ore" => "铁矿场", "market" => "市集", "stable" => "马场", _ => "建筑" };
         public static string WorldBuildModel(string kind) => kind switch {
+            "wall"=>"Palisade","gate"=>"Pass","house"=>"Village","clinic"=>"Market","tower"=>"Beacon","workshop"=>"Bandits","stakes"=>"Lumber","trap"=>"Ruins",
             "base" => "City", "camp" => "Bandits", "farm" => "Farm", "lumber" => "Lumber",
             "ore" => "Mine", "market" => "Market", "stable" => "Stable", _ => "Village" };
         public static string WorldBuildPurpose(string kind) => kind switch {
-            "base" => "建立主城，招募军队", "camp" => "招募军队", "farm" => "每五分钟粮 +14",
+            "clear" => "点地面选择范围", "base" => "建立主城，招募军队", "camp" => "招募军队", "farm" => "每五分钟粮 +14",
             "lumber" => "每五分钟木 +6", "ore" => "每五分钟铁 +6，共 30 轮",
             "market" => "每五分钟铜钱 +6", "stable" => "每刻钟战马 +1", _ => "" };
         public static int WorldBuildWood(string kind) => kind == "base" ? FoundWood : kind == "farm" ? 20 : 30;
         public static string WorldBuildCost(string kind)
         {
+            if(IsClearing(kind)) return "清理草木和散石";
             if (kind == "base") return FoundCost;
             if (!FordEconomySim.Cost.TryGetValue(kind, out var c)) return "";
             return $"粮 {c.FoodCost} · 木 {WorldBuildWood(kind)} · 铁 {c.MetalCost}";
@@ -48,19 +53,34 @@ namespace Zhulu.Simulation
                 return "此处靠近主城，请留出通路";
             float spacing=HasCampaignPlots ? 5f : radius*radius*2.8f;
             foreach (var b in Buildings)
-                if ((x-b.X)*(x-b.X)+(y-b.Y)*(y-b.Y) < spacing) return "建筑重叠，请换个位置";
+                if (!IsClearing(b.Kind) && (x-b.X)*(x-b.X)+(y-b.Y)*(y-b.Y) < spacing) return "建筑重叠，请换个位置";
             return "";
         }
 
         public string CanBuildWorld(string kind, int x, int y)
         {
+            if(WatchWorld) return "观战中无法下令";
+            if(Buildings.Count>=2048) return "建设队列已满";
+            if(CanOpenLand)
+            {
+                var keys=new List<int>();
+                var plan=Survey(kind,x,y,keys);
+                if(LandReserved(keys)) return "范围内已有清障任务";
+                if(kind=="clear")
+                {
+                    if(!DirectControl || Paused || InBattle || WatchWorld) return "当前不能开垦";
+                    if(OtherSeatAt(x,y,true)) return "请避开其他势力";
+                    return plan.Count==0?"附近没有可清除的草木或散石":"";
+                }
+            }
             if (kind == "base") return CanFound(x, y);
-            if (!DirectControl || Array.IndexOf(WorldBuildKinds, kind) < 0) return "请选择建筑";
+            if (!DirectControl || Array.IndexOf(Empire?Sites:WorldBuildKinds, kind) < 0) return "请选择建筑";
             if (Paused || InBattle) return "请先继续游戏";
             if (!Local.Founded) return "请先建造主城";
             if (Cells[Local.Capital].Owner != Player) return "主城已经失守";
             string problem=PlotProblem(Local.Capital,x,y);
             if(problem!="") return problem;
+            if(Empire)return Array.IndexOf(Sites,kind)>=5 && Local.Tier<2?"主城二级解锁":Local.Coins<Price(kind)?"铜钱不足":"";
             var cost = FordEconomySim.Cost[kind];
             if (Local.Food < cost.FoodCost || Local.Wood < WorldBuildWood(kind) || Local.Metal < cost.MetalCost)
                 return "库存不足，需要 " + WorldBuildCost(kind);
@@ -73,21 +93,27 @@ namespace Zhulu.Simulation
         {
             string error = CanBuildWorld(kind, x, y);
             if (error != "") return error;
-            if(kind=="base")
+            var keys=new List<int>();
+            var plan=Survey(kind,x,y,keys);
+            if(Empire&&!IsClearing(kind))Local.Coins-=Price(kind);
+            else if(kind=="base")
             { Local.Food-=FoundFood; Local.Wood-=FoundWood; Local.Metal-=FoundIron; }
-            else
+            else if(!IsClearing(kind))
             {
                 var cost=FordEconomySim.Cost[kind];
                 Local.Food-=cost.FoodCost; Local.Wood-=WorldBuildWood(kind); Local.Metal-=cost.MetalCost;
             }
             Buildings.Add(new WorldBuilding { Id=NextBuildingId++, Worker=-1, Automatic=true,Kind=kind, X=x, Y=y,
-                Due=Time+(kind=="base"?30:FordEconomySim.Cost[kind].TrainSeconds) });
+                ClearDue=plan.Count==0?0:Time+plan.Seconds, Objects=plan.Count==0?null:keys, Salvage=plan.Wood,
+                Due=Time+plan.Seconds+(IsClearing(kind)?0:kind=="base"?30:Empire?20:FordEconomySim.Cost[kind].TrainSeconds) });
             if(kind=="base") ReserveCapital(x,y);
             return "";
         }
 
         void RefundWorldBuilding(WorldBuilding b)
         {
+            if(IsClearing(b.Kind)) return;
+            if(Empire){Local.Coins+=Price(b.Kind);return;}
             if(b.Kind=="base") {Local.Food+=FoundFood;Local.Wood+=FoundWood;Local.Metal+=FoundIron;}
             else {var cost=FordEconomySim.Cost[b.Kind]; Local.Food+=cost.FoodCost;Local.Wood+=WorldBuildWood(b.Kind);Local.Metal+=cost.MetalCost;}
         }
@@ -96,7 +122,7 @@ namespace Zhulu.Simulation
         {
             var b=Buildings.Find(q=>q.Id==id);
             if(b==null || b.Ready) return "请选择未完成的建筑";
-            if(Paused || InBattle) return "请先继续游戏";
+            if(Paused || InBattle || WatchWorld) return "请先继续游戏";
             RefundWorldBuilding(b); Buildings.Remove(b);
             var p=Pawn(b.Worker); if(p!=null && p.Order==WorldPawnOrder.Build) StopPawnMotion(p);
             return "";
@@ -117,7 +143,7 @@ namespace Zhulu.Simulation
         long NextBuildingEvent(long next)
         {
             if (!DirectControl) return next;
-            foreach (var b in Buildings) if (!b.Ready) next=Math.Min(next,Math.Max(Time,b.Due));
+            foreach (var b in Buildings) if (!b.Ready) next=Math.Min(next,Math.Max(Time,b.ClearDue>0?b.ClearDue:b.Due));
             return next;
         }
 
@@ -128,6 +154,19 @@ namespace Zhulu.Simulation
             for(int i=Buildings.Count-1;i>=0;i--)
             {
                 var b=Buildings[i];
+                if(b.ClearDue>0 && b.ClearDue<=Time)
+                {
+                    FinishLand(b.Objects,b.Salvage,Player);
+                    Note($"清障完成 · {b.Objects.Count} 处 · {(Empire?"铜钱":"木材")} +{b.Salvage}");
+                    b.ClearDue=0; b.Objects=null; b.Salvage=0;
+                    changed=true;
+                    if(IsClearing(b.Kind))
+                    {
+                        var farmer=Pawn(b.Worker);
+                        if(farmer?.Order==WorldPawnOrder.Build) StopPawnMotion(farmer);
+                        Buildings.RemoveAt(i);continue;
+                    }
+                }
                 if (b.Ready || b.Due>Time) continue;
                 if(b.Kind=="base")
                 {
@@ -146,7 +185,7 @@ namespace Zhulu.Simulation
 
         void WorldBuildingIncome()
         {
-            if (!DirectControl || Cells[Local.Capital].Owner!=Player) return;
+            if (Empire || !DirectControl || Cells[Local.Capital].Owner!=Player) return;
             foreach (var b in Buildings)
             {
                 if (!b.Ready || b.Due>=Time) continue;
@@ -161,15 +200,39 @@ namespace Zhulu.Simulation
             }
         }
 
+        bool ValidLandOrder(WorldBuilding b)
+        {
+            if(b.ClearDue==0) return !IsClearing(b.Kind) && b.Salvage==0 && (b.Objects==null || b.Objects.Count==0);
+            if(!CanOpenLand || b.Ready || b.ClearDue<Time || b.ClearDue>b.Due ||
+                b.Objects==null || b.Objects.Count==0) return false;
+            if(b.Kind=="single")
+            {
+                if(b.Automatic || b.Objects.Count!=1 || b.ClearDue!=b.Due || Pawn(b.Worker)?.Kind!=WorldPawnKind.Farmer) return false;
+                int key=b.Objects[0];
+                return key>=0 && key<KeyWidth*CampaignHeight*4 && !removed.Contains(key) &&
+                    !float.IsNaN(ObjectSize(key)) && b.Salvage==FarmerWood(ObjectSize(key)) &&
+                    b.X==(int)Math.Round(PropX(key)) && b.Y==(int)Math.Round(PropY(key));
+            }
+            if(!b.Automatic) return false;
+            var expected=new List<int>();
+            var plan=Survey(b.Kind,b.X,b.Y,expected);
+            if(plan.Wood!=b.Salvage || expected.Count!=b.Objects.Count) return false;
+            for(int i=0;i<expected.Count;i++) if(expected[i]!=b.Objects[i]) return false;
+            return true;
+        }
+
         bool ValidBuildings()
         {
             if (!DirectControl) return true;
             if (Buildings==null || Buildings.Count>2048 || NextBuildingId<0) return false;
             var ids=new HashSet<int>();
+            var claimed=new HashSet<int>();
+            foreach(var job in Buildings)
+                if(job?.Objects!=null) foreach(int key in job.Objects) if(!claimed.Add(key)) return false;
             foreach (var b in Buildings)
                 if (b==null || b.Id<0 || b.Id>=NextBuildingId || !ids.Add(b.Id) || b.Due<0 || b.Harvests<0 ||
-                    Array.IndexOf(WorldBuildKinds,b.Kind)<0 ||
-                    (!IsBuildable(Local.Capital,b.X,b.Y) && !RetiredPlot(b.X,b.Y,b.Kind=="base")) ||
+                    !ValidLandOrder(b) || !IsClearing(b.Kind) && (Array.IndexOf(Empire?Sites:WorldBuildKinds,b.Kind)<0 ||
+                    (!IsBuildable(Local.Capital,b.X,b.Y) && !RetiredPlot(b.X,b.Y,b.Kind=="base"))) ||
                     (b.Kind=="base" && (b.Ready || Local.Founded)) ||
                     (!b.Ready && (b.Due<Time || (!b.Automatic && Pawn(b.Worker)?.Order!=WorldPawnOrder.Build)))) return false;
             if(Buildings.FindAll(b=>b.Kind=="base").Count>1) return false;

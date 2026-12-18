@@ -27,6 +27,7 @@ function Get-GuiTransform($method) {
 }
 $menu = Get-ScriptMembers 'Bootstrap/GameMenu'
 $realm = Get-ScriptMembers 'Bootstrap/RealmMenu'
+$atlas = Get-ScriptMembers 'Visuals/WorldAtlasView'
 $world = Get-ScriptMembers 'Bootstrap/WorldMenu'
 $battle = Get-ScriptMembers 'UI/BattleHud'
 $gestures = Get-ScriptMembers 'Input/RtsGestures'
@@ -34,7 +35,7 @@ $controller = Get-ScriptMembers 'Input/RtsInputController'
 $build = Get-ScriptMembers 'Input/Construction'
 $types = Get-ScriptMembers '../Simulation/Core/SimTypes'
 $handlers = @(
-    $realm.AtlasPointer, $world.ResizeAtlas, $world.FitWorld, $world.WorldFit, $world.WorldFocus, $world.AtWorldOverview, $world.MaxWorldScale, $battle.HudHit,
+    $atlas.AtlasBearing, $realm.AtlasPointer, $world.ResizeAtlas, $world.FitWorld, $world.WorldFit, $world.WorldFocus, $world.AtWorldOverview, $world.MaxWorldScale, $battle.HudHit,
     $types.Vec2, $controller.Plan, $gestures.Motion, $controller.HasBuildPreview,
     $build.LinearSite, $build.PreviewCount, $build.PreviewPoint,
     $gestures.Ui, $gestures.ScreenPoint, $gestures.Begin, $gestures.CancelPointer, $gestures.Update
@@ -116,6 +117,7 @@ namespace Zhulu.Presentation
         Rect _worldViewport,_worldFrame;
         float _cellSize=8, W,H,_returnScale;
         Vector2 _atlasCenter;
+        AtlasBearing MapBearing=>default;
         static class Camera { public static object main=>null; }
         object MainCamera;
         bool Active=>true;

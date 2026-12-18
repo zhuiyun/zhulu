@@ -33,6 +33,8 @@ namespace Zhulu.Simulation
         public int Capital, Metal = 110, Food = 260, Score, Held, RationCarry;
         public int Policy, Budget, IsolatedDays;
         public long DelegateUntil;
+        public int Tier=1, FieldCount;
+        public int[] Infrastructure, Drilled;
         public int Workers=4, Scouts=1, Wood, Horses, Coins, Plans, Personality;
         public int HomeX, HomeY;
         public bool Founded;

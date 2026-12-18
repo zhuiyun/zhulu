@@ -138,6 +138,9 @@ namespace Zhulu.Simulation
                     continue;
                 }
                 if (u.Engaged || u.Order==CommandType.Return) continue;
+                // A quicker return must not dispatch a wounded unit again before recovery starts.
+                if(!cfg.Front && difficulty>0 && u.Hp<u.MaxHp*(doctrine==1 ? .14 : .28) &&
+                    Vec2.Distance(u.Pos,home)<1 && State.Tick-u.LastCombatTick<100) continue;
                 if (danger > 0 && defenders.Count < danger + difficulty + (defending || doctrine==2 ? 3 : 1))
                 {
                     defenders.Add(u.Id);

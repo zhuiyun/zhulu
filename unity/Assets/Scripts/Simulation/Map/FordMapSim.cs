@@ -305,7 +305,7 @@ namespace Zhulu.Simulation
                 TerrainType.Ford => mode == 2 ? 0.0 : mode == 1 ? 0.60 : 0.75,
                 _ => 0.0
             };
-            return baseSpeed * mult;
+            return baseSpeed * mult * 1.5;
         }
 
         public bool CanWalk(double x, double y, UnitRole role, long tick) =>

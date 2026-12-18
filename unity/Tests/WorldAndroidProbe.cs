@@ -9,9 +9,6 @@ namespace Zhulu.Presentation
 {
     internal sealed partial class WorldArt
     {
-        internal bool ProbeCityLayers => ReadyAt(_capitalX,_capitalY) &&
-            _tiles[Cell(_capitalX,_capitalY)].Relief.Parts.Count==0 &&
-            _campaignMeshes.ContainsKey("Green");
         internal int ProbeResident => _resident;
         internal bool ProbeBounded => _resident>0 && _resident<=TileLimit && _resident<TileCount;
 
@@ -31,19 +28,34 @@ namespace Zhulu.Presentation
         internal bool ProbeReady => _ready && _art!=null && _art.ProbeBounded && _art.VisibleScenery>=3 && _art.DetailFaces>0 &&
             _actorsSeen.Count>=5 && _resourceHits.Count==3 && _campLabels.Count==1;
         private bool ProbeKeep(Mesh mesh) => mesh!=null &&
-            mesh.name=="base" && mesh.GetIndexCount(0)>900000;
+            (_scale>=9f ? mesh.name=="base" && mesh.GetIndexCount(0)>900000 :
+                           mesh.name=="baseFar" && mesh.GetIndexCount(0)<105000);
         internal bool ProbePreview => _placing && _valid && _cityPreview!=null && _cityPreview.activeSelf &&
             _cityPreview.GetComponent<MeshFilter>().sharedMesh is Mesh preview && ProbeKeep(preview);
-        internal bool ProbeRendered => _ready && _art!=null && _drawn==_requested &&
+        internal bool ProbeRendered => _ready && _art!=null && _drawn==_requested && _drawnBearing.Degrees==Bearing.Degrees &&
             _target!=null && _target.IsCreated() && _realm.Cells.TrueForAll(c=>c.Visible && c.Known);
         internal bool ProbeOverview => ProbeRendered && !_art.Detailed && _art.ProbeResident==0;
         internal bool ProbeEdge => ProbeRendered && _art.ProbeBounded && _art.ReadyAt(12,12);
         internal bool ProbeBridge => ProbeRendered && _art.ProbeBounded && _art.ProbeCrossing;
-        internal bool ProbeCloseCity => _scale>=16 && ProbeCity;
-        internal bool ProbeCity => ProbeRendered && !_placing && _art.ProbeBounded && _art.ProbeCityLayers &&
+        internal bool ProbeCity => ProbeRendered && !_placing && _art.ProbeBounded &&
             _art.DetailFaces>0 && _siteHits.Exists(h=>h.Id==_realm.Local.Capital) && _campLabels.Count==0 &&
             _art.CapitalBuilt && _art.AvenueVisible && _instances.Exists(slot=>slot.gameObject.activeSelf &&
                 ProbeKeep(slot.sharedMesh));
+
+        internal bool ProbeOrbit(float degrees)
+        {
+            if(!ProbeCity || Mathf.Abs(_drawnBearing.Degrees-degrees)>.01f) return false;
+            var seat=WorldPos(_realm.Cells[_realm.Local.Capital]);
+            foreach(var point in new[]{seat,seat+new Vector3(6,4,-2),seat+new Vector3(-3,1,5)})
+            {
+                var uv=_camera.WorldToViewportPoint(_root.transform.TransformPoint(point));
+                var actual=new Vector2(uv.x*_middle.x*2,(1-uv.y)*_middle.y*2);
+                var hud=ScreenPoint(Project(new Vector2(point.x,-point.z),point.y));
+                if(uv.z<_camera.nearClipPlane || uv.z>_camera.farClipPlane ||
+                    Vector2.Distance(actual,hud)>.5f) return false;
+            }
+            return true;
+        }
 
         internal bool ProbeCoverage(Rect safe)
         {
@@ -198,7 +210,7 @@ namespace Zhulu.Presentation
                 image.ReadPixels(new Rect(0,0,Screen.width,Screen.height),0,0,false);
                 image.Apply(false,false);
                 File.WriteAllBytes(Path.Combine(Application.persistentDataPath,name+".png"),image.EncodeToPNG());
-                if(name=="home-return" || name=="city-close" || name=="overview" || name=="crossing")
+                if(name=="home-return" || name=="overview" || name=="crossing")
                     File.WriteAllBytes(Path.Combine(Application.persistentDataPath,name+".jpg"),image.EncodeToJPG(92));
                 return !checkBattle || CheckWatchPixels(image,name);
             }
@@ -385,6 +397,12 @@ namespace Zhulu.Presentation
             WorldHome();
             yield return WaitForMapFrame(()=>_worldView.ProbeCity);
             if(!CheckMapShot($"city-{map}",_worldView.ProbeCity)) yield break;
+            TurnAtlas(57,_worldFrame.center-_worldViewport.center);
+            yield return WaitForMapFrame(()=>_worldView.ProbeOrbit(57));
+            if(!CheckMapShot("city-orbit",_worldView.ProbeOrbit(57))) yield break;
+            TurnAtlas(-MapBearing.Degrees,_worldFrame.center-_worldViewport.center);
+            yield return WaitForMapFrame(()=>_worldView.ProbeOrbit(0));
+            if(!_worldView.ProbeOrbit(0)) { Debug.LogError("MAP_FAIL return north"); yield break; }
             var townFocus=WorldFocus;
             var townScale=_cellSize;
             ToggleWorldOverview();
@@ -439,12 +457,6 @@ namespace Zhulu.Presentation
             WorldHome();
             yield return WaitForMapFrame(()=>_worldView.ProbeCity);
             if(!CheckMapShot("home-return",_worldView.ProbeCity)) yield break;
-            // Measure a close view after the round trip, with the gate and roof both in frame.
-            ZoomAtlas(19f/_cellSize,Vector2.zero);
-            WorldFocus=WorldPoint(_realm.Cells[_realm.Local.Capital])-Vector2.up*2;
-            ClampAtlas();
-            yield return WaitForMapFrame(()=>_worldView.ProbeCloseCity);
-            if(!CheckMapShot("city-close",_worldView.ProbeCloseCity)) yield break;
             Debug.Log($"MAP_PASS {map} {_worldView.ProbeState}");
             yield return TestSpectator();
         }

@@ -139,6 +139,29 @@ namespace Zhulu.Presentation
             return Pick(_resourceHits,point);
         }
 
+        // Test only visible meshes on touch. This catches a canopy above the
+        // trunk without turning a move over hidden distant grass into work.
+        public int PickClearable(Vector2 point)
+        {
+            if(_art==null || !_realm.CanOpenLand || Overview) return -1;
+            int found=-1;
+            float best=float.MaxValue;
+            for(int i=0;i<_art.VisibleScenery;i++)
+            {
+                var filter=_art.VisibleProp(i);
+                if(filter==null || filter.sharedMesh==null) continue;
+                var pos=filter.transform.localPosition;
+                int key=_realm.PickObstacle(pos.x,-pos.z);
+                if(key<0 || Mathf.Abs(RealmState.PropX(key)-pos.x)>.126f ||
+                    Mathf.Abs(RealmState.PropY(key)+pos.z)>.126f) continue;
+                var hit=ModelHit(key,filter);
+                if(!hit.Body.Contains(point)) continue;
+                float score=(point-hit.Body.center).sqrMagnitude;
+                if(score<best) {best=score;found=key;}
+            }
+            return found;
+        }
+
         public float[] Route(WorldPawn pawn,Vector2 target)
         {
             if (_art==null) return null;
@@ -146,6 +169,7 @@ namespace Zhulu.Presentation
             float ex=target.x,ey=target.y;
             return WorldRouting.Find(sx,sy,ex,ey,(x,y)=>
             {
+                if (_realm.ObstacleAt(x,y)) return false;
                 if (_realm.HasCampaignPlots && _realm.InCapitalFootprint(x,y)) return false;
                 float h=_art.WalkingHeight(x,y,0);
                 if (h<.12f || Math.Abs(_art.WalkingHeight(x+1,y,h)-_art.WalkingHeight(x-1,y,h))>3 ||
@@ -154,9 +178,18 @@ namespace Zhulu.Presentation
                 if (!endpoint)
                 {
                     float radius=_realm.SiteRadius*.22f;
+                    // A unit can start at the door of its previous destination.
+                    // Let it leave that footprint without exempting nearby buildings.
+                    bool Blocked(float bx,float by,float limit)
+                    {
+                        float d=(x-bx)*(x-bx)+(y-by)*(y-by);
+                        if(d>=limit) return false;
+                        float start=(sx-bx)*(sx-bx)+(sy-by)*(sy-by);
+                        return start>=limit || d<start;
+                    }
                     foreach (var b in _realm.Buildings)
-                        if ((x-b.X)*(x-b.X)+(y-b.Y)*(y-b.Y)<radius*radius) return false;
-                    if (_realm.Local.Founded && (x-_realm.Local.HomeX)*(x-_realm.Local.HomeX)+(y-_realm.Local.HomeY)*(y-_realm.Local.HomeY)<radius*radius*3) return false;
+                        if (!RealmState.IsClearing(b.Kind) && Blocked(b.X,b.Y,radius*radius)) return false;
+                    if (_realm.Local.Founded && Blocked(_realm.Local.HomeX,_realm.Local.HomeY,radius*radius*3)) return false;
                 }
                 return true;
             },Mathf.Max(.4f,2*_realm.WorldUnit),_realm.Width,_realm.WorldHeight);
@@ -164,15 +197,17 @@ namespace Zhulu.Presentation
 
         public Vector2 GroundPoint(Vector2 point)
         {
-            float x=Mathf.Clamp(point.x,0,_realm.Width-.01f);
-            float y=Mathf.Clamp(point.y,0,_realm.WorldHeight-.01f);
+            Vector2 sample=Bearing.Inverse(point);
             for (int i=0;i<10;i++)
             {
-                float next=Mathf.Clamp(point.y+Slope*Height(x,y,0),0,_realm.WorldHeight-.01f);
-                if(Mathf.Abs(next-y)<.001f) return new Vector2(x,next);
-                y=next;
+                sample.x=Mathf.Clamp(sample.x,0,_realm.Width-.01f);
+                sample.y=Mathf.Clamp(sample.y,0,_realm.WorldHeight-.01f);
+                var next=Bearing.Inverse(new Vector2(point.x,point.y+Slope*Height(sample.x,sample.y,0)));
+                if((next-sample).sqrMagnitude<.000001f) break;
+                sample=next;
             }
-            return new Vector2(x,y);
+            return new Vector2(Mathf.Clamp(sample.x,0,_realm.Width-.01f),
+                Mathf.Clamp(sample.y,0,_realm.WorldHeight-.01f));
         }
 
         float BuildingScale(string kind) => kind=="base"
@@ -184,13 +219,14 @@ namespace Zhulu.Presentation
             if (!_realm.DirectControl || !_art.Detailed || Overview) return;
             foreach (var b in _realm.Buildings)
             {
+                if(b.ClearDue>0) continue;
                 var at=new Vector3(b.X,Height(b.X,b.Y,0),-b.Y);
                 bool palace=b.Kind=="base" && _realm.HasCampaignPlots;
                 float padding=palace?Mathf.Max(80,18*_scale):80;
                 if (!OnScreen(ScreenPoint(Project(new Vector2(b.X,b.Y),at.y)),padding)) continue;
                 int first=_used;
                 float size=BuildingScale(b.Kind);
-                Instance(BuildingModel(b.Kind),at,size*(b.Ready || palace ? 1 : .78f));
+                Instance(BuildingModel(b.Kind),at,size*(b.Ready || palace ? 1 : .78f),b.Facing*45);
                 if (_used>first) _buildingHits.Add(ModelHit(b.Id,_instances[_used-1]));
             }
             foreach (var p in _realm.Pawns)
@@ -204,6 +240,16 @@ namespace Zhulu.Presentation
 
         void DirectOverlay()
         {
+            foreach(var b in _realm.Buildings)
+            {
+                if(b.ClearDue<=0) continue;
+                var point=ScreenPoint(PreviewFoot(new Vector2(b.X,b.Y)));
+                if(!OnScreen(point,30)) continue;
+                var worker=_realm.Pawn(b.Worker);
+                bool walking=worker!=null && worker.Arrives>_realm.Time;
+                Circle(point,Mathf.Max(9,_scale*(b.Kind=="clear"?6:1)),Gold,2);
+                Label(point-Vector2.up*22,(walking?"赶路 ":"清障 ")+((walking?worker.Arrives:b.ClearDue)-_realm.Time)+"秒",Gold);
+            }
             foreach (var hit in _pawnHits)
             {
                 if (!_selectedPawnIds.Contains(hit.Id)) continue;
@@ -217,6 +263,10 @@ namespace Zhulu.Presentation
                 var b=_realm.Buildings.Find(q=>q.Id==hit.Id);
                 if (b==null) continue;
                 if (_selectedBuildingIds.Contains(b.Id)) Circle(ScreenPoint(hit.Foot),Mathf.Max(18,_scale*(_art?.Scale??1)*4),Jade,2.5f);
+                if(b.Ready && _realm.Empire && _selectedBuildingIds.Contains(b.Id) && b.Kind=="tower"){
+                    Circle(ScreenPoint(hit.Foot),16*_scale,Jade,2);
+                    Circle(ScreenPoint(hit.Foot),8*_scale,Gold,2);
+                }
                 if (b.Ready) continue;
                 Label(ScreenPoint(hit.Foot)+Vector2.down*16,"施工 "+Math.Max(0,b.Due-_realm.Time)+"秒",Gold);
             }

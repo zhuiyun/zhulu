@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 
 namespace Zhulu.Simulation
 {
@@ -16,7 +17,7 @@ namespace Zhulu.Simulation
                 foreach(var job in Jobs) next=Math.Min(next,job.Due);
                 next=NextGathering(next);
                 next=NextPawnEvent(next);
-                next=NextBuildingEvent(next);
+                next=NextEmpire(NextBuildingEvent(next));
                 if(next<Time) throw new InvalidOperationException("任务时间损坏");
                 int manager=Cells[Topic].Owner;
                 if(manager>=0 && Topic!=FrontTo) Powers[manager].Held+=(int)(next-Time);
@@ -44,6 +45,7 @@ namespace Zhulu.Simulation
                     if(Time%900==0) Strategy();
                     changed=true;
                 }
+                changed=AdvanceEmpire()||changed;
                 SyncWorldArmies();
                 if(changed) Observe();
                 if(Time%86400==0) saveday?.Invoke(this);
@@ -74,7 +76,7 @@ namespace Zhulu.Simulation
                 // Outlying world sites have their own finite stock and resource type.
                 if(Sandbox && !c.Capital) food=metal=0;
                 f.Food+=c.Crisis==1 ? food/2 : food;
-                f.Metal+=c.Crisis==3 ? metal/2 : metal;
+                if(Empire)f.Coins+=metal;else f.Metal+=c.Crisis==3 ? metal/2 : metal;
                 f.RationCarry+=4*c.Garrison;
             }
             foreach(var job in Jobs)
@@ -114,6 +116,18 @@ namespace Zhulu.Simulation
                 nextDistrict[i]=head[owner];
                 head[owner]=i;
             }
+            // Count committed troops once. Later seats see orders already issued
+            // this round, without a full job scan for every candidate.
+            var threats=new int[Cells.Count];
+            var support=new int[Cells.Count];
+            var committed=new HashSet<(int Side,int To)>();
+            foreach(var j in Jobs)
+            {
+                if(j.Kind!="move" && j.Kind!="aid") continue;
+                if(j.Kind=="aid" || j.Side==Cells[j.To].Owner) support[j.To]+=j.Number;
+                else threats[j.To]+=j.Number;
+                committed.Add((j.Side,j.To));
+            }
             for(int a=0; a<Powers.Count; a++)
             {
                 var f=Powers[a];
@@ -126,24 +140,60 @@ namespace Zhulu.Simulation
                     if(f.Budget>=cost && f.Food>=cost+80 && BuildFor(a,f.Capital,kind)=="") f.Budget-=cost;
                     continue;
                 }
-                int source=f.Capital, target=-1, best=int.MinValue;
+                int source=f.Capital, target=-1, best=int.MinValue, send=0;
+                int urgent=-1, urgency=0, donor=-1, relief=0;
                 for(int i=head[a]; i>=0; i=nextDistrict[i])
                 {
                     var c=Cells[i];
-                    if(c.Id==FrontTo || c.Garrison<4) continue;
+                    if(c.Id==FrontTo) continue;
+                    int deficit=threats[i]-support[i]-c.Garrison+1;
+                    if(deficit>urgency && threats[i]>0)
+                    {
+                        urgent=i; urgency=deficit;
+                    }
+                    if(c.Garrison<4) continue;
+                    int reserve=c.Capital?2:1;
+                    foreach(int n in Neighbors(i))
+                    {
+                        var enemy=Cells[n];
+                        if(enemy.Owner>=0 && enemy.Owner!=a && !Protected(enemy.Owner,c))
+                            reserve=Math.Max(reserve,Math.Min(c.Garrison/2,enemy.Garrison-1));
+                    }
+                    reserve=Math.Max(reserve,threats[i]-support[i]+1);
+                    int available=c.Garrison-reserve;
+                    if(available<=0) continue;
                     foreach(int id in Neighbors(c.Id))
                     {
                         var dest=Cells[id];
-                        if(dest.Owner==a || Protected(a,dest) || dest.Garrison+1>=c.Garrison) continue;
-                        int score=c.Garrison-dest.Garrison+Roll(id,(int)(Time/900)+a,6)
+                        if(dest.Owner==a || Protected(a,dest) || committed.Contains((a,id))) continue;
+                        var guard=BorderGuard(dest,a);
+                        int defense=dest.Garrison+support[id]+(guard==null?0:Math.Min(4,guard.Garrison-2));
+                        if(available<=defense) continue;
+                        int score=Math.Min(12,available-defense)-Leg(dest,a)/40+Roll(id,(int)(Time/900)+a,6)
                             +(Sandbox ? WorldPreference(a,c,dest) : 0)
                             +(id==Topic ? 25 : 0)+(dest.Owner<0 ? 4 : 0)
                             +(dest.Owner>=0 && Relation(a,dest.Owner)?.War>Time ? 28 : 0);
-                        if(score>best) { best=score; source=c.Id; target=id; }
+                        if(score>best)
+                        {
+                            best=score; source=c.Id; target=id;
+                            send=Math.Min(available,defense+Math.Max(3,(available-defense)/2));
+                        }
                     }
                 }
-                if(target>=0 && Roll(a,(int)(Time/900),4)<=Difficulty+1)
-                    Dispatch(a,source,target,Cells[source].Garrison-1,false);
+                if(urgent>=0)
+                {
+                    foreach(int n in Neighbors(urgent))
+                    {
+                        var ally=Cells[n];
+                        if(ally.Owner!=a || n==FrontTo || threats[n]>0) continue;
+                        int free=ally.Garrison-Math.Max(2,ally.Garrison/2);
+                        if(free>relief) { donor=n; relief=free; }
+                    }
+                    if(donor>=0) Dispatch(a,donor,urgent,Math.Min(urgency+1,relief),false);
+                    if(BuildFor(a,urgent,"raise")=="") continue;
+                }
+                else if(target>=0 && Roll(a,(int)(Time/900),4)<=Difficulty+1 &&
+                        Dispatch(a,source,target,send,false)=="") threats[target]+=send;
                 if(f.Minor && Time%3600!=0) continue;
                 if(!f.Project && Time%Session>=10800 && f.Food>100) BuildFor(a,source,"project");
                 else if(Cells[source].Level<2 && f.Food>100) BuildFor(a,source,"mine");

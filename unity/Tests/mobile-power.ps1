@@ -33,7 +33,7 @@ namespace Zhulu.Presentation {
         int _detail=2;
         object _worldView;
         class Pawn { public long Arrives; }
-        class Realm { public long Time=0; public System.Collections.Generic.List<Pawn> Pawns=new(); }
+        class Realm { public bool AllAI; public long Time=0; public System.Collections.Generic.List<Pawn> Pawns=new(); }
         Realm _realm=new Realm();
         void ClearWorldCards(bool force) {}
         void ReleaseWorldView()=>_worldView=null;
@@ -63,6 +63,12 @@ namespace Zhulu.Presentation {
             Time.realtimeSinceStartupAsDouble=22;
             app.UpdateMobilePower(false);
             Check(app._worldView==null,"long pause retained tiles");
+            app._realm.AllAI=true;
+            app._worldView=new object();
+            Time.realtimeSinceStartupAsDouble=60;
+            app.UpdateMobilePower(false);
+            Check(app._worldView!=null && Application.targetFrameRate==15,"paused map disappeared or kept animating");
+            app._realm.AllAI=false;
             app._page=Page.Battle;
             app.UpdateMobilePower(true);
             Check(cam.cullingMask==107 && app.CameraController.enabled && Application.targetFrameRate==30,"battle resume");

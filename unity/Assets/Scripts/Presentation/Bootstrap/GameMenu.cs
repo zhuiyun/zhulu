@@ -109,7 +109,14 @@ namespace Zhulu.Presentation
             W=safe.width/scale;
             H=safe.height/scale;
             Matrix4x4 old=GUI.matrix;
-            if(_page!=Page.Battle)
+            if(_page==Page.Pause && _realm?.AllAI==true)
+            {
+                var screen=new Rect(0,0,Screen.width,Screen.height);
+                if(_worldView?.DrawPausedFrame(screen)!=true && ValleyArt!=null)
+                    GUI.DrawTexture(screen,ValleyArt,ScaleMode.ScaleAndCrop,false);
+                Box(0,0,Screen.width,Screen.height,new Color32(12,27,31,147));
+            }
+            else if(_page!=Page.Battle)
             {
                 if(ValleyArt==null) Box(0,0,Screen.width,Screen.height,Ink);
                 else GUI.DrawTexture(new Rect(0,0,Screen.width,Screen.height),ValleyArt,ScaleMode.ScaleAndCrop,false);
@@ -279,9 +286,13 @@ namespace Zhulu.Presentation
         {
             if(_realm?.AllAI==true)
             {
-                HomeCaption(new Rect(W/2-180,H/2-110,360,56),"万里山河 · 观战",28);
-                if(JewelButton(W/2-145,H/2-36,290,54,"继续观战",true)) _page=Page.World;
-                if(JewelButton(W/2-145,H/2+37,290,54,"退出观战")) Leave();
+                float width=Mathf.Min(W*.54f,H*1.12f);
+                var card=new Rect((W-width)/2,H/2-86,width,172);
+                ChibiTheme.ResourcePlate(card);
+                HomeCaption(new Rect(card.x,card.y+16,width,56),"万里山河 · 观战",26);
+                float half=(width-64)/2;
+                if(JewelButton(card.x+24,card.y+88,half,58,"退出观战")) { Leave(); return; }
+                if(JewelButton(card.xMax-24-half,card.y+88,half,58,"继续观战",true,icon:14)) _page=Page.World;
                 return;
             }
             if (IsSpectating) { DrawWatchPause(); return; }

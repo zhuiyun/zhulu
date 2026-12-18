@@ -1,0 +1,240 @@
+using System;
+using System.Collections.Generic;
+namespace Zhulu.Simulation
+{
+    [Serializable] public sealed class Production
+    {
+        public int Side, Facility, Unit, Count;
+        public long End;
+    }
+    public sealed partial class RealmState
+    {
+        public bool Empire;
+        public List<Production> Orders=new List<Production>();
+        public static readonly string[] Sites={"base","house","farm","market","camp","workshop","clinic","wall","gate","tower","stakes","trap"};
+        public static readonly string[] SiteLabels={"主城","民居","农田","市集","军营","攻城工坊","医馆","城墙","城门","警戒箭塔","拒马","陷阱"};
+        public static readonly int[] Prices={0,60,50,90,120,180,100,15,65,100,25,30};
+        public static readonly string[] Units={"guard","pike","bow","cavalry","ram","breaker","medic","farmer"};
+        public static readonly string[] UnitLabels={"盾卫","长枪兵","弓手","骑兵","冲车","投石车","军医","农民"};
+        public static readonly int[] Grain={30,25,25,50,20,30,40,30}, Cash={10,15,20,40,100,150,30,0},
+            Seconds={8,8,10,15,25,35,12,8},Unlock={1,1,1,2,2,3,2,1},Facility={4,4,4,4,5,5,6,0};
+        public static int Price(string k)=>Prices[Array.IndexOf(Sites,k)];
+        public void EnableEmpire()
+        {
+            Orders??=new List<Production>();
+            if(Empire)return;
+            Empire=true;
+            foreach(var f in Powers)
+            {
+                if(Time==0 && !f.Founded) {f.Coins=860; f.Wood=f.Metal=f.Horses=f.Plans=0;}
+                Normalize(f);
+            }
+            foreach(var b in Buildings)
+            {
+                if(b.Kind=="stable")b.Kind="house";
+                if(b.Kind=="lumber"||b.Kind=="ore")b.Kind="market";
+            }
+        }
+        static void Normalize(RealmPower f)
+        {
+            f.Coins+=f.Wood/2+f.Metal+f.Horses*4+f.Plans*10;
+            f.Wood=f.Metal=f.Horses=f.Plans=0;
+            if(f.Tier<1)f.Tier=1;
+            if(f.Infrastructure==null||f.Infrastructure.Length!=12)f.Infrastructure=new int[12];
+            if(f.Drilled==null||f.Drilled.Length!=7)f.Drilled=new int[7];
+        }
+        int Built(int a,int k)
+        {
+            if(k==0)return Powers[a].Founded?1:0;
+            if(a!=Player||AllAI)return Powers[a].Infrastructure[k];
+            int n=0;
+            foreach(var b in Buildings)if(b.Ready&&b.Kind==Sites[k]&&b.Health>0)n++;
+            return n;
+        }
+        public int Capacity(int a)=>(Powers[a].Tier==1?20:Powers[a].Tier==2?40:80)+10*Built(a,1);
+        public int Reserved(int a){int n=0;foreach(var o in Orders)if(o.Side==a)n+=o.Count;return n;}
+        int Headcount(int a)
+        {
+            if(a==Player&&!AllAI)return Population;
+            var f=Powers[a];return f.Workers+f.Scouts+f.FieldCount;
+        }
+        public string UpgradeTown(int a)
+        {
+            var f=Powers[a];
+            if(Paused||!f.Founded||!f.Active||a==Player&&(WatchWorld&&!AllAI||InBattle))return "当前无法升级";
+            if(f.Tier>=3)return "主城已满级";
+            int price=f.Tier==1?250:500;
+            if(f.Coins<price)return "需要 "+price+" 铜钱";
+            f.Coins-=price;f.Tier++;return "";
+        }
+        public string Enlist(int a,int facility,int u,int count)
+        {
+            if(!Empire||(uint)a>=Powers.Count||(uint)u>=8||count<1||count>99)return "无效订单";
+            var f=Powers[a];
+            if(!f.Active||!f.Founded||Paused||a==Player&&(WatchWorld&&!AllAI||InBattle))return "当前无法生产";
+            if(f.Tier<Unlock[u])return $"主城 {Unlock[u]} 级解锁";
+            int k=Facility[u];
+            if(a==Player&&!AllAI)
+            {
+                if(k==0?facility!=-1:!Buildings.Exists(b=>b.Id==facility&&b.Ready&&b.Kind==Sites[k]&&b.Health>0))return "生产建筑不可用";
+            }
+            else if(Built(a,k)==0||facility!=-k-1)return "生产建筑不可用";
+            if(Headcount(a)+Reserved(a)+count>Capacity(a))return "人口不足，请增建民居";
+            if(f.Food<Grain[u]*count||f.Coins<Cash[u]*count)return "粮食或铜钱不足";
+            long start=Time;
+            foreach(var o in Orders)if(o.Side==a&&o.Facility==facility) start=Math.Max(start,o.End);
+            Orders.Add(new Production{Side=a,Facility=facility,Unit=u,Count=count,End=start+Seconds[u]*count});
+            f.Food-=Grain[u]*count;f.Coins-=Cash[u]*count;return "";
+        }
+        public void CancelProduction(Production o)
+        {
+            if(WatchWorld||Paused||o.Side!=Player||!Orders.Remove(o))return;
+            Local.Food+=Grain[o.Unit]*o.Count;Local.Coins+=Cash[o.Unit]*o.Count;
+            long t=Time;
+            foreach(var p in Orders)if(p.Side==Player&&p.Facility==o.Facility)
+            {p.End=Math.Min(p.End,t+Seconds[p.Unit]*p.Count);t=p.End;}
+        }
+        long NextEmpire(long end)
+        {
+            if(!Empire)return end;
+            foreach(var o in Orders)end=Math.Min(end,o.End);
+            return Math.Min(end,Time-Time%60+60);
+        }
+        bool AdvanceEmpire()
+        {
+            if(!Empire)return false;
+            bool changed=false;
+            for(int i=0;i<Orders.Count;)
+            {
+                var o=Orders[i];if(o.End>Time){i++;continue;}
+                Orders.RemoveAt(i);changed=true;
+                var f=Powers[o.Side];if(!f.Active)continue;
+                bool human=o.Side==Player&&!AllAI;
+                var home=Cells[f.Capital];
+                if(o.Unit==7)
+                {
+                    for(int j=0;j<o.Count;j++){
+                        int worker=f.Workers++;
+                        if(human) AddPawn(WorldPawnKind.Farmer,home.Id,f.HomeX+worker%4,f.HomeY+4+worker/4).Worker=worker;
+                        else AssignWorkerFor(o.Side,worker,worker%2);
+                    }
+                }
+                else
+                {
+                    f.Drilled[o.Unit]+=o.Count;
+                    if(human)
+                    {
+                        var b=Buildings.Find(v=>v.Id==o.Facility);
+                        for(int j=0;j<o.Count;j++)
+                        {
+                            var p=AddPawn(WorldPawnKind.Army,home.Id,(b?.X??f.HomeX)+j%4,(b?.Y??f.HomeY)+2+j/4);
+                            p.Soldiers=1;p.Troop=Units[o.Unit];
+                        }
+                    }
+                    else home.Garrison+=o.Count;
+                }
+                if(human)Note(UnitLabels[o.Unit]+" × "+o.Count+" 已集结");
+            }
+            if(Time%60!=0)return changed;
+            foreach(var f in Powers){Normalize(f);f.FieldCount=0;}
+            foreach(var c in Cells)if(c.Owner>=0)Powers[c.Owner].FieldCount+=c.Garrison;
+            foreach(var j in Jobs)if(j.Kind=="move"||j.Kind=="aid")Powers[j.Side].FieldCount+=j.Number;
+            for(int a=0;a<Powers.Count;a++)
+            {
+                var f=Powers[a];if(!f.Active||!f.Founded)continue;
+                f.Food+=30*Built(a,2);f.Coins+=15*Built(a,3);
+                if(Time%86400==0)f.Coins+=40*f.Tier;
+                if(a!=Player||AllAI)PlanTown(a,f);
+            }
+            return true;
+        }
+        void PlanTown(int a,RealmPower f)
+        {
+            int[] b=f.Infrastructure;
+            bool threat=Jobs.Exists(j=>j.Side!=a&&j.To==f.Capital&&j.Kind=="move");
+            int k=b[2]==0?2:b[3]==0?3:b[4]==0?4:Headcount(a)+Reserved(a)+3>=Capacity(a)?1:
+                f.Tier<2?0:threat&&b[9]==0?9:b[5]==0?5:b[9]==0?9:b[7]==0?7:b[8]==0?8:b[6]==0?6:
+                b[10]==0?10:b[11]==0?11:b[3]<3?3:b[2]<3?2:0;
+            if(k==0&&f.Tier<3)UpgradeTown(a);
+            else if(k>0&&f.Coins>=Prices[k]&&b[k]<12){f.Coins-=Prices[k];b[k]++;}
+            if(b[4]==0)return;
+            if(f.Workers<5&&Time<600)Enlist(a,-1,7,1);
+            int u=threat?1:b[5]>0&&f.Drilled[4]==0?4:f.Tier==3&&f.Drilled[5]==0?5:
+                b[6]>0&&f.Drilled[6]==0?6:(int)((Time/60+a)%4);
+            if(f.Tier<Unlock[u])u=0;
+            if(f.Coins>100||threat||Time%180==0)Enlist(a,-Facility[u]-1,u,1);
+        }
+        public string[] ArmyKinds(int side,int count)
+        {
+            if(!Empire||side<0)return null;
+            var kinds=new string[count];int i=0;
+            var d=Powers[side].Drilled;
+            if(d!=null)for(int n=0;n<count&&i<count;n++)for(int j=0;j<7&&i<count;j++)if(d[j]>n)kinds[i++]=Units[j];
+            while(i<count){kinds[i]=Units[i%3];i++;}
+            return kinds;
+        }
+    }
+}
+
+namespace Zhulu.Simulation
+{
+    public sealed partial class RealmState
+    {
+        public static string EmpireIncome(WorldSite site)=>site switch {
+            WorldSite.Stable=>"每五分钟粮 +2，每刻钟铜钱 +4", WorldSite.City=>"每五分钟粮 +8、铜钱 +3",
+            WorldSite.Lumber=>"每五分钟铜钱 +6",WorldSite.Mine=>"每五分钟铜钱 +6，限 30 轮",
+            WorldSite.Pass=>"每五分钟铜钱 +2",_=>SiteIncome(site)};
+        bool ValidEmpire()
+        {
+            if(Orders==null)return false;
+            foreach(var o in Orders)
+                if(o==null||(uint)o.Side>=Powers.Count||(uint)o.Unit>=8||o.Count<1||o.Count>99||o.End<Time)return false;
+            foreach(var f in Powers)
+                if(f.Workers<0||f.Workers>20480||f.Tier<1||f.Tier>3||f.Coins<0||f.Food<0)return false;
+            return true;
+        }
+        int Repel(int owner,int attacker,int number)
+        {
+            int power=0;var f=Powers[attacker];
+            if(owner==Player&&!AllAI)
+            {
+                foreach(var b in Buildings)
+                {
+                    if(!b.Ready||b.Health<=0)continue;
+                    switch(b.Kind)
+                    {
+                        case "tower": power+=b.Priority==1&&f.Drilled[3]>0?3:2;break;
+                        case "wall": power++;break;
+                        case "gate": power+=b.Shut?3:1;break;
+                        case "stakes":power+=f.Drilled[3]>0?3:1;break;
+                        case "trap":if(!b.Spent){power+=3;b.Spent=true;}break;
+                        default:continue;
+                    }
+                    b.Health=Math.Max(0,b.Health-10);
+                }
+            }
+            else power=Built(owner,9)*2+Built(owner,7)+Built(owner,8)+Built(owner,10)+Built(owner,11)*3;
+            power-=f.Drilled[4]+2*f.Drilled[5];
+            return Math.Max(0,number-Math.Max(0,power));
+        }
+        public string[] FieldKinds(List<WorldPawn> force)
+        {
+            var result=new List<string>();
+            foreach(var p in force)for(int i=0;i<p.Soldiers;i++)result.Add(p.Troop??"guard");
+            return result.ToArray();
+        }
+        public string WallLine(int x,int y,int dx,int dy)
+        {
+            if(!Empire||Math.Abs(dx)+Math.Abs(dy)!=1)return "方向无效";
+            int first=NextBuildingId;
+            for(int i=0;i<6;i++)
+            {
+                var error=PlaceWorldBuilding("wall",x+i*dx*3,y+i*dy*3);
+                if(error=="")continue;
+                for(int j=first;j<NextBuildingId;j++)CancelWorldBuilding(j);
+                return error;
+            }
+            return "";
+        }
+    }
+}

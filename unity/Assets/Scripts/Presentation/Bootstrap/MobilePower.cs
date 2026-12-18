@@ -84,7 +84,9 @@ namespace Zhulu.Presentation
             double now=Time.realtimeSinceStartupAsDouble;
             bool focused=!_background && Application.isFocused;
             bool world=_page==Page.World && focused;
-            if (world) _lastWorldView=now;
+            // The spectator pause card still displays the camera's last frame.
+            // Keep the idle frame visible, but do not request gameplay frame rates.
+            if (world || (focused && _page==Page.Pause && _realm?.AllAI==true)) _lastWorldView=now;
             else if (_worldView!=null && MobilePowerPolicy.ExpireAtlas(world,_lastWorldView,now))
                 TrimAtlas();
             ShowFieldCamera(battleVisible && !_background);

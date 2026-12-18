@@ -47,7 +47,7 @@ public final class BattleActivity extends Activity {
             });
         }
         game = new WebView(this);
-        game.setBackgroundColor(getColor(R.color.ink));
+        game.setBackgroundColor(getColor(R.color.lagoon));
         game.setOverScrollMode(View.OVER_SCROLL_NEVER);
         game.setVerticalScrollBarEnabled(false);
         game.setHorizontalScrollBarEnabled(false);
@@ -76,9 +76,9 @@ public final class BattleActivity extends Activity {
                             Collections.singletonMap("Content-Security-Policy", POLICY),
                             getAssets().open("battle.html"));
                 } catch (IOException error) {
-                    return new WebResourceResponse("text/plain", "UTF-8", 500, "Asset unavailable",
+                    return new WebResourceResponse("text/html", "UTF-8", 500, "Asset unavailable",
                             Collections.emptyMap(), new ByteArrayInputStream(
-                            getString(R.string.load_failure).getBytes(StandardCharsets.UTF_8)));
+                            ("<body style='background:#0d6065;color:#ffd581;font:18px sans-serif;padding:6%'>"+ android.text.TextUtils.htmlEncode(getString(R.string.load_failure))).getBytes(StandardCharsets.UTF_8)));
                 }
             }
 

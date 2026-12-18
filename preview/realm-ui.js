@@ -2,10 +2,10 @@
 function mountRealm(root,back,launch){
   'use strict';
   const R=Realm,styles=`
-#realm{position:fixed;inset:0;overflow:hidden;background:#102620;color:#f0e6cb;font:14px/1.5 "Microsoft Yahei",sans-serif;color-scheme:dark;z-index:15;--line:#b5ae8252;--gold:#efcf8e}
+#realm{position:fixed;inset:0;overflow:hidden;background:#0d6065;color:#f0e6cb;font:14px/1.5 "Microsoft Yahei",sans-serif;color-scheme:dark;z-index:15;--line:#b5ae8252;--gold:#efcf8e}
 #realm *{box-sizing:border-box}
-#realm :is(button,input,select){font:inherit;min-height:40px;color:#f1e9d1;border:1px solid var(--line);background:#204037;border-radius:5px;padding:6px 11px;touch-action:manipulation;cursor:pointer}
-#realm button:is(:hover,:focus-visible),#realm button.active{background:#365c4a;border-color:var(--gold);color:#fff5e0}
+#realm :is(button,input,select){font:inherit;min-height:40px;color:#f1e9d1;border:1px solid var(--line);background:#0c7370;border-radius:5px;padding:6px 11px;touch-action:manipulation;cursor:pointer}
+#realm button:is(:hover,:focus-visible),#realm button.active{background:#aa471e;border-color:var(--gold);color:#fff5e0}
 #realm button:disabled{opacity:.46;cursor:default}
 #realm button.gold{color:#1a3328;background:var(--gold);border-color:var(--gold);font-weight:700}
 #realm :is(b,strong){color:var(--gold)}
@@ -17,14 +17,14 @@ function mountRealm(root,back,launch){
 #realm p{margin:7px 0 12px}
 #realm small,#realm .muted{font-size:12px;color:#b8ccb8;line-height:1.6}
 #realm .home{height:100%;display:grid;grid-template-rows:auto minmax(0,1fr) auto;grid-template-columns:minmax(0,1fr) clamp(246px,24vw,350px)}
-#realm .hbar,#realm .fbar{grid-column:1/-1;display:flex;align-items:center;gap:8px;padding:7px 12px;background:#102620;z-index:1}
+#realm .hbar,#realm .fbar{grid-column:1/-1;display:flex;align-items:center;gap:8px;padding:7px 12px;background:#0d6065;z-index:1}
 #realm .hbar{border-bottom:1px solid var(--line)}
 #realm .fbar{border-top:1px solid var(--line)}
 #realm .status{display:flex;align-items:center;gap:12px;flex-wrap:wrap;line-height:1.2;flex:1;font-variant-numeric:tabular-nums}
 #realm .hbar .status span{white-space:nowrap}
 #realm .summary{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;min-width:16px;text-align:left;border:0;background:none;color:var(--gold)}
-#realm .board{position:relative;min-width:0;min-height:0;background:radial-gradient(ellipse,#28483c,#0d241e)}
-#realm .callout{position:absolute;z-index:3;max-height:calc(100% - 12px);overflow:auto;width:min(276px,calc(100% - 12px));background:#102620fa;border:1px solid #efcf8ead;box-shadow:0 8px 32px #0007;border-radius:9px;padding:7px 10px;line-height:1.35}
+#realm .board{position:relative;min-width:0;min-height:0;background:radial-gradient(ellipse,#147a75,#0d6065)}
+#realm .callout{position:absolute;z-index:3;max-height:calc(100% - 12px);overflow:auto;width:min(276px,calc(100% - 12px));background:#0d6065fa;border:1px solid #efcf8ead;box-shadow:0 8px 32px #0007;border-radius:9px;padding:7px 10px;line-height:1.35}
 #realm .callout .split{gap:4px}
 #realm .callout .num{min-width:40px;font-weight:700}
 #realm .callout input[type=range]{min-width:0;flex:1;padding:0;margin:0;accent-color:var(--gold)}
@@ -44,25 +44,25 @@ function mountRealm(root,back,launch){
 #realm .relief [data-region]>g{stroke-width:4}
 #realm .atlas [data-region]{cursor:pointer}
 #realm .controls{position:absolute;bottom:8px;left:8px;display:flex;gap:5px}
-#realm .controls button{background:#102620e8;min-width:42px}
-#realm .tip{position:absolute;left:10px;top:9px;padding:5px 10px;background:#122b23ed;color:var(--gold);border-left:3px solid var(--gold);border-radius:3px;pointer-events:none;max-width:94%}
-#realm .side{overflow:auto;background:#153129;padding:14px 16px;border-left:1px solid var(--line);scrollbar-width:thin}
+#realm .controls button{background:#0d6065e8;min-width:42px}
+#realm .tip{position:absolute;left:10px;top:9px;padding:5px 10px;background:#0d6065ed;color:var(--gold);border-left:3px solid var(--gold);border-radius:3px;pointer-events:none;max-width:94%}
+#realm .side{overflow:auto;background:#0d6065;padding:14px 16px;border-left:1px solid var(--line);scrollbar-width:thin}
 #realm .split{display:flex;gap:6px;align-items:center;justify-content:space-between}
 #realm .stack{display:grid;gap:7px;margin:8px 0}
 #realm .row{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;margin:7px 0}
-#realm .tint{background:#0c201a7d;border:1px solid var(--line);padding:9px 12px;border-radius:6px;margin:9px 0}
-#realm .veil{position:absolute;inset:0;z-index:5;background:#081c17bf;display:flex;overflow:auto;overscroll-behavior:contain;padding:12px 16px}
+#realm .tint{background:#1379777d;border:1px solid var(--line);padding:9px 12px;border-radius:6px;margin:9px 0}
+#realm .veil{position:absolute;inset:0;z-index:5;background:#096261bf;display:flex;overflow:auto;overscroll-behavior:contain;padding:12px 16px}
 #realm .veil[hidden]{display:none}
-#realm .card{margin:auto;width:min(100%,650px);padding:18px 24px;background:linear-gradient(130deg,#204238,#102b23 58%);border:1px solid #a59567;border-radius:10px;box-shadow:0 18px 56px #0006}
-#realm .card .head{position:sticky;top:-12px;background:#19392f;margin:-6px -8px 9px;padding:4px 8px;z-index:2;display:flex;align-items:center;justify-content:space-between}
+#realm .card{margin:auto;width:min(100%,650px);padding:18px 24px;background:linear-gradient(130deg,#137570,#0b6065 58%);border:1px solid #a59567;border-radius:10px;box-shadow:0 18px 56px #0006}
+#realm .card .head{position:sticky;top:-12px;background:#0d6065;margin:-6px -8px 9px;padding:4px 8px;z-index:2;display:flex;align-items:center;justify-content:space-between}
 #realm .form{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px;margin:12px 0}
 #realm .form label{display:grid;gap:4px;color:#bdcdbb}
 #realm .form :is(input,select){min-width:0;width:100%}
-#realm .pill{border-radius:3px;background:#36604c;padding:3px 6px;color:#fff6dc;white-space:nowrap}
+#realm .pill{border-radius:3px;background:#0d6863;padding:3px 6px;color:#fff6dc;white-space:nowrap}
 #realm .line{border-bottom:1px solid var(--line);padding:8px 0}
 #realm .dots{display:flex;gap:5px;flex-wrap:wrap}
 #realm .dots button{flex:1;white-space:nowrap}
-#realm .toast{position:absolute;left:50%;transform:translateX(-50%);bottom:14%;max-width:86%;padding:8px 16px;z-index:7;background:#ede1be;color:#102620;box-shadow:0 5px 20px #0006;border-radius:5px;font-weight:600;pointer-events:none}
+#realm .toast{position:absolute;left:50%;transform:translateX(-50%);bottom:14%;max-width:86%;padding:8px 16px;z-index:7;background:#ffc966;color:#102620;box-shadow:0 5px 20px #0006;border-radius:5px;font-weight:600;pointer-events:none}
 #realm .toast:empty{display:none}
 @media(max-height:550px),(max-width:800px){
 #realm{font-size:13px}

@@ -98,7 +98,7 @@ function fordOverlays(mini){
    }
    const ctx=mini.getContext('2d');
    ctx.drawImage(base,0,0);
-   ctx.fillStyle='#14242149';ctx.fillRect(0,0,252,152);
+   ctx.fillStyle='#0d60654f';ctx.fillRect(0,0,252,152);
    if(s.visibility)for(let y=0;y<51;y++){
      for(let x=0;x<85;){
        const level=s.visibility[y*85+x],start=x++;
@@ -332,7 +332,7 @@ function fordOverlays(mini){
        c.fillStyle=chosen?'#1d312a':kind==='resource'||kind==='camp'?color:'#fff6df';c.fillText(title,x,y+.5);
      }
      if(bar!=null){c.fillStyle='#29261e';c.fillRect(l,top+sh,sw,3);c.fillStyle=color;c.fillRect(l,top+sh,sw*clamp(bar,0,1),3)}
-     if(extra){c.fillStyle='#14211ee6';c.fillRect(l,top-17,sw,17);c.fillStyle='#fff1bb';c.font='11px sans-serif';c.fillText(extra,x,top-8)}
+     if(extra){c.fillStyle='#0d6065ee';c.fillRect(l,top-17,sw,17);c.fillStyle='#fff1bb';c.font='11px sans-serif';c.fillText(extra,x,top-8)}
      hits.push({x,y,sw,sh,foot,kind,obj});
    }
    if(lords){
@@ -464,7 +464,7 @@ function fordOverlays(mini){
      if(o.reason==='此处已有建筑')continue;
      const foot=project(o,.04),{x,y}=foot;
      if(foot.d<.3||x<0||x>w||y<45||y>h||zones.some(a=>!a.slot&&Math.abs(a.x-x)<a.sw*.5+10&&Math.abs(a.y-y)<22))continue;
-     c.beginPath();c.arc(x,y,11,0,TAU);c.fillStyle='#192d24a8';c.fill();
+     c.beginPath();c.arc(x,y,11,0,TAU);c.fillStyle='#0d6065d8';c.fill();
      c.strokeStyle='#e8ce8e';c.lineWidth=1;c.stroke();c.fillStyle='#ffebaf';
      c.font='bold '+(o.mine?12:17)+'px sans-serif';c.fillText(o.mine?'矿':'+',x,y);
      const hit={x,y,sw:26,sh:26,foot,kind:'slot',obj:o};
@@ -500,7 +500,7 @@ function fordOverlays(mini){
    }
    if(drag){
      const x=clamp(drag.a.x,44,w-44),y=clamp(drag.a.y-19,66,h-18);
-     c.fillStyle='#102b24f2';c.fillRect(x-40,y-12,80,24);
+     c.fillStyle='#0d6065f2';c.fillRect(x-40,y-12,80,24);
      c.font='bold 13px sans-serif';c.fillStyle='#b5ffcf';
      c.fillText('框选 '+active.length,x,y);
    }

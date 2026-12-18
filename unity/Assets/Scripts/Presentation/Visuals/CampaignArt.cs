@@ -94,6 +94,11 @@ namespace Zhulu.Presentation
                 _land.SetFloat("_QSurface",1);
             }
             finally { Resources.UnloadAsset(data); }
+            // Keep point-sampled palette colours on buildable sites while giving
+            // their roofs and timber the same lighting and grain as the capital.
+            ModelMaterial.SetFloat("_QSurface",4);
+            ModelMaterial.SetFloat("_GroundDetail",4);
+            ModelMaterial.SetTexture("_Soil",_grain);
             _roadPaint=CampaignPaint("官道车辙",4,.7f);
             _roadPaint.SetFloat("_QSurface",3);
             _groundPaint=CampaignPaint("山河地表",3,.65f);
@@ -334,6 +339,9 @@ namespace Zhulu.Presentation
             }
         }
 
+        internal Zhulu.Simulation.RealmState LandState;
+        internal MeshFilter VisibleProp(int index)=>_props[index];
+
         void DrawGroup(PropGroup group)
         {
             int pass=group.Priority;
@@ -341,17 +349,20 @@ namespace Zhulu.Presentation
             _campaignMeshes.TryGetValue(group.Mid,out var middle);
             _campaignMeshes.TryGetValue(group.Far,out var far);
             float pad=pass==0 ? 74 : pass==1 ? 24 : pass==2 ? 8 : pass==3 ? 7 : 1.6f;
-            float x0=_view.xMin-pad,x1=_view.xMax+pad,y0=_view.yMin-pad,y1=_view.yMax+pad;
+            float x0=_projectedView.xMin-pad,x1=_projectedView.xMax+pad;
+            float y0=_projectedView.yMin-pad,y1=_projectedView.yMax+pad;
             bool ridge=pass==1 && !group.Key.StartsWith("Boulder",StringComparison.Ordinal);
             foreach(var d in group.Items)
             {
                 if(_used>=InstanceLimit) break;
                 float x=d.Position.x,y=-d.Position.z;
-                if(x<x0 || x>x1) continue;
-                float projected=y-.82f*d.Position.y;
+                var planar=_bearing.Forward(new Vector2(x,y));
+                if(planar.x<x0 || planar.x>x1) continue;
+                float projected=planar.y-.82f*d.Position.y;
                 if(projected<y0 || projected>y1) continue;
                 float pixels=_scale*Mathf.Max(d.Scale.x,d.Scale.z);
                 if(pass==4 && pixels<3.6f) continue;
+                if((pass==2 || pass==4 || pass==1 && !ridge) && LandState?.RemovedAt(x,y)==true) continue;
                 if(pass>0 && CapitalBuilt)
                 {
                     float u=Math.Abs(x-_capitalX),v=y-_capitalY;
@@ -364,7 +375,7 @@ namespace Zhulu.Presentation
                 }
                 Mesh mesh=full;
                 if(far!=null && pixels<(ridge?1.6f:pass==3?3f:4.3f)) mesh=far;
-                else if(middle!=null && pixels<(ridge?5.4f:9f)) mesh=middle;
+                else if(middle!=null && pixels<(ridge?5.4f:16f)) mesh=middle;
                 if(_used==_props.Count)
                     _props.Add(Place(_root,mesh,_stonePaint).GetComponent<MeshFilter>());
                 var slot=_props[_used++];

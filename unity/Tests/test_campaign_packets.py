@@ -76,10 +76,20 @@ class CampaignPackets(unittest.TestCase):
                         if x > hi[0]: hi[0] = x
                         if y > hi[1]: hi[1] = y
                         if z > hi[2]: hi[2] = z
+                    # A warped summit contour can flip cap triangles and leave
+                    # black wedges on the snow even when the indices are valid.
+                    summit = {}
+                    if group=='Ridges' and not key.endswith(('Mid','Far')):
+                        summit = {i:(v[0],v[2]) for i,v in enumerate(VERTEX.iter_unpack(raw)) if v[1]==hi[1]}
                     used = bytearray(vertices)
                     for a, b, c in struct.iter_unpack('<III', pack.take(indices*4)):
                         if max(a, b, c) >= vertices or a == b or b == c or a == c:
                             self.fail(f'Invalid triangle in {key}')
+                        if a in summit and b in summit and c in summit:
+                            x,z = summit[a]
+                            u,v = summit[b]
+                            r,s = summit[c]
+                            self.assertGreater((v-z)*(r-x)-(u-x)*(s-z), 0, key)
                         used[a] = used[b] = used[c] = 1
                     self.assertTrue(all(used), key)
                     meshes[key] = (indices//3, lo, hi)
@@ -110,6 +120,15 @@ class CampaignPackets(unittest.TestCase):
                         self.assertTrue(far < meshes[key+'Mid'][0] < tris, key)
                         # Zooming out must not shift the canopy or sink a ridge.
                         for a, b in zip(lo + hi, start + end):
+                            self.assertAlmostEqual(a, b, places=3, msg=key)
+
+                elif group == 'Herbs':
+                    for key, (faces, lo, hi) in meshes.items():
+                        if not key.endswith('Mid'):
+                            continue
+                        near, low, high = meshes[key[:-3]]
+                        self.assertLess(faces, near, key)
+                        for a, b in zip(low + high, lo + hi):
                             self.assertAlmostEqual(a, b, places=3, msg=key)
 
     def check_decks(self, pack, bridges, count, tile):
@@ -214,7 +233,7 @@ class CampaignPackets(unittest.TestCase):
         self.assertFalse(landmarks, f'Missing landmarks: {landmarks}')
         references = set(counts)
         for group, key in counts:
-            if group in ('Canopy', 'Ridges'):
+            if group in ('Canopy', 'Ridges') or (group=='Herbs' and not key.startswith('Field')):
                 references.add((group, key+'Mid'))
             if group in ('Canopy', 'Ridges') or key.startswith('Field'):
                 references.add((group, key+'Far'))

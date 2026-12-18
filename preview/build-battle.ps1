@@ -18,7 +18,7 @@ if(!Object.hasOwn)Object.hasOwn=(obj,k)=>Object.prototype.hasOwnProperty.call(ob
 if(!Array.prototype.at)Object.defineProperty(Array.prototype,'at',{value:function(i){return this[i<0?this.length+i:i]},configurable:true,writable:true});
 </script>
 <style>
-html{background:#111c1a;color-scheme:dark}
+html{background:#0d6065;color-scheme:dark}
 body{margin:0}
 </style></head><body>
 '@

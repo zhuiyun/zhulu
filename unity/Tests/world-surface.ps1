@@ -39,7 +39,7 @@ namespace UnityEngine {
     public void SetVertices(List<Vector3> v){} public void SetColors(List<Color32> c){} public void SetTriangles(List<int> f,int k){}
  }
 }
-namespace Zhulu.Simulation { public class WorldBuilding { public string Kind;public int X,Y; } }
+namespace Zhulu.Simulation { public class WorldBuilding { public string Kind;public int X,Y; public long ClearDue; } }
 namespace Zhulu.Presentation {
  internal sealed partial class WorldArt {
     const int Columns=120,Rows=80,TileCount=16;

@@ -7,6 +7,7 @@ namespace Zhulu.Simulation
     {
         // Only used between OpenPawnBattle and CreateMatch. Once spawned,
         // the regular battle roster and unit flags are authoritative.
+        [NonSerialized] internal string[] FrontKinds,EnemyKinds;
         [NonSerialized] internal (int Group, bool Detached)[] FrontAssignments;
     }
 

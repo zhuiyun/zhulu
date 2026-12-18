@@ -23,15 +23,17 @@ namespace Zhulu.Presentation
         private bool _homeInterrupted;
         private int _lastWorldCount=-1, _lastWorldNext=-1;
 
-        private Rect WorldCommandArea => new Rect((W-Mathf.Min(W-24,960))*.5f,H-74,Mathf.Min(W-24,960),66);
+        private bool _ordersOpen;
+        private Rect WorldOrderToggle => new Rect(LeftHanded?12:W-100,H-66,88,52);
+        private Rect WorldCommandArea => new Rect(LeftHanded?12:W-444,H-202,432,128);
         private bool WorldCardsVisible => !_worldBuildOpen && !_placingCapital && !_worldSiteSelected &&
             _worldBuilding<0 && !_realm.InBattle && !StrategicView && _realm.Powers.Count>0 && _realm.Local.Founded &&
             (_worldPawn<0 || _realm.Pawn(_worldPawn)?.Kind==WorldPawnKind.Army);
 
         private bool WorldControlsBlock(Vector2 point) =>
-            _peekScale>0 || (WorldCardsVisible && (WorldCommandArea.Contains(point) ||
+            _peekScale>0 || (WorldCardsVisible && (WorldOrderToggle.Contains(point) || (_ordersOpen && (WorldCommandArea.Contains(point) ||
             _worldAction==WorldAction.Store || _worldAction==WorldAction.Split ||
-            _worldAction==WorldAction.Recruit || _worldAction==WorldAction.Rally));
+            _worldAction==WorldAction.Recruit || _worldAction==WorldAction.Rally))));
 
         private void CloseWorldOrders()
         {
@@ -41,9 +43,15 @@ namespace Zhulu.Presentation
             _worldTargets=null;
         }
 
+        private void CollapseWorldOrders()
+        {
+            _ordersOpen=false;
+            CloseWorldOrders();
+        }
+
         private void ResetWorldCommands()
         {
-            CloseWorldOrders();
+            CollapseWorldOrders();
             _worldBackIds.Clear();
             _peekScale=_worldBackScale=0;
             _peekSince=-1;
@@ -271,16 +279,23 @@ namespace Zhulu.Presentation
         private void DrawWorldOrders()
         {
             if(!WorldCardsVisible || _peekScale>0) return;
+            var toggle=WorldOrderToggle;
+            if(JewelButton(toggle.x,toggle.y,toggle.width,toggle.height,_ordersOpen?"收起":"编队",selected:_ordersOpen))
+            {
+                if(_ordersOpen) CollapseWorldOrders();
+                else _ordersOpen=true;
+                return;
+            }
+            if(!_ordersOpen) return;
             var r=WorldCommandArea;
-            ChibiTheme.Panel(r);
-            float pitch=(r.width-8)/8;
-            float At(int i)=>r.x+7+pitch*(LeftHanded?7-i:i);
+            ChibiTheme.ResourcePlate(r);
+            float pitch=(r.width-12)/4;
+            float At(int i)=>r.x+9+pitch*(LeftHanded?3-i%4:i%4);
             bool Key(int i,string text,bool hot=false,bool disabled=false,bool selected=false) =>
-                Btn(At(i),r.y+7,pitch-6,52,text,hot,disabled,selected:selected);
+                JewelButton(At(i),r.y+8+60*(i/4),pitch-6,52,text,hot,disabled,selected:selected);
             void Prompt(string text)
             {
-                float x=LeftHanded?At(4):At(0);
-                Label(new Rect(x+6,r.y+5,5*pitch-18,54),text,16,ChibiTheme.Ink,TextAnchor.MiddleCenter);
+                Label(new Rect(r.x+10,r.y+6,r.width-20,56),text,14,ChibiTheme.Porcelain,TextAnchor.MiddleCenter);
             }
             void Done(string error,string success)
             {
@@ -326,7 +341,7 @@ namespace Zhulu.Presentation
                     foreach(var target in _worldTargets)
                     {
                         var p=_worldViewport.center+(_worldView.PreviewFoot(target)-_atlasCenter)*_cellSize;
-                        if(p.x<7 || p.x>W-7 || p.y<76 || p.y>r.y-8) continue;
+                        if(p.x<7 || p.x>W-7 || p.y<76 || p.y>H-8 || r.Contains(p) || toggle.Contains(p)) continue;
                         ChibiTheme.Fill(new Rect(p.x-6,p.y-6,12,12),ChibiTheme.Ink,6);
                         ChibiTheme.Fill(new Rect(p.x-4,p.y-4,8,8),ChibiTheme.Gold,4);
                     }
@@ -343,8 +358,8 @@ namespace Zhulu.Presentation
                         _realm.RejoinWorldGroup(slot);
                         Done("",slot+" 队恢复整队选择 · 原令不变");
                     }
-                Label(new Rect(LeftHanded?At(6):At(3),r.y+7,pitch*4-6,50),
-                    "点队号恢复外派成员 · 保留原令",16,ChibiTheme.Ink,TextAnchor.MiddleCenter);
+                Label(new Rect(LeftHanded?At(6):At(4),r.y+68,pitch*3-6,50),
+                    "点队号恢复外派成员 · 保留原令",14,ChibiTheme.Porcelain,TextAnchor.MiddleCenter);
                 if(Key(7,"返回")) CloseWorldOrders();
                 return;
             }
@@ -380,8 +395,8 @@ namespace Zhulu.Presentation
             if(Key(3,merge?"完成":"合选",merge)) _worldAction=merge?WorldAction.Normal:WorldAction.Merge;
             if(merge)
             {
-                Label(new Rect(LeftHanded?At(7):At(4),r.y+7,pitch*4-6,50),
-                    $"已选 {n} 人 · 点队卡增减，完成后下令",16,ChibiTheme.Ink,TextAnchor.MiddleCenter);
+                Label(new Rect(LeftHanded?At(7):At(4),r.y+68,pitch*4-6,50),
+                    $"已选 {n} 人 · 点队卡增减，完成后下令",14,ChibiTheme.Porcelain,TextAnchor.MiddleCenter);
                 return;
             }
             if(n==0)

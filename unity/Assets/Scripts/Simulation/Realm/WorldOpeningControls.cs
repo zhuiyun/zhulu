@@ -75,7 +75,7 @@ namespace Zhulu.Simulation
 
         string AssignWorkerFor(int side,int worker,int resource)
         {
-            if(!Sandbox || (uint)side>=Powers.Count || worker<0 || worker>=Math.Min(4,Powers[side].Workers))
+            if(!Sandbox || (uint)side>=Powers.Count || worker<0 || worker>=(Empire?Powers[side].Workers:Math.Min(4,Powers[side].Workers)))
                 return "请选择己方农民";
             if(resource < -1 || resource>2) return "请选择粮草、木材或铁矿";
             if(resource>=0)
@@ -84,7 +84,8 @@ namespace Zhulu.Simulation
                 if(error!="") return error;
             }
             var f=Powers[side];
-            if(f.Gathering==null || f.Gathering.Length!=4)
+            if(Empire) {int n=Math.Max(4,f.Workers);if(f.Gathering==null||f.Gathering.Length<n){Array.Resize(ref f.Gathering,n);for(int i=0;i<n;i++) f.Gathering[i]??=new WorldWorker();}}
+            else if(f.Gathering==null || f.Gathering.Length!=4)
                 f.Gathering=new[]{new WorldWorker(),new WorldWorker(),new WorldWorker(),new WorldWorker()};
             var task=f.Gathering[worker]??(f.Gathering[worker]=new WorldWorker());
             // Repeated taps do not restart an in-progress collection.
@@ -133,7 +134,20 @@ namespace Zhulu.Simulation
                     {
                         if(collected && side==Player) Note(GatherText(task.Resource).Substring(0,2)+"资源已采尽");
                         task.Resource=-1; task.Due=0;
-                        if (DirectControl && side == Player)
+                        // Reassign only computer workers. Compare stock in
+                        // collection cycles, preserving the normal travel timer.
+                        if((side!=Player || AllAI) && f.Active && i<f.Workers)
+                        {
+                            int best=-1, stock=int.MaxValue;
+                            for(int k=0;k<3;k++)
+                            {
+                                if(GatherLeftAt(f.Capital,k)==0) continue;
+                                int cycles=k==0?f.Food/40:Empire?f.Coins/15:k==1?f.Wood/30:f.Metal/15;
+                                if(cycles<stock) { stock=cycles; best=k; }
+                            }
+                            if(best>=0) AssignWorkerFor(side,i,best);
+                        }
+                        else if (DirectControl && side == Player)
                         {
                             var pawn = Pawns.Find(p => p.Kind == WorldPawnKind.Farmer && p.Worker == i);
                             if (pawn != null) StopPawnMotion(pawn);

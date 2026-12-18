@@ -131,7 +131,7 @@ namespace Zhulu.Simulation
             int i=dx+radius,j=dy+radius;
             bool original=(uint)i<TownRows && (uint)j<TownRows && dx*dx+dy*dy<=radius*radius &&
                 (CampaignPlots[PalaceRows+2*j+i/32] & (1<<(i%32)))!=0;
-            if(!original && !TerrainAllows(x,y,false)) return false;
+            if(!original && !TerrainAllows(x,y,false) && !SafeFoundation(x,y)) return false;
             int ax=Math.Abs(x-Local.HomeX), south=y-Local.HomeY;
             // Include building clearance around towers, steps and the road shoulders.
             if(ax<=10 && south>=-9 && south<=11) return false;
