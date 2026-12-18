@@ -517,9 +517,10 @@ namespace Zhulu.Presentation
             var request=new Rect(_center-size*.5f,size);
             // A moving viewport invalidates stale work before another upload.
             // Labels and gestures remain live even on the low-detail backdrop.
-            bool animate=!Overview && _realm.DirectControl && Math.Abs(_clock-_paintClock)>.032 &&
+            bool closeActors=_scale*LocalScale>=16 && _actorsSeen.Count>0;
+            bool animate=!Overview && _realm.DirectControl && Math.Abs(_clock-_paintClock)>(closeActors?.015:.032) &&
                 (_actors.Count>0 || _realm.Pawns.Exists(p=>p.Arrives>_realm.Time) || _realm.Buildings.Exists(b=>!b.Ready));
-            if (_realm.WatchWorld && !Overview && Math.Abs(_clock-_paintClock)>.05) animate=true;
+            if (_realm.WatchWorld && !Overview && Math.Abs(_clock-_paintClock)>(closeActors?.015:.05)) animate=true;
             if (!Overview) sig=unchecked(sig*31+_realm.Pawns.Count*13+_realm.Buildings.Count*7+(int)_realm.Time);
             if (changed || _signature!=sig || request!=_requested || _requestedBearing.Degrees!=Bearing.Degrees || _streamChanged || animate)
             {

@@ -233,7 +233,7 @@ namespace Zhulu.Presentation
             {
                 _realm.PawnPosition(p,_clock,out float x,out float y);
                 float ground=_art.WalkingHeight(x,y,0);
-                if (!OnScreen(ScreenPoint(Project(new Vector2(x,y),ground)),80)) continue;
+                if (!OnScreen(ScreenPoint(Project(new Vector2(x,y),ground)),Mathf.Max(80,LocalScale*_scale*9f))) continue;
                 DrawActor(p,x,y,ground);
             }
         }

@@ -120,6 +120,48 @@ namespace Zhulu.Presentation
             localPose=a.Model.Root.transform.InverseTransformPoint(a.Model.Bone(bone).position);
             return true;
         }
+        internal bool ProbeTransitions()
+        {
+            foreach(string key in new[]{"C_farmer","K_guard","K_pike","K_bow","K_medic","K_cavalry","K_scout","K_ram","K_breaker"})
+            {
+                var rig=HanModelInstance.Create(key,_root.transform,_actorMaterial);
+                if(rig==null) return false;
+                try
+                {
+                    rig.Root.SetActive(false);
+                    bool mounted=rig.Has("Trot"), engine=rig.Has("Move");
+                    string gait=engine?"Move":mounted?"Gallop":key=="K_scout"?"Run":"Walk";
+                    string action=engine?"Action":mounted?"RideAttack":key=="K_bow"?"DrawAndLoose":
+                        key=="K_pike"?"LungeThrust":key=="C_farmer"?"Build":"Attack";
+                    var bone=rig.Bone(mounted?"HoofFront_L":"Foot_L");
+                    if(!engine && bone==null) return false;
+                    rig.Animate("Idle",0,1);
+                    foreach(string clip in new[]{"Idle",gait,action,engine?"Idle":"Rest",gait})
+                    {
+                        if(!rig.Has(clip)) return false;
+                        int job=key=="C_farmer" && clip=="Build"?2:-1;
+                        var before=bone==null?Vector3.zero:bone.position;
+                        rig.Animate(clip,0,0,job);
+                        if(bone!=null && Vector3.Distance(before,bone.position)>.001f) return false;
+                        for(int i=1;i<=36;i++)
+                        {
+                            rig.Animate(clip,i/36f,rig.Duration(clip)/36f,job);
+                            if(engine) continue;
+                            float y=rig.SoleHeight();
+                            if(float.IsNaN(y) || Mathf.Abs(y)>.35f)
+                            {
+                                Debug.LogError($"MAP_FAIL {key} {clip} frame={i} sole={y}");
+                                return false;
+                            }
+                        }
+                    }
+                    Debug.Log($"MAP_RIG {key} {gait} {action} transitions OK");
+                }
+                finally { Object.Destroy(rig.Root); }
+            }
+            return true;
+        }
+
         internal bool ProbeCombat()
         {
             var rig=HanModelInstance.Create("K_guard",_root.transform,_actorMaterial);
@@ -276,6 +318,7 @@ namespace Zhulu.Presentation
             var safe=new Rect(-_worldViewport.x,70-_worldViewport.y,W,H-70);
             if(!_worldView.ProbeOpening(safe)) { Debug.LogError("MAP_FAIL hidden resource or camp"); yield break; }
             Debug.Log($"MAP_VIEW {map} {_worldView.ProbeState}");
+            if(!_worldView.ProbeTransitions()) { Debug.LogError("MAP_FAIL rig transitions"); yield break; }
             if(!_worldView.ProbeCombat()) { Debug.LogError("MAP_FAIL combat"); yield break; }
             void Tap(Vector2 point)
             {

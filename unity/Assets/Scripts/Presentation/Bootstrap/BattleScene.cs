@@ -338,12 +338,14 @@ namespace Zhulu.Presentation
                 // but do not need individual particle emitters or full-rate poses.
                 bool distant=armyWatch && !selected && (sq>324f || CameraController.Distance>=50f);
                 int detail=distant || sq>2304 ? 1 : sq>784 ? Mathf.Min(2,_detail) : _detail;
+                bool closeRig=!zoom && CameraController.Distance<25f && sq<100f;
+                if(closeRig) detail=3;
                 SimResource workTarget=null;
                 if(u.Work=="gather" && u.Load==0 && u.Route.Count==0 && !u.Engaged)
                     foreach(var node in s.Resources)
                         if(node.Id==u.ResourceId) { workTarget=node; break; }
                 actor.UpdateVisual(pos,moving && speed>0,selected,zoom,
-                    Mathf.Clamp01(Time.unscaledDeltaTime*12),u,detail,speed,s.Tick,RangeTint(u),_crowdMode || distant,workTarget);
+                    Mathf.Clamp01(Time.unscaledDeltaTime*12),u,detail,speed,s.Tick,RangeTint(u),!closeRig && (_crowdMode || distant),workTarget);
             }
             _removeUnits.Clear();
             foreach(var pair in _actors) if(!_shown.Contains(pair.Key)) _removeUnits.Add(pair.Key);
