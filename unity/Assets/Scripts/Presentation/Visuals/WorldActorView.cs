@@ -92,6 +92,7 @@ namespace Zhulu.Presentation
             var direction=Vector3.zero;
             float phase;
             string clip;
+            int job=-1;
             if(moving)
             {
                 bool running=pawn.Kind==WorldPawnKind.Scout;
@@ -108,7 +109,7 @@ namespace Zhulu.Presentation
             }
             else
             {
-                int job=pawn.Kind==WorldPawnKind.Farmer && pawn.Order==WorldPawnOrder.Gather
+                job=pawn.Kind==WorldPawnKind.Farmer && pawn.Order==WorldPawnOrder.Gather
                     ? _realm.WorkerResource(pawn.Worker) : -1;
                 if((uint)job<3)
                 {
@@ -132,6 +133,7 @@ namespace Zhulu.Presentation
             actor.Clip=clip;
             actor.Model.Sample(clip,Mathf.Repeat(phase+pawn.Id*.381966f,1));
             actor.Clock=_clock;
+            if(job>=0) actor.Model.WorkProps(job);
             Contact(actor.Model.RestBounds,root);
             actor.Ground(size);
             _pawnHits.Add(ModelHit(pawn.Id,actor.Model.RestBounds,root));

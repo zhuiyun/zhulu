@@ -19,6 +19,36 @@ namespace Zhulu.Presentation
             localPose=a.Model.Root.transform.InverseTransformPoint(a.Model.Bone(bone).position);
             return true;
         }
+        internal bool ProbeCombat()
+        {
+            var rig=HanModelInstance.Create("K_guard",_root.transform,_actorMaterial);
+            if(rig==null) return false;
+            try
+            {
+                rig.Root.SetActive(false);
+                var unit=new SimUnit {Id=5,Kind="guard",Engaged=true};
+                var motion=new HanUnitMotion(rig,unit,0);
+                var foot=rig.Bone("Foot_L");
+                var hand=rig.Bone("Hand_R");
+                if(foot==null || hand==null) return false;
+                float travel=0,attack=0;
+                Vector3 start=Vector3.zero;
+                for(int j=0;j<40;j++)
+                {
+                    bool moving=j<20;
+                    motion.Advance(unit,moving,moving?.05f:0,.05f,100+j);
+                    motion.Sample(unit,moving,j*.05f,moving?10:(j-20)*.04f,120,10,10,100+j);
+                    var pose=rig.Root.transform.InverseTransformPoint((moving?foot:hand).position);
+                    if(j==0 || j==20) start=pose;
+                    if(moving) travel=Mathf.Max(travel,Vector3.Distance(start,pose));
+                    else attack=Mathf.Max(attack,Vector3.Distance(start,pose));
+                }
+                Debug.Log($"MAP_COMBAT guard foot={travel} hand={attack}");
+                return travel>.1f && attack>.1f;
+            }
+            finally { Object.Destroy(rig.Root); }
+        }
+
         internal Vector2 ProbeFarmer => _pawnHits.Find(h=>h.Id==0).Body.center;
         internal Vector2 ProbeCamp => _campLabels[0].Bounds.center;
     }
@@ -79,8 +109,16 @@ namespace Zhulu.Presentation
                 if(_realm.WorkerResource(0)!=2) { Debug.LogError("MAP_FAIL mine "+i+" "+_notice); yield break; }
                 if(i==0)
                 {
+                    if(!_worldView.ProbeCombat()) { Debug.LogError("MAP_FAIL combat"); yield break; }
                     var farmer=_realm.Pawn(0);
                     var iron=_realm.Local.Metal;
+                    var food=_realm.Local.Food;
+                    var wood=_realm.Local.Wood;
+                    SelectWorldPawn(1); GatherResource(0);
+                    SelectWorldPawn(2); GatherResource(1);
+                    if(_realm.WorkerResource(1)!=0 || _realm.WorkerResource(2)!=1)
+                    { Debug.LogError("MAP_FAIL field or timber "+_notice); yield break; }
+                    SelectWorldPawn(0);
                     for(int step=0;step<2;step++)
                     {
                         string clip=step==0?"Walk":"Build";
@@ -112,6 +150,29 @@ namespace Zhulu.Presentation
                     if(_realm.Time<due && _realm.Local.Metal==iron) _realm.Advance(due-_realm.Time);
                     if(_realm.Local.Metal<=iron) { Debug.LogError("MAP_FAIL unpaid mining"); yield break; }
                     Debug.Log($"MAP_MINING iron={iron}->{_realm.Local.Metal}");
+                    long finish=System.Math.Max(_realm.Pawn(1).Arrives,_realm.Pawn(2).Arrives)+RealmState.WorkerSeconds;
+                    if(finish>_realm.Time) _realm.Advance(finish-_realm.Time);
+                    float foodMotion=0,woodMotion=0;
+                    Vector3 firstFood=Vector3.zero,firstWood=Vector3.zero;
+                    bool sampled=false;
+                    until=Time.realtimeSinceStartup+9;
+                    while(Time.realtimeSinceStartup<until && (foodMotion<.14f || woodMotion<.14f))
+                    {
+                        yield return new WaitForEndOfFrame();
+                        if(!_worldView.ProbeBone(1,"HoeHarvest","Blade",out var f) ||
+                           !_worldView.ProbeBone(2,"Attack","Blade",out var w)) continue;
+                        if(!sampled) {firstFood=f;firstWood=w;sampled=true;}
+                        foodMotion=Mathf.Max(foodMotion,Vector3.Distance(firstFood,f));
+                        woodMotion=Mathf.Max(woodMotion,Vector3.Distance(firstWood,w));
+                    }
+                    Debug.Log($"MAP_WORK food={food}->{_realm.Local.Food} wood={wood}->{_realm.Local.Wood} motion={foodMotion},{woodMotion}");
+                    if(foodMotion<.14f || woodMotion<.14f || food>=_realm.Local.Food || wood>=_realm.Local.Wood)
+                    { Debug.LogError("MAP_FAIL harvesting"); yield break; }
+                    _realm.StopPawn(0);
+                    yield return new WaitForSecondsRealtime(.5f);
+                    yield return new WaitForEndOfFrame();
+                    if(!_worldView.ProbeBone(0,"Idle","Foot_L",out _))
+                    { Debug.LogError("MAP_FAIL stop"); yield break; }
                 }
                 SelectWorldPosition(_worldView.ProbeCamp);
                 if(!_placingCapital) { Debug.LogError("MAP_FAIL camp "+i); yield break; }
