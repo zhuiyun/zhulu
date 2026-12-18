@@ -11,7 +11,7 @@ namespace Zhulu.Presentation
     internal sealed partial class WorldAtlasView : IDisposable
     {
         private const int AtlasLayer = 30, FogWidth = 300, FogHeight = 200;
-        private const float Slope = .62f;
+        private const float Slope = .82f;
         private const float CameraHeight = 1550;
         private static readonly float Cosine = 1f / Mathf.Sqrt(1f + Slope * Slope);
         private static readonly Color Gold = new Color32(255,212,117,255);
@@ -262,7 +262,7 @@ namespace Zhulu.Presentation
                 if (_realm.GatherLeftAt(c.Id,j)<=0) continue;
                 int x=c.ResourceXY[2*j],y=c.ResourceXY[2*j+1];
                 int beforeResource=_used;
-                Instance(Resources3D[j],new Vector3(x,Height(x,y,c.Elevation),-y),s*(j==1?1.78f:1.93f));
+                Instance(Resources3D[j],new Vector3(x,Height(x,y,c.Elevation),-y),s*(j==1?1.78f:1.93f),j==0 ? -13 : j==1 ? 16 : -10);
                 if (_used>beforeResource) _resourceHits.Add(ModelHit(j,_instances[_used-1]));
             }
             if (_placing || _realm.DirectControl) return;
@@ -311,7 +311,7 @@ namespace Zhulu.Presentation
                     if (home && ShowCamp)
                     {
                         int start=_used;
-                        Instance("Village",pos,.9f*LocalScale);
+                        Instance("Village",pos,.9f*LocalScale,-12);
                         if (_used>start)
                         {
                             _detail[c.Id]=true;

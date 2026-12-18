@@ -562,6 +562,26 @@ namespace Zhulu.Presentation
                         Scale=new Vector3(input.ReadSingle(),input.ReadSingle(),input.ReadSingle())
                     };
                 }
+                // Enlarge the canopy only where the original planting and
+                // projected crown both clear the opening and its work lanes.
+                for(int i=0;i<tile.Props.Length;i++)
+                {
+                    var prop=tile.Props[i];
+                    if(!(prop.Id is "Pine" or "Maple" or "Bamboo" or "Willow" or "Peach")) continue;
+                    var offset=new Vector2(prop.Position.x-_home.X,-prop.Position.z-_home.Y);
+                    float unit=Scale/_worldUnit;
+                    if(offset.sqrMagnitude>unit*unit*900) continue;
+                    float clearance=offset.magnitude-unit*11.5f;
+                    var xy=_home.ResourceXY;
+                    if(xy!=null) for(int j=0;j+1<xy.Length;j+=2)
+                    {
+                        var axis=new Vector2(xy[j]-_home.X,xy[j+1]-_home.Y);
+                        float t=Mathf.Clamp01(Vector2.Dot(axis,offset)/Mathf.Max(.01f,axis.sqrMagnitude));
+                        clearance=Mathf.Min(clearance,(offset-axis*t).magnitude-3.6f*unit);
+                    }
+                    float radius=3.8f*Mathf.Max(prop.Scale.x,prop.Scale.z);
+                    tile.Props[i].Scale*=Mathf.Clamp(clearance/Mathf.Max(.01f,radius),1,1.62f);
+                }
                 foreach(var prop in tile.Props) if(prop.Id=="Bridge" || prop.Id=="ArchBridge") tile.Bridges.Add(prop);
                 var land=Paint(input,"山川与驿道",.29f,tile.Assets);
                 if (_home.ResourceXY!=null && _home.ResourceXY.Length>=6)

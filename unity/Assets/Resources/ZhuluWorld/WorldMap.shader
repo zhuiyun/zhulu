@@ -131,25 +131,31 @@ Shader "Zhulu/URP/WorldMap"
                         earth=rgb*half3(1.12,.89,.69);
                         rock=dot(rgb,half3(.22,.63,.15))*half3(.82,.82,.8);
                     }
-                    half greenery=smoothstep(-.07,.058,rgb.g-rgb.r+variation*.13+fleck*.057);
+                    half greenery=smoothstep(-.07,.058,rgb.g-rgb.r+variation*.052+fleck*.018);
                     half cliff=1-smoothstep(.72,.94,p.surface.z);
                     half3 surface=lerp(lerp(earth,grass,greenery),rock,cliff);
                     // Preserve the biome and roads in the large-scale painting.
                     half3 tint=rgb/max(.16h,dot(rgb,half3(.21h,.72h,.07h)));
-                    rgb=lerp(rgb,surface*lerp(half3(1,1,1),tint,.32h),.55h);
-                    rgb*=1+variation*.36h+fleck*.23h;
+                    rgb=lerp(rgb,surface*lerp(half3(1,1,1),tint,.19h),.28h);
+                    // Readable meadow and dry grass under small moving units.
+                    half3 meadow=lerp(half3(.52h,.385h,.155h),half3(.235h,.435h,.138h),greenery);
+                    #if defined(UNITY_COLORSPACE_GAMMA)
+                        meadow=sqrt(meadow);
+                    #endif
+                    rgb=lerp(rgb,meadow,.44h*(1-cliff));
+                    rgb*=1+variation*.12h+fleck*.07h;
                     if (_TrackWidth>.001)
                     {
                         float2 origin=_CampPaths.xy;
                         float d=min(PathDistance(ground,origin,_CampPaths.zw),
                                 min(PathDistance(ground,origin,_WorkPaths.xy),PathDistance(ground,origin,_WorkPaths.zw)));
                         float w=_TrackWidth*(1.03+.32*variation+.25*fleck);
-                        half path=(1-smoothstep(.15*w*w,1.6*w*w,d))*(1-cliff);
+                        half path=(1-smoothstep(.02*w*w,2.32*w*w,d))*(1-cliff);
                         half3 soil=lerp(earth,half3(.62,.42,.23),.26h);
-                        rgb=lerp(rgb,soil*half3(1.08,.95,.82),path*.91h);
+                        rgb=lerp(rgb,soil*half3(1.08,.95,.82),path*.77h);
                     }
-                    rgb=lerp(rgb,rock,grain.b*.36h);
-                    rgb*=1+(grain.g-.5h)*.57h+(grain.r-.5h)*.13h;
+                    rgb=lerp(rgb,rock,grain.b*.21h);
+                    rgb*=1+(grain.g-.5h)*.28h+(grain.r-.5h)*.062h;
                     half wet=1-smoothstep(.03,.65,p.surface.x);
                     rgb=lerp(rgb,rgb*half3(.68h,.82h,.79h),wet*.65h);
                 }
