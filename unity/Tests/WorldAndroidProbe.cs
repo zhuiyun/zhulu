@@ -146,6 +146,49 @@ namespace Zhulu.Presentation
             }
             Debug.Log($"WATCH_PASS 3 views, read-only controls, paused tick {tick}, TCP live tick {Host.State.Tick}");
             Leave();
+            yield return new WaitForSecondsRealtime(1);
+
+            // Sample two deterministic battle instants through the real scene.
+            // Step the match in short batches. This measures units, not FPS.
+            var siege = Config(3);
+            siege.Mode = MatchMode.Siege;
+            siege.Map = MapKind.Changban;
+            siege.Seed = 2718;
+            siege.InitialArmy = 60;
+            siege.Difficulty = siege.Defender = 1;
+            siege.Personality = 0;
+            siege.Era = Era.Kingdom;
+            BeginAiWatch(siege, false);
+            if (Host == null || !SpectatorOmniscient)
+            { Debug.LogError("MAP_FAIL spectator siege "+_notice); yield break; }
+            Paused = true;
+            foreach (int target in new[] { 240, 326 })
+            {
+                while (Host.State.Tick < target && Host.State.Winner == -2)
+                {
+                    for (int step=0; step<10 && Host.State.Tick<target && Host.State.Winner==-2; step++)
+                        Host.Step();
+                    yield return null;
+                }
+                yield return new WaitForEndOfFrame();
+                int alive=0, vehicles=0, engaged=0, engines=0;
+                foreach (var u in Host.State.Units)
+                {
+                    if (u.Hp<=0) continue;
+                    bool vehicle = u.Role==UnitRole.Cart || u.Role==UnitRole.Boat;
+                    ++alive;
+                    if (vehicle) ++vehicles;
+                    if (!u.Engaged) continue;
+                    ++engaged;
+                    if (vehicle) ++engines;
+                }
+                Debug.Log($"WATCH_SCALE tick {Host.State.Tick} actors {_actors.Count} alive {alive} vehicles {vehicles} engaged {engaged} engagedVehicles {engines}");
+                if (Host.State.Tick!=target || _actors.Count!=alive || alive<1 ||
+                    (target==240 && alive<120) || (target==326 && engaged==0))
+                { Debug.LogError("MAP_FAIL spectator siege at "+target); yield break; }
+                CaptureWatch(target==240 ? "crowd" : "fight");
+            }
+            Leave();
             Debug.Log("MAP_DONE");
         }
 
