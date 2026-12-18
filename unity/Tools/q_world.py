@@ -179,6 +179,31 @@ def tree(m,k,lod):
             m.lathe((x,2,z),(.13,2,.13),'71962b',[(-1,1),(1,.8)],5)
             m.puff((x,4+.4*j,z),(.93,1.7,.93),light if j%2 else dark,n)
         return
+    if lod and k not in ('Willow','Bamboo'):
+        # Linked, asymmetrical lobes with darker interiors and leaf buds
+        # following the local dome instead of parallel rings.
+        rng=random.Random(k+'foliage')
+        mid=bytes((a+b)//2 for a,b in zip(bytes.fromhex(dark),bytes.fromhex(light))).hex()
+        m.puff((0,3.47,0),(1.93,1.38,1.93),dark,9 if lod==2 else 6)
+        for j in range(11):
+            a=j*2.39996
+            t=j/10
+            radius=1.58*math.sqrt(1-t)
+            x,z=radius*math.cos(a),radius*math.sin(a)
+            y=3.23+2.07*t+rng.uniform(-.22,.22)
+            size=rng.uniform(.81,1.11)
+            c=light if j>=8 else mid if j>=3 else dark
+            m.puff((x,y,z),(1.07*size,size,size),c,10 if lod==2 else 6)
+            if lod!=2:
+                continue
+            for i in range(7):
+                b=a+i*2.4
+                h=rng.uniform(.16,.9)
+                r=math.sqrt(1-h*h)*size*.84
+                s=rng.uniform(.32,.52)
+                m.puff((x+r*math.cos(b),y+h*size*.87,z+r*math.sin(b)),
+                       (s,s*1.08,s),light if h>.6 and j>3 else c,8)
+        return
     m.puff((0,3.85,0),(2.05,1.75,2.05),dark,n)
     if not lod:
         return
@@ -278,6 +303,14 @@ def garden(m,k,lod,rng):
                 m.puff((x,y+.72,z+.16*(j%2)),(.34,.37+.18*rng.random(),.51),
                        'ffe152' if j%3==0 and crop=='ffbb1b' else crop,5)
         if lod==2:
+            for side in (-1,1):
+                for i in range(5):
+                    z=-2.2+i*1.03
+                    x=side*(3.85-i*.2)
+                    m.beam((x,.4+i*.18,z),(.091,.63,.096),WOOD)
+                    if i<4:
+                        for y in (.32,.81):
+                            m.link((x,y+i*.18,z),(x-side*.2,y+(i+1)*.18,z+1.03),.063,'b86b35')
             for row in range(3):
                 w=3.9-.32*row
                 z=1.54*(row-1)
@@ -291,21 +324,23 @@ def garden(m,k,lod,rng):
                         m.puff((x,y+.43,z-.94),(.24,.068,.094),'a8ba36',6)
                 for lane in range(4):
                     for j in range(23):
-                        x=(j-11+.34*(lane%2))*(w-.4)/11.5
+                        x=(j-11+.34*(lane%2))*(w-.4)/11.5+rng.uniform(-.064,.064)
                         if row==2 and k in ('FieldFarm','Food') and -3.08<x<.48:
                             continue
                         a=z-.54+.34*lane+rng.uniform(-.07,.07)
                         b=y+.55
-                        dx=rng.uniform(.045,.18)
+                        dx=rng.uniform(-.095,.19)
                         h=rng.uniform(.55,.81)
                         if k=='FieldTea':
                             blade(m,(x,b,a),(dx,h,.18),.165,'9dcc37')
                             blade(m,(x,b,a),(-dx,h*.94,-.16),.14,'69a22a')
                             continue
                         blade(m,(x,b,a),(-.16,h*.86,.075),.065,crop)
+                        blade(m,(x,b,a),(.17,h*.74,-.14),.076,'efa416')
+                        blade(m,(x,b,a),(.095,h*.92,.17),.083,'ffd752')
                         blade(m,(x,b,a),(dx,h,.028),.049,'e9ac1c')
                         # Tapered seed head with a contrasting awn.
-                        g='fff298' if (lane+j)%3==0 else 'ffda46'
+                        g=rng.choice(['fff298','ffd447','ffc329','ffde55'])
                         m.lathe((x+dx,b+h,a+.028),(.074,.18,.065),g,
                                 [(-1,.31),(-.22,1),(1,.14)],5)
                         blade(m,(x+dx,b+h,a+.028),(.069,.24,.04),.021,'fff3a2')

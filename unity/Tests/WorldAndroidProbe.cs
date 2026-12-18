@@ -97,7 +97,7 @@ namespace Zhulu.Presentation
                 float x0=Mathf.Max(0,_drawn.xMin), y0=Mathf.Max(0,_drawn.yMin);
                 float x1=Mathf.Min(_realm.Width,_drawn.xMax), y1=Mathf.Min(_realm.WorldHeight,_drawn.yMax);
                 if(x1<=x0 || y1<=y0) return false;
-                int lit=0, low=255, high=0, magenta=0;
+                int lit=0, low=255, high=0, magenta=0, red=0, tile=0;
                 for(int row=0;row<40;row++)
                 for(int col=0;col<60;col++)
                 {
@@ -110,9 +110,16 @@ namespace Zhulu.Presentation
                     if(lum>10) lit++;
                     low=Mathf.Min(low,lum);
                     high=Mathf.Max(high,lum);
+                    if(c.r>100 && c.r>c.g*1.55f && c.r>c.b*1.5f) red++;
+                    if(c.b>c.r+14 && c.g>c.r+9) tile++;
                     if(c.r>230 && c.g<25 && c.b>230) magenta++;
                 }
                 Debug.Log($"MAP_PIXELS {name} lit={lit}/2400 range={low}-{high} shaderErrors={magenta}");
+                if(name=="city-close")
+                {
+                    Debug.Log($"MAP_GATE vermilion={red} tile={tile} depth={_camera.nearClipPlane}/{_camera.farClipPlane}");
+                    if(red<24 || tile<24 || high-low<90) return false;
+                }
                 return lit>1200 && high-low>=18 && magenta<24;
             }
             finally { RenderTexture.active=old; Object.Destroy(image); }
@@ -480,7 +487,7 @@ namespace Zhulu.Presentation
             yield return WaitForMapFrame(()=>_worldView.ProbeCity);
             if(!CheckMapShot("city-framed",_worldView.ProbeCity)) yield break;
             ZoomAtlas(MaxWorldScale*1.01f/_cellSize,anchor);
-            WorldFocus=seatPoint+Vector2.up*5f;
+            WorldFocus=seatPoint+Vector2.up*5.35f;
             ClampAtlas();
             yield return WaitForMapFrame(()=>_worldView.ProbeCity);
             if(!CheckMapShot("city-close",_worldView.ProbeCity && Mathf.Approximately(_cellSize,MaxWorldScale))) yield break;
@@ -616,7 +623,9 @@ namespace Zhulu.Presentation
             if (Host == null || !SpectatorOmniscient)
             { Debug.LogError("MAP_FAIL spectator siege "+_notice); yield break; }
             Paused = true;
-            foreach (int target in new[] { 240, 326 })
+            // Count the full roster before combat. At later ticks casualties
+            // are real, so compare every live actor to the simulation.
+            foreach (int target in new[] { 0, 240, 326 })
             {
                 while (Host.State.Tick < target && Host.State.Winner == -2)
                 {
@@ -638,8 +647,9 @@ namespace Zhulu.Presentation
                 }
                 Debug.Log($"WATCH_SCALE tick {Host.State.Tick} actors {_actors.Count} alive {alive} vehicles {vehicles} engaged {engaged} engagedVehicles {engines}");
                 if (Host.State.Tick!=target || _actors.Count!=alive || alive<1 ||
-                    (target==240 && alive<120) || (target==326 && engaged==0))
+                    (target==0 && alive<120) || (target==326 && engaged==0))
                 { Debug.LogError("MAP_FAIL spectator siege at "+target); yield break; }
+                if(target==0) continue;
                 if(!CaptureWatch(target==240 ? "crowd" : "fight")) yield break;
             }
             Leave();
