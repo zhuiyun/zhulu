@@ -191,7 +191,13 @@ namespace Zhulu.Presentation
         public bool IsSpectating, CanSwitchPerspective=true, CanControlSpectatorTime=true, SpectatorPlaying=true;
         public int SpectatorPerspective = -1;
         public bool SpectatorOmniscient => IsSpectating && SpectatorPerspective==-1;
-        public void SetSpectatorPerspective(int side) { if(CanSwitchPerspective) SpectatorPerspective=side; }
+        public RtsInputController Input;
+        public void SetSpectatorPerspective(int side)
+        {
+            if(!CanSwitchPerspective) return;
+            SpectatorPerspective=side;
+            Input.PlayerSide=Math.Max(0,side);
+        }
         public int MenuCount;
         public bool LeftHanded, ColorAssist, TutorialEnabled=true, Haptics, DragToMarch;
         public int Quality;
@@ -303,6 +309,7 @@ namespace Zhulu.Presentation
         {
             Host.CreateMatch(new MatchConfig { Mode=MatchMode.Points, Era=era, AiMask=3, InitialArmy=12 });
             Bootstrap.IsSpectating=true;
+            Bootstrap.Input=this;
             PlayerSide=0;
             ResetBattle();
             Time.unscaledTime=30;
@@ -374,6 +381,34 @@ namespace Zhulu.Presentation
             Draw();
             Check(!Bootstrap.SpectatorOmniscient && _watchView==0 && rendered.Contains("对方库存与补给未公开"),"bank switch ignored");
             Check(ObserveForce(1).Total==0 && !DisplayUnit(east),"hidden army counted");
+            Check(!_directing && Rig.Pivot.x==home.Pos.X*2,"manual perspective missed west base");
+            var eastBase = new SimBuilding { Id="e", Kind="base", Side=1, Hp=750, MaxHp=750, Ready=true, Pos=new Vec2(65,26) };
+            State.Buildings.Add(eastBase);
+            Host.RefreshVision();
+            Bootstrap.SpectatorPlaying=false;
+            Bootstrap.Paused=true;
+            Press("watchView");
+            Draw();
+            Check(_watchView==1 && Rig.Pivot.x==eastBase.Pos.X*2 && Bootstrap.Paused && !_directing,
+                "paused manual switch stayed in western fog or changed camera mode");
+            Press("watchWest");
+            Check(Rig.Pivot.x==eastBase.Pos.X*2,"revealed hidden west base");
+            Bootstrap.SetSpectatorPerspective(0);
+            Draw();
+            Check(Rig.Pivot.x==home.Pos.X*2,"external paused switch missed west base");
+            east.Engaged=true;
+            Press("watchAuto");
+            Bootstrap.SetSpectatorPerspective(1);
+            Draw();
+            Check(_directing && Rig.Pivot.x==east.Pos.X*2 && Bootstrap.Paused,"paused director missed visible battle");
+            Press("watchAuto");
+            east.Engaged=false;
+            State.Buildings.Remove(eastBase);
+            Host.RefreshVision();
+            Bootstrap.SetSpectatorPerspective(0);
+            Draw();
+            Bootstrap.Paused=false;
+            Bootstrap.SpectatorPlaying=true;
             Press("watchStats");
             Draw();
             Check(_buttons.Count(x=>x.key.StartsWith("event/"))==1,"other bank event disclosed");
@@ -429,6 +464,17 @@ namespace Zhulu.Presentation
             Check(Rig.Pivot.x==home.Pos.X*2,"base alarm not prioritized");
             Press("watchEast",true);
             Check(_watchSide==1 && _directing,"hold to follow team");
+            var original=State.Config;
+            State.Config=FordGameHost.GrandBattle();
+            Host.Emit(0,"trained","招募完成",west.Pos);
+            Host.Emit(0,"built","兵营建成",west.Pos);
+            Draw();
+            Check(rendered.Contains("可见交战 1") && _buttons.Count(x=>x.key.StartsWith("event/"))==1,"grand battle exposed a hidden fighter or flooded the feed");
+            Bootstrap.CanSwitchPerspective=true;
+            Bootstrap.SetSpectatorPerspective(-1);
+            Draw();
+            Check(rendered.Contains("大会战 · 交战 2"),"grand battle missing visible fighters");
+            State.Config=original;
             int menus=Bootstrap.MenuCount;
             Press("menu");
             Check(Bootstrap.MenuCount==menus+1,"spectator menu inaccessible");

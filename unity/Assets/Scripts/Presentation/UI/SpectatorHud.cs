@@ -8,7 +8,7 @@ namespace Zhulu.Presentation
     {
         private struct ObservedForce
         {
-            public int Soldiers, Builders, Ships, Mounted, Ranged, Structures;
+            public int Soldiers, Builders, Ships, Mounted, Ranged, Structures, Fighting;
             public string Headquarters;
             public int Total => Soldiers + Builders + Ships;
         }
@@ -19,6 +19,7 @@ namespace Zhulu.Presentation
             foreach (var u in State.Units)
             {
                 if (u.Side != side || !DisplayUnit(u)) continue;
+                if (u.Engaged) force.Fighting++;
                 if (u.Role == UnitRole.Boat) force.Ships++;
                 else if (Worker(u)) force.Builders++;
                 else
@@ -67,6 +68,8 @@ namespace Zhulu.Presentation
                 MatchMode.Survival => $"无尽坚守 · 第 {State.Tick / 900 + 1} 波",
                 _ => "开疆立国"
             };
+            if (FordGameHost.IsGrandBattle(State.Config))
+                goal = (Bootstrap.SpectatorOmniscient ? "大会战 · 交战 " : "可见交战 ") + (west.Fighting + east.Fighting);
             int limit = FordGameHost.DurationSeconds(mode);
             long elapsed = State.Tick / 10;
             long time = limit > 0 ? Math.Max(0, limit - elapsed) : elapsed;
@@ -108,7 +111,8 @@ namespace Zhulu.Presentation
         {
             int count = 0;
             float x = Bootstrap.LeftHanded ? 8 : _width - 188;
-            for (int i = State.Events.Count - 1; i >= 0 && count < 3; i--)
+            int limit = FordGameHost.IsGrandBattle(State.Config) ? 1 : 3;
+            for (int i = State.Events.Count - 1; i >= 0 && count < limit; i--)
             {
                 var ev = State.Events[i];
                 if (State.Tick - ev.Tick > 300) break;

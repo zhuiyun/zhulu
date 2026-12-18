@@ -86,6 +86,32 @@ namespace Zhulu.Presentation
             _nextCut = _nextScan = Time.unscaledTime;
             _noticeUntil = 0;
             _buttons.Clear();
+
+            // Changing fog can hide the old shot, even with the director off or paused.
+            if (_watchView < 0) return;
+            if (FocusVisibleBank(_watchView)) _nextCut += 6f;
+            else
+            {
+                Rig.Focus(new Vector3(84f, 0f, 50f), 138f);
+                Notice("此方暂未进入视野");
+            }
+        }
+
+        private bool FocusVisibleBank(int side)
+        {
+            foreach (var u in State.Units)
+                if (u.Side == side && u.Engaged && DisplayUnit(u))
+                { Rig.Focus(World(u.Pos), 40); return true; }
+            foreach (var b in State.Buildings)
+                if (b.Side == side && b.Kind == "base" && DisplayBuilding(b))
+                { Rig.Focus(World(b.Pos), 44); return true; }
+            foreach (var u in State.Units)
+                if (u.Side == side && DisplayUnit(u))
+                { Rig.Focus(World(u.Pos), 40); return true; }
+            foreach (var b in State.Buildings)
+                if (b.Side == side && DisplayBuilding(b))
+                { Rig.Focus(World(b.Pos), 44); return true; }
+            return false;
         }
 
         private void SpectatorButton(string key, bool held)
@@ -111,17 +137,7 @@ namespace Zhulu.Presentation
                     int side = key == "watchWest" ? 0 : 1;
                     TakeCamera();
                     if (held) { StartDirector(side); return; }
-                    // A hidden headquarters must not move the camera.
-                    foreach (var u in State.Units)
-                        if (u.Side == side && u.Engaged && DisplayUnit(u))
-                        { Rig.Focus(World(u.Pos), 40); return; }
-                    foreach (var b in State.Buildings)
-                        if (b.Side == side && b.Kind == "base" && DisplayBuilding(b))
-                        { Rig.Focus(World(b.Pos), 44); return; }
-                    foreach (var u in State.Units)
-                        if (u.Side == side && DisplayUnit(u))
-                        { Rig.Focus(World(u.Pos), 40); return; }
-                    Notice("此方暂未进入视野");
+                    if (!FocusVisibleBank(side)) Notice("此方暂未进入视野");
                     return;
             }
             if (!key.StartsWith("event/", StringComparison.Ordinal) || !int.TryParse(key.Substring(6), out int id)) return;

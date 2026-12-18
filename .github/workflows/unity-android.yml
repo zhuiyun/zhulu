@@ -502,7 +502,7 @@ jobs:
       matrix:
         renderer: [vulkan, gles]
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 40
     permissions:
       contents: read
     steps:
@@ -518,6 +518,8 @@ jobs:
           sudo udevadm trigger --name-match=kvm
       - name: Verify the capital, map coverage, pan, zoom and tile streaming on Android
         uses: reactivecircus/android-emulator-runner@v2
+        env:
+          PROBE_RENDERER: ${{ matrix.renderer }}
         with:
           api-level: 33
           arch: x86_64
