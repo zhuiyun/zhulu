@@ -100,6 +100,7 @@ namespace Zhulu.Presentation {
         RealmState _realm,_viewingRealm;
         bool _watchClean;
         class WorldAtlasView {
+            public const float ProjectionSlope=1.05f;
             public const float OverviewScale=1.25f;
             public AtlasBearing Bearing;
             public RealmState _realm;
