@@ -89,7 +89,8 @@ namespace Zhulu.Presentation
                 _camera.clearFlags = CameraClearFlags.SolidColor;
                 _camera.backgroundColor = Ink;
                 _camera.allowHDR = _camera.useOcclusionCulling = false;
-                _camera.allowMSAA = true;
+                // RenderGraph must match the actual sample count even on GPUs without 2x MSAA.
+                _camera.allowMSAA = false;
                 RenderPipelineManager.endCameraRendering += OnRendered;
             }
             catch (Exception e) { Fallback(e); }
@@ -423,7 +424,7 @@ namespace Zhulu.Presentation
             _target = new RenderTexture(width,height,24,RenderTextureFormat.ARGB32)
             {
                 name="全境画面", wrapMode=TextureWrapMode.Clamp, filterMode=FilterMode.Bilinear,
-                useMipMap=false, autoGenerateMips=false, antiAliasing=2
+                useMipMap=false, autoGenerateMips=false, antiAliasing=1
             };
             if (!_target.Create()) throw new InvalidOperationException("地图画面初始化失败");
             _camera.targetTexture=_target;
