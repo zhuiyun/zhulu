@@ -533,6 +533,27 @@ namespace Zhulu.Presentation
 
         void GroupsPage()
         {
+            if(_quickSelect){
+                if(EmpireHeader("快速调度")){_quickSelect=false;return;}
+                for(int i=0;i<8;i++){
+                    int unit=i;
+                    var list=_realm.Pawns.FindAll(v=>v.Kind==WorldPawnKind.Army&&_realm.PawnSoldiers(v)>0&&
+                        (unit==7||(v.Troop??"guard")==RealmState.Units[unit]));
+                    if(EB(77+i%4*214,116+i/4*71,202,60,(i==7?"全军":RealmState.UnitLabels[i])+" "+list.Count,i==7,list.Count==0)){
+                        ClearWorldSelection();
+                        foreach(var v in list)_worldSelectedPawns.Add(v.Id);
+                        SyncWorldLeader();return;
+                    }
+                }
+                ET(70,266,860,45,"空闲与新农民采粮目标 "+_realm.FoodShare+"% · 保留当前任务");
+                for(int i=0;i<5;i++){
+                    int share=i*25;
+                    if(EB(77+i*171,325,160,57,"粮 "+share+"%",share==_realm.FoodShare)){
+                        int n=_realm.EmployIdle(share);EmpireClose();AutoSave();_notice="已派工 "+n+" 人";return;
+                    }
+                }
+                return;
+            }
             if(EmpireHeader("部队编组")){_groups=false;return;}
             ReadWorldCards();
             for(int i=1;i<=3;i++)
@@ -553,11 +574,13 @@ namespace Zhulu.Presentation
                 if(EB(755,y+4,140,50,"选中",false,_worldCounts[i]==0))
                 {PickWorldGroup(i);_groups=false;return;}
             }
-            if(EB(123,361,231,52,"新建编队")){ _groups=false;_ordersOpen=true;_worldAction=WorldAction.Orders; }
-            if(EB(385,361,231,52,"合并选择")){ _groups=false;_ordersOpen=true;_worldAction=WorldAction.Merge; }
-            if(EB(646,361,231,52,"编队指令",true)){ _groups=false;_ordersOpen=true; }
+            if(EB(706,361,206,52,"快速调度",true))_quickSelect=true;
+            if(EB(76,361,199,52,"新建编队")){ _groups=false;_ordersOpen=true;_worldAction=WorldAction.Orders; }
+            if(EB(286,361,199,52,"合并选择")){ _groups=false;_ordersOpen=true;_worldAction=WorldAction.Merge; }
+            if(EB(496,361,199,52,"编队指令",true)){ _groups=false;_ordersOpen=true; }
         }
 
+        static readonly string[] FormationNames={"方阵","纵阵","横阵","锋矢","雁行","圆阵","散兵","双列"};
         void PartyPanel(WorldPawn p)
         {
             if(_groups) { GroupsPage();return; }
@@ -573,7 +596,10 @@ namespace Zhulu.Presentation
             }
             if(_formation)
             {
-                int selected=Dock("选择阵型 · 点击地图确定阵心","方阵","纵阵","横阵");
+                if(EmpireHeader("选择阵型")){_formation=false;return;}
+                int selected=-1;
+                for(int i=0;i<8;i++)
+                    if(EB(86+i%4*210,147+i/4*99,190,77,FormationNames[i],_formationKind==i+1))selected=i;
                 if(selected>=0){_formationKind=selected+1;_formation=false;_notice="点击空地确定阵心 · 旋转地图调整朝向";}
                 return;
             }

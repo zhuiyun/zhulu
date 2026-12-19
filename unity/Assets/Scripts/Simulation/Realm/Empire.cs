@@ -137,6 +137,80 @@ namespace Zhulu.Simulation
             Orders.Add(new Production{Side=a,Facility=facility,Unit=u,Count=count,End=start+Seconds[u]*count});
             f.Food-=Grain[u]*count;f.Coins-=Cash[u]*count;return "";
         }
+        public int Affordable(int unit)
+        {
+            int n=Math.Min(99,Capacity(Player)-Headcount(Player)-Reserved(Player));
+            if(Grain[unit]>0)n=Math.Min(n,Local.Food/Grain[unit]);
+            if(Cash[unit]>0)n=Math.Min(n,Local.Coins/Cash[unit]);
+            return Math.Max(0,n);
+        }
+
+        // Reserve all orders together. Compare next completion times, including
+        // existing work, so a busy camp does not delay an idle neighbour.
+        public string TrainTogether(List<int> ids,int fallback,int unit,int count)
+        {
+            if(WatchWorld||AllAI||(uint)unit>=8||count<1||count>99)return "无法训练";
+            if(ids==null||ids.Count<2||unit==7)return Enlist(Player,fallback,unit,count);
+            var sites=Buildings.FindAll(b=>ids.Contains(b.Id)&&b.Ready&&b.Health>0&&b.Kind==Sites[Facility[unit]]);
+            if(sites.Count==0)return "生产建筑不可用";
+            if(count>Affordable(unit))return "资源或人口不足";
+            var ends=new long[sites.Count];
+            var batch=new int[sites.Count];
+            for(int i=0;i<sites.Count;i++){
+                ends[i]=Time;
+                foreach(var o in Orders)if(o.Side==Player&&o.Facility==sites[i].Id)ends[i]=Math.Max(ends[i],o.End);
+            }
+            for(int j=0;j<count;j++){
+                int best=0;
+                for(int i=1;i<sites.Count;i++)if(ends[i]<ends[best])best=i;
+                batch[best]++;ends[best]+=Seconds[unit];
+            }
+            int start=Orders.Count;
+            for(int i=0;i<sites.Count;i++){
+                if(batch[i]==0)continue;
+                string err=Enlist(Player,sites[i].Id,unit,batch[i]);
+                if(err=="")continue;
+                while(Orders.Count>start)CancelProduction(Orders[Orders.Count-1]);
+                return err;
+            }
+            return "";
+        }
+
+        public bool Prioritize(Production order)
+        {
+            if(WatchWorld||Paused||InBattle||order==null||order.Side!=Player||!Orders.Contains(order))return false;
+            var line=Orders.FindAll(o=>o.Side==Player&&o.Facility==order.Facility);
+            if(line.IndexOf(order)<2)return false;
+            Orders.Remove(order);
+            Orders.Insert(Orders.IndexOf(line[0])+1,order);
+            long t=line[0].End;
+            foreach(var o in Orders)
+                if(o.Side==Player&&o.Facility==order.Facility&&o!=line[0]){
+                    t+=Seconds[o.Unit]*o.Count;
+                    o.End=t;
+                }
+            return true;
+        }
+
+        void DispatchRecruit(WorldPawn p,WorldBuilding b)
+        {
+            if(b==null)return;
+            if(b.RallyGroup>=1&&b.RallyGroup<=3)p.CommandGroup=b.RallyGroup;
+            if(!b.RallyEnabled||!Finite(b.RallyX)||!Finite(b.RallyY))return;
+            if(b.RallyX<0||b.RallyY<0||b.RallyX>=Width||b.RallyY>=WorldHeight)return;
+            for(int i=0;i<9;i++){
+                int slot=(p.Id+i)%9;
+                float x=b.RallyX+(slot%3-1)*WorldUnit,y=b.RallyY+(slot/3-1)*WorldUnit;
+                if(x<0||y<0||x>=Width||y>=WorldHeight||!WorkPathClear(x,y))continue;
+                var path=WorldRouting.Find(p.X,p.Y,x,y,WorkPathClear,.5f,Width,WorldHeight);
+                if(path==null)continue;
+                SendPawn(p,x,y,WorldPawnOrder.Move);
+                if(SetPawnRoute(p.Id,path)!="")StopPawnMotion(p);
+                return;
+            }
+            Note("集结路线受阻，新兵留在营地");
+        }
+
         public void CancelProduction(Production o)
         {
             if(WatchWorld||Paused||o.Side!=Player||!Orders.Remove(o))return;
@@ -205,6 +279,7 @@ namespace Zhulu.Simulation
                         var b=Buildings.Find(v=>v.Id==o.Facility);
                         var p=DeployAtDoor(WorldPawnKind.Army,home.Id,b,f.Drilled[o.Unit]);
                         p.Soldiers=1;p.Troop=Units[o.Unit];
+                        DispatchRecruit(p,b);
                     }
                     else home.Garrison++;
                 }

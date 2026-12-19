@@ -12,6 +12,9 @@ namespace Zhulu.Simulation
         public List<int> Objects;
         public int Salvage;
         public bool Ready, Automatic, Silent, Shut, Spent;
+        public bool RallyEnabled;
+        public float RallyX, RallyY;
+        public int RallyGroup;
         public int Health=100, Facing, Priority;
     }
 

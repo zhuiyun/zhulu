@@ -60,7 +60,7 @@ namespace Zhulu.Presentation
         {
             CollapseWorldOrders();
             _formation=_gatherPick=_groups=_wallChain=false;
-            _formationKind=0;_pendingSite=-1;
+            _rallyFacilities=null;_quickSelect=false;_formationKind=0;_pendingSite=-1;
             _worldPawn=_worldWorker=_worldBuilding=-1;
             _worldSelectedPawns.Clear(); _worldSelectedBuildings.Clear();
             _worldSiteSelected=_worldBuildOpen=_placingCapital=false;
@@ -133,7 +133,7 @@ namespace Zhulu.Presentation
         {
             CollapseWorldOrders();
             _formation=_gatherPick=_groups=_wallChain=false;
-            _formationKind=0;_pendingSite=-1;
+            _rallyFacilities=null;_quickSelect=false;_formationKind=0;_pendingSite=-1;
             _worldPawn=_worldWorker=_worldBuilding=-1;
             _worldSelectedPawns.Clear(); _worldSelectedBuildings.Clear(); _worldSiteSelected=false;
             _groups=_wallChain=false;_panelId=-99;_detailStep=DetailStep.Summary;

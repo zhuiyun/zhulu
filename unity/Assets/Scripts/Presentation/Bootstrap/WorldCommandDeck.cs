@@ -23,6 +23,8 @@ namespace Zhulu.Presentation
         private bool _homeInterrupted;
         private int _lastWorldCount=-1, _lastWorldNext=-1;
 
+        int[] _rallyFacilities;
+        bool _quickSelect;
         private int _formationKind,_pendingSite=-1;
         private bool _formation,_groups,_gatherPick,_wallChain;
         private Rect _overlayBlock;

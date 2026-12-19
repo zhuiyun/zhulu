@@ -306,6 +306,17 @@ namespace Zhulu.Presentation
             _pendingSite=-1;_gatherPick=false;
             var home=_realm.Cells[_realm.Local.Capital];
             var raw=_worldView?.GroundPoint(point) ?? point+new Vector2(0,WorldAtlasView.ProjectionSlope*home.Elevation);
+            if(_rallyFacilities!=null){
+                int changed=0;
+                foreach(var b in _realm.Buildings)
+                    if(b.Ready&&Array.IndexOf(_rallyFacilities,b.Id)>=0&&raw.x>=0&&raw.y>=0&&raw.x<_realm.Width&&raw.y<_realm.WorldHeight){
+                        b.RallyX=raw.x;b.RallyY=raw.y;b.RallyEnabled=true;changed++;
+                    }
+                _rallyFacilities=null;
+                _notice=changed>0?"已设置集结点 · "+changed+" 座":"集结点无效";
+                if(changed>0)AutoSave();
+                return;
+            }
             if (_placingCapital)
             {
                 SetPreviewCell(raw);
@@ -394,6 +405,19 @@ namespace Zhulu.Presentation
                 int cols=_formationKind==2?1:_formationKind==3?count:(int)Math.Ceiling(Math.Sqrt(count));
                 int rows=(count+cols-1)/cols;
                 var delta=new Vector2(index%cols-(cols-1)*.5f,index/cols-(rows-1)*.5f)*spacing;
+                if(_formationKind==4||_formationKind==5){
+                    float wing=((index+1)/2)*(index%2==0?1f:-1f);
+                    delta=new Vector2(wing,(_formationKind==4?1:-1)*(Math.Abs(wing)-count*.125f))*spacing;
+                }
+                if(_formationKind==6){
+                    float angle=2*(float)Math.PI*index/count;
+                    delta=new Vector2((float)Math.Cos(angle),(float)Math.Sin(angle))*spacing*(count/(2*(float)Math.PI)+.5f);
+                }
+                if(_formationKind==7)delta*=1.8f;
+                if(_formationKind==8){
+                    cols=(count+1)/2;
+                    delta=new Vector2(index%cols-(cols-1)*.5f,index/cols-.5f)*spacing;
+                }
                 var pos=point+(MapBearing.Inverse(delta)-MapBearing.Inverse(Vector2.zero));
                 return new Vector2(Mathf.Clamp(pos.x,0,_realm.Width-.1f),Mathf.Clamp(pos.y,0,_realm.WorldHeight-.1f));
             }
@@ -424,7 +448,7 @@ namespace Zhulu.Presentation
             float reach=size<0?Mathf.Min(2.3f,.8f-size*.6f):.85f;
             for(int i=0;i<8;i++)
             {
-                float a=angle+(i%2==0?1:-1)*((i+1)/2)*Mathf.PI/4;
+                float a=angle+(i%2==0?1:-1)*((i+1)/2)*(float)Math.PI/4;
                 var at=new Vector2(x+reach*Mathf.Cos(a),y+reach*Mathf.Sin(a));
                 if(_realm.ObstacleAt(at.x,at.y) || _realm.InCapitalFootprint(at.x,at.y)) continue;
                 var route=_worldView?.Route(farmer,at);
