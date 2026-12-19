@@ -25,6 +25,15 @@ namespace Zhulu.Presentation
             cosine=(float)Math.Cos(radians);
             pivot=center;
         }
+        // Near the ground use a genuine orthographic aspect. At strategic zoom
+        // retain the square overview. Both axes grow monotonically as we zoom.
+        public static float VerticalScale(float zoom) =>
+            zoom<=8f ? zoom : Math.Max(zoom*.565f,8f+(zoom-8f)*.44f);
+        public static Vector2 Pixels(Vector2 d,float zoom) =>
+            new Vector2(d.x*zoom,d.y*VerticalScale(zoom));
+        public static Vector2 Units(Vector2 d,float zoom) =>
+            new Vector2(d.x/zoom,d.y/VerticalScale(zoom));
+
         public Vector2 Forward(Vector2 p)
         {
             if(Degrees==0) return p;
@@ -50,7 +59,7 @@ namespace Zhulu.Presentation
         // Keep enough side elevation at inspection zoom to read gates, terraces
         // and bridge arches instead of flattening every authored mesh into its roof.
         // Every HUD projection and ground pick uses the same value below.
-        internal const float ProjectionSlope = 1.05f;
+        internal const float ProjectionSlope = 1.46f;
         private const float Slope = ProjectionSlope;
         private const float CameraHeight = 1550;
         private static readonly float Cosine = 1f / Mathf.Sqrt(1f + Slope * Slope);
@@ -179,7 +188,7 @@ namespace Zhulu.Presentation
             return Project(new Vector2(x,y),Height(x,y,c.Elevation));
         }
 
-        private Vector2 ScreenPoint(Vector2 design) => _middle + (design-_center)*_scale;
+        private Vector2 ScreenPoint(Vector2 design) => _middle + AtlasBearing.Pixels(design-_center,_scale);
         private bool OnScreen(Vector2 p,float padding) => p.x>=-padding && p.y>=-padding &&
             p.x<=_middle.x*2+padding && p.y<=_middle.y*2+padding;
         private bool Exists(int at) => (uint)at < (uint)_realm.Cells.Count;
@@ -479,7 +488,7 @@ namespace Zhulu.Presentation
         public bool HitPreview(Vector2 point,Vector2 location,float zoom)
         {
             if (!_placing) return false;
-            if (Vector2.Distance(point,PreviewFoot(location))*zoom<=26) return true;
+            if (AtlasBearing.Pixels(point-PreviewFoot(location),zoom).sqrMagnitude<=26*26) return true;
             if (_cityPreview==null || !_cityPreview.activeSelf) return false;
             var mesh=_cityPreview.GetComponent<MeshFilter>();
             return mesh.sharedMesh!=null && ModelHit(-1,mesh).Bounds.Contains(point);
@@ -547,7 +556,7 @@ namespace Zhulu.Presentation
             var matrix=GUI.matrix;
             try
             {
-                GUIUtility.RotateAroundPivot(Bearing.Degrees,pt);
+                ApplyGroundTransform(pt,Bearing.Degrees);
                 GUI.DrawTexture(new Rect(pt.x-side*.5f,pt.y-side*.5f,side,side),_buildArea);
             }
             finally { GUI.matrix=matrix; }
@@ -599,7 +608,7 @@ namespace Zhulu.Presentation
                 for(int j=0;j<3;j++) sig=unchecked(sig*31+_realm.GatherLeft(j));
             // Reproject the last frame while the render pipeline prepares the next;
             // a static position needs no continuous camera, buffers or scene traversal.
-            var size=viewport.size/_scale;
+            var size=AtlasBearing.Units(viewport.size,_scale);
             var request=new Rect(_center-size*.5f,size);
             // A moving viewport invalidates stale work before another upload.
             // Labels and gestures remain live even on the low-detail backdrop.
@@ -617,7 +626,7 @@ namespace Zhulu.Presentation
                 _camera.orthographicSize=size.y*.5f*Cosine;
                 _camera.aspect=size.x/(size.y*Cosine);
                 // A target texture can override the camera's automatic aspect. A fixed
-                // frustum ensures both screen axes use exactly the same design scale.
+                // frustum matches the horizontal and vertical scales used for picking.
                 var halfWidth=size.x*.5f;
                 var halfHeight=_camera.orthographicSize;
                 // Project both map limits onto the camera axis. A safe-area offset
@@ -669,8 +678,7 @@ namespace Zhulu.Presentation
                 var matrix=GUI.matrix;
                 try
                 {
-                    if(Bearing.Degrees!=_drawnBearing.Degrees)
-                        GUIUtility.RotateAroundPivot(Bearing.Degrees-_drawnBearing.Degrees,anchor);
+                    ApplyGroundTransform(anchor,Bearing.Degrees-_drawnBearing.Degrees);
                     GUI.DrawTexture(view,_target,ScaleMode.StretchToFill,false);
                 }
                 finally { GUI.matrix=matrix; }
@@ -698,6 +706,29 @@ namespace Zhulu.Presentation
             GUIUtility.RotateAroundPivot(Mathf.Atan2(dir.y,dir.x)*Mathf.Rad2Deg,p);
             Paint(new Rect(p.x,p.y-thickness/2,len,thickness),color);
             GUI.matrix=old;
+        }
+
+        // Rotate in map space first. Compressing before rotation would move
+        // the streamed frame and the placement grid off their shared anchor.
+        private void ApplyGroundTransform(Vector2 anchor,float degrees)
+        {
+            float ratio=AtlasBearing.VerticalScale(_scale)/_scale;
+            if(ratio==1f && degrees==0) return;
+            var pivot=new Vector3(anchor.x,anchor.y,0);
+            GUI.matrix=GUI.matrix*Matrix4x4.Translate(pivot)*
+                Matrix4x4.Scale(new Vector3(1,ratio,1))*
+                Matrix4x4.Rotate(Quaternion.Euler(0,0,degrees))*Matrix4x4.Translate(-pivot);
+        }
+
+        private void GroundRing(Vector2 center,float radius,Color tint,float stroke)
+        {
+            var old=GUI.matrix;
+            try
+            {
+                ApplyGroundTransform(center,0);
+                Circle(center,radius,tint,stroke);
+            }
+            finally { GUI.matrix=old; }
         }
 
         private static void Circle(Vector2 center,float radius,Color color,float thickness)
@@ -777,7 +808,7 @@ namespace Zhulu.Presentation
             }
             if (IsHome(c) && ShowCamp && _detail[c.Id] && _ready)
             {
-                var tag=p-Vector2.up*(6*LocalScale*_scale+14);
+                var tag=p-Vector2.up*(6*LocalScale*AtlasBearing.VerticalScale(_scale)+14);
                 Label(tag,"营地 · 点此建城",Jade,true);
                 AddLabelHit(_campLabels,c.Id,tag,139);
                 return;
@@ -798,7 +829,7 @@ namespace Zhulu.Presentation
             {
                 // Leave the golden roof and the archway visible. Keep the title above
                 // the projected building while preserving the original click bounds.
-                var anchor=p-Vector2.up*(13.5f*_scale+13);
+                var anchor=p-Vector2.up*(17f*AtlasBearing.VerticalScale(_scale)+13);
                 if (OnScreen(anchor,0)) Label(anchor,title,focus?Gold:color,focus);
                 return;
             }
@@ -932,13 +963,13 @@ namespace Zhulu.Presentation
                     float radius=PlacementRadius*_scale;
                     if(!_realm.FreePlacement)
                     {
-                        Circle(a,radius+1,Ink,4);
-                        Circle(a,radius,Gold,2);
+                        GroundRing(a,radius+1,Ink,4);
+                        GroundRing(a,radius,Gold,2);
                     }
                     float footprint=(clear?RealmState.ClearRadius(_blueprint):_blueprint=="base"
                         ? (_realm.HasCampaignPlots ? 10f : CapitalSize[_realm.WorldIndex]*5)
                         : _realm.SiteRadius*.22f)*_scale;
-                    Circle(b,Mathf.Max(8,footprint),tint,2.5f);
+                    GroundRing(b,Mathf.Max(8,footprint),tint,2.5f);
                     Line(b-Vector2.right*7,b+Vector2.right*7,2,tint);
                     Line(b-Vector2.up*7,b+Vector2.up*7,2,tint);
                     Label(b-Vector2.up*Mathf.Clamp(footprint+26,34,115),_valid?(clear?"开垦范围":occupied?"先清障再建造":"拖动选址"):"拖动调整",tint,true);

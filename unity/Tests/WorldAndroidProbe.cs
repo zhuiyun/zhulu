@@ -374,7 +374,7 @@ namespace Zhulu.Presentation
             if(!_worldView.ProbeCombat()) { Debug.LogError("MAP_FAIL combat"); yield break; }
             void Tap(Vector2 point)
             {
-                var pixel=_worldViewport.center+(point-_atlasCenter)*_cellSize;
+                var pixel=_worldViewport.center+AtlasBearing.Pixels(point-_atlasCenter,_cellSize);
                 if(AtlasAccepts(_worldViewport,pixel)) SelectAtlasPosition(_worldViewport,pixel);
             }
             Tap(_worldView.ProbeFarmer);
@@ -448,7 +448,7 @@ namespace Zhulu.Presentation
             yield return new WaitForEndOfFrame();
             var original=_candidate;
             var center=_atlasCenter;
-            Vector2 Pixel(Vector2 v) => _worldViewport.center+(_worldView.PreviewFoot(v)-center)*_cellSize;
+            Vector2 Pixel(Vector2 v) => _worldViewport.center+AtlasBearing.Pixels(_worldView.PreviewFoot(v)-center,_cellSize);
             var start=Pixel(original);
             BeginAtlasDrag(_worldViewport,start);
             if(!_dragPreview) { Debug.LogError("MAP_FAIL grab "+map); yield break; }
@@ -523,7 +523,7 @@ namespace Zhulu.Presentation
             { Debug.LogError("MAP_FAIL focus "+WorldFocus); yield break; }
             var corner=new Vector2(12,12);
             BeginAtlasDrag(_worldViewport,_worldFrame.center);
-            ContinueAtlasDrag(_worldViewport,_worldFrame.center+(northWest-corner)*_cellSize);
+            ContinueAtlasDrag(_worldViewport,_worldFrame.center+AtlasBearing.Pixels(northWest-corner,_cellSize));
             ClampAtlas();
             CancelAtlasInput();
             yield return WaitForMapFrame(()=>_worldView.ProbeEdge);
@@ -543,7 +543,7 @@ namespace Zhulu.Presentation
             float zoom=Mathf.Min(_worldFrame.width/51,_worldFrame.height/34);
             ZoomAtlas(zoom/_cellSize,_worldFrame.center-_worldViewport.center);
             BeginAtlasDrag(_worldViewport,_worldFrame.center);
-            ContinueAtlasDrag(_worldViewport,_worldFrame.center+(westBank-crossing)*_cellSize);
+            ContinueAtlasDrag(_worldViewport,_worldFrame.center+AtlasBearing.Pixels(westBank-crossing,_cellSize));
             ClampAtlas();
             CancelAtlasInput();
             yield return WaitForMapFrame(()=>_worldView.ProbeBridge);
@@ -565,10 +565,10 @@ namespace Zhulu.Presentation
             if(!CheckMapShot("city-framed",_worldView.ProbeCity)) yield break;
             ZoomAtlas(MaxWorldScale*1.01f/_cellSize,anchor);
             // At maximum zoom leave room for the threshold and the first road slabs.
-            WorldFocus=seatPoint-Vector2.up*.65f;
+            WorldFocus=seatPoint-Vector2.up*2.88f;
             ClampAtlas();
             yield return WaitForMapFrame(()=>_worldView.ProbeCity);
-            if(!CheckMapShot("city-close",_worldView.ProbeCity && Mathf.Approximately(_cellSize,MaxWorldScale))) yield break;
+            if(!CheckMapShot("city-close",_worldView.ProbeOrbit(0) && Mathf.Approximately(_cellSize,MaxWorldScale))) yield break;
             // Inspect the authored full meshes, never a replacement scene.
             foreach(var spot in new[] {
                 (shot:"wheat",mesh:"FieldFarm",at:new Vector2(1497.82f,528.674f),height:3.5f,width:15f),

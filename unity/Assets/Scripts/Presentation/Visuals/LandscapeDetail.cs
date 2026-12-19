@@ -129,8 +129,9 @@ namespace Zhulu.Presentation
             }
         }
 
-        internal const int RoadVertices=16;
-        internal void RoadStone(float x,float y,float a,float b,float c,float d,uint seed)
+        internal const int RoadVertices=17;
+        internal void RoadStone(float x,float y,float center,float a,float b,float c,float d,uint seed,
+            float halfX,float halfZ)
         {
             int n=Points.Count;
             byte value=(byte)(seed%16);
@@ -144,16 +145,20 @@ namespace Zhulu.Presentation
                 float sx=corner<2?-1:1,sz=corner==0||corner==3?-1:1;
                 float cut=.046f+.009f*((seed>>(corner*3))&3);
                 bool alongX=((i+corner)&1)==0;
-                float dx=.393f-(alongX?cut:0),dz=.243f-(alongX?0:cut);
-                float u=.5f+sx*dx/.78f,v=.5f+sz*dz/.48f;
+                float dx=halfX+.003f-(alongX?cut:0),dz=halfZ+.003f-(alongX?0:cut);
+                float u=.5f+sx*dx/(2*halfX),v=.5f+sz*dz/(2*halfZ);
                 float h=(a+(d-a)*u)*(1-v)+(b+(c-b)*u)*v;
                 Vertex(new Vector3(x+dx*sx,h-.009f,-y+dz*sz),edge);
                 Vertex(new Vector3(x+(dx-.022f)*sx,h+.018f,-y+(dz-.022f)*sz),cap);
             }
+            // Follow the sampled crest of a ramp instead of spanning the road
+            // diagonally with one flat fan rooted at a corner.
+            int top=Points.Count;
+            Vertex(new Vector3(x,center+.018f,-y),cap);
             for(int i=0;i<8;i++)
             {
                 int u=n+2*i,v=n+2*((i+1)&7);
-                if(i>0 && i<7) Tri(n+1,u+1,v+1);
+                Tri(top,u+1,v+1);
                 Tri(u,v,u+1);Tri(v,v+1,u+1);
             }
         }

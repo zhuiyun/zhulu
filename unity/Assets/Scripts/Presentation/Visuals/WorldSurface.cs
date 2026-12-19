@@ -456,19 +456,35 @@ namespace Zhulu.Presentation
             for(int row=0;row<=rows*2;row++)
             {
                 int j=2*cy+(row%2==0?row/2:-(row+1)/2);
-                float y=(j+.5f)*.5f;
+                float rowY=(j+.5f)*.5f;
                 for(int col=0;col<=columns*2;col++)
                 {
                     if(_garden.Points.Count>35500) return;
                     int i=start+(col%2==0?col/2:-(col+1)/2);
-                    float x=(i+.5f-.5f*(j&1))*.8f;
+                    float x=(i+.5f-.5f*(j&1))*.8f,y=rowY;
                     float h=StoneHeight(x,y);
                     if(h<0) continue;
                     float a=StoneHeight(x-.39f,y+.24f),b=StoneHeight(x-.39f,y-.24f);
                     float c=StoneHeight(x+.39f,y-.24f),d=StoneHeight(x+.39f,y+.24f);
-                    if(Math.Min(Math.Min(a,b),Math.Min(c,d))<0 ||
-                       Math.Abs(h-(a+b+c+d)*.25f)>.017f) continue;
-                    _garden.RoadStone(x,y,a,b,c,d,LandscapeDetail.Hash(i,j));
+                    // At a diagonal shoulder, fit a shorter block to the actual
+                    // road instead of losing a full course at each bend.
+                    float dx=.39f,dz=.24f;
+                    if(Math.Min(Math.Min(a,b),Math.Min(c,d))<0)
+                    {
+                        if(a>=0 && b>=0) { x-=.20f; dx=.19f; }
+                        else if(c>=0 && d>=0) { x+=.20f; dx=.19f; }
+                        else if(a>=0 && d>=0) { y+=.125f; dz=.115f; }
+                        else if(b>=0 && c>=0) { y-=.125f; dz=.115f; }
+                        else continue;
+                        h=StoneHeight(x,y);
+                        a=StoneHeight(x-dx,y+dz); b=StoneHeight(x-dx,y-dz);
+                        c=StoneHeight(x+dx,y-dz); d=StoneHeight(x+dx,y+dz);
+                        if(h<0 || Math.Min(Math.Min(a,b),Math.Min(c,d))<0) continue;
+                    }
+                    // The cap follows the centre sample. Still reject sharp
+                    // discontinuities where the road meets a different deck.
+                    if(Math.Abs(h-(a+b+c+d)*.25f)>.055f) continue;
+                    _garden.RoadStone(x,y,h,a,b,c,d,LandscapeDetail.Hash(i,j),dx,dz);
                 }
             }
         }

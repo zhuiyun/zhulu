@@ -469,7 +469,7 @@ namespace Zhulu.Presentation
                 for(int j=0;j<steps;j++)
                 {
                     var cell=_wallStart+new Vector2(sx,sy)*(j*3);
-                    var at=_worldViewport.center+(_worldView.PreviewFoot(cell)-_atlasCenter)*_cellSize;
+                    var at=_worldViewport.center+AtlasBearing.Pixels(_worldView.PreviewFoot(cell)-_atlasCenter,_cellSize);
                     if(_worldViewport.Contains(at))ChibiTheme.Fill(new Rect(at.x-6,at.y-6,12,12),new Color32(255,196,36,252),6);
                 }
                 int key=Dock("城墙 · "+steps+" 段 · "+(steps*RealmState.Price(kind))+" 铜钱","重选起点","取消","确认建造");

@@ -101,10 +101,11 @@ def frame(x,y,w):
  X=i%4*600;Y=i//4*400
  z=g[1:-1,1:-1]
  at=z[round((y-Y)/2.5),round((x-X)/2.5)]
- cam.location=(x,-y-82,at+100);cam.rotation_euler=Vector((0,82,-100)).to_track_quat('-Z','Y').to_euler()
+ slope=1.46 if (x,y) in ((1498,529),(1341,601)) else .82
+ cam.location=(x,-y-100*slope,at+100);cam.rotation_euler=Vector((0,slope,-1)).to_track_quat('-Z','Y').to_euler()
  cam.data.ortho_scale=w
  def clip(p,f):
-  good=(abs(p[:,0]-x)<w*.65+7)&(abs(-p[:,1]-y-.82*(p[:,2]-at))<w*.45+8)
+  good=(abs(p[:,0]-x)<w*.65+7)&(abs(-p[:,1]-y-slope*(p[:,2]-at))<w*.45+8)
   return good[f].any(axis=1)
  v,u=np.indices(z.shape);p=np.stack([X+2.5*u,-Y-2.5*v,z],axis=-1).reshape(-1,3)
  a=(v*241+u)[:-1,:-1].ravel();f=np.vstack([np.stack([a,a+241,a+1],1),np.stack([a+1,a+241,a+242],1)])
@@ -122,7 +123,7 @@ def frame(x,y,w):
   place(mesh('Layer'+str(k),p,f,a,['Water','Object','Road','Object','Object'][k],k<3))
  for pack,key,v in props(i):
   u,h,t,r,sx,sy,sz=v
-  if abs(u-x)<w*.60+4 and abs(-t-y-.82*(h-at))<w*.45+6:
+  if abs(u-x)<w*.60+4 and abs(-t-y-slope*(h-at))<w*.45+6:
    place(model(pack,key),(u,t,h),r,(sx,sz,sy))
  b=(out/f'{x}-{y}.mesh').read_bytes()
  n,m=struct.unpack_from('<ii',b)
@@ -131,5 +132,5 @@ def frame(x,y,w):
  if x==2348:place(model('Village','Village'),(x,-y,1.90039),-12,(.5625,)*3)
  s.render.filepath=str(out/f'Zhulu-{x}.png')
  bpy.ops.render.render(write_still=True)
-for view in [(2348,116,45),(2259,192,56),(833,491,78),(135,850,75)]:
+for view in [(1498,529,30),(1341,601,40),(2348,116,45),(2259,192,56),(833,491,78),(135,850,75)]:
  frame(*view)

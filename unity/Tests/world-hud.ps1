@@ -177,6 +177,7 @@ namespace Zhulu.Presentation {
         void Result(string e,string ok) { _notice=e==""?ok:e; }
         struct Hit {public int Id; public Rect Bounds,Body;}
         bool _placing;
+        float _scale=8;
         List<Hit> _pawnHits=new(),_buildingHits=new(),_siteHits=new(),_resourceHits=new(),_campLabels=new(),_resourceLabels=new();
         /* controls */
         /* pick */
@@ -195,7 +196,7 @@ namespace Zhulu.Presentation {
                 _cellSize=8; WorldFocus=new Vector2(200,400);
                 ToggleWorldOverview();
                 var focus=_worldFrame.center;
-                Vector2 Pixel(Vector2 p)=>viewport.center+(p-_atlasCenter)*_cellSize;
+                Vector2 Pixel(Vector2 p)=>viewport.center+AtlasBearing.Pixels(p-_atlasCenter,_cellSize);
                 Check(AtWorldOverview && StrategicView,"full map not active");
                 Check((Pixel(new Vector2(width/2,height/2))-focus).sqrMagnitude<.001f,"full map not centered");
                 var topLeft=Pixel(new Vector2(-12,-56)); var bottomRight=Pixel(new Vector2(width+12,height+56));
@@ -223,7 +224,7 @@ namespace Zhulu.Presentation {
                         WorldFocus=new Vector2(width/2,height/2);
                         var origin=WorldFocus;
                         BeginAtlasDrag(viewport,focus);
-                        ContinueAtlasDrag(viewport,focus+(origin-target)*zoom);
+                        ContinueAtlasDrag(viewport,focus+AtlasBearing.Pixels(origin-target,zoom));
                         ClampAtlas(); CancelAtlasInput(); ClampAtlas();
                         Check((WorldFocus-target).sqrMagnitude<.001f,"drag locked an axis or snapped off target");
                         BeginAtlasDrag(viewport,focus);
@@ -244,9 +245,9 @@ namespace Zhulu.Presentation {
             Check(edge.x<width && edge.y<height && edge.x>width-1 && edge.y>height-1,"formation escaped map");
             _cellSize=8; _atlasCenter=goal-new Vector2(190,90);
             var pointer=new Vector2(154,108);
-            var before=_atlasCenter+pointer/_cellSize;
+            var before=_atlasCenter+AtlasBearing.Units(pointer,_cellSize);
             ZoomAtlas(1.75f,pointer); ClampAtlas();
-            Check((_atlasCenter+pointer/_cellSize-before).sqrMagnitude<.001f,"pinch anchor shifted");
+            Check((_atlasCenter+AtlasBearing.Units(pointer,_cellSize)-before).sqrMagnitude<.001f,"pinch anchor shifted");
         }
         void CheckGestures()
         {
@@ -303,7 +304,7 @@ namespace Zhulu.Presentation {
             Finger(WorldPhase.Began,mid-span,mid+span);
             Finger(WorldPhase.Moved,mid+shift-span*2,mid+shift+span*2);
             Check(Math.Abs(_cellSize-16)<.0001f &&
-                (_atlasCenter+(mid+shift-_worldViewport.center)/_cellSize-anchor).sqrMagnitude<.0001f,
+                (_atlasCenter+AtlasBearing.Units(mid+shift-_worldViewport.center,_cellSize)-anchor).sqrMagnitude<.0001f,
                 "two-finger pinch drift");
             Finger(WorldPhase.Ended,mid+shift-span*2); Release();
             Check(_orders==2,"last pinch contact became a tap");
@@ -327,7 +328,7 @@ namespace Zhulu.Presentation {
             _worldView.elevation=7;
             _cellSize=8;
             WorldFocus=first;
-            Vector2 Under(Vector2 p)=>_worldView.GroundPoint(_atlasCenter+(p-_worldViewport.center)/_cellSize);
+            Vector2 Under(Vector2 p)=>_worldView.GroundPoint(_atlasCenter+AtlasBearing.Units(p-_worldViewport.center,_cellSize));
             var pinned=Under(mid);
             var vertical=new Vector2(0,84);
             Finger(WorldPhase.Began,mid-span,mid+span);
@@ -339,7 +340,7 @@ namespace Zhulu.Presentation {
             var origin=_worldView.GroundPoint(WorldFocus);
             _placingCapital=true;
             _candidate=new Vector2(520,650);
-            var at=_worldViewport.center+(_worldView.PreviewFoot(_candidate)-_atlasCenter)*_cellSize;
+            var at=_worldViewport.center+AtlasBearing.Pixels(_worldView.PreviewFoot(_candidate)-_atlasCenter,_cellSize);
             BeginAtlasDrag(_worldViewport,at);
             ContinueAtlasDrag(_worldViewport,at+new Vector2(96,0));
             Check(_candidate.x==520 && _candidate.y==640,"rotated blueprint drag missed");
@@ -352,7 +353,7 @@ namespace Zhulu.Presentation {
                 foreach(float x in new[]{0f,2400f}) foreach(float y in new[]{0f,1600f})
                 {
                     var q=new Vector2(x,y);
-                    var pixel=_worldViewport.center+(_worldView.PreviewFoot(q)-_atlasCenter)*_cellSize;
+                    var pixel=_worldViewport.center+AtlasBearing.Pixels(_worldView.PreviewFoot(q)-_atlasCenter,_cellSize);
                     Check(_worldFrame.Contains(pixel),"rotated map corner clipped");
                     var flat=MapBearing.Inverse(MapBearing.Forward(q));
                     Check((flat-q).sqrMagnitude<.00001f,"inverse missed corner");
@@ -361,6 +362,37 @@ namespace Zhulu.Presentation {
             TurnAtlas(-MapBearing.Degrees,Vector2.zero);
             ToggleWorldOverview();
             Check((origin-_worldView.GroundPoint(WorldFocus)).sqrMagnitude<.0001f,"return from rotated overview moved focus");
+            _worldView.elevation=0;
+        }
+        void CheckCloseProjection()
+        {
+            var d=new Vector2(12.25f,-7.5f);
+            float previous=0;
+            for(int i=1;i<=360;i++)
+            {
+                float zoom=i*.1f;
+                var pixels=AtlasBearing.Pixels(d,zoom);
+                float sy=AtlasBearing.VerticalScale(zoom);
+                Check(sy>previous && sy<=zoom && (zoom>8 || sy==zoom),"non-monotonic zoom");
+                previous=sy;
+                Check((AtlasBearing.Units(pixels,zoom)-d).sqrMagnitude<.000001f,"screen round trip");
+            }
+            double ideal=36/Math.Sqrt(1+WorldAtlasView.ProjectionSlope*WorldAtlasView.ProjectionSlope);
+            Check(Math.Abs(previous-ideal)<.03,"tilted camera stretches buildings");
+            _worldView.elevation=4;
+            _cellSize=8;
+            var focus=new Vector2(1200,800);
+            WorldFocus=focus;
+            var offset=new Vector2(143,-91);
+            var target=_worldView.GroundPoint(_atlasCenter+offset/8);
+            ZoomAtlas(4.5f,offset);
+            for(int i=0;i<72;i++)
+            {
+                TurnAtlas(5,offset);
+                var projected=_worldView.PreviewFoot(target);
+                var error=AtlasBearing.Pixels(projected-_atlasCenter,_cellSize)-offset;
+                Check(error.sqrMagnitude<.25f,"close rotation moved anchor");
+            }
             _worldView.elevation=0;
         }
         void CheckWorldGroups()
@@ -484,7 +516,7 @@ namespace Zhulu.Presentation {
                 _viewingRealm=_realm;
                 ResizeAtlas(new Rect(-70,-12,W+96,H+56));
                 FrameHome(c);
-                Vector2 Pixel(Vector2 point)=>_worldViewport.center+(point-_atlasCenter)*_cellSize;
+                Vector2 Pixel(Vector2 point)=>_worldViewport.center+AtlasBearing.Pixels(point-_atlasCenter,_cellSize);
                 var center=Pixel(WorldPoint(c));
                 float radius=(_realm.FoundRadius+.5f)*_cellSize;
                 Check(center.x-radius>=0 && center.x+radius<W && center.y-radius>70 &&
@@ -532,8 +564,12 @@ namespace Zhulu.Presentation {
             t._worldBuildOpen=true;
             Check(!t.AtlasAccepts(t._worldViewport,new Vector2(10,200)),"modal construction menu issues world orders");
             var hits=new List<Hit>{new Hit{Id=1,Bounds=new Rect(10,10,42,70)},new Hit{Id=2,Bounds=new Rect(35,10,42,70)}};
-            Check(Pick(hits,new Vector2(45,40))==2,"overlapping bodies choose wrong nearest center");
-            Check(Pick(hits,new Vector2(11,11))==1 && Pick(hits,new Vector2(2,2))==-1,"body or empty hit mismatch");
+            Check(t.Pick(hits,new Vector2(45,40))==2,"overlapping bodies choose wrong nearest center");
+            Check(t.Pick(hits,new Vector2(11,11))==1 && t.Pick(hits,new Vector2(2,2))==-1,"body or empty hit mismatch");
+            var overlap=new List<Hit>{new Hit{Id=1,Bounds=new Rect(-4,-10,20,20)},new Hit{Id=2,Bounds=new Rect(-10,-2,20,20)}};
+            Check(t.Pick(overlap,Vector2.zero)==1,"overview pick");
+            t._scale=36;
+            Check(t.Pick(overlap,Vector2.zero)==2,"close pick must use screen distance");
             t._pawnHits.Add(new Hit{Id=4,Body=new Rect(0,0,10,10),Bounds=new Rect(0,0,42,42)});
             t._siteHits.Add(new Hit{Id=9,Body=new Rect(20,15,50,50),Bounds=new Rect(20,15,50,50)});
             Check(t.PickPawn(new Vector2(25,25))==-1,"farmer padded hit steals a visible main city tap");
@@ -541,6 +577,7 @@ namespace Zhulu.Presentation {
             t._worldBuildOpen=false;
             t.CheckEdges(2400,1600);
             t.CheckGestures();
+            t.CheckCloseProjection();
             t.CheckWorldGroups();
             t._orders=0;
             for(uint seed=0;seed<12;seed++) {
@@ -566,4 +603,4 @@ if (!$result.Success) { $result.Diagnostics|Where-Object Severity -eq 'Error'|Fo
 [void][Reflection.Assembly]::Load($buffer.ToArray()); $buffer.Dispose()
 [Zhulu.Presentation.WorldHudProbe]::Run([IO.File]::ReadAllBytes("$scripts/../Resources/ZhuluWorld/Map4.bytes"),
     [IO.File]::ReadAllBytes("$scripts/../Resources/ZhuluWorld/Stream/Overview4.bytes"))
-Write-Host 'PASS 3 group cards, merge/half, peek, regroup, rally controls, march, recruitment, picking, HUD input, 72 opening and placement views, 480 new/legacy drag destinations, pointer, touch, pinch, 72 bearings, elevated pivot, rotated blueprint, safe full map and march bounds'
+Write-Host 'PASS 360 zoom levels, 72 close rotations, 3 group cards, merge/half, peek, regroup, rally controls, march, recruitment, picking, HUD input, 72 opening and placement views, 480 new/legacy drag destinations, pointer, touch, pinch, 72 bearings, elevated pivot, rotated blueprint, safe full map and march bounds'

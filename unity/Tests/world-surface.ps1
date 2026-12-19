@@ -63,7 +63,7 @@ namespace Zhulu.Presentation {
         zip.CopyTo(m);m.Position=4;return new BinaryReader(m);
     }
     static readonly Dictionary<(int,int),(Vector3,Vector3,Color32)> seams=new();
-    static int stones;
+    static int stones,cutStones;
     void CheckLand(Relief r,int id) {
         if(r.Patches.Length!=16 || r.Ground!=null) throw new Exception("ground staging");
         int relief=0;
@@ -133,6 +133,16 @@ namespace Zhulu.Presentation {
             if(detail.Points.Count%LandscapeDetail.RoadVertices!=0 || detail.Points.Count>35500+LandscapeDetail.RoadVertices)
                 throw new Exception("paving budget");
             stones+=detail.Points.Count/LandscapeDetail.RoadVertices;
+            for(int t=0;t<detail.Points.Count;t+=LandscapeDetail.RoadVertices) {
+                // Opposite long edges give the complete footprint even with bevels.
+                var a=detail.Points[t+2];var b=detail.Points[t+10];
+                var c=detail.Points[t];var d=detail.Points[t+8];
+                var center=detail.Points[t+LandscapeDetail.RoadVertices-1];
+                float height=art.StoneHeight(center.x,-center.z);
+                if(height<0 || Math.Abs(center.y-height-.018f)>.0001f)
+                    throw new Exception("paver outside route or lifted above ramp");
+                if(Math.Abs(a.x-b.x)<.6f || Math.Abs(c.z-d.z)<.36f) cutStones++;
+            }
             for(int t=0;t<detail.Faces.Count;t+=3) {
                 var a=detail.Points[detail.Faces[t]];
                 var b=detail.Points[detail.Faces[t+1]]-a;
@@ -153,12 +163,13 @@ namespace Zhulu.Presentation {
             foreach(int width in new[]{16,32,66,80,150})art.Check(i%4*600+300,i/4*400+200,width,"");
             if(i==3) { art.Check(2348,116,46,dest);art.Check(2259,192,54,dest); }
             if(i==5)art.Check(833,491,78,dest);
+            if(i==6) { art.Check(1498,529,30,dest);art.Check(1341,601,40,dest); }
             if(i==8)art.Check(135,850,76,dest);
             art._scale=1;art.UpdateMeadow();
             if(art._grassObject.activeSelf)throw new Exception("visible in overview");
         }
-        if(stones==0 || seams.Count<40000) throw new Exception("empty ground details");
-        Console.WriteLine($"PASS 256 patches, {seams.Count} edge samples, {stones} bevelled pavers");
+        if(stones==0 || cutStones==0 || cutStones>=stones || seams.Count<40000) throw new Exception("empty ground details");
+        Console.WriteLine($"PASS 256 patches, {seams.Count} edge samples, {stones} bevelled pavers including {cutStones} edge blocks");
     }
  }
  internal class ShadeProbe {
@@ -198,4 +209,4 @@ foreach($n in 'WorldSurface','LandscapeDetail'){
 }
 Add-Type -TypeDefinition $probe -CompilerOptions '/nowarn:0649'
 [Zhulu.Presentation.TerrainProbe]::Run("$root/Resources/ZhuluWorld/Stream",$ExportDir)
-Write-Host 'PASS 16 terrain packets, 80 detail views, 16-bit indices, cache reuse and overview culling'
+Write-Host 'PASS 16 terrain packets, 80 detail views plus farm and arch, 16-bit indices, cache reuse and overview culling'

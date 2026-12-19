@@ -217,12 +217,12 @@ namespace Zhulu.Presentation
         private void InspectWatchPoint(Vector2 point)
         {
             if(_watchClean) { _watchClean=false; return; }
-            float nearest=36f*36f/(_cellSize*_cellSize);
+            float nearest=36f*36f;
             Province found=null;
             foreach(var site in _realm.Cells)
             {
                 if(site.Owner<0 && site.Site==WorldSite.Clearing) continue;
-                float d=(WorldPoint(site)-point).sqrMagnitude;
+                float d=AtlasBearing.Pixels(WorldPoint(site)-point,_cellSize).sqrMagnitude;
                 if(d>=nearest) continue;
                 found=site; nearest=d;
             }

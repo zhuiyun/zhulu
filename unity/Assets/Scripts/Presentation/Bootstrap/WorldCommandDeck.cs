@@ -344,7 +344,7 @@ namespace Zhulu.Presentation
                 if(_worldTargets!=null && !home && Event.current.type==EventType.Repaint)
                     foreach(var target in _worldTargets)
                     {
-                        var p=_worldViewport.center+(_worldView.PreviewFoot(target)-_atlasCenter)*_cellSize;
+                        var p=_worldViewport.center+AtlasBearing.Pixels(_worldView.PreviewFoot(target)-_atlasCenter,_cellSize);
                         if(p.x<7 || p.x>W-7 || p.y<76 || p.y>H-8 || r.Contains(p) || toggle.Contains(p)) continue;
                         ChibiTheme.Fill(new Rect(p.x-6,p.y-6,12,12),ChibiTheme.Ink,6);
                         ChibiTheme.Fill(new Rect(p.x-4,p.y-4,8,8),ChibiTheme.Gold,4);

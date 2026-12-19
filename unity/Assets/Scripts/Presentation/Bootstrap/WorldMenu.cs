@@ -16,7 +16,7 @@ namespace Zhulu.Presentation
         // Beyond this point a palace roof fills the display and hides the gate,
         // courtyard and towers. The inspection limit keeps one complete authored
         // landmark readable while retaining individual tiles and crop stalks.
-        private const float MaxWorldScale = 30f;
+        private const float MaxWorldScale = 36f;
         private Texture2D _campaignPreview;
         private bool _previewRequested;
         private string _worldName;
@@ -145,8 +145,8 @@ namespace Zhulu.Presentation
         // below the HUD, including on folded screens where these centres differ.
         private Vector2 WorldFocus
         {
-            get => _atlasCenter + (_worldFrame.center - _worldViewport.center) / _cellSize;
-            set => _atlasCenter = value + (_worldViewport.center - _worldFrame.center) / _cellSize;
+            get => _atlasCenter + AtlasBearing.Units(_worldFrame.center-_worldViewport.center,_cellSize);
+            set => _atlasCenter = value + AtlasBearing.Units(_worldViewport.center-_worldFrame.center,_cellSize);
         }
 
         // Projected relief and roofs can extend above the northern map edge.
@@ -291,7 +291,7 @@ namespace Zhulu.Presentation
             var span=hi-lo;
             _cellSize=Mathf.Clamp(Mathf.Min((W-96)/span.x,(bottom-top)/span.y),WorldFit,MaxWorldScale);
             var focus=new Vector2(W*.5f,(top+bottom)*.5f);
-            _atlasCenter=(lo+hi)*.5f+(_worldViewport.center-focus)/_cellSize;
+            _atlasCenter=(lo+hi)*.5f+AtlasBearing.Units(_worldViewport.center-focus,_cellSize);
             ClampAtlas();
         }
 

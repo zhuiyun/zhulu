@@ -143,49 +143,108 @@ def bamboo(m,lod):
                     leaf_spray(m,(u,y,v),b,1.5,.35,.31,'93c63c' if i%2 else '539733')
 
 
+def maple_leaf(m,base,angle,span,lift,color):
+    # A fan with five lobes. Raised midrib catches light as the camera turns.
+    x,y,z=base
+    u,v=math.cos(angle),math.sin(angle)
+    def point(a,b,h):
+        return (x+span*(a*u-b*v),y+a*lift+h*span,z+span*(a*v+b*u))
+    j=len(m.p)
+    rim=[(0,0),(.05,.33),(.14,.32),(.23,.60),(.38,.24),(.71,.48),
+         (.65,.16),(1,0),(.65,-.16),(.71,-.48),(.38,-.24),(.23,-.60),
+         (.14,-.32),(.05,-.33)]
+    m.p.append(point(.35,0,.16))
+    for a,b in rim:
+        m.p.append(point(a,b,-.19*abs(b)-.08*a*a))
+    m.c.extend([bytes.fromhex(color)]*(1+len(rim)))
+    for i in range(len(rim)):
+        m.f.append((j,j+i+1,j+(i+1)%len(rim)+1))
+
+
 def broadleaf(m,k,lod,dark,light):
-    # Sweep curved secondary limbs out of the trunk. Keep branch positions
-    # identical at both levels and darken the underside of every leaf pad.
+    # Use independent streams for the silhouette and the leaf clusters. A
+    # detail transition must not move the major limbs or the crown centres.
     seed=random.Random(k+'branch')
     detail=random.Random(k+'leaf')
-    bark='e4c799' if k=='Birch' else '834127'
+    bark='e4c799' if k=='Birch' else '874327'
     def blend(f):
+        f=max(0,min(1,f))
         return bytes(round(a+(b-a)*f) for a,b in
                      zip(bytes.fromhex(dark),bytes.fromhex(light))).hex()
+    # Tapered root flare, bent bole and two woody collars at the fork.
+    def bend(y):
+        return (.14*math.sin(2.16*y),.11*math.sin(1.4*y))
+    n=12 if lod==2 else 7
+    start=len(m.p)
+    rings=[(0,.5),(.22,.41),(.68,.29),(1.23,.27),(1.76,.33),(2.14,.29),(2.94,.16),(3.64,.09)]
+    m.lathe((0,0,0),(1,1,1),bark,rings,n)
+    for i in range(start,len(m.p)):
+        x,y,z=m.p[i]
+        dx,dz=bend(y)
+        grain=(i-start)%n
+        r=1+.074*math.cos(grain*math.tau*4/n)
+        m.p[i]=[x*r+dx,y,z*r+dz]
+        if k!='Birch':
+            m.c[i]=bytes.fromhex(('814026','ad6539','914b2a','9d5531')[grain%4])
+    if lod==2:
+        for j in range(6):
+            a=math.tau*j/6+.23
+            x,z=math.cos(a),math.sin(a)
+            root=len(m.p)
+            m.lathe((0,0,0),(1,1,1),bark,
+                    [(0,.22),(.09,.21),(.26,.145),(.52,.09)],7)
+            reach=.72+.105*math.cos(j*2.62)
+            for i in range(root,len(m.p)):
+                u,h,v=m.p[i]
+                t=h/.52
+                m.p[i]=(u+x*reach*(1-t)**2+.12*t,h,v+z*reach*(1-t)**2+.08*t)
+    tips=random.Random(k+"rim")
+    maple=k=='Maple'
     for j in range(10):
         t=j/9
         a=j*2.39996+seed.uniform(-.15,.15)
         dx,dz=math.cos(a),math.sin(a)
-        r=1.57*math.sqrt(1-t)
+        r=1.93*math.sqrt(1-t)
         x,z=r*dx,r*dz
-        y=3.1+2.37*t+seed.uniform(-.18,.18)
-        size=seed.uniform(.88,1.14)
-        stem=(x*.55,1.98+t*1.21,z*.55)
+        y=3.15+2.31*t+seed.uniform(-.22,.22)
+        size=seed.uniform(.91,1.13)
+        fork=1.12+t*1.72
+        bx,bz=bend(fork)
+        stem=(x*.58,1.96+t*1.94,z*.58)
+        m.link((bx,fork,bz),stem,.192-.075*t,bark)
+        m.link(stem,(x,y,z),.145-.048*t,bark)
         if lod==2:
-            m.link((0,1.31+t*1.53,0),stem,.15,bark)
-            m.link(stem,(x,y,z),.098,bark)
-        base=.18+.54*t
-        m.lathe((x,y,z),(size*1.13,size*.76,size),blend(base),
-                [(-1,.23),(-.64,.82),(.07,1),(.76,.73),(1,.24)],10 if lod==2 else 7)
-        for n in range(8 if lod==2 else 3):
-            b=a+n*2.4
+            m.puff(stem,(.19,.19,.19),bark,8)
+            m.link(stem,(x-.51*dz,y-.17,z+.51*dx),.077,bark)
+        base=.04+.46*t
+        m.lathe((x,y,z),(size*1.06,size*.77,size),blend(base),
+                [(-1,.21),(-.64,.81),(.07,1),(.71,.75),(1,.23)],12 if lod==2 else 7)
+        for i in range(12 if lod==2 else 5):
+            b=a+i*2.39996
             u,v=math.cos(b),math.sin(b)
-            f=detail.uniform(.18,.82)
-            rr=size*math.sqrt(1-f*f)*.86
-            xx,yy,zz=x+rr*u,y+f*size*.75,z+rr*v
-            s=detail.uniform(.33,.54)
-            pigment=blend(min(1,base+f*.31))
-            m.puff((xx,yy,zz),(s*1.18,s*.84,s),pigment,8 if lod==2 else 5)
-            if lod==2:
-                leaf_spray(m,(xx,yy+.31*s,zz),b,.55,.39*s,.17,
-                           blend(min(1,base+.34)),k=='Maple')
-                leaf_spray(m,(xx,yy+.08,zz),b+1.39,.48,.29,.15,pigment)
-        if k=='Maple':
-            # Longer tips distinguish the red maples at normal play distance.
-            for n in range(5):
-                b=a+(n-2)*.58
-                leaf_spray(m,(x+.76*math.cos(b),y+.16,z+.76*math.sin(b)),
-                           b,.84,.08,.21,'ff6738' if n%2 else 'e4371d',True)
+            f=.05+.92*i/(11 if lod==2 else 4)
+            rr=size*math.sqrt(1-f*f)*.93
+            xx,yy,zz=x+rr*u,y+f*size*.81,z+rr*v
+            s=detail.uniform(.37,.55)
+            tint=base+.12+f*.28+detail.uniform(-.09,.1)
+            pigment=blend(tint)
+            m.puff((xx,yy,zz),(s*1.05,s*.88,s),pigment,8 if lod==2 else 5)
+            if lod!=2:
+                continue
+            if maple:
+                # The petiole starts inside the pad. The lobes project past its rim.
+                tip=(xx+.22*s*u,yy+.88*s,zz+.22*s*v)
+                maple_leaf(m,tip,b,.85,tips.uniform(-.18,.13),blend(tint+.22))
+                maple_leaf(m,(xx,yy+.82*s,zz),b+1.43,.61,.12,blend(tint+.34))
+            else:
+                # Vary offset and aspect so the pads nest around the limb.
+                for side in ((-1,1) if i%3==0 else (1,)):
+                    angle=b+side*tips.uniform(.36,1.22)
+                    r=tips.uniform(.44,.79)*s
+                    p=(xx+r*math.cos(angle),yy+s*tips.uniform(.37,.64),zz+r*math.sin(angle))
+                    l=s*tips.uniform(.52,.74)
+                    m.lathe(p,(l,.84*l,l*.82),blend(tint+.08+side*.085),
+                            [(-.92,.38),(-.12,1),(.64,.81),(.97,.26)],7)
 
 
 def crown_detail(m,k,dark,light):
@@ -228,17 +287,20 @@ def crown_detail(m,k,dark,light):
 
 def tree(m,k,lod):
     dark,light={
-        'Maple':('c52c23','ff5838'),'Gold':('ef8719','ffcb32'),
+        'Maple':('ac1e28','ff7050'),'Gold':('bf5719','ffce37'),
         'Pine':('126251','42a95d'),'Evergreen':('175953','279274'),
         'Birch':('90ac28','d4de47'),'Willow':('519c38','9ed642'),
         'OldPine':('265e39','68a83b'),'Bamboo':('428839','95c942')
-    }.get(k,('42852a','97c62c'))
+    }.get(k,('275527','aacc34'))
     n=[5,7,12][lod]
     if k=='Bamboo' and lod:
         bamboo(m,lod)
         return
     if lod==2 and k in ('Pine','Evergreen','Willow'):
         crown_detail(m,k,dark,light)
+    if lod and k not in ('Pine','Evergreen','Willow'):
+        broadleaf(m,k,lod,dark,light)
+        return
     m.lathe((0,1.5,0),(.32,1.5,.32),'ece1ba' if k=='Birch' else WOOD,
             [(-1,1.4),(1,.6)],n)
     if k in ('Pine','Evergreen'):
@@ -246,9 +308,6 @@ def tree(m,k,lod):
             r=2.18-j*.43
             m.lathe((0,2.5+j*1.38,0),(r,1.43,r),[dark,'268957',light][j],
                     [(-.78,.78),(-.57,1),(.65,.42),(1,.12)] if lod else [(-.72,1),(1,.12)],n)
-        return
-    if lod and k!='Willow':
-        broadleaf(m,k,lod,dark,light)
         return
     m.puff((0,3.85,0),(2.05,1.75,2.05),dark,n)
     if not lod:
@@ -329,6 +388,43 @@ def ridge(m,k,lod,rng):
             m.puff((x,2*h-1,z),(.44*s,.15,.5*s),'95bb38',7)
 
 
+def granary(m,x,y,z,detailed):
+    # Open storage bay on the top terrace. Leave the front clear for the bales.
+    m.beam((x,y+.06,z),(1.46,.11,.68),'99613a')
+    for side in (-1,1):
+        for end in (-1,1):
+            p=x+1.25*side
+            q=z+.51*end
+            m.beam((p,y+.74,q),(.093,.74,.091),'a66733')
+            if detailed:
+                m.beam((p,y+.19,q),(.13,.14,.13),'71502b')
+                m.link((p,y+.93,q),(p-.46*side,y+1.36,q),.069,'955329')
+        m.beam((x,y+1.38,z+.54*side),(1.52,.094,.092),'894d27',0)
+    for row in range(2):
+        for j in range(4-row):
+            xx=x+(j-1.5+.5*row)*.51
+            yy=y+.41+.44*row
+            m.lathe((xx,yy,z),(.244,.244,.51),'eda532' if j%2 else 'ffcc54',
+                    [(-1,.81),(-.89,1),(.92,1),(1,.83)],9,axis=2)
+            if detailed:
+                for b in (-.29,.29):
+                    m.lathe((xx,yy,z+b),(.256,.256,.035),'b06723',[(-1,1),(1,1)],9,axis=2)
+                m.puff((xx,yy,z-.51),(.12,.12,.027),'d88928',7)
+    # Rounded ridge with two offset courses of bundled thatch.
+    n=23 if detailed else 10
+    for i in range(n):
+        xx=x+3.23*((i+.5)/n-.5)
+        for side in (-1,1):
+            fall=.041*math.cos(i*2.33)
+            m.link((xx,y+1.99,z),(xx,y+1.34+fall,z+side*.93),1.97/n,
+                   ('e9a43e','ffcc66','f9b847','ec9e33')[i%4])
+            if detailed:
+                m.link((xx,y+2.04,z),(xx,y+1.58+fall,z+side*.73),.088,'ffce67' if i%3 else 'fbb849')
+    m.beam((x,y+2.12,z),(1.72,.116,.116),'ac642f',0,1)
+    for j in (-1,0,1):
+        m.beam((x+j*1.3,y+2.12,z),(.05,.14,.14),'eab55c',0,1)
+
+
 def garden(m,k,lod,rng):
     if k.startswith('Field') or k=='Food':
         crop={'FieldTea':'78ac2c','FieldRice':'cddd42'}.get(k,'ffbb1b')
@@ -336,16 +432,18 @@ def garden(m,k,lod,rng):
             m.lathe((0,0,0),(4,.6,2.5),crop,[(-1,1),(1,.91)],8,.3)
             return
         for row in range(3):
-            y,z=.28*row,1.54*(row-1)
-            m.beam((0,y,z),(3.9-.32*row,.42,.91),'b97b42')
+            y,z=.39*row,1.54*(row-1)
+            m.beam((0,y,z),(3.9-.32*row,.42,.83),'996135')
             if lod==2:
                 for lane in range(4):
-                    m.beam((0,y+.48,z-.54+.34*lane),(3.73-.32*row,.157,.179),
-                           '829b24' if k=='FieldTea' else 'ce871d',0)
+                    m.beam((0,y+.45,z-.47+.29*lane),(3.73-.32*row,.124,.159),
+                           '829b24' if k=='FieldTea' else '9eac29' if k=='FieldRice' else 'ab771b',0)
                 continue
             m.beam((0,y+.49,z),(3.74-.32*row,.18,.77),crop)
             for j in range(11-row):
                 x=(j-5+.5*row)*.65
+                if row==2 and k in ('FieldFarm','Food') and -3.08<x<.48:
+                    continue
                 m.puff((x,y+.72,z+.16*(j%2)),(.34,.37+.18*rng.random(),.51),
                        'ffe152' if j%3==0 and crop=='ffbb1b' else crop,5)
         if lod==2:
@@ -353,30 +451,32 @@ def garden(m,k,lod,rng):
                 for i in range(5):
                     z=-2.2+i*1.03
                     x=side*(3.85-i*.2)
-                    m.beam((x,.4+i*.18,z),(.091,.63,.096),WOOD)
+                    m.beam((x,.48+i*.21,z),(.091,.63,.096),WOOD)
                     if i<4:
-                        for y in (.32,.81):
-                            m.link((x,y+i*.18,z),(x-side*.2,y+(i+1)*.18,z+1.03),.063,'b86b35')
+                        for y in (.4,.89):
+                            m.link((x,y+i*.21,z),(x-side*.2,y+(i+1)*.21,z+1.03),.063,'b86b35')
             for row in range(3):
                 w=3.9-.32*row
                 z=1.54*(row-1)
-                y=.28*row
+                y=.39*row
                 # Staggered retaining stones, moss caps and the earthen lip.
                 for j in range(13):
                     x=(j-6)*w/6.5
-                    m.beam((x,y+.14,z-.91),(w/13.2,.29,.105),
-                           ('d8ae78','e9c997','bd925e')[(j+2*row)%3])
+                    m.beam((x,y+.24,z-.79),(w/13.15,.331,.126),
+                           ('d3b18b','ead2a9','cba27e')[(j+2*row)%3])
+                    m.beam((x,y+.56,z-.79),(w/13,.049,.14),
+                           ('92b331','b9c94a','a2ba33')[(row+j)%3])
                     if j%3==row:
-                        m.puff((x,y+.43,z-.94),(.24,.068,.094),'a8ba36',6)
+                        m.puff((x,y+.51,z-.925),(.18,.103,.054),'91ab2f',6)
                 for lane in range(4):
                     for j in range(23):
                         x=(j-11+.34*(lane%2))*(w-.4)/11.5+rng.uniform(-.064,.064)
                         if row==2 and k in ('FieldFarm','Food') and -3.08<x<.48:
                             continue
-                        a=z-.54+.34*lane+rng.uniform(-.07,.07)
-                        b=y+.55
-                        dx=rng.uniform(-.095,.19)
-                        h=rng.uniform(.55,.81)
+                        a=z-.45+.288*lane+rng.uniform(-.051,.051)
+                        b=y+.52
+                        dx=.11*math.sin(x*.93+row)+rng.uniform(-.055,.1)
+                        h=rng.uniform(.46,.69)
                         if k=='FieldTea':
                             blade(m,(x,b,a),(dx,h,.18),.165,'9dcc37')
                             blade(m,(x,b,a),(-dx,h*.94,-.16),.14,'69a22a')
@@ -387,11 +487,17 @@ def garden(m,k,lod,rng):
                         blade(m,(x,b,a),(dx,h,.028),.049,'e9ac1c')
                         # Tapered seed head with a contrasting awn.
                         g=rng.choice(['fff298','ffd447','ffc329','ffde55'])
-                        m.lathe((x+dx,b+h,a+.028),(.074,.18,.065),g,
-                                [(-1,.31),(-.22,1),(1,.14)],5)
+                        m.lathe((x+dx,b+h,a+.028),(.096,.19,.093),g,
+                                [(-1,.31),(-.26,1),(.43,.76),(1,.14)],5)
+                        # A second, shorter panicle fills the gaps between drill lines.
+                        xx=x-.125
+                        tip=b+h*.84
+                        blade(m,(x,b,a),(-.125,h*.84,-.068),.054,'da9514')
+                        m.lathe((xx,tip,a-.068),(.068,.147,.075),
+                                'ffbd24' if j%2 else 'f9d552',[(-1,.27),(.04,1),(1,.17)],4)
                         blade(m,(x+dx,b+h,a+.028),(.069,.24,.04),.021,'fff3a2')
         if k in ('FieldFarm','Food'):
-            hut(m,-1.3,1.12,1.54,'eb9928')
+            granary(m,-1.3,1.25,1.54,lod==2)
         return
     if k in ('Wood','Ore'):
         ore=k=='Ore'
