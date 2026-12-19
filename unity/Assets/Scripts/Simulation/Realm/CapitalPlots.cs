@@ -134,8 +134,8 @@ namespace Zhulu.Simulation
             if(!original && !TerrainAllows(x,y,false) && !SafeFoundation(x,y)) return false;
             int ax=Math.Abs(x-Local.HomeX), south=y-Local.HomeY;
             // Include building clearance around towers, steps and the road shoulders.
-            if(ax<=10 && south>=-9 && south<=11) return false;
-            if(ax<=4 && south>=10 && south<=CapitalAvenueLength(Local.HomeX,Local.HomeY)+1) return false;
+            if(Empire ? ax<=7 && south>=-6 && south<=8 : ax<=10 && south>=-9 && south<=11) return false;
+            if(ax<=4 && south>=(Empire?6:10) && south<=CapitalAvenueLength(Local.HomeX,Local.HomeY)+1) return false;
             return true;
         }
 
@@ -153,17 +153,20 @@ namespace Zhulu.Simulation
         public bool InCapitalFootprint(float x,float y) =>
             CapitalLocation(out int cx,out int cy) && InsideWalls(x-cx,y-cy);
 
-        const float WallHalfWidth=9.65f, WallNorth=-8.45f, WallSouth=10.25f;
-        static bool InsideWalls(float x,float y) => Math.Abs(x)<=WallHalfWidth && y>=WallNorth && y<=WallSouth;
+        float WallScale => Empire ? KeepScale : 1f;
+        float WallHalfWidth => 9.65f*WallScale;
+        float WallNorth => -8.45f*WallScale;
+        float WallSouth => 10.25f*WallScale;
+        bool InsideWalls(float x,float y) => Math.Abs(x)<=WallHalfWidth && y>=WallNorth && y<=WallSouth;
 
         public void CapitalApproach(ref float x,ref float y)
         {
             if(!CapitalLocation(out int cx,out int cy) || !InsideWalls(x-cx,y-cy)) return;
             x=Math.Clamp(x,cx-1.15f,cx+1.15f);
-            y=cy+11.25f;
+            y=cy+WallSouth+1f;
         }
 
-        static bool CrossesWalls(float x,float y,float tx,float ty,int cx,int cy)
+        bool CrossesWalls(float x,float y,float tx,float ty,int cx,int cy)
         {
             float start=0,end=1;
             bool Clip(float origin,float delta,float lo,float hi)
@@ -184,8 +187,8 @@ namespace Zhulu.Simulation
             if(!CapitalLocation(out int cx,out int cy) || !CrossesWalls(p.FromX,p.FromY,p.ToX,p.ToY,cx,cy)) return;
             // Only four potential turns. An exact perimeter detour avoids a
             // second map-wide A* for distant orders and never exhausts a budget.
-            float X(int i) => cx+((i&3)==0 || (i&3)==3 ? -10 : 10);
-            float Y(int i) => cy+((i&3)<2 ? -9 : 11);
+            float X(int i) => cx+((i&3)==0 || (i&3)==3 ? -10 : 10)*WallScale;
+            float Y(int i) => cy+((i&3)<2 ? -9 : 11)*WallScale;
             double Dist(float x,float y) => Math.Sqrt(x*x+y*y);
             double best=double.MaxValue;
             int first=0,step=1,count=0;
@@ -198,7 +201,7 @@ namespace Zhulu.Simulation
                     {
                         int k=i+dir*n;
                         if(CrossesWalls(X(k),Y(k),p.ToX,p.ToY,cx,cy)) continue;
-                        double length=Dist(X(i)-p.FromX,Y(i)-p.FromY)+20*n+Dist(X(k)-p.ToX,Y(k)-p.ToY);
+                        double length=Dist(X(i)-p.FromX,Y(i)-p.FromY)+20*n*WallScale+Dist(X(k)-p.ToX,Y(k)-p.ToY);
                         if(length>=best) continue;
                         best=length; first=i; step=dir; count=n+1;
                     }
@@ -236,7 +239,7 @@ namespace Zhulu.Simulation
                 if(covered)
                 {
                     p.X=cx+(p.Id%5-2)*1.05f;
-                    p.Y=cy+11.25f+(p.Id/5%3)*1.1f;
+                    p.Y=cy+WallSouth+1f+(p.Id/5%3)*1.1f;
                 }
                 else {p.X=x; p.Y=y;}
                 float tx=p.ToX,ty=p.ToY;

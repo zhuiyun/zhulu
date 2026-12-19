@@ -455,7 +455,7 @@ namespace Zhulu.Simulation
                 speed *= 0.65 + 0.35 * FordEconomySim.SupplyEfficiency(State.Players[u.Side]);
             if (u.BoostUntil > State.Tick) speed *= 1.2;
             if (u.Side < 2 && State.Players[u.Side].Techs.Contains("march")) speed *= 1.15;
-            double step = StepSeconds * speed * 1.4;
+            double step = StepSeconds * speed * (State.Config.Front ? 2.8 : 1.4);
             if (!u.Pos.Equals(p) && !Steer(u, p, d, step, ground)) return false;
             if (u.Route.Count == 0) return true;
             if (u.Pos.Equals(p))

@@ -155,7 +155,7 @@ namespace Zhulu.Simulation
             double pace = p.Kind == WorldPawnKind.Scout ? 5 : p.Kind == WorldPawnKind.Farmer ? 3 : 2.5;
             if(Empire&&p.Troop=="cavalry")pace=4.5;
             if(Empire&&(p.Troop=="breaker"||p.Troop=="ram"))pace=1.65;
-            return pace * 1.5 * WorldUnit * (Width == CampaignWidth ? 1.5 : 1.0);
+            return pace * (Empire ? 3 : 1.5) * WorldUnit * (Width == CampaignWidth ? 1.5 : 1.0);
         }
 
         public string MovePawn(int id, float x, float y, int target = -1)

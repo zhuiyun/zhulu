@@ -232,7 +232,7 @@ namespace Zhulu.Presentation
             if(!actor.Model.Has(clip)) clip="Idle";
             actor.Clip=clip;
             float duration=Mathf.Max(.1f,actor.Model.Duration(clip));
-            actor.Model.Sample(clip,Mathf.Repeat((float)(_watchMotion*(clip=="Walk"?1.5:1)/duration)+id%11*.13f,1));
+            actor.Model.Sample(clip,Mathf.Repeat((float)(_watchMotion*(clip=="Walk"?(_realm.Empire?3:1.5):1)/duration)+id%11*.13f,1));
             actor.Ground(scale);
             Contact(actor.Model.RestBounds,root);
         }

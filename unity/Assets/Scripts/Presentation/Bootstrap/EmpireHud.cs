@@ -118,7 +118,7 @@ namespace Zhulu.Presentation
             ET(694,182,87,39,(RealmState.Grain[u]*q).ToString());
             ChibiTheme.Icon(ER(793,183,38,38),3);
             ET(835,182,87,39,(RealmState.Cash[u]*q).ToString());
-            ET(641,286,295,31,"合计 "+RealmState.Seconds[u]*q+" 秒   占用 "+q+" 人口",16);
+            ET(641,286,295,31,RealmState.Seconds[u]+" 秒 / 名 · 共 "+RealmState.Seconds[u]*q+" 秒 · 人口 "+q,16);
             if(EB(656,231,60,51,"−"))_trainCount=Math.Max(1,q-1);
             ET(716,229,142,55,q.ToString(),28);
             if(EB(858,231,60,51,"+"))_trainCount=Math.Min(99,q+1);
@@ -147,7 +147,7 @@ namespace Zhulu.Presentation
                 EmpirePicture(ER(100,y,70,58),12+o.Unit);
                 ET(180,y,190,58,RealmState.UnitLabels[o.Unit]+" × "+o.Count);
                 bool waiting=o.End-RealmState.Seconds[o.Unit]*o.Count>_realm.Time;
-                JadeText(365,y,250,58,(waiting?"排队中":o.Unit==4||o.Unit==5?"制造中":"招募中")+" · "+(o.End-_realm.Time)+" 秒",17);
+                JadeText(365,y,250,58,(waiting?"排队中":o.Unit==4||o.Unit==5?"制造中":"招募中")+" · "+(waiting?"等待 "+(o.Next-RealmState.Seconds[o.Unit]-_realm.Time):"下一名 "+Math.Max(0,o.Next-_realm.Time))+" 秒",16);
                 if(EB(621,y+5,114,47,"定位")){FocusFacility(o.Facility);return;}
                 Rule(y+60);
                 if(EB(742,y+5,154,47,"撤销")){_realm.CancelProduction(o);AutoSave();return;}

@@ -24,8 +24,8 @@ namespace Zhulu.Simulation
             "clear" => "开垦", "single" => "单个清除", "base" => "主城", "camp" => "兵营", "farm" => "农田", "lumber" => "伐木场",
             "ore" => "铁矿场", "market" => "市集", "stable" => "马场", _ => "建筑" };
         public static string WorldBuildModel(string kind) => kind switch {
-            "wall"=>"Palisade","gate"=>"Pass","house"=>"Village","clinic"=>"Oasis","tower"=>"Beacon","workshop"=>"Granary","stakes"=>"Palisade","trap"=>"Ruins",
-            "base" => "City", "camp" => "Bandits", "farm" => "Farm", "lumber" => "Lumber",
+            "wall"=>"Rampart","gate"=>"Pass","house"=>"Village","clinic"=>"Infirmary","tower"=>"Beacon","workshop"=>"Arsenal","stakes"=>"Chevaux","trap"=>"Pitfall",
+            "base" => "City", "camp" => "Barracks", "farm" => "Farm", "lumber" => "Lumber",
             "ore" => "Mine", "market" => "Market", "stable" => "Stable", _ => "Village" };
         public static string WorldBuildPurpose(string kind) => kind switch {
             "clear" => "点地面选择范围", "base" => "建立主城，招募军队", "camp" => "招募军队", "farm" => "每五分钟粮 +14",
@@ -40,9 +40,14 @@ namespace Zhulu.Simulation
             return $"粮 {c.FoodCost} · 木 {WorldBuildWood(kind)} · 铁 {c.MetalCost}";
         }
 
-        public bool IsFreePlot(int at,int x,int y) => PlotProblem(at,x,y)=="";
+        public const float KeepScale=.56f;
+        public static float BuildingRadius(string kind) => kind switch {
+            "camp"=>2.3f, "gate" or "workshop"=>2.15f, "wall" or "trap" or "stakes"=>1.5f,
+            "tower" or "house"=>1.8f, _=>2f
+        };
+        public bool IsFreePlot(int at,int x,int y,string kind=null) => PlotProblem(at,x,y,kind)=="";
 
-        string PlotProblem(int at,int x,int y)
+        string PlotProblem(int at,int x,int y,string kind)
         {
             if(!IsBuildable(at,x,y)) return HasCampaignPlots
                 ? "请避开王城、道路、资源、水面和陡坡" : "请选择出生地的平坦空地，避开资源和水面";
@@ -53,7 +58,12 @@ namespace Zhulu.Simulation
                 return "此处靠近主城，请留出通路";
             float spacing=HasCampaignPlots ? 5f : radius*radius*2.8f;
             foreach (var b in Buildings)
-                if (!IsClearing(b.Kind) && (x-b.X)*(x-b.X)+(y-b.Y)*(y-b.Y) < spacing) return "建筑重叠，请换个位置";
+                {
+                if(IsClearing(b.Kind)) continue;
+                int dx=Math.Abs(x-b.X), dy=Math.Abs(y-b.Y);
+                if(Empire && HasCampaignPlots ? Math.Max(dx,dy)<BuildingRadius(kind)+BuildingRadius(b.Kind)
+                    : dx*dx+dy*dy<spacing) return "建筑重叠，请换个位置";
+            }
             return "";
         }
 
@@ -78,7 +88,7 @@ namespace Zhulu.Simulation
             if (Paused || InBattle) return "请先继续游戏";
             if (!Local.Founded) return "请先建造主城";
             if (Cells[Local.Capital].Owner != Player) return "主城已经失守";
-            string problem=PlotProblem(Local.Capital,x,y);
+            string problem=PlotProblem(Local.Capital,x,y,kind);
             if(problem!="") return problem;
             if(Empire)return Array.IndexOf(Sites,kind)>=5 && Local.Tier<2?"主城二级解锁":Local.Coins<Price(kind)?"铜钱不足":"";
             var cost = FordEconomySim.Cost[kind];

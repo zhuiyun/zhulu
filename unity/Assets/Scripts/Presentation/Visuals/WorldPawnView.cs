@@ -188,7 +188,11 @@ namespace Zhulu.Presentation
                         return start>=limit || d<start;
                     }
                     foreach (var b in _realm.Buildings)
-                        if (!RealmState.IsClearing(b.Kind) && Blocked(b.X,b.Y,radius*radius)) return false;
+                        {
+                        if(RealmState.IsClearing(b.Kind) || b.Kind=="trap" || (b.Kind=="gate" && !b.Shut)) continue;
+                        float clearance=_realm.Empire && _realm.HasCampaignPlots ? RealmState.BuildingRadius(b.Kind) : radius;
+                        if(Blocked(b.X,b.Y,clearance*clearance)) return false;
+                    }
                     if (_realm.Local.Founded && Blocked(_realm.Local.HomeX,_realm.Local.HomeY,radius*radius*3)) return false;
                 }
                 return true;
@@ -210,8 +214,16 @@ namespace Zhulu.Presentation
                 Mathf.Clamp(sample.y,0,_realm.WorldHeight-.01f));
         }
 
-        float BuildingScale(string kind) => kind=="base"
-            ? (_realm.HasCampaignPlots ? 1f : CapitalSize[_realm.WorldIndex]) : _realm.SiteRadius*.045f;
+        float BuildingScale(string kind)
+        {
+            if(kind=="base") return _realm.HasCampaignPlots
+                ? (_realm.Empire ? RealmState.KeepScale : 1f) : CapitalSize[_realm.WorldIndex];
+            if(!_realm.Empire || !_realm.HasCampaignPlots) return _realm.SiteRadius*.045f;
+            return kind switch {
+                "house"=>.43f, "farm"=>.44f, "market"=>.41f, "workshop"=>.59f,
+                "clinic"=>.52f, "gate"=>.37f, "tower"=>.47f, _=>.5f
+            };
+        }
 
         void DirectModels()
         {

@@ -102,7 +102,7 @@ $folder=Join-Path $root 'Resources/ZhuluWorld'
 foreach($key in 'Terrain','Models'){
     if(Get-ChildItem -Path "$folder/$key*.bytes"){throw "Found retired monolithic $key data"}
 }
-$cases=@{ 'Tile'=@(80,'ZWT2'); 'Overview'=@(5,'ZWO2'); 'Model_'=@(62,'ZWM2') }
+$cases=@{ 'Tile'=@(80,'ZWT2'); 'Overview'=@(5,'ZWO2'); 'Model_'=@(68,'ZWM2') }
 foreach($prefix in $cases.Keys) {
     $files=@(Get-ChildItem -Path "$folder/Stream/$prefix*.bytes")
     if($files.Count -ne $cases[$prefix][0]) {throw "Missing $prefix packets"}
@@ -118,4 +118,4 @@ foreach($prefix in $cases.Keys) {
         } finally { $gzip.Dispose(); $source.Dispose() }
     }
 }
-Write-Host 'PASS mobile frame policy, camera restoration, atlas expiry, 147 stream packets and size limits'
+Write-Host 'PASS mobile frame policy, camera restoration, atlas expiry, 153 stream packets and size limits'

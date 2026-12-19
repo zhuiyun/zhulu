@@ -290,7 +290,7 @@ namespace Zhulu.Presentation
                 for(int i=0;i<TileCount;i++)
                 {
                     var box=new Rect(i%4*Width,i/4*Depth,Width,Depth);
-                    if(box.Overlaps(new Rect(_capitalX-3,_capitalY+9,6,_avenueLength-9)) &&
+                    if(box.Overlaps(new Rect(_capitalX-3,_capitalY+5,6,_avenueLength-5)) &&
                         (_tiles[i]==null || !_tiles[i].Root.activeSelf)) return;
                 }
                 var v=new Vertex[_avenueSource.Length];
@@ -298,7 +298,8 @@ namespace Zhulu.Presentation
                 for(int j=0;j<v.Length;j++)
                 {
                     var p=v[j].Position;
-                    p.z=-Mathf.LerpUnclamped(9.45f,_avenueLength,(-p.z-9.45f)/(30.30f-9.45f));
+                    p.x*=Zhulu.Simulation.RealmState.KeepScale;
+                    p.z=-Mathf.LerpUnclamped(9.45f*Zhulu.Simulation.RealmState.KeepScale,_avenueLength,(-p.z-9.45f)/(30.30f-9.45f));
                     float x=p.x+_capitalX,y=_capitalY-p.z;
                     int id=Cell(x,y);
                     p.y+=FloorAt(_tiles[id],x-id%4*Width,y-id/4*Depth);
@@ -366,7 +367,7 @@ namespace Zhulu.Presentation
                 if(pass>0 && CapitalBuilt)
                 {
                     float u=Math.Abs(x-_capitalX),v=y-_capitalY;
-                    if((u<10 && v>=-8.5f && v<11) || (u<3.65f && v>9 && v<_avenueLength)) continue;
+                    if((u<5.6f && v>=-4.8f && v<6.2f) || (u<2.1f && v>5 && v<_avenueLength)) continue;
                 }
                 if(!ready)
                 {

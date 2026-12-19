@@ -162,8 +162,8 @@ Shader "Zhulu/URP/WorldMap"
                 {
                     float2 delta=ground-_KeepFootprint.xy;
                     float across=abs(delta.x);
-                    if ((across<8 && delta.y>-6.5 && delta.y<8.5) ||
-                        (across<2.36 && delta.y>9.9 && delta.y<_KeepFootprint.w-.35))
+                    if ((across<4.48 && delta.y>-3.64 && delta.y<4.76) ||
+                        (across<1.32 && delta.y>5.54 && delta.y<_KeepFootprint.w-.35))
                         discard;
                 }
                 half3 rgb=_BaseColor.rgb;

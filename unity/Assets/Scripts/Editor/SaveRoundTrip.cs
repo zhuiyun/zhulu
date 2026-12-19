@@ -44,7 +44,7 @@ namespace Zhulu.Editor
             if(catalog==null || catalog.WorldShader==null)
                 throw new InvalidOperationException("请先生成山河沙盘资源目录");
             var models=System.IO.Directory.GetFiles(System.IO.Path.Combine(Application.dataPath,"Resources/ZhuluWorld/Stream"),"Model_*.bytes");
-            if(models.Length!=62) throw new InvalidOperationException("沙盘模型数量异常 "+models.Length);
+            if(models.Length!=68) throw new InvalidOperationException("沙盘模型数量异常 "+models.Length);
             foreach(string model in models)
                 VerifyWorldArchive(System.IO.Path.GetFileNameWithoutExtension(model),"ZWM2");
             CheckCampaignMap();

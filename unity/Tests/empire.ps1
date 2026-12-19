@@ -8,6 +8,16 @@ $map=[IO.File]::ReadAllBytes("$assets/Resources/ZhuluWorld/Map4.bytes")
 $r=[RealmState]::CreateWorld(1,4,0,0,1,$map)
 $r.EnableDirectControl()
 $r.EnableEmpire()
+$pace=[RealmState].GetMethod('PawnSpeed',[Reflection.BindingFlags]'NonPublic,Instance')
+foreach($troop in @('guard','cavalry','ram','breaker')){
+  $actor=[WorldPawn]::new()
+  $actor.Kind=[WorldPawnKind]::Army
+  $actor.Troop=$troop
+  $old=@{guard=2.5;cavalry=4.5;ram=1.65;breaker=1.65}[$troop]*1.5*$r.WorldUnit*1.5
+  Check ([math]::Abs($pace.Invoke($r,@($actor))-2*$old) -lt .0001) "double speed $troop"
+}
+Check (([RealmState]::Sites | ForEach-Object {[RealmState]::WorldBuildModel($_)} | Sort-Object -Unique).Count -eq 12) 'duplicate building models'
+Check ([RealmState]::WorldBuildModel('camp') -eq 'Barracks') 'wrong barracks'
 $c=$r.Cells[$r.Local.Capital]
 Check ($r.Found($c.X,$c.Y) -eq '') 'found'
 Check ($r.Local.Wood -eq 0 -and $r.Local.Metal -eq 0 -and $r.Local.Coins -eq 860) 'legacy resources'
@@ -43,6 +53,34 @@ $r.Advance(100)
 Check ($r.AssignWorker(4,0) -eq '') 'fifth worker'
 Check ($r.ValidWorld()) 'invalid worker save'
 foreach($kind in [RealmState]::Units[0..6]) {Check (($r.Pawns|Where-Object Troop -eq $kind).Count -gt 0) "missing $kind"}
+# The same facility queues serially. A different facility progresses concurrently.
+$camp=($r.Buildings|Where-Object Kind -eq camp).Id
+$shop=($r.Buildings|Where-Object Kind -eq workshop).Id
+$r.Local.Coins=$r.Local.Food=4000
+$guards=$r.Local.Drilled[0]
+$ram=$r.Local.Drilled[4]
+Check ($r.Enlist(0,$camp,0,5) -eq '') 'five shields'
+Check ($r.Enlist(0,$camp,1,2) -eq '') 'two spears'
+Check ($r.Enlist(0,$shop,4,1) -eq '') 'workshop parallel'
+$r.Advance(7)
+Check ($r.Local.Drilled[0] -eq $guards) 'early release'
+$r.Advance(1)
+Check ($r.Local.Drilled[0] -eq $guards+1 -and $r.Reserved(0) -eq 7) 'first at 8s'
+$r.Advance(8)
+Check ($r.Local.Drilled[0] -eq $guards+2) 'second at 16s'
+$r=[JsonSerializer]::Deserialize([JsonSerializer]::Serialize($r,[RealmState],$opts),[RealmState],$opts)
+$r.Advance(9)
+Check ($r.Local.Drilled[0] -eq $guards+3 -and $r.Local.Drilled[4] -eq $ram+1) 'parallel after load'
+$order=$r.Orders|Where-Object { $_.Side -eq 0 -and $_.Unit -eq 0 }
+$food=$r.Local.Food
+$cash=$r.Local.Coins
+$r.CancelProduction($order)
+Check ($r.Local.Food -eq $food+60 -and $r.Local.Coins -eq $cash+20 -and $r.Reserved(0) -eq 2) 'refund only two'
+$spears=$r.Local.Drilled[1]
+$r.Advance(8)
+Check ($r.Local.Drilled[1] -eq $spears+1) 'next queue begins immediately'
+$r.Advance(8)
+Check ($r.Local.Drilled[1] -eq $spears+2 -and $r.Reserved(0) -eq 0) 'queue done'
 $ai=[RealmState]::CreateWorld(9,4,0,0,1,$map)
 $ai.AllAI=$ai.WatchWorld=$true
 $ai.EnableEmpire();$ai.Advance(1800)

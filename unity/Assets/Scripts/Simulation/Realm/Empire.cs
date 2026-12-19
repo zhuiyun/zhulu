@@ -5,7 +5,10 @@ namespace Zhulu.Simulation
     [Serializable] public sealed class Production
     {
         public int Side, Facility, Unit, Count;
+        // End remains the final deadline for compatibility with existing saves.
+        // Count is the number still reserved, including the unit in training.
         public long End;
+        public long Next => End-(Count-1L)*RealmState.Seconds[Unit];
     }
     public sealed partial class RealmState
     {
@@ -144,45 +147,61 @@ namespace Zhulu.Simulation
         long NextEmpire(long end)
         {
             if(!Empire)return end;
-            foreach(var o in Orders)end=Math.Min(end,o.End);
+            foreach(var o in Orders)end=Math.Min(end,Math.Max(Time+1,o.Next));
             if(DirectControl&&Jobs.Exists(j=>j.Kind=="move"&&j.Side!=Player&&j.To==Local.Capital)&&Buildings.Exists(b=>b.Ready&&b.Kind=="tower"))
                 end=Math.Min(end,Time-Time%2+2);
             return Math.Min(end,Time-Time%60+60);
         }
+        WorldPawn DeployAtDoor(WorldPawnKind kind,int site,WorldBuilding source,int sequence)
+        {
+            float x=source?.X??Local.HomeX, y=source?.Y??Local.HomeY;
+            float offset=source!=null ? 2.65f : HasCampaignPlots ? 7.25f : 5;
+            for(int ring=0;ring<14;ring++)
+            {
+                int slots=8+ring*4;
+                for(int i=0;i<slots;i++)
+                {
+                    float tx=x+(((sequence+i)%slots)-(slots-1)*.5f)*.85f, ty=y+offset+ring*.85f;
+                    if(tx<0||ty<0||tx>=Width||ty>=WorldHeight||InCapitalFootprint(tx,ty)||ObstacleAt(tx,ty))continue;
+                    if(Buildings.Exists(b=>!IsClearing(b.Kind)&&Math.Abs(tx-b.X)<2.3f&&Math.Abs(ty-b.Y)<2.3f))continue;
+                    if(Pawns.Exists(p=>Math.Abs(tx-p.ToX)<.78f&&Math.Abs(ty-p.ToY)<.78f))continue;
+                    return AddPawn(kind,site,tx,ty);
+                }
+            }
+            return AddPawn(kind,site,Local.HomeX,Math.Min(WorldHeight-1,Local.HomeY+offset+5));
+        }
+
         bool AdvanceEmpire()
         {
             if(!Empire)return false;
             bool changed=false;
             for(int i=0;i<Orders.Count;)
             {
-                var o=Orders[i];if(o.End>Time){i++;continue;}
-                Orders.RemoveAt(i);changed=true;
+                var o=Orders[i];if(o.Next>Time){i++;continue;}
+                if(--o.Count==0)Orders.RemoveAt(i);
+                changed=true;
                 var f=Powers[o.Side];if(!f.Active)continue;
                 bool human=o.Side==Player&&!AllAI;
                 var home=Cells[f.Capital];
                 if(o.Unit==7)
                 {
-                    for(int j=0;j<o.Count;j++){
-                        int worker=f.Workers++;
-                        if(human) AddPawn(WorldPawnKind.Farmer,home.Id,f.HomeX+worker%4,f.HomeY+4+worker/4).Worker=worker;
-                        else AssignWorkerFor(o.Side,worker,worker%2);
-                    }
+                    int worker=f.Workers++;
+                    if(human) DeployAtDoor(WorldPawnKind.Farmer,home.Id,null,worker).Worker=worker;
+                    else AssignWorkerFor(o.Side,worker,worker%2);
                 }
                 else
                 {
-                    f.Drilled[o.Unit]+=o.Count;
+                    Normalize(f);
+                    f.Drilled[o.Unit]++;
                     if(human)
                     {
                         var b=Buildings.Find(v=>v.Id==o.Facility);
-                        for(int j=0;j<o.Count;j++)
-                        {
-                            var p=AddPawn(WorldPawnKind.Army,home.Id,(b?.X??f.HomeX)+j%4,(b?.Y??f.HomeY)+2+j/4);
-                            p.Soldiers=1;p.Troop=Units[o.Unit];
-                        }
+                        var p=DeployAtDoor(WorldPawnKind.Army,home.Id,b,f.Drilled[o.Unit]);
+                        p.Soldiers=1;p.Troop=Units[o.Unit];
                     }
-                    else home.Garrison+=o.Count;
+                    else home.Garrison++;
                 }
-                if(human)Note(UnitLabels[o.Unit]+" × "+o.Count+" 已集结");
+                if(human)Note(UnitLabels[o.Unit]+" 已集结"+(o.Count>0?" · 剩余 "+o.Count+" 名":""));
             }
             if(Time%2==0&&Jobs.Count>0)TowerWatch();
             if(Time%60!=0)return changed;
