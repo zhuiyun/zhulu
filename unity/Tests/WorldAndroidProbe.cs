@@ -287,6 +287,35 @@ namespace Zhulu.Presentation
             return false;
         }
 
+        // Probe the composited display, not only the off-screen camera. In the
+        // broken close view the flat fallback colour occupied both outer bands.
+        static bool GroundFillsDisplay(Texture2D image,string name)
+        {
+            var pixels=image.GetPixels32();
+            for(int edge=0;edge<2;edge++)
+            {
+                int flat=0;
+                for(int row=0;row<4;row++)
+                {
+                    int y=image.height*(9+row*2)/100;
+                    if(edge!=0)y=image.height-1-y;
+                    for(int col=0;col<64;col++)
+                    {
+                        int x=image.width*(col+8)/80;
+                        var c=pixels[y*image.width+x];
+                        if(Mathf.Abs(c.r-188)<=4 && Mathf.Abs(c.g-201)<=4 && Mathf.Abs(c.b-126)<=4)flat++;
+                    }
+                }
+                Debug.Log($"MAP_COVER {name} edge={edge} fallback={flat}/256");
+                if(flat>150)
+                {
+                    Debug.LogError($"MAP_FAIL clipped close viewport {name} edge={edge}");
+                    return false;
+                }
+            }
+            return true;
+        }
+
         static bool CaptureMapFrame(string name,bool checkBattle=false)
         {
             var old=RenderTexture.active;
@@ -299,6 +328,8 @@ namespace Zhulu.Presentation
                 File.WriteAllBytes(Path.Combine(Application.persistentDataPath,name+".png"),image.EncodeToPNG());
                 if(name=="camp-close" || name=="camp-orbit" || name=="march-plan" || name=="command-wheel" || name=="army-filter" || name=="barracks" || name=="training" || name=="build-grid" || name=="home" || name=="capital-menu" || name=="stone-arch" || name=="wheat" || name=="city-close" || name=="city-orbit" || name=="city-framed" || name=="home-return" || name=="overview" || name=="crossing")
                     File.WriteAllBytes(Path.Combine(Application.persistentDataPath,name+".jpg"),image.EncodeToJPG(92));
+                if(name=="camp-close" || name=="camp-orbit" || name=="city-close" || name=="stone-arch")
+                    return GroundFillsDisplay(image,name);
                 return !checkBattle || CheckWatchPixels(image,name);
             }
             finally { RenderTexture.active=old; Destroy(image); }
@@ -316,7 +347,7 @@ namespace Zhulu.Presentation
 
         bool CheckMapShot(string name,bool ready)
         {
-            CaptureMapFrame(name);
+            if(!CaptureMapFrame(name))return false;
             if(ready && _worldView.ProbeTerrain(name))
             {
                 Debug.Log($"MAP_SHOT {name} focus={WorldFocus} {_worldView.ProbeState}");
