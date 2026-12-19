@@ -45,10 +45,11 @@ namespace Zhulu.Simulation
                     if(Time%900==0) Strategy();
                     changed=true;
                 }
+                changed=FinishTowns()||changed;
                 changed=AdvanceEmpire()||changed;
                 SyncWorldArmies();
                 if(changed) Observe();
-                if(Time%86400==0) saveday?.Invoke(this);
+                if(CalendarSeconds%86400==0) saveday?.Invoke(this);
             }
         }
 

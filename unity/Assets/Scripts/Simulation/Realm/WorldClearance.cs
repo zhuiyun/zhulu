@@ -94,6 +94,10 @@ namespace Zhulu.Simulation
 
         bool LandReserved(List<int> keys)
         {
+            if(keys.Count==0)return false;
+            if(LivingWorld)foreach(var f in Powers)if(f.Active&&f.Town!=null)
+                foreach(var site in f.Town)if(site.ClearDue>0&&site.Objects!=null)
+                    foreach(int key in keys)if(site.Objects.Contains(key))return true;
             foreach(var b in Buildings)
                 if(b.ClearDue>0 && b.Objects!=null)
                     foreach(int key in keys) if(b.Objects.Contains(key)) return true;

@@ -129,6 +129,11 @@ namespace Zhulu.Simulation
             {
                 if(k==0?facility!=-1:!Buildings.Exists(b=>b.Id==facility&&b.Ready&&b.Kind==Sites[k]&&b.Health>0))return "生产建筑不可用";
             }
+            else if(LivingWorld)
+            {
+                facility=ProductionDoor(a,k);
+                if(k!=0 && facility<0)return "生产建筑不可用";
+            }
             else if(Built(a,k)==0||facility!=-k-1)return "生产建筑不可用";
             if(Headcount(a)+Reserved(a)+count>Capacity(a))return "人口不足，请增建民居";
             if(f.Food<Grain[u]*count||f.Coins<Cash[u]*count)return "粮食或铜钱不足";
@@ -300,6 +305,7 @@ namespace Zhulu.Simulation
         long NextEmpire(long end)
         {
             if(!Empire)return end;
+            end=NextTown(end);
             if(DirectControl&&!AllAI&&!WatchWorld&&(Replenishing(1)||Replenishing(2)||Replenishing(3)||Buildings.Exists(b=>b.RepeatUnitPlusOne>0)))
                 end=Math.Min(end,Time-Time%5+5);
             foreach(var o in Orders)end=Math.Min(end,Math.Max(Time+1,o.Next));
@@ -396,7 +402,15 @@ namespace Zhulu.Simulation
                 f.Tier<2?0:threat&&b[9]==0?9:b[5]==0?5:b[9]==0?9:b[7]==0?7:b[8]==0?8:b[6]==0?6:
                 b[10]==0?10:b[11]==0?11:b[3]<3?3:b[2]<3?2:0;
             if(k==0&&f.Tier<3)UpgradeTown(a);
-            else if(k>0&&f.Coins>=Prices[k]&&b[k]<12){f.Coins-=Prices[k];b[k]++;}
+            else if(k>0&&f.Coins>=Prices[k]&&b[k]<12)
+            {
+                if(LivingWorld)PlanSite(a,k);
+                else {f.Coins-=Prices[k];b[k]++;}
+            }
+            if(LivingWorld && f.Gathering!=null)
+                for(int i=0;i<Math.Min(f.Workers,f.Gathering.Length);i++)
+                    if(f.Gathering[i]?.Resource<0)
+                        for(int n=0;n<3;n++)if(AssignWorkerFor(a,i,(i+n)%3)=="")break;
             if(b[4]==0)return;
             if(f.Workers<5&&Time<600)Enlist(a,-1,7,1);
             int u=threat?1:b[5]>0&&f.Drilled[4]==0?4:f.Tier==3&&f.Drilled[5]==0?5:

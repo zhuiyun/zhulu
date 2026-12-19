@@ -117,9 +117,9 @@ namespace Zhulu.Presentation
                     nameError = world.SetOpeningName(_worldName);
                     if (nameError != "") { _notice = nameError; return false; }
                     PlayerPrefs.SetString("zhulu.world.name", world.Local.Name);
-                    world.EnableDirectControl();
+
                 }
-                world.EnableEmpire();
+                world.StartLivingWorld();
                 _realm = world;
                 _worldWorker = -1;
 
@@ -594,7 +594,7 @@ namespace Zhulu.Presentation
         private void DrawWorldHeader(float x, float y, float width)
         {
             var f = _realm.Local;
-            long t = _realm.Time;
+            long t = _realm.CalendarSeconds;
             int alive = 0;
             foreach (var p in _realm.Powers) if (p.Active) alive++;
             Label(new Rect(x, y, width, 23),

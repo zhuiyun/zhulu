@@ -465,7 +465,11 @@ namespace Zhulu.Presentation
                 }
             }
             DirectModels();
-            if (_realm.WatchWorld && _art.Detailed && !Overview) WatchModels();
+            if ((_realm.WatchWorld || _realm.LivingWorld) && _art.Detailed && !Overview)
+            {
+                if(_realm.LivingWorld)DrawTowns();
+                WatchModels();
+            }
             NeutralModels();
             EndActors();
             for(int i=_used;i<_instances.Count;i++)
@@ -1038,6 +1042,7 @@ namespace Zhulu.Presentation
                     try { UpdateView(viewport); }
                     catch(Exception e) { Fallback(e); }
                 }
+                if(_realm.LivingWorld && _art!=null && Event.current.type==EventType.Repaint) DrawSky(viewport.size);
                 Overlay();
                 if (_art==null) Label(new Vector2(_middle.x,13),"三维地图加载失败，已切换简图",Gold,true);
             }

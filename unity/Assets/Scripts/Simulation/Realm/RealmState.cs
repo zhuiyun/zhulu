@@ -35,6 +35,7 @@ namespace Zhulu.Simulation
         public long DelegateUntil;
         public int Tier=1, FieldCount;
         public int[] Infrastructure, Drilled;
+        public List<WorldBuilding> Town = new List<WorldBuilding>();
         public int Workers=4, Scouts=1, Wood, Horses, Coins, Plans, Personality;
         public int HomeX, HomeY;
         public bool Founded;
@@ -46,6 +47,9 @@ namespace Zhulu.Simulation
     public sealed class WorldWorker
     {
         public int Resource = -1;
+        public float FromX,FromY,ToX,ToY;
+        public long Depart,Arrive;
+        public float[] Path;
         public long Due;
     }
 

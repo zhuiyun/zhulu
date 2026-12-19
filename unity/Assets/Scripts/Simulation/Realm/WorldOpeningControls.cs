@@ -160,6 +160,11 @@ namespace Zhulu.Simulation
             var pawn = DirectControl && side == Player ? Pawns.Find(p => p.Kind == WorldPawnKind.Farmer && p.Worker == worker) : null;
             if(task.Resource==resource && (pawn == null || resource < 0 || pawn.Order == WorldPawnOrder.Gather)) return "";
             if (pawn != null) CancelWorldConstruction(pawn.Id);
+            if(LivingWorld && pawn==null && resource>=0 && (side!=Player||AllAI))
+            {
+                if(!SendWorker(side,worker,resource,task))return "资源点不可达";
+                task.Resource=resource;return "";
+            }
             task.Resource=resource;
             task.Due=resource<0 ? 0 : Time+WorkerSeconds;
             if (pawn != null)

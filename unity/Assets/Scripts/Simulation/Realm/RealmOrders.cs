@@ -99,7 +99,7 @@ namespace Zhulu.Simulation
             if(c.Road) travel=travel*(Era==Era.Industry ? 45 : 68)/100;
             if(Relation(side,c.Owner)?.Transit>Time) travel=travel*7/10;
             if(!Sandbox)return travel;
-            return Empire ? (travel+2)/3 : (travel*2+2)/3;
+            return Empire ? Math.Max(1,(travel*2+8)/9) : (travel*2+2)/3;
         }
 
         // Use public geography only when plotting a route into the fog.

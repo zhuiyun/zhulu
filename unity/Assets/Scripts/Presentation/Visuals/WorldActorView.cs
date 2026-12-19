@@ -78,7 +78,8 @@ namespace Zhulu.Presentation
             }
             _actorsSeen.Add(pawn.Id); actor.Seen=_clock;
             var root=actor.Model.Root.transform;
-            float size=4.6f*LocalScale/Mathf.Max(.1f,actor.Model.RestBounds.size.y);
+            float stature=pawn.Troop switch {"cavalry"=>1.65f,"ram"=>1.8f,"breaker"=>2.4f,"guard"=>1.05f,"pike"=>1.08f,"bow"=>1.03f,_=>actor.Mounted?1.65f:1f};
+            float size=stature*1.65f*LocalScale/Mathf.Max(.1f,actor.Model.RestBounds.size.y);
             root.localScale=Vector3.one*size;
             root.localPosition=new Vector3(x,ground-actor.Model.RestBounds.min.y*size,-y);
             actor.Model.Root.SetActive(true);
@@ -208,7 +209,21 @@ namespace Zhulu.Presentation
                     if((uint)resource>=3) continue;
                     var spot=new Vector3(c.ResourceXY[resource*2],0,-c.ResourceXY[resource*2+1]);
                     var dir=i%2==0 ? Vector3.right : Vector3.left;
-                    WatchActor(-1-c.Owner*5-i,c.Owner,spot-dir*2,dir,"Gather",ref used,0,resource);
+                    var task=f.Gathering[i];
+                    int key=-2000000-c.Owner*2048-i;
+                    if(task.Path==null){WatchActor(key,c.Owner,spot-dir*2,dir,"Gather",ref used,0,resource);continue;}
+                    RealmState.WorkerPoint(task,_clock,out float x,out float y);
+                    bool walking=_clock<task.Arrive;
+                    var at=new Vector3(x,0,-y);
+                    if(walking)
+                    {
+                        RealmState.WorkerPoint(task,_clock+.08,out float nx,out float ny);
+                        dir=new Vector3(nx-x,0,y-ny);
+                    }
+                    else dir=spot-at;
+                    float traveled=RealmState.WalkDistance(task,_clock);
+                    WatchActor(key,c.Owner,at,dir.sqrMagnitude<.000001f?Vector3.forward:dir,
+                        walking?"Walk":"Gather",ref used,traveled,walking?-1:resource);
                 }
             }
         }
@@ -221,13 +236,13 @@ namespace Zhulu.Presentation
             pos.y=_art.FootHeight(pos.x,-pos.z,pos.y);
             if(!_actors.TryGetValue(id,out var actor))
             {
-                string key=clip=="Gather" ? "C_farmer" : "K_guard";
+                string key=id<=-2000000 || clip=="Gather" ? "C_farmer" : "K_guard";
                 var model=_actorMaterial==null || _missingActors.Contains(key) ? null :
                     HanModelInstance.Create(key,_root.transform,_actorMaterial);
                 if(model==null)
                 {
                     _missingActors.Add(key);
-                    Instance(clip=="Gather" ? "Farmer" : "Guard",pos,LocalScale*1.6f);
+                    Instance(id<=-2000000 || clip=="Gather" ? "Farmer" : "Guard",pos,LocalScale*1.6f);
                     return;
                 }
                 model.Root.layer=AtlasLayer;
@@ -239,7 +254,7 @@ namespace Zhulu.Presentation
             if(actor.WatchSide!=side) { actor.Model.SetTeam(WatchColor(side)); actor.WatchSide=side; }
             var root=actor.Model.Root.transform;
             actor.Model.Root.SetActive(true);
-            float scale=4.6f*LocalScale/Mathf.Max(.1f,actor.Model.RestBounds.size.y);
+            float scale=1.65f*LocalScale/Mathf.Max(.1f,actor.Model.RestBounds.size.y);
             root.localScale=Vector3.one*scale;
             root.localPosition=pos-Vector3.up*(actor.Model.RestBounds.min.y*scale);
             var facing=Quaternion.LookRotation(direction,Vector3.up);

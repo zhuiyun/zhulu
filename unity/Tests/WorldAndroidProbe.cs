@@ -46,7 +46,7 @@ namespace Zhulu.Presentation
     {
         internal string ProbeState => $"rt={_target?.width}x{_target?.height} msaa={_target?.antiAliasing} ready={_ready} pawns={_pawnHits.Count} actors={_actorsSeen.Count} resources={_resourceHits.Count} tiles={_art?.ProbeResident} capitalGround={_art?.ProbeGroundPatches} props={_art?.VisibleScenery} meshFaces={_art?.DetailFaces} sites={_siteHits.Count} palace={_art?.CapitalBuilt} avenue={_art?.AvenueVisible} zoom={_scale:F3} drawn={_drawn}";
         internal bool ProbeReady => _ready && _art!=null && _art.ProbeBounded && _art.VisibleScenery>=3 && _art.DetailFaces>0 &&
-            _actorsSeen.Count>=5 && _resourceHits.Count==3 && _campLabels.Count==1;
+            _actorsSeen.Count>=5 && _resourceHits.Count==3 && _campLabels.Count==0 && _realm.Local.Founded;
         private bool ProbeKeep(Mesh mesh) => mesh!=null &&
             (_scale>=5f ? mesh.name=="base" && mesh.GetIndexCount(0)>900000 :
                            mesh.name=="baseFar" && mesh.GetIndexCount(0)<105000);
@@ -167,7 +167,7 @@ namespace Zhulu.Presentation
             bool InBounds(Hit hit) => safe.Contains(ScreenPoint(hit.Bounds.min)) &&
                 safe.Contains(ScreenPoint(hit.Bounds.max));
             return _resourceLabels.Count==3 && _resourceLabels.TrueForAll(InBounds) &&
-                _campLabels.Count==1 && InBounds(_campLabels[0]);
+                _campLabels.Count==0 && _realm.Local.Founded && _siteHits.Exists(h=>h.Id==_realm.Local.Capital);
         }
         internal bool ProbeBone(int id,string clip,string bone,out Vector3 localPose)
         {
@@ -250,7 +250,7 @@ namespace Zhulu.Presentation
         }
 
         internal Vector2 ProbeFarmer => _pawnHits.Find(h=>h.Id==0).Body.center;
-        internal Vector2 ProbeCamp => _campLabels[0].Bounds.center;
+
     }
 
     public sealed partial class RtsInputController
@@ -525,45 +525,13 @@ namespace Zhulu.Presentation
             yield return new WaitForEndOfFrame();
             if(!_worldView.ProbeBone(0,"Idle","Foot_L",out _))
             { Debug.LogError("MAP_FAIL stop"); yield break; }
-            Tap(_worldView.ProbeCamp);
-            if(!_placingCapital) { Debug.LogError("MAP_FAIL camp "+map); yield break; }
-            yield return new WaitForSecondsRealtime(1);
-            yield return new WaitForEndOfFrame();
-            var original=_candidate;
+            var target=new Vector2(_realm.Local.HomeX,_realm.Local.HomeY);
             var center=_atlasCenter;
             Vector2 Pixel(Vector2 v) => _worldViewport.center+AtlasBearing.Pixels(_worldView.PreviewFoot(v)-center,_cellSize);
-            var start=Pixel(original);
-            BeginAtlasDrag(_worldViewport,start);
-            if(!_dragPreview) { Debug.LogError("MAP_FAIL grab "+map); yield break; }
-            // Moving across the boundary must not place a building or pan the map.
-            float sign=start.x>_worldViewport.center.x?-1:1;
-            var outside=original+Vector2.right*(sign*(_realm.FoundRadius+2));
-            ContinueAtlasDrag(_worldViewport,Pixel(outside));
-            if(_realm.CanBuildWorld("base",(int)_candidate.x,(int)_candidate.y)=="")
-            { Debug.LogError("MAP_FAIL invalid cell "+map); yield break; }
-            var target=original;
-            for(int d=3;d>=1 && target==original;d--)
-                foreach(int side in new[]{-1,1})
-                {
-                    var next=original+Vector2.right*(d*side);
-                    if(_realm.CanBuildWorld("base",(int)next.x,(int)next.y)=="") { target=next; break; }
-                }
-            ContinueAtlasDrag(_worldViewport,Pixel(target));
-            if(_atlasCenter!=center || target==original || _candidate!=target || _realm.Buildings.Count!=0)
-            { Debug.LogError("MAP_FAIL preview "+map); yield break; }
-            CancelAtlasInput();
-            yield return new WaitForSecondsRealtime(1);
-            yield return new WaitForEndOfFrame();
-            until=Time.realtimeSinceStartup+30;
-            while(!_worldView.ProbePreview && Time.realtimeSinceStartup<until) yield return null;
-            if(!_worldView.ProbePreview) { Debug.LogError("MAP_FAIL preview mesh"); yield break; }
-            yield return new WaitForEndOfFrame();
+            if(!_realm.Local.Founded || _realm.Powers.Exists(f=>f.Active&&!f.Founded) ||
+               _realm.CanBuildWorld("base",(int)target.x,(int)target.y)=="" || _placingCapital)
+            { Debug.LogError("MAP_FAIL initial capitals "+map); yield break; }
             CaptureMapFrame($"preview-{map}");
-            ConfirmSettlement();
-            if(_placingCapital || !_realm.Buildings.Exists(b=>b.Kind=="base"))
-            { Debug.LogError("MAP_FAIL build "+map); yield break; }
-            _realm.Advance(System.Math.Max(31,_realm.Buildings.Find(b=>b.Kind=="base").Due-_realm.Time));
-            if(!_realm.Local.Founded || _realm.Buildings.Count!=0) { Debug.LogError("MAP_FAIL city "+map); yield break; }
             var city=Pixel(target);
             BeginAtlasDrag(_worldViewport,city);
             ContinueAtlasDrag(_worldViewport,city+Vector2.right*45);
