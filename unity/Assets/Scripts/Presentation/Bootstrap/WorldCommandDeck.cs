@@ -236,7 +236,7 @@ namespace Zhulu.Presentation
         private void MarkWorldAssignment(WorldPawn p)
         {
             if(p!=null && _worldHalf.Remove(p.Id) && p.CommandGroup!=0)
-                p.Detached=true;
+                { p.Detached=true;_realm.ReportGroup(p); }
         }
 
         private void PreviewWorldSplit()
@@ -543,7 +543,7 @@ namespace Zhulu.Presentation
                 }
                 string error=_realm.MarchWaypoints(_worldSelectedPawns,points,_worldView.TraversableGround);
                 if(error==""&&_mapTool==MapTool.Patrol)
-                    foreach(int id in _worldSelectedPawns)_realm.Pawn(id).Patrol=true;
+                    foreach(int id in _worldSelectedPawns){ _realm.Pawn(id).Patrol=true;_realm.ReportOrder("patrol",id); }
                 if(error=="")WorldAck(_mapTool==MapTool.Patrol?"patrol":"move");else MenuCue("reject");
                 _notice=error==""?(_mapTool==MapTool.Patrol?"往返巡逻":"沿路线行军"):error;
             }else{

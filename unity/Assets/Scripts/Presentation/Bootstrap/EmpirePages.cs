@@ -105,7 +105,7 @@ namespace Zhulu.Presentation
             bool watch=_realm.WatchWorld;
             float w=Mathf.Min(480,W-36),x=(W-w)/2,y=H/2-(watch?72:176);
             ChibiTheme.ResourcePlate(new Rect(x-10,y-10,w+20,watch?164:372));
-            Label(new Rect(x,y,w,52),watch?"万里山河 · 全境观战":"战局已暂停",25,ChibiTheme.Porcelain,TextAnchor.MiddleCenter,true,true);
+            Label(new Rect(x,y,w,52),watch?"万里山河 · 全境观战":IsNetworked?"局域网对局仍在进行":"战局已暂停",25,ChibiTheme.Porcelain,TextAnchor.MiddleCenter,true,true);
             bool Key(int col,int row,string label,bool hot=false)=>JewelButton(x+col*(w+10)/2,y+62+row*70,(w-10)/2,56,label,hot);
             if(IsNetworked)
             {
@@ -293,13 +293,13 @@ namespace Zhulu.Presentation
                 if(_detailStep==DetailStep.Target)
                 {
                     int n=Dock("警戒箭塔 · 优先目标","最近敌军","骑兵","攻城器械");
-                    if(n>=0) { b.Priority=n;AutoSave();EmpireClose(); }
+                    if(n>=0) { b.Priority=n;_realm.ReportOrder("priority",b.Id,n);AutoSave();EmpireClose(); }
                 }
                 else if(_detailStep==DetailStep.Facing)
                 {
                     int n=Dock("拒马 · 朝向 "+_facingPreview*45+"°","左转","右转","确认朝向");
                     if(n==0||n==1)_facingPreview=(_facingPreview+(n==0?7:1))%8;
-                    if(n==2){ b.Facing=_facingPreview;AutoSave();EmpireClose(); }
+                    if(n==2){ b.Facing=_facingPreview;_realm.ReportOrder("facing",b.Id,b.Facing);AutoSave();EmpireClose(); }
                 }
                 else { int choice=Dock("医馆 · 前线伤兵恢复加快","返回","招募军医");if(choice>=0){_detailStep=DetailStep.Summary;_training=choice==1;} }
                 return;
@@ -319,7 +319,7 @@ namespace Zhulu.Presentation
                 if(EmpireHeader("警戒箭塔预警")){ _detailStep=DetailStep.Summary;return; }
                 int count=_realm.IncomingAt(b,16);
                 Hero(k,title,"敌军进入外圈时提醒","预警半径","16 格","敌军数量",count+" 人","当前提醒",b.Silent?"关闭":"开启");
-                if(First(b.Silent?"开启提醒":"关闭提醒")){b.Silent=!b.Silent;AutoSave();}
+                if(First(b.Silent?"开启提醒":"关闭提醒")){b.Silent=!b.Silent;_realm.ReportOrder("silent",b.Id,b.Silent?1:0);AutoSave();}
                 if(Second(count>0?"定位敌军":"返回管理"))
                 { if(count>0)LocateThreat(b);else _detailStep=DetailStep.Summary; }
                 return;
@@ -328,7 +328,7 @@ namespace Zhulu.Presentation
             {
                 if(EmpireHeader("拆除陷阱")||First("保留")) {_detailStep=DetailStep.Summary;return;}
                 Hero(k,title,"确认移除这处陷阱？","当前状态",b.Spent?"已触发":"就绪","返还铜钱","0","重新建造","30 铜钱");
-                if(Second("确认拆除")){_realm.Buildings.Remove(b);EmpireClose();AutoSave();}
+                if(Second("确认拆除")){_realm.Buildings.Remove(b);_realm.ReportOrder("remove",b.Id,0);EmpireClose();AutoSave();}
                 return;
             }
             if(EmpireHeader(title+"管理")){EmpireClose();return;}
@@ -366,15 +366,15 @@ namespace Zhulu.Presentation
             if(k==8)
             {
                 Hero(k,title,"城门通行","耐久",hp,"通行规则","仅限友军","当前状态",b.Shut?"保持关闭":"自动开关");
-                if(First("保持关闭",b.Shut)) { b.Shut=true;AutoSave(); }
-                if(Second("自动通行",!b.Shut)) { b.Shut=false;AutoSave(); }
+                if(First("保持关闭",b.Shut)) { b.Shut=true;_realm.ReportOrder("shut",b.Id,1);AutoSave(); }
+                if(Second("自动通行",!b.Shut)) { b.Shut=false;_realm.ReportOrder("shut",b.Id,0);AutoSave(); }
                 return;
             }
             if(k==11)
             {
                 Hero(k,title,"敌军踩中后触发","状态",b.Spent?"已触发":"就绪","作用","阻击来袭敌军","重新布设","15 铜钱");
                 if(First("拆除"))_detailStep=DetailStep.Dismantle;
-                if(Second("重新布设",!b.Spent||_realm.Local.Coins<15)){b.Spent=false;_realm.Local.Coins-=15;AutoSave();}
+                if(Second("重新布设",!b.Spent||_realm.Local.Coins<15)){b.Spent=false;_realm.ReportOrder("reset",b.Id,0);_realm.Local.Coins-=15;AutoSave();}
                 return;
             }
             Hero(k,title,k==7?"城墙防御":"阻挡骑兵冲锋","耐久",hp,k==7?"本城城墙":"部署方向",
@@ -385,7 +385,7 @@ namespace Zhulu.Presentation
                 else { _detailStep=DetailStep.Facing;_facingPreview=b.Facing;FocusWorldPoint(_worldView.PreviewFoot(new Vector2(b.X,b.Y))); }
             }
             if(Second(b.Health>=100?"耐久完好":"修复"+title,b.Health>=100||_realm.Local.Coins<8))
-            { b.Health=100;_realm.Local.Coins-=8;AutoSave(); }
+            { b.Health=100;_realm.ReportOrder("repair",b.Id,0);_realm.Local.Coins-=8;AutoSave(); }
         }
 
         Rect DockArea=>new Rect(LeftHanded?14:W-384,H-129,370,114);
@@ -580,13 +580,13 @@ namespace Zhulu.Presentation
                     return;
                 }
                 if(EB(156,394,680,44,"自动训练预留粮、钱各 "+_realm.TrainingReserve+" · 点击调整")){
-                    _realm.TrainingReserve=(_realm.TrainingReserve+100)%600;AutoSave();
+                    _realm.TrainingReserve=(_realm.TrainingReserve+100)%600;_realm.ReportOrder("reserve",0,_realm.TrainingReserve);AutoSave();
                 }
                 ET(70,266,860,45,"空闲与新农民采粮目标 "+_realm.FoodShare+"% · 保留当前任务");
                 for(int i=0;i<5;i++){
                     int share=i*25;
                     if(EB(77+i*171,325,160,57,"粮 "+share+"%",share==_realm.FoodShare)){
-                        int n=_realm.EmployIdle(share);EmpireClose();AutoSave();_notice="已派工 "+n+" 人";return;
+                        int n=_realm.EmployIdle(share);_realm.ReportOrder("employ",0,share);EmpireClose();AutoSave();_notice="已派工 "+n+" 人";return;
                     }
                 }
                 return;
@@ -609,7 +609,7 @@ namespace Zhulu.Presentation
                 JadeText(429,y,276,56,summary==""?"外派 "+_worldAway[i]+" 人":summary,summary.Length>19?13:17);
                 Rule(y+62);
                 bool replenishing=_realm.Replenishing(i);
-                if(EB(715,y+4,106,50,replenishing?"停补":"补兵",replenishing,!replenishing&&_worldCounts[i]==0)){_realm.ToggleMuster(i);AutoSave();}
+                if(EB(715,y+4,106,50,replenishing?"停补":"补兵",replenishing,!replenishing&&_worldCounts[i]==0)){_realm.ToggleMuster(i);_realm.ReportOrder("muster",i,_realm.Replenishing(i)?1:0);AutoSave();}
                 if(EB(827,y+4,92,50,"选中",false,_worldCounts[i]==0))
                 {PickWorldGroup(i);_groups=false;return;}
             }
@@ -629,7 +629,11 @@ namespace Zhulu.Presentation
                 var site=_realm.Cells[_pendingSite];
                 string attack=p.Troop=="ram"?"破门":p.Troop=="breaker"?"攻击城门":"集中攻击";
                 int key=Dock(site.Name+" · 守军 "+site.Garrison+" 人","撤回",attack);
-                if(key==1)SendWorldParty(new Vector2(site.X,site.Y),site.Id);
+                if(key==1)
+                {
+                    _realm.FieldPoint(site.Id,out float tx,out float ty);
+                    SendWorldParty(new Vector2(tx,ty),site.Id);
+                }
                 if(key>=0)_pendingSite=-1;
                 return;
             }
@@ -668,6 +672,13 @@ namespace Zhulu.Presentation
         void WorldOutcome()
         {
             bool won=_realm.Local.Active;
+            if(IsNetworked)
+            {
+                if(EmpireHeader(won?"统一山河":"主城失守")||First("返回首页"))Leave();
+                else Hero(won?0:8,_realm.Local.Name,won?"已统一万里山河":"敌军攻破了主城",
+                    "占领据点",_realm.DistrictsHeld()+" 处","地图","万里山河","模式","局域网");
+                return;
+            }
             Paused=true;
             bool close=EmpireHeader(won?"统一山河":"主城失守");
             int recruited=0;

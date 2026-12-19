@@ -6,7 +6,7 @@ namespace Zhulu.Simulation
     public sealed partial class RealmState
     {
         // Strategic orders keep concrete waypoints even while their district is off screen.
-        void FieldPoint(int at,out float x,out float y)
+        public void FieldPoint(int at,out float x,out float y)
         {
             var c=Cells[at];
             x=c.X;y=c.Y;

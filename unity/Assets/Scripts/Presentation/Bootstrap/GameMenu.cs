@@ -140,7 +140,13 @@ namespace Zhulu.Presentation
                     case Page.Network: case Page.Lobby: DrawNetwork(); break;
                     case Page.Setup: DrawRoomSetup(); break;
                     case Page.WorldSetup: KingdomSetup(); break;
-                    case Page.World: DrawRealm(); break;
+                    case Page.World:
+                        if(waiting)
+                        {
+                            _worldView?.DrawPausedFrame(new Rect(-safe.x/scale,-(Screen.height-safe.yMax)/scale,Screen.width/scale,Screen.height/scale));
+                            goto case Page.Battle;
+                        }
+                        DrawRealm(); break;
                     case Page.Slots: EmpireShelf(); break;
                     case Page.Pause:
                         if(_realm?.Sandbox==true&&_resume==Page.World) KingdomPause();

@@ -17,8 +17,8 @@ namespace Zhulu.Simulation
             if(eligible!=members.Count) return "选兵已变化，请重新选择";
             foreach(var p in Pawns)
             {
-                if(members.Contains(p.Id)) { p.CommandGroup=slot; p.Detached=false; }
-                else if(!append && p.CommandGroup==slot) { p.CommandGroup=0; p.Detached=false; }
+                if(members.Contains(p.Id)) { p.CommandGroup=slot; p.Detached=false; ReportGroup(p); }
+                else if(!append && p.CommandGroup==slot) { p.CommandGroup=0; p.Detached=false; ReportGroup(p); }
             }
             return "";
         }
@@ -28,7 +28,7 @@ namespace Zhulu.Simulation
         public void RejoinWorldGroup(int slot)
         {
             if(slot<1 || slot>3) return;
-            foreach(var p in Pawns) if(p.CommandGroup==slot) p.Detached=false;
+            foreach(var p in Pawns) if(p.CommandGroup==slot) { p.Detached=false; ReportGroup(p); }
         }
 
         // Preview and commit use the same ordered membership. Keep nearby recruits together.
@@ -73,7 +73,7 @@ namespace Zhulu.Simulation
                 assignments.Add(current[i],current[i+1]);
             }
             foreach(var p in Pawns)
-                if(assignments.TryGetValue(p.Id,out int slot)) p.CommandGroup=slot;
+                if(assignments.TryGetValue(p.Id,out int slot)) { p.CommandGroup=slot; ReportGroup(p); }
             return "";
         }
 
@@ -141,6 +141,7 @@ namespace Zhulu.Simulation
                 if(p.Soldiers==0) p.Soldiers=1;
                 SendPawn(p,path[path.Length-2],path[path.Length-1],WorldPawnOrder.Move);
                 ApplyWorldRoute(p,path,lengths[i]);
+                Forward?.Invoke(new AtlasOrder{Op="move",Id=p.Id,A=-1,X=path[path.Length-2],Y=path[path.Length-1],Route=path});
             }
             Observe();
             return "";

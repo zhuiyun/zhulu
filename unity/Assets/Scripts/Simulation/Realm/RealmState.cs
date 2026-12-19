@@ -122,10 +122,12 @@ namespace Zhulu.Simulation
             Buildings=Local.Town;
             Local.Town=new List<WorldBuilding>();
             (FoodShare,PeerShare)=(PeerShare,FoodShare);
+            (Muster,PeerMuster)=(PeerMuster,Muster);
             (TrainingReserve,PeerReserve)=(PeerReserve,TrainingReserve);
             (AlertUntil,PeerAlert)=(PeerAlert,AlertUntil);
             (AlertCount,PeerCount)=(PeerCount,AlertCount);
         }
+        public int[] PeerMuster=new int[21];
         public int PeerShare=50,PeerReserve=100,PeerCount;
         public long PeerAlert;
         public void CopyTerrain(RealmState other)
@@ -142,6 +144,38 @@ namespace Zhulu.Simulation
             public long Serial;
             public float X,Y;
             public float[] Route;
+        }
+        public void ReportOrder(string op,int id,int value=0,float x=0,float y=0)
+        {
+            Forward?.Invoke(new AtlasOrder{Op=op,Id=id,A=value,X=x,Y=y});
+        }
+        public void ReportGroup(WorldPawn pawn)
+        {
+            Forward?.Invoke(new AtlasOrder{Op="group",Id=pawn.Id,A=pawn.CommandGroup,B=pawn.Detached?1:0});
+        }
+        private string PeerBuildingOrder(AtlasOrder order)
+        {
+            var site=Buildings.Find(v=>v.Id==order.Id);
+            if(site==null||!site.Ready||site.Health<=0)return "建筑不可用";
+            int n=order.A,k=Array.IndexOf(Sites,site.Kind);
+            bool school=k>=4&&k<=6;
+            switch(order.Op)
+            {
+                case "repeat" when school && (n==0 || n>0&&n<=7&&Facility[n-1]==k&&Local.Tier>=Unlock[n-1]):
+                    site.RepeatUnitPlusOne=n;break;
+                case "roster" when school && (uint)n<=3:site.RallyGroup=n;break;
+                case "rally" when school && order.X>=0 && order.X<Width && order.Y>=0 && order.Y<WorldHeight:
+                    site.RallyEnabled=n==1;site.RallyX=order.X;site.RallyY=order.Y;break;
+                case "priority" when k==9 && (uint)n<=2:site.Priority=n;break;
+                case "silent" when k==9:site.Silent=n==1;break;
+                case "facing" when k==10 && (uint)n<=7:site.Facing=n;break;
+                case "shut" when k==8:site.Shut=n==1;break;
+                case "reset" when k==11 && site.Spent && Local.Coins>=15:site.Spent=false;Local.Coins-=15;break;
+                case "remove" when k==11:Buildings.Remove(site);break;
+                case "repair" when (k==7||k==10) && site.Health<100 && Local.Coins>=8:site.Health=100;Local.Coins-=8;break;
+                default:return "此操作不可用";
+            }
+            return "";
         }
         public string SubmitPeer(AtlasOrder order)
         {
@@ -180,6 +214,15 @@ namespace Zhulu.Simulation
                     case "cancel":return CancelWorldBuilding(id);
                     case "upgrade":return UpgradeTown(Player);
                     case "train":return Enlist(Player,id,a,b);
+                    case "reserve" when (uint)a<=500:TrainingReserve=a;return "";
+                    case "employ" when (uint)a<=100:EmployIdle(a);return "";
+                    case "muster" when id>=1&&id<=3:
+                        if(Replenishing(id)!=(a==1))ToggleMuster(id);
+                        return "";
+                    case "patrol":
+                        var scout=Pawn(id);
+                        if(scout==null||scout.Kind!=WorldPawnKind.Army||scout.Order!=WorldPawnOrder.Move)return "巡逻路线不可用";
+                        scout.Patrol=true;return "";
                     case "group":
                         var member=Pawn(id);
                         if(member==null || member.Kind!=WorldPawnKind.Army || (uint)a>3)return "编队无效";
@@ -188,7 +231,7 @@ namespace Zhulu.Simulation
                         var item=Orders.Find(o=>o.Side==Player&&o.Facility==id&&o.Unit==a&&o.End==order.Serial);
                         if(item==null)return "该订单已结束";
                         CancelProduction(item);return "";
-                    default:return "不支持的军令";
+                    default:return PeerBuildingOrder(order);
                 }
             }
             finally { SwapSeat(); }

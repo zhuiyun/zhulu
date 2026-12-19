@@ -324,7 +324,7 @@ namespace Zhulu.Presentation
                 int changed=0;
                 foreach(var b in _realm.Buildings)
                     if(b.Ready&&Array.IndexOf(_rallyFacilities,b.Id)>=0&&raw.x>=0&&raw.y>=0&&raw.x<_realm.Width&&raw.y<_realm.WorldHeight){
-                        b.RallyX=raw.x;b.RallyY=raw.y;b.RallyEnabled=true;changed++;
+                        b.RallyX=raw.x;b.RallyY=raw.y;b.RallyEnabled=true;_realm.ReportOrder("rally",b.Id,1,raw.x,raw.y);changed++;
                     }
                 _rallyFacilities=null;
                 _notice=changed>0?"已设置集结点 · "+changed+" 座":"集结点无效";
@@ -364,6 +364,7 @@ namespace Zhulu.Presentation
                 _worldHalf.Clear();
                 bool all=DoubleWorldTap(building,1);
                 var selected=_realm.Buildings.Find(b=>b.Id==building);
+                if(selected?.Kind=="base") WorldHome();
                 _worldSelectedPawns.Clear(); _worldSelectedBuildings.Clear();
                 if (selected!=null) foreach (var b in _realm.Buildings)
                     if (b.Id==building || (all && b.Kind==selected.Kind && (b.X-selected.X)*(b.X-selected.X)+(b.Y-selected.Y)*(b.Y-selected.Y)<=1600 &&

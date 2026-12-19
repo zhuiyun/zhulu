@@ -118,14 +118,14 @@ namespace Zhulu.Presentation
                     if(_following!=null)_following=world.Jobs.Find(j=>j.Side==_following.Side&&j.To==_following.To&&j.Kind=="move");
                     if(_worldView!=null){_worldView.RefreshLinkedWorld(world);_viewingRealm=world;}
                 }
-                if(observer){_watchCount=packet.Viewers;_remotePlaying=!packet.Hold;}
+                if(observer){_watchRule=WatchAll;_watchCount=packet.Viewers;_remotePlaying=!packet.Hold;}
             }
             catch(Exception){_notice="地图同步失败，等待下一帧";}
         }
 
         void PumpNetwork()
         {
-            if(!_link.Online){_outbox.Clear();return;}
+            if(!_link.Online){_outbox.Clear();if(_started)CancelAtlasInput();return;}
             if(_link.Epoch!=_epoch)
             {
                 _epoch=_link.Epoch;_otherReady=false;
@@ -176,7 +176,7 @@ namespace Zhulu.Presentation
             {
                 foreach(var item in _outbox)
                 {
-                    if(item.Op=="move")item.Route=_realm.Pawn(item.Id)?.Route;
+                    if(item.Op=="move" && item.Route==null)item.Route=_realm.Pawn(item.Id)?.Route;
                     if(!_link.Send("O"+JsonUtility.ToJson(item)))_notice="网络繁忙，请重新下令";
                 }
                 _outbox.Clear();

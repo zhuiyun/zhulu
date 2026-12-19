@@ -16,7 +16,7 @@ namespace Zhulu.Presentation
         public const int Port = 39268;
         // New map layouts, order types and projected state require matching clients.
         // Peers calculate prices, supply forecasts and gesture orders locally.
-        public const string Protocol = "ZL085";
+        public const string Protocol = "ZL099";
         private const int CommandLimit = 65536;
         private const int SnapshotLimit = 16777216;
         private readonly ConcurrentQueue<string> _outgoing = new ConcurrentQueue<string>();
@@ -75,7 +75,7 @@ namespace Zhulu.Presentation
 
         public bool Send(string message)
         {
-            if (!Online || string.IsNullOrEmpty(message) || _outgoing.Count>=32 ||
+            if (!Online || string.IsNullOrEmpty(message) || _outgoing.Count>=512 ||
                 message.Length>CommandLimit || Encoding.UTF8.GetByteCount(message)>CommandLimit) return false;
             _outgoing.Enqueue(message);
             return true;
@@ -158,7 +158,7 @@ namespace Zhulu.Presentation
             long last=0, ping=0;
             while(!_quit && !_suspended)
             {
-                if (_outgoing.TryDequeue(out string msg)) Write(stream,msg);
+                for(int burst=0;burst<16 && _outgoing.TryDequeue(out string msg);burst++) Write(stream,msg);
                 string state=Interlocked.Exchange(ref _snapshot,null);
                 if(Server && state!=null) Write(stream,"S"+state);
                 if(clock.ElapsedMilliseconds-ping>=1000) { Write(stream,"."); ping=clock.ElapsedMilliseconds; }
@@ -168,7 +168,7 @@ namespace Zhulu.Presentation
                     last=clock.ElapsedMilliseconds;
                     if(data==".") continue;
                     if(!Server && data[0]=='S') Interlocked.Exchange(ref _received,data.Substring(1));
-                    else if(_incoming.Count<48) _incoming.Enqueue(data);
+                    else if(_incoming.Count<512) _incoming.Enqueue(data);
                     else throw new InvalidDataException();
                 }
                 if(clock.ElapsedMilliseconds-last>7000) break;

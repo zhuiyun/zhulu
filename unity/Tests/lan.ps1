@@ -151,7 +151,7 @@ $loopback = '127.0.0.1'
 $code = [string](Get-Random -Minimum 100000 -Maximum 1000000)
 $server = $guest = $denied = $other = $null
 try {
-    Assert-Lan ([LanLink]::Protocol -eq 'ZL085') 'ruleset handshake'
+    Assert-Lan ([LanLink]::Protocol -eq 'ZL099') 'ruleset handshake'
     foreach ($mode in [Enum]::GetValues([MatchMode])) {
         foreach ($map in [Enum]::GetValues([MapKind])) {
             $check = [FordGameHost]::new()
@@ -185,7 +185,7 @@ try {
     try {
         $old.ReceiveTimeout = 4000
         $stream = $old.GetStream()
-        $hello = [Text.Encoding]::UTF8.GetBytes("ZL084 $code " + [Guid]::NewGuid().ToString('N'))
+        $hello = [Text.Encoding]::UTF8.GetBytes("ZL085 $code " + [Guid]::NewGuid().ToString('N'))
         $size = [BitConverter]::GetBytes([Net.IPAddress]::HostToNetworkOrder([int]$hello.Length))
         $stream.Write($size,0,$size.Length)
         $stream.Write($hello,0,$hello.Length)
@@ -359,6 +359,12 @@ try {
     Assert-Lan ((Issue-Campaign @{Op='stop';Id=$atlas.Pawns[0].Id}) -ne '') 'guest moved host worker'
     Assert-Lan ((Issue-Campaign @{Op='gather';Id=0;A=0}) -eq '') 'guest harvest'
     Assert-Lan ((Issue-Campaign @{Op='train';Id=-1;A=7;B=1}) -eq '') 'guest training'
+    Assert-Lan ((Issue-Campaign @{Op='reserve';A=300}) -eq '') 'reserve'
+    Assert-Lan ((Issue-Campaign @{Op='group';Id=$guard.Id;A=2}) -eq '') 'guest group'
+    Assert-Lan ((Issue-Campaign @{Op='muster';Id=2;A=1}) -eq '') 'guest muster'
+    $check=Sync-Campaign
+    Assert-Lan ($check.Replenishing(2) -and !$atlas.Replenishing(2) -and $check.TrainingReserve -eq 300 -and $atlas.TrainingReserve -eq 100) 'cross-seat training'
+    Assert-Lan ((Issue-Campaign @{Op='muster';Id=2;A=0}) -eq '') 'guest stop muster'
     $farms=$remote.Local.Workers
     $done=$false
     for($dx=-24;$dx -le 24 -and !$done;$dx++){

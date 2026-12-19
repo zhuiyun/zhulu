@@ -135,7 +135,7 @@ namespace Zhulu.Presentation
                 if(EB(352,354,132,51,source.RallyEnabled?"撤集结":"集结点")){
                     int[] ids=_worldSelectedBuildings.Count>1?_worldSelectedBuildings.ToArray():new[]{source.Id};
                     if(source.RallyEnabled){
-                        foreach(var b in _realm.Buildings)if(Array.IndexOf(ids,b.Id)>=0)b.RallyEnabled=false;
+                        foreach(var b in _realm.Buildings)if(Array.IndexOf(ids,b.Id)>=0){ b.RallyEnabled=false;_realm.ReportOrder("rally",b.Id,0); }
                         AutoSave();
                     }else{
                         EmpireClose();_rallyFacilities=ids;_notice="点击地图指定新兵集结点";return;
@@ -144,7 +144,7 @@ namespace Zhulu.Presentation
                 if(EB(490,354,130,51,source.RallyGroup==0?"不入队":"入 "+source.RallyGroup+" 队")){
                     int group=(source.RallyGroup+1)%4;
                     foreach(var b in _realm.Buildings)
-                        if(b==source||_worldSelectedBuildings.Contains(b.Id))b.RallyGroup=group;
+                        if(b==source||_worldSelectedBuildings.Contains(b.Id)){ b.RallyGroup=group;_realm.ReportOrder("roster",b.Id,group); }
                     AutoSave();
                 }
             }
@@ -173,7 +173,7 @@ namespace Zhulu.Presentation
             if(k!=0&&source!=null&&EB(654,380,131,44,source.RepeatUnitPlusOne>0?"停连训":"连续训练")){
                 int repeat=source.RepeatUnitPlusOne>0?0:u+1;
                 foreach(var b in _realm.Buildings)
-                    if(b.Kind==source.Kind&&(b==source||_worldSelectedBuildings.Contains(b.Id)))b.RepeatUnitPlusOne=repeat;
+                    if(b.Kind==source.Kind&&(b==source||_worldSelectedBuildings.Contains(b.Id))){ b.RepeatUnitPlusOne=repeat;_realm.ReportOrder("repeat",b.Id,repeat); }
                 AutoSave();
             }
             if(EB(k==0?654:790,380,k==0?268:132,44,"生产队列")){_queueOffset=0;_queueOpen=true;}
