@@ -122,7 +122,16 @@ namespace Zhulu.Presentation {
             art.CheckLand(r,i);
             art._garden.Clear();
             art.PaveRoads(i%4*600+300,i/4*400+200,44,32);
-            stones+=art._garden.Points.Count/8;
+            var detail=art._garden;
+            if(detail.Points.Count%LandscapeDetail.RoadVertices!=0 || detail.Points.Count>35500+LandscapeDetail.RoadVertices)
+                throw new Exception("paving budget");
+            stones+=detail.Points.Count/LandscapeDetail.RoadVertices;
+            for(int t=0;t<detail.Faces.Count;t+=3) {
+                var a=detail.Points[detail.Faces[t]];
+                var b=detail.Points[detail.Faces[t+1]]-a;
+                var c=detail.Points[detail.Faces[t+2]]-a;
+                if(b.z*c.x-b.x*c.z<=0) throw new Exception("inverted stone face");
+            }
             int roadParts=0,roadFaces=0;
             foreach(var part in r.Parts) {
                 if(part.Normals!=null) {

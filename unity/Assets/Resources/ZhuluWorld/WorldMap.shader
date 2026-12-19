@@ -65,6 +65,7 @@ Shader "Zhulu/URP/WorldMap"
                 float4 uv : TEXCOORD0;
                 half3 shade : TEXCOORD1;
                 float3 surface : TEXCOORD2;
+                half4 normalGlaze : TEXCOORD3;
             };
 
             Pixel AtlasVertex(Input v)
@@ -87,6 +88,7 @@ Shader "Zhulu/URP/WorldMap"
                 // Keep map coordinates in float, including at the far edge of the atlas.
                 p.uv = float4(v.uv,world.x,-world.z);
                 half3 n = TransformObjectToWorldNormal(v.normalOS);
+                p.normalGlaze=half4(n,0);
                 half light = saturate(dot(n, half3(-.46h,.77h,-.44h)));
                 half3 shade = half3(.64h,.69h,.70h) + light * half3(.64h,.56h,.43h);
                 if (_GroundDetail>2.5h)
@@ -108,13 +110,11 @@ Shader "Zhulu/URP/WorldMap"
                            +soft*half3(.98h,.84h,.57h);
                     half3 eye=UNITY_MATRIX_V[2].xyz;
                     half facing=saturate(dot(n,eye));
-                    half shine=saturate(dot(n,normalize(eye+key)));
-                    half spec=shine*shine;
-                    spec*=spec;
-                    spec*=spec;
-                    half glaze=saturate((v.color.r-v.color.b-.16h)*3.0h);
-                    shade+=half3(.34h,.28h,.17h)*(spec*spec)*(.32h+.68h*glaze)
-                          +half3(.16h,.16h,.12h)*(1-facing)*(1-facing)*sky;
+                    // A warm yellow or cool ceramic finish. Red timber stays matte.
+                    half gold=saturate((v.color.g-v.color.b-.11h)*4)*saturate((v.color.r-v.color.g+.04h)*6);
+                    half tile=saturate((v.color.b-v.color.r-.07h)*5)*saturate(v.color.g*3);
+                    p.normalGlaze.w=max(gold,tile*.64h);
+                    shade+=half3(.16h,.16h,.12h)*(1-facing)*(1-facing)*sky;
                 }
                 p.shade = lerp(half3(1,1,1),shade,_LightAmount);
                 #if defined(UNITY_COLORSPACE_GAMMA)
@@ -338,7 +338,28 @@ Shader "Zhulu/URP/WorldMap"
                     rgb*=lerp(half3(1,1,1),half3(1.09h,1.26h,.94h),land);
                     rgb*=lerp(half3(1,1,1),half3(.85h,1.78h,1.69h),sea);
                 }
-                return half4(rgb*p.shade,1);
+                half3 result=rgb*p.shade;
+                if (_QSurface>3.5h && _Meadow>.5h)
+                {
+                    // Interpolate curved normals before evaluating the highlight. Fade
+                    // unresolved lobes at distance and when a roof is edge-on.
+                    half3 n=SafeNormalize(p.normalGlaze.xyz);
+                    half3 h=SafeNormalize((half3)UNITY_MATRIX_V[2].xyz+half3(-.48h,.78h,-.40h));
+                    half gloss=saturate(dot(n,h));
+                    half width=abs(ddx(gloss))+abs(ddy(gloss));
+                    half resolved=(1-smoothstep(.025h,.18h,width))*
+                        (1-smoothstep(.055,.19,max(fwidth(ground.x),fwidth(ground.y))));
+                    half lobe=gloss*gloss;
+                    lobe*=lobe;
+                    lobe*=lobe;
+                    lobe*=lobe;
+                    half reflection=lobe*lobe*resolved*p.normalGlaze.w*_LightAmount;
+                    #if defined(UNITY_COLORSPACE_GAMMA)
+                        reflection*=.52h;
+                    #endif
+                    result+=reflection*half3(.39h,.32h,.21h);
+                }
+                return half4(result,1);
             }
             ENDHLSL
         }

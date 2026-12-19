@@ -109,26 +109,51 @@ namespace Zhulu.Presentation
             }
             var ivory=(seed>>28)==6 ? new Color32(255,248,197,255) : new Color32(255,163,53,255);
             var honey=new Color32(248,154,24,255);
-            for(int k=0;k<5;k++) Leaf(bud,spin+k*32/5,.055f,.046f,.118f,honey,ivory);
+            // Cup the petals around a raised pollen centre. Both sides are visible.
+            int center=Points.Count;
+            Vertex(bud+Vector3.up*.052f,honey);
+            for(int k=0;k<6;k++)
+            {
+                int angle=spin+(k*32+1)/6;
+                var ray=D(angle);
+                var edge=D(angle+8)*.042f;
+                int start=Points.Count;
+                Vertex(bud+ray*.044f+Vector3.up*.016f,honey);
+                var lip=bud+ray*.124f+Vector3.up*(.049f+.006f*(k%3));
+                Vertex(lip-edge,ivory);
+                Vertex(lip+ray*.029f+Vector3.up*.013f,ivory);
+                Vertex(lip+edge,ivory);
+                Tri(start,start+2,start+1);
+                Tri(start,start+3,start+2);
+                Tri(center,center+1+4*((k+1)%6),start);
+            }
         }
 
+        internal const int RoadVertices=16;
         internal void RoadStone(float x,float y,float a,float b,float c,float d,uint seed)
         {
             int n=Points.Count;
             byte value=(byte)(seed%16);
-            var cap=new Color32((byte)(220+value),(byte)(173+value),(byte)(117+value),255);
-            var edge=new Color32(154,106,67,255);
-            for(int i=0;i<4;i++)
+            var cap=new Color32((byte)(216+value),(byte)(183+value),(byte)(153+value),255);
+            var edge=new Color32(148,112,89,255);
+            // Vary the corner cuts within the existing footprint. Sample the slope
+            // at each cut so stones do not lift off the ground on inclines.
+            for(int i=0;i<8;i++)
             {
-                float h=i==0?a:i==1?b:i==2?c:d;
-                float sx=i<2?-1:1,sz=i==0||i==3?-1:1;
-                Vertex(new Vector3(x+.393f*sx,h-.009f,-y+.243f*sz),edge);
-                Vertex(new Vector3(x+.369f*sx,h+.018f,-y+.219f*sz),cap);
+                int corner=i/2;
+                float sx=corner<2?-1:1,sz=corner==0||corner==3?-1:1;
+                float cut=.046f+.009f*((seed>>(corner*3))&3);
+                bool alongX=((i+corner)&1)==0;
+                float dx=.393f-(alongX?cut:0),dz=.243f-(alongX?0:cut);
+                float u=.5f+sx*dx/.78f,v=.5f+sz*dz/.48f;
+                float h=(a+(d-a)*u)*(1-v)+(b+(c-b)*u)*v;
+                Vertex(new Vector3(x+dx*sx,h-.009f,-y+dz*sz),edge);
+                Vertex(new Vector3(x+(dx-.022f)*sx,h+.018f,-y+(dz-.022f)*sz),cap);
             }
-            Tri(n+1,n+3,n+5);Tri(n+1,n+5,n+7);
-            for(int i=0;i<4;i++)
+            for(int i=0;i<8;i++)
             {
-                int u=n+2*i,v=n+2*((i+1)&3);
+                int u=n+2*i,v=n+2*((i+1)&7);
+                if(i>0 && i<7) Tri(n+1,u+1,v+1);
                 Tri(u,v,u+1);Tri(v,v+1,u+1);
             }
         }
