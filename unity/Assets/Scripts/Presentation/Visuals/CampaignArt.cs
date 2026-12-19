@@ -59,6 +59,7 @@ namespace Zhulu.Presentation
                 _capitalX=x;_capitalY=y;_avenueLength=length;
                 _avenueFitted=false;
                 if (_avenue!=null) _avenue.gameObject.SetActive(false);
+                _groundPaint.SetVector("_KeepFootprint",new Vector4(x,y,built?1:0,length));
                 _roadPaint.SetVector("_KeepFootprint",new Vector4(x,y,built?1:0,0));
             }
         }
@@ -74,6 +75,45 @@ namespace Zhulu.Presentation
             m.SetFloat("_MapScale",_mapScale);
             m.SetTexture("_Soil",_grain);
             return m;
+        }
+
+        // One linear repeat tile for the entire settlement. Red stores leaf
+        // relief, green stores pebble relief and blue masks the pebble pigment.
+        static Color32[] MeadowPixels(int size)
+        {
+            var pixels=new Color32[size*size];
+            for(int i=0;i<pixels.Length;i++) pixels[i]=new Color32(128,128,0,255);
+            var rng=new System.Random(71219);
+            int Index(int x,int y) => (y&(size-1))*size+(x&(size-1));
+            for(int i=0;i<620;i++)
+            {
+                int x=rng.Next(size),y=rng.Next(size),lean=rng.Next(-4,5);
+                for(int k=-1;k<=1;k++)
+                {
+                    int length=rng.Next(5,14);
+                    for(int j=0;j<length;j++)
+                    {
+                        int u=x+(lean+k*6)*j/length,v=y-j;
+                        pixels[Index(u+2,v+2)].r=69;
+                        pixels[Index(u,v)].r=(byte)(98+150*j/length);
+                        if(j*3<length*2) pixels[Index(u+1,v)].r=156;
+                    }
+                }
+            }
+            for(int i=0;i<370;i++)
+            {
+                int x=rng.Next(size),y=rng.Next(size),r=rng.Next(2,7);
+                for(int v=-r;v<=r;v++)
+                for(int u=-r;u<=r;u++)
+                {
+                    int d=u*u+2*v*v+u*v;
+                    if(d>r*r) continue;
+                    ref var p=ref pixels[Index(x+u,y+v)];
+                    p.g=(byte)(d*4>3*r*r ? 55 : 151+(v-u)*58/r);
+                    p.b=220;
+                }
+            }
+            return pixels;
         }
 
         void PrepareCampaign()
@@ -103,6 +143,13 @@ namespace Zhulu.Presentation
             _roadPaint.SetFloat("_QSurface",3);
             _groundPaint=CampaignPaint("山河地表",3,.65f);
             _groundPaint.SetFloat("_QSurface",2);
+            const int side=512;
+            var meadow=new Texture2D(side,side,TextureFormat.RGBA32,true,true)
+                {name="城郊草叶与卵石",filterMode=FilterMode.Trilinear,anisoLevel=4,wrapMode=TextureWrapMode.Repeat};
+            _permanent.Add(meadow);
+            meadow.SetPixels32(MeadowPixels(side));
+            meadow.Apply(true,true);
+            _groundPaint.SetTexture("_GroundAtlas",meadow);
             _stonePaint=CampaignPaint("王城与山林",4,1);
             _stonePaint.SetFloat("_QSurface",4);
             _waterPaint=CampaignPaint("江河",0,0);

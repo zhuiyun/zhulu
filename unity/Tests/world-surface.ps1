@@ -113,6 +113,16 @@ namespace Zhulu.Presentation {
         Console.WriteLine($"view {x},{y}: {count} vertices, {d.Faces.Count/3} faces");
     }
     public static void Run(string path,string dest) {
+        var cover=MeadowPixels(512);
+        int bright=0,dark=0,stone=0;
+        foreach(var c in cover) {
+            if(c.r>170)bright++;
+            if(c.r<100)dark++;
+            if(c.b>0)stone++;
+        }
+        if(cover.Length!=262144 || bright<5000 || dark<5000 || stone<7000 || stone>30000)
+            throw new Exception("meadow coverage");
+        Console.WriteLine($"PASS meadow highlights={bright} shade={dark} gravel={stone}");
         for(int i=0;i<16;i++) {
             var art=new WorldArt();
             var r=DecodeRelief(File.ReadAllBytes(Path.Combine(path,$"Relief4_{i}.bytes")),4,i,2);
@@ -148,6 +158,10 @@ namespace Zhulu.Presentation {
  public static class TerrainProbe { public static void Run(string path,string dest)=>WorldArt.Run(path,dest); }
 }
 '@
+$campaign=[IO.File]::ReadAllText("$source/CampaignArt.cs")
+$start=$campaign.IndexOf('static Color32[] MeadowPixels')
+$end=$campaign.IndexOf('void PrepareCampaign()', $start)
+$probe+="`nnamespace Zhulu.Presentation { internal sealed partial class WorldArt { " + $campaign.Substring($start,$end-$start) + " } }"
 foreach($n in 'WorldSurface','LandscapeDetail'){
     $s=[IO.File]::ReadAllText("$source/$n.cs")
     $probe+="`n"+$s.Substring($s.IndexOf('namespace Zhulu.Presentation'))

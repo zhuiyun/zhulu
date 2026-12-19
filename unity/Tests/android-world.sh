@@ -2,7 +2,7 @@
 set -euo pipefail
 mkdir -p evidence
 pkg=com.zhuiyun.zhulu
-mapShots=(city-4 overview city-return northwest crossing home-return city-framed city-orbit city-close wheat stone-arch)
+mapShots=(city-4 overview city-return northwest crossing home-return city-framed city-orbit city-close camp-close camp-orbit wheat stone-arch)
 watchShots=(watch-lobby watch-world-march watch-world-overview watch-all watch-west watch-east watch-crowd watch-fight watch-grand-{opening,battle,close})
 shots=(home settings guide slots setup build-grid capital-menu pause-menu world-4 motion-{0..3} preview-4 "${mapShots[@]}" "${watchShots[@]}")
 adb install -r apk/*.apk
@@ -31,7 +31,7 @@ collect() {
     adb pull "/sdcard/Android/data/$pkg/files/$shot.png" evidence/ || true
   done
   mkdir -p review
-  for shot in overview crossing home-return city-framed city-orbit city-close wheat stone-arch; do
+  for shot in overview crossing home-return city-framed city-orbit city-close camp-close camp-orbit wheat stone-arch; do
     adb pull "/sdcard/Android/data/$pkg/files/$shot.jpg" review/ || true
   done
 }

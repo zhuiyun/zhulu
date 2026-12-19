@@ -225,6 +225,34 @@ Shader "Zhulu/URP/WorldMap"
                         half strata=(1-smoothstep(.025h,.13h,seam))*cliff*nearWeight;
                         rgb*=lerp(half3(1,1,1),half3(.74h,.86h,.90h),bank);
                         rgb*=1-.16h*strata;
+                        // Feather the pilot around the actual founded city. Use explicit
+                        // gradients so pixels on the branch boundary select stable mips.
+                        float2 offset=ground-_KeepFootprint.xy;
+                        // The stone-arch camera in WorldAndroidProbe covers this bank.
+                        float2 bridge=ground-float2(1341.172,600.993);
+                        half bankWeight=1-smoothstep(16.0*16.0,24.0*24.0,dot(bridge,bridge));
+                        half townWeight=_KeepFootprint.z*
+                            (1-smoothstep(28.0*28.0,40.0*40.0,dot(offset,offset)));
+                        half localWeight=nearWeight*max(townWeight,bankWeight);
+                        float2 fieldUV=ground*.125;
+                        float2 dx=ddx(fieldUV),dy=ddy(fieldUV);
+                        UNITY_BRANCH if(localWeight>.001h)
+                        {
+                            half3 cover=SAMPLE_TEXTURE2D_GRAD(_GroundAtlas,sampler_GroundAtlas,fieldUV,dx,dy).rgb;
+                            half turf=(1-cliff)*(1-bank)*(1-smoothstep(3,6,p.surface.x));
+                            half apron=1-smoothstep(.0,1.35,abs(offset.x)-2.4+.52*mottling);
+                            apron*=townWeight*smoothstep(8.5,10.5,offset.y)*(1-smoothstep(_KeepFootprint.w,_KeepFootprint.w+2,offset.y));
+                            half earth=saturate(apron+smoothstep(.07h,.34h,mottling+.44h*grit)*.42h);
+                            half gravel=saturate(bank+earth+.18h);
+                            half relief=(cover.r-.502h)*turf*(1-earth)*.83h+(cover.g-.502h)*gravel;
+                            half3 tint=lerp(half3(1,1,1),half3(1.26h,.86h,.66h),earth*turf);
+                            tint=lerp(tint,half3(1.22h,1.06h,.96h),cover.b*gravel);
+                            #if defined(UNITY_COLORSPACE_GAMMA)
+                                tint=sqrt(tint);
+                                relief*=.56h;
+                            #endif
+                            rgb*=lerp(half3(1,1,1),tint*(1+relief),localWeight);
+                        }
                     }
                     rgb*=lerp(detail,1.0h,_QSurface>0.5h ? .53h-.29h*nearWeight : 0.0h);
                 }

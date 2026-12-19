@@ -289,7 +289,7 @@ namespace Zhulu.Presentation
                 image.ReadPixels(new Rect(0,0,Screen.width,Screen.height),0,0,false);
                 image.Apply(false,false);
                 File.WriteAllBytes(Path.Combine(Application.persistentDataPath,name+".png"),image.EncodeToPNG());
-                if(name=="stone-arch" || name=="wheat" || name=="city-close" || name=="city-orbit" || name=="city-framed" || name=="home-return" || name=="overview" || name=="crossing")
+                if(name=="camp-close" || name=="camp-orbit" || name=="stone-arch" || name=="wheat" || name=="city-close" || name=="city-orbit" || name=="city-framed" || name=="home-return" || name=="overview" || name=="crossing")
                     File.WriteAllBytes(Path.Combine(Application.persistentDataPath,name+".jpg"),image.EncodeToJPG(92));
                 return !checkBattle || CheckWatchPixels(image,name);
             }
@@ -564,6 +564,33 @@ namespace Zhulu.Presentation
             ClampAtlas();
             yield return WaitForMapFrame(()=>_worldView.ProbeCity);
             if(!CheckMapShot("city-close",_worldView.ProbeCity && Mathf.Approximately(_cellSize,MaxWorldScale))) yield break;
+            // Use normal placement, clearing, costs and completion in the probe save.
+            WorldBuilding camp=null;
+            for(int radius=12;radius<=27 && camp==null;radius++)
+            for(int i=-radius;i<=radius && camp==null;i++)
+            {
+                foreach(var delta in new[]{new Vector2Int(radius,i),new Vector2Int(-radius,i),
+                    new Vector2Int(i,radius),new Vector2Int(i,-radius)})
+                {
+                    int x=_realm.Local.HomeX+delta.x,y=_realm.Local.HomeY+delta.y;
+                    if(_realm.PlaceWorldBuilding("camp",x,y)!="") continue;
+                    camp=_realm.Buildings.Find(b=>b.Kind=="camp" && b.X==x && b.Y==y);
+                    break;
+                }
+            }
+            if(camp==null) { Debug.LogError("MAP_FAIL no legal camp plot"); yield break; }
+            _realm.Advance(System.Math.Max(1,camp.Due-_realm.Time));
+            if(!camp.Ready) { Debug.LogError("MAP_FAIL unfinished camp"); yield break; }
+            foreach(int angle in new[]{0,57})
+            {
+                if(angle!=0) TurnAtlas(angle,anchor);
+                WorldFocus=MapBearing.Forward(new Vector2(camp.X,camp.Y))-Vector2.up*1.5f;
+                ClampAtlas();
+                bool Visible()=>_worldView.ProbeRendered && _worldView.BuildingVisible(camp.Id);
+                yield return WaitForMapFrame(Visible);
+                if(!CheckMapShot(angle==0?"camp-close":"camp-orbit",Visible())) yield break;
+            }
+            TurnAtlas(-MapBearing.Degrees,anchor);
             // Inspect the authored full meshes, never a replacement scene.
             foreach(var spot in new[] {
                 (shot:"wheat",mesh:"FieldFarm",at:new Vector2(1497.82f,528.674f),height:3.5f,width:15f),
