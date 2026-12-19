@@ -133,7 +133,8 @@ namespace Zhulu.Simulation
         public void CopyTerrain(RealmState other)
         {
             _openPlots=other._openPlots;
-            land=other.land;buckets=other.buckets;removed=new HashSet<int>(ClearedProps);
+            // 省略的草木集合与障碍数据配套，同步副本缺少它会让建造校验空引用。
+            land=other.land;buckets=other.buckets;omitted=other.omitted;removed=new HashSet<int>(ClearedProps);
             AttachLandscape(other.Landscape);
         }
         [Serializable]
