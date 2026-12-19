@@ -585,6 +585,7 @@ namespace Zhulu.Presentation
                 _mixProbe.Picture();
             }
             _mixProbe.FinishTake();
+            CaptureMapFrame("actor-close");
             _atlasCenter=priorCenter;
             _cellSize=priorZoom;
             SelectWorldPawn(0);
@@ -852,6 +853,34 @@ namespace Zhulu.Presentation
             // Preserve the map evidence even if a motion check failed. The
             // Android job still fails and cannot emit MAP_PASS in this case.
             if(motionFailure!=null) { Debug.LogError("MAP_FAIL frozen"+motionFailure); yield break; }
+            // The real campaign must retain its camera, simulation and host state throughout capture.
+            var field=_realm;
+            var destination=field.Cells.Find(c=>c.Owner<0 && !c.Capital && c.Site!=WorldSite.Clearing);
+            if(destination==null){Debug.LogError("MAP_FAIL field target");yield break;}
+            destination.Garrison=2;
+            int sent=0;
+            long arrival=field.Time;
+            foreach(var unit in field.Pawns)
+            {
+                if(unit.Kind!=WorldPawnKind.Army || field.PawnSoldiers(unit)!=1)continue;
+                if(field.MovePawn(unit.Id,destination.X+4,destination.Y,destination.Id)!="")continue;
+                arrival=System.Math.Max(arrival,unit.Arrives);
+                if(++sent==4)break;
+            }
+            if(sent!=4){Debug.LogError("MAP_FAIL field muster");yield break;}
+            field.Advance(arrival-field.Time+1);
+            if(field.InBattle || Host!=null || _page!=Page.World ||
+                !field.Jobs.Exists(j=>j.To==destination.Id && j.Side==field.Player && j.ContactTime>0))
+            {Debug.LogError("MAP_FAIL field contact");yield break;}
+            _cellSize=24;
+            WorldFocus=_worldView.PreviewFoot(new Vector2(destination.X+3,destination.Y));
+            ClampAtlas();
+            for(int frame=0;frame<16;frame++){_skipResumeDelta=true;yield return new WaitForEndOfFrame();}
+            CaptureMapFrame("field-contact");
+            field.Advance(2);
+            if(field!=_realm || _page!=Page.World || Host!=null || field.InBattle || destination.Owner!=field.Player)
+            {Debug.LogError("MAP_FAIL field capture");yield break;}
+            Debug.Log("MAP_FIELD capture=world host=none");
             Debug.Log($"MAP_PASS {map} {_worldView.ProbeState}");
             yield return TestSpectator();
         }

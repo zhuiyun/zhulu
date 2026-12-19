@@ -142,12 +142,6 @@ namespace Zhulu.Presentation
             _input.ShowReport("演练已暂停 · 点 1 队拖走伤兵，2 队定点射击，3 队分兵。点右上角「继续」开战。");
         }
 
-        private void EnterFront(int from,int to,int count)
-        {
-            _notice=_realm.TakeOver(from,to,count,out var config);
-            if(_notice=="") StartMatch(config,0);
-        }
-
         public void ReturnToRealm()
         {
             if(InRealm) { _page=Page.World; _notice=""; }
@@ -264,15 +258,7 @@ namespace Zhulu.Presentation
                     long seconds=(long)(_accumulator+1e-9);
                     _accumulator=Math.Max(0,_accumulator-seconds);
                     _realm.Advance(seconds,StageSave);
-                    if (_realm.DirectControl && !_realm.InBattle && !_realm.WatchWorld)
-                    {
-                        var pawn = _realm.ReadyPawnBattle();
-                        if (pawn != null)
-                        {
-                            _notice = _realm.OpenPawnBattle(pawn.Id, out var battle);
-                            if (_notice == "") StartMatch(battle, 0);
-                        }
-                    }
+                    if(!_realm.Empire && _realm.DirectControl) _realm.JoinFieldBattles();
                 }
                 if(_catchingUp && _debt<=0) EndRecovery();
                 if(!_commandDrill && !IsNetworked && !IsSpectating && Active && Time.realtimeSinceStartup>=_autoAt) AutoSave();

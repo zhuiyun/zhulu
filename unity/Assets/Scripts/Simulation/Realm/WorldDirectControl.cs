@@ -222,6 +222,43 @@ namespace Zhulu.Simulation
             return null;
         }
 
+        // Transfer arrived units exactly once into the same queue that handles AI attacks.
+        // The final approach has already elapsed, so do not route them from home again.
+        public void JoinFieldBattles()
+        {
+            if(!DirectControl || InBattle || Paused || AllAI)return;
+            WorldPawn lead;
+            while((lead=ReadyPawnBattle())!=null)
+            {
+                int to=lead.TargetSite;
+                var force=Pawns.FindAll(q=>q.Order==WorldPawnOrder.Attack && q.TargetSite==to && q.Soldiers>0);
+                if((uint)to>=Cells.Count || !Local.Active || (Cells[to].Owner!=Player && Protected(Player,Cells[to])))
+                {
+                    foreach(var q in force)StopPawnMotion(q);
+                    Note("目标已变化，部队就地驻守");
+                    continue;
+                }
+                int from=Cells[lead.Site].Owner==Player?lead.Site:Local.Capital;
+                var kinds=new List<int>();
+                var groups=new List<int>();
+                foreach(var q in force)
+                {
+                    int unit=Array.IndexOf(Units,q.Troop);
+                    for(int i=0;i<q.Soldiers;i++)
+                    {
+                        kinds.Add((uint)unit<7?unit:0);
+                        groups.Add(q.Detached?-q.CommandGroup:q.CommandGroup);
+                    }
+                    Pawns.Remove(q);
+                }
+                Jobs.Add(new RealmJob{Side=Player,From=from,At=from,Next=to,To=to,Kind="move",
+                    Track=new[]{lead.FromX,lead.FromY,lead.ToX,lead.ToY},
+                    Distance=(float)Math.Sqrt(Math.Pow(lead.ToX-lead.FromX,2)+Math.Pow(lead.ToY-lead.FromY,2)),
+                    LegStart=Math.Max(0,Time-1),Due=Time+1,Number=kinds.Count,Units=kinds.ToArray(),FieldGroups=groups.ToArray()});
+                Note("抵达"+Cells[to].Name+" · "+kinds.Count+" 人");
+            }
+        }
+
         // Use the existing battle simulation when an army reaches its attack target.
         // No numerical auto-resolution or dispatch-result screen for player orders.
         public string OpenPawnBattle(int id, out MatchConfig config)

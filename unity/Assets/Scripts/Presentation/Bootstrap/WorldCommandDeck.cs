@@ -66,7 +66,7 @@ namespace Zhulu.Presentation
         }
 
         // The long press borrows the camera, never the selection. The ordinary
-        // tap retains the old city action, with a separate one-tap return point.
+        // tap always recentres the capital.
         private bool HandleWorldHome(bool click,bool down,bool pressed,bool interrupted)
         {
             double now=Time.realtimeSinceStartupAsDouble;
@@ -101,26 +101,6 @@ namespace Zhulu.Presentation
             }
             if(!click) return false;
             CloseWorldOrders();
-            if(_worldBackScale>0)
-            {
-                ClearWorldSelection();
-                _cellSize=_worldBackScale;
-                WorldFocus=_worldBackFocus;
-                _worldBackScale=0;
-                foreach(int id in _worldBackIds)
-                    if(_realm.Pawn(id)!=null) _worldSelectedPawns.Add(id);
-                _worldBackIds.Clear();
-                SyncWorldLeader();
-                ClampAtlas();
-                return false;
-            }
-            if(_realm.Local.Founded && !_placingCapital && !_worldBuildOpen)
-            {
-                _worldBackScale=_cellSize;
-                _worldBackFocus=WorldFocus;
-                _worldBackIds.Clear();
-                _worldBackIds.AddRange(_worldSelectedPawns);
-            }
             return true;
         }
 

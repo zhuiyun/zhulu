@@ -296,7 +296,7 @@ namespace Zhulu.Simulation
             bool report=a==Player || cell.Owner==Player;
             if(job.ContactTime==0)ReinforceBorder(cell,a,job.Number);
             int enemy=cell.Owner, defense=cell.Garrison;
-            if(LivingWorld && enemy!=a && defense>0)
+            if((LivingWorld || Empire && DirectControl) && enemy!=a && defense>0)
             {
                 if(job.ContactTime==0 || job.Engaged!=enemy)
                 {
@@ -333,7 +333,22 @@ namespace Zhulu.Simulation
                 if(Sandbox) OnWorldCaptured(cell,previous,a);
             }
             else cell.Garrison-=job.Number;
-            if(WatchWorld && enemy!=a && defense>0)
+            if(cell.Owner==Player && a==Player && job.FieldGroups!=null && DirectControl)
+            {
+                int first=NextPawnId;
+                SyncWorldArmies();
+                int index=0;
+                foreach(var pawn in Pawns)
+                {
+                    if(pawn.Id<first || pawn.Site!=cell.Id || pawn.Kind!=WorldPawnKind.Army)continue;
+                    if(index>=job.FieldGroups.Length)break;
+                    int group=job.FieldGroups[index];
+                    pawn.Troop=MarchKind(job,index++);
+                    pawn.CommandGroup=Math.Abs(group);
+                    pawn.Detached=group<0;
+                }
+            }
+            if((WatchWorld || DirectControl) && enemy!=a && defense>0)
             {
                 if(Clashes.Count>=64) Clashes.RemoveAt(0);
                 Clashes.Add(new WorldClash { Site=cell.Id, Side=a, Enemy=enemy, Sent=job.ContactTime>0?job.InitialForce:job.Number,

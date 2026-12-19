@@ -532,7 +532,6 @@ namespace Zhulu.Presentation
                 if (result == "") _realm.Observe();
                 Result(result, "已出发 · 在战报查看进度");
             }
-            if (Btn(x + col + 6, y + 139, col, 46, "亲自指挥")) EnterFront(_originLand, _land, _troopCount);
             if (Btn(x, y + 192, col, 43, own ? "改为出发地" : "返回出发地"))
             {
                 _choosingTarget = false;

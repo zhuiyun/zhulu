@@ -33,6 +33,7 @@ namespace Zhulu.Simulation
                     }
                 bool changed=FinishGathering();
                 changed=AdvancePawns() || changed;
+                if(Empire && DirectControl) JoinFieldBattles();
                 changed=AdvanceBuildings() || changed;
                 for(int i=0;i<Jobs.Count;)
                 {

@@ -353,6 +353,7 @@ namespace Zhulu.Presentation
             if(AtWorldOverview&&!_worldBuildOpen)
             {
                 HomeCaption(new Rect(W/2-180,12,360,46),"全图 · 点击地点定位",20);
+                if(JewelButton(W-297,12,112,49,"主城")){ClearWorldSelection();WorldHome();return;}
                 if(JewelButton(W-175,12,162,49,"返回近景"))ToggleWorldOverview();
                 return;
             }
@@ -363,7 +364,7 @@ namespace Zhulu.Presentation
                 CollapseWorldOrders();
                 ToggleWorldOverview();
             }
-            if (WorldIconButton(x,6,_worldBackScale>0?"回原处":"主城",selected:_worldBackScale>0,home:true))
+            if (WorldIconButton(x,6,"主城",home:true))
             {
                 ClearWorldSelection(); WorldHome();
                 if(_realm.Local.Founded) _worldSiteSelected=false;
@@ -379,8 +380,8 @@ namespace Zhulu.Presentation
                 Label(new Rect(W-245,72,240,38),"仅查看 · 松手返回",17,ChibiTheme.Ink,TextAnchor.MiddleCenter);
                 return;
             }
-            if (WorldIconButton(x+59,_realm.InBattle?15:10,_realm.InBattle?"前线":"建造",active:true,selected:_worldBuildOpen))
-            { if (_realm.InBattle) ViewFront(); else OpenWorldBuild(); }
+            if (WorldIconButton(x+59,10,"建造",active:true,selected:_worldBuildOpen))
+            { OpenWorldBuild(); }
             if (WorldIconButton(x+118,Paused?14:7,Paused?"继续":"暂停",selected:Paused)) Paused=!Paused;
             if (WorldIconButton(x+177,9,"菜单")) { ShowMenu(); return; }
             if (_worldBuildOpen) EmpireGrid();

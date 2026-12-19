@@ -65,6 +65,7 @@ namespace Zhulu.Simulation
         public int Facility,Unit;
         public int Engaged,InitialForce,InitialDefense;
         public int[] Units;
+        public int[] FieldGroups;
         public long ContactTime;
         public float[] Track;
         public float Distance;

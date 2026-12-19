@@ -689,10 +689,11 @@ namespace Zhulu.Presentation
                 // VerticalScale/zoom clips its top and bottom on Android IMGUI.
                 var extent=AtlasBearing.Pixels(_drawn.size,_scale);
                 var view=new Rect(anchor-extent*.5f,extent);
-                // A long jump can move the old camera frame fully off screen.
+                // A smaller or rotated stale frame would expose the GUI clear colour along its edges.
                 // Retain it for the one repaint before the destination is rendered.
                 var screen=new Rect(Vector2.zero,viewport.size);
-                if(!screen.Overlaps(view))
+                if(view.xMin>.01f || view.yMin>.01f || view.xMax<screen.xMax-.01f ||
+                    view.yMax<screen.yMax-.01f || Bearing.Degrees!=_drawnBearing.Degrees)
                 {
                     GUI.DrawTexture(screen,_target,ScaleMode.ScaleAndCrop,false);
                     return;

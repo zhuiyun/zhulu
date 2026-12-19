@@ -5,7 +5,7 @@ pkg=com.zhuiyun.zhulu
 sites=(site-{house,farm,market,workshop,clinic,wall,gate,tower,stakes,trap})
 mapShots=("${sites[@]}" city-4 overview city-return northwest crossing home-return city-framed city-orbit city-close camp-close camp-orbit wheat stone-arch)
 watchShots=(watch-lobby watch-world-march watch-world-overview watch-all watch-west watch-east watch-crowd watch-fight watch-grand-{opening,battle,close})
-shots=(home audio-levels audio-options command-wheel army-filter march-plan settings guide slots setup barracks-preview barracks training build-grid capital-menu pause-menu world-4 motion-{0..3} preview-4 "${mapShots[@]}" "${watchShots[@]}")
+shots=(field-contact actor-close home audio-levels audio-options command-wheel army-filter march-plan settings guide slots setup barracks-preview barracks training build-grid capital-menu pause-menu world-4 motion-{0..3} preview-4 "${mapShots[@]}" "${watchShots[@]}")
 adb install -r apk/*.apk
 # PR SwiftShader Vulkan spent ~4.5 min on the first map and ~10 min
 # reaching the first watch pass. Keep the 24:17 landscape layout on both APIs.
@@ -33,7 +33,7 @@ collect() {
     adb pull "/sdcard/Android/data/$pkg/files/$shot.png" evidence/ || true
   done
   mkdir -p review
-  for shot in "${sites[@]}" home command-wheel army-filter march-plan capital-menu build-grid barracks training overview crossing home-return city-framed city-orbit city-close camp-close camp-orbit wheat stone-arch; do
+  for shot in "${sites[@]}" actor-close field-contact home command-wheel army-filter march-plan capital-menu build-grid barracks training overview crossing home-return city-framed city-orbit city-close camp-close camp-orbit wheat stone-arch; do
     adb pull "/sdcard/Android/data/$pkg/files/$shot.jpg" review/ || true
   done
 }

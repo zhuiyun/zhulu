@@ -142,11 +142,12 @@ namespace Zhulu.Presentation
                     data.Battle.Config.LayoutVersion=0;
                     foreach(var p in data.Battle.Points) p.FlagSide=-1;
                 }
-                if(data.Front && data.Battle.Winner!=-2)
+                if(data.Front)
                 {
                     // An older daily checkpoint may have already advanced the
                     // realm clock for the last tick, but not applied its result.
-                    realm.ResolveFront(data.Battle,false);
+                    // Preserve actual survivors from unfinished legacy fronts without reopening the old map.
+                    realm.ResolveFront(data.Battle,data.Battle.Winner==-2);
                     data.Remainder+=data.WorldFraction+(data.Battle.Tick%10)*FordGameHost.StepSeconds;
                     data.Front=false;
                 }

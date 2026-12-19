@@ -49,18 +49,28 @@ namespace Zhulu.Presentation
                 if(EB(518,293,285,64,"退出游戏",true)) Application.Quit();
                 return;
             }
-            if(EmpireHeader("逐 鹿")) _exitPrompt=true;
-            JadeText(260,101,480,64,"开 疆 立 国",38);
-            ET(260,166,480,38,"万里山河",23);
-            if(EB(298,218,404,67,"继续战局",true)) ContinueCampaign();
-            if(EB(133,306,234,54,"新建战局")) OpenCampaignSetup();
-            if(EB(383,306,234,54,"读取存档")) OpenShelf(false);
-            if(EB(633,306,234,54,"全境观战")) EnterWatchMenu();
-            if(EB(209,374,182,47,"局域网"))
+            const float width=314;
+            float x=Mathf.Min(W-width-18,W*.785f-width/2), y=(H-380)/2;
+            var title=new Rect(x-12,y-3,width+24,146);
+            if(TitleArt!=null) GUI.DrawTexture(title,TitleArt,ScaleMode.ScaleToFit,true);
+            else Label(title,"逐  鹿",76,Ink,TextAnchor.MiddleCenter);
+            HomeCaption(new Rect(x,y+145,width,24),"VYING FOR SUPREMACY",16);
+            if(JewelButton(x,y+189,width,68,"开疆立国",true)) OpenCampaignSetup();
+            float half=(width-10)/2;
+            if(JewelButton(x,y+270,half,50,"继续游戏",icon:8)) ContinueCampaign();
+            if(JewelButton(x+half+10,y+270,half,50,"我的存档")) OpenShelf(false);
+            if(JewelButton(x,y+330,half,50,"局域网对战"))
             { _page=Page.Network; _pin=""; _notice=""; }
-            if(EB(409,374,182,47,"操作帮助")) OpenSub(Page.Help);
-            if(EB(609,374,182,47,"游戏设置")) OpenSub(Page.Sound);
-            HomeCaption(new Rect(12,8,135,36),"v"+Application.version,16);
+            if(JewelButton(x+half+10,y+330,half,50,"观战",true,icon:15)) EnterWatchMenu();
+            if(JewelButton(22,H-70,half,48,"玩法说明"))
+            { _previous=Page.Home; _page=Page.Help; _notice=""; }
+            if(JewelButton(32+half,H-70,half,48,"游戏设置",icon:9))
+            { _previous=Page.Home; _page=Page.Sound; _notice=""; }
+            if(Crest!=null)
+            {
+                GUI.DrawTexture(new Rect(24,23,47,47),Crest);
+                HomeCaption(new Rect(77,33,78,27),"v"+Application.version,15);
+            }
         }
         string EmpireField(float x,float y,float width,string value,int limit)
         {
@@ -69,51 +79,50 @@ namespace Zhulu.Presentation
         }
         void KingdomSetup()
         {
-            if(EmpireHeader(_watchOpening?"全境观战":"开疆立国"))
-            { _page=Page.Home; _notice="";return; }
-            if(!_watchOpening)
+            float w=Mathf.Clamp(W*.38f,358,470),x=W-w-26,y=(H-354)*.5f;
+            float left=x-40;
+            HomeCaption(new Rect(12,H*.38f,left,70),"万里山河",46);
+            HomeCaption(new Rect(12,H*.38f+72,left,42),
+                $"{RealmState.CampaignWidth} × {RealmState.CampaignHeight}  ·  {RealmState.Starts[RealmState.CampaignWorld]} 家势力  ·  上限 {RealmState.Limits[RealmState.CampaignWorld]} 家",17);
+            if(JewelButton(20,16,112,48,"返回")){_page=Page.Home;_notice="";return;}
+            ChibiTheme.ResourcePlate(new Rect(x-14,y-14,w+28,382));
+            void Tip(float top,string value,int size=20)=>Label(new Rect(x,y+top,w,44),value,size,PineText,TextAnchor.MiddleCenter,true,true);
+            Tip(0,_watchOpening?"全境观战":"开疆立国",28);
+            if(_watchOpening)
             {
-                ET(108,111,220,51,"城池名称");
-                _worldName=EmpireField(334,112,485,_worldName,16);
+                if(JewelButton(x,y+54,w,46,"局域网观战")){_page=Page.Watch;return;}
             }
-            else
-            {
-                JadeText(90,112,550,50,"72 家势力自主发展 · 不覆盖存档");
-                if(EB(646,111,190,48,"局域网观战")) { _page=Page.Watch;return; }
-            }
-            ET(108,178,220,51,"地图种子");
-            _seedField=EmpireField(334,180,307,_seedField,10);
-            if(EB(660,179,159,49,"随机")) RerollWorld();
-            ET(108,248,220,50,"难度");
+            else _worldName=Field(x,y+54,w,_worldName,16);
+            _seedField=Field(x,y+114,w-143,_seedField,10);
+            if(JewelButton(x+w-135,y+114,135,46,"重抽种子"))RerollWorld();
             string[] titles={"轻松","标准","困难"};
+            float third=(w-16)/3;
             for(int i=0;i<3;i++)
-                if(EB(334+165*i,248,155,50,titles[i],_difficulty==i)) _difficulty=i;
-            JadeText(85,309,830,33,"万里山河   ·   粮食 1,200    铜钱 860",18);
-            if(EB(170,355,278,59,"返回首页")) { _page=Page.Home; _notice=""; }
-            if(EB(466,355,363,59,_watchOpening?"进入观战":"开始游戏",true))
+                if(JewelButton(x+i*(third+8),y+175,third,46,titles[i],selected:_difficulty==i))_difficulty=i;
+            Tip(231,_watchOpening?"全势力自主发展 · 不覆盖存档":"初始粮食 1,200    铜钱 860",18);
+            if(JewelButton(x,y+287,w,61,_watchOpening?"进入观战":"开始游戏",true))
             { Era=Era.Kingdom; BeginCampaign(); }
         }
         void KingdomPause()
         {
             bool watch=_realm.WatchWorld;
-            if(EmpireHeader(watch?"全境观战":"游戏菜单"))
-            { _page=_resume;_notice="";return; }
+            float w=Mathf.Min(480,W-36),x=(W-w)/2,y=H/2-(watch?72:176);
+            ChibiTheme.ResourcePlate(new Rect(x-10,y-10,w+20,watch?164:372));
+            Label(new Rect(x,y,w,52),watch?"万里山河 · 全境观战":"战局已暂停",25,PineText,TextAnchor.MiddleCenter,true,true);
+            bool Key(int col,int row,string label,bool hot=false)=>JewelButton(x+col*(w+10)/2,y+62+row*70,(w-10)/2,56,label,hot);
             if(watch)
             {
-                JadeText(100,152,800,56,"万里山河  ·  第 "+(_realm.CalendarSeconds/86400+1)+" 日",28);
-                if(EB(373,212,254,48,"声音设置")){OpenSub(Page.Sound);_audioPage=1;return;}
-                if(EB(163,273,320,68,"退出观战")) Leave();
-                if(EB(516,273,320,68,"继续观战",true)) _page=Page.World;
+                if(Key(0,0,"退出观战"))Leave();
+                if(Key(1,0,"继续观战",true)){_page=Page.World;Paused=false;}
                 return;
             }
-            if(EB(157,120,332,60,"保存战局")) OpenShelf(true);
-            if(EB(511,120,332,60,"读取存档")) OpenShelf(false);
-            if(EB(157,197,332,60,"游戏设置")) OpenSub(Page.Sound);
-            if(EB(511,197,332,60,"操作帮助")) OpenSub(Page.Help);
-            if(EB(157,274,332,60,"保存并返回首页")&&AutoSave()) { Leave();return; }
-            if(EB(511,274,332,60,"继续游戏",true))
-            { _page=_resume; Paused=false; _notice=""; }
-            if(Host==null && EB(316,359,368,48,"旁观当前世界"))
+            if(Key(0,0,"保存战局")) OpenShelf(true);
+            if(Key(1,0,"读取存档")) OpenShelf(false);
+            if(Key(0,1,"游戏设置")) OpenSub(Page.Sound);
+            if(Key(1,1,"操作帮助")) OpenSub(Page.Help);
+            if(Key(0,2,"保存并返回首页")&&AutoSave()){Leave();return;}
+            if(Key(1,2,"继续游戏",true)){_page=_resume;Paused=false;_notice="";}
+            if(Host==null && JewelButton(x,y+272,w,52,"旁观当前世界"))
             {
                 ClearWorldSelection(); CancelAtlasInput(); _realm.WatchWorld=true;
                 _page=Page.World; Paused=false; _realm.Clashes.Clear();
@@ -416,6 +425,20 @@ namespace Zhulu.Presentation
             if(best==float.MaxValue) { _notice="来袭部队已离开";return; }
             EmpireClose();FocusWorldPoint(focus);
         }
+        void NextWatchPower()
+        {
+            _following=null;
+            for(int i=0;i<_realm.Powers.Count;i++)
+            {
+                _watchSideIndex=(_watchSideIndex+1)%_realm.Powers.Count;
+                if(_realm.Powers[_watchSideIndex].Active)break;
+            }
+            var f=_realm.Powers[_watchSideIndex];
+            _land=f.Capital;
+            FocusWorldPoint(WorldPoint(_realm.Cells[_land]));
+            _notice=$"{f.Name}   粮 {f.Food}   铜钱 {f.Coins}   驻军 {_realm.Cells[_land].Garrison}";
+        }
+
         void WatchPanel()
         {
             if(_watchClean)return;
@@ -433,20 +456,15 @@ namespace Zhulu.Presentation
                 else { _realm.WatchWorld=false;_realm.Clashes.Clear();CancelAtlasInput();ClearWorldSelection();WorldHome(); }
                 return;
             }
-            if(_realm.AllAI && JewelButton(230,7,80,44,TimeScale+"×")) TimeScale=TimeScale==1?60:TimeScale==60?180:1;
+            if(x>=316 && JewelButton(228,7,84,44,"换势力"))
+            {
+                NextWatchPower();
+                return;
+            }
             if(!_watchFollow)return;
             var side=_realm.Powers[_watchSideIndex];
             int action=Dock(side.Name+" · "+(_following==null?"查看城镇":"跟随行军"),"下一势力",_following==null?"跟随部队":"自由镜头","定位主城");
-            if(action==0)
-            {
-                _following=null;
-                for(int i=0;i<_realm.Powers.Count;i++)
-                {
-                    _watchSideIndex=(_watchSideIndex+1)%_realm.Powers.Count;
-                    if(_realm.Powers[_watchSideIndex].Active)break;
-                }
-                action=2;
-            }
+            if(action==0){NextWatchPower();return;}
             if(action==1)
             {
                 if(_following!=null){_following=null;_watchFollow=false;return;}

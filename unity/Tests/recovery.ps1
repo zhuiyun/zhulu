@@ -713,47 +713,30 @@ namespace Zhulu.Presentation
             Check(app._realm.Time==duration+1 && app._debt==0 && SlotStore.Days-days==7,"restart duplicated campaign time");
         }
 
+        private static void LegacyFront(BattleBootstrap app,int near)
+        {
+            Check(app._realm.TakeOver(app._realm.Local.Capital,near,12,out var config)=="","legacy fixture");
+            app.StartMatch(config,0);
+        }
         private static void Front()
         {
             var app=World();
-            app.Frame(.75f);
             int near=app._realm.Cells.Find(c=>c.Name=="南田").Id;
-            app.EnterFront(app._realm.Local.Capital,near,12);
-            Check(app.IsPlaying && app._realm.InBattle,"front failed: "+app._notice);
+            LegacyFront(app,near);
+            Check(app.AutoSave(),"save legacy front");
             app=Resume();
-            app.Away(6.25);
-            app.Complete();
-            Check(app.Host.State.Tick==62 && app._realm.Time==6 && app._input.Reports.Count==1,"battle and realm clocks diverged");
-            app.Host.State.Units.RemoveAll(u=>u.Side==1);
-            app.Away(7);
-            app.Complete();
-            Check(app.Host==null && !app._realm.InBattle && app._page==Page.World,"front did not return to campaign");
-            Check(app._realm.Time==14 && Near(app._accumulator,0),
-                "front lost time across entry, save, fractional last tick and world recovery: "+app._realm.Time+" + "+app._accumulator);
-            Check(app._realm.Cells[near].Owner==app._realm.Player,"resolved front not awarded");
+            Check(app.Host==null && !app._realm.InBattle && app._page==Page.World,"legacy front reopened");
+            int total=app._realm.Population;
+            Check(app.AutoSave(),"migrated save");
             app=Resume();
-            Check(app._realm.Time==14 && !app._realm.InBattle && app._debt==0,"front replayed after resume");
-
-            app=World();
-            app.Frame(.75f);
-            app.EnterFront(app._realm.Local.Capital,near,12);
-            app.Away(600);
-            app.Press("立即推演");
-            app.Frame();
-            app.Press("放弃剩余后台时间");
-            app=Resume();
-            Check(app._realm.InBattle && app._realm.Time==2 && app.Host.State.Tick==20 &&
-                app._debt==0 && Near(app._worldFraction,.75),"discard changed prior front progress or realm remainder");
-            app.WithdrawFront();
-            app.Frame(.25f);
-            Check(!app._realm.InBattle && app._realm.Time==3,"discarded time replayed after leaving the front");
+            Check(app.Host==null && !app._realm.InBattle && total==app._realm.Population,"double migration");
         }
 
         private static void MidnightFront()
         {
             var app=World();
             int near=app._realm.Cells.Find(c=>c.Name=="南田").Id;
-            app.EnterFront(app._realm.Local.Capital,near,12);
+            LegacyFront(app,near);
             app._realm.Time=86399;
             app.Host.State.Tick=9;
             app.Host.State.Units.RemoveAll(u=>u.Side==1);

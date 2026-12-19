@@ -16,7 +16,7 @@ namespace Zhulu.Presentation
         // Beyond this point a palace roof fills the display and hides the gate,
         // courtyard and towers. The inspection limit keeps one complete authored
         // landmark readable while retaining individual tiles and crop stalks.
-        private const float MaxWorldScale = 36f;
+        private const float MaxWorldScale = 96f;
         private Texture2D _campaignPreview;
         private bool _previewRequested;
         private string _worldName;
@@ -132,7 +132,7 @@ namespace Zhulu.Presentation
                 _worldWorker = -1;
 
                 Paused = false;
-                TimeScale = world.AllAI ? 60 : 1;
+                TimeScale = 1;
                 return true;
             }
             catch (Exception e)
