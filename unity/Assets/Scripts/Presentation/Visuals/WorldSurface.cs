@@ -36,6 +36,8 @@ namespace Zhulu.Presentation
             public readonly short[] Bed=new short[HaloRow*(FineY+3)];
             public readonly Queue<Part> Parts=new Queue<Part>();
             public RoadSurface Road,Decks;
+            // Collision data is decoded before the road renderers reach the GPU.
+            public int PendingRoads;
             public byte[] Ground;
             public float[] Land;
             public Part[] Patches;
@@ -229,6 +231,13 @@ namespace Zhulu.Presentation
         }
 
 
+        internal float CanopyFloor(float x,float y)
+        {
+            if(x<0 || y<0 || x>=4*Width || y>=4*Depth || !ReadyAt(x,y)) return -100;
+            int id=Cell(x,y);
+            return FloorAt(_tiles[id],x-id%4*Width,y-id/4*Depth);
+        }
+
         static readonly string[] Layers={"水面","河滩与岸坡","驿道与车辙","岩层与碎石","草木"};
         static Relief DecodeRelief(byte[] data,int world,int tile,float scale)
         {
@@ -275,7 +284,9 @@ namespace Zhulu.Presentation
                         var c=sums[j]/Math.Max(1f,sums[j].w);
                         road.Colors[j]=new Color32((byte)c.x,(byte)c.y,(byte)c.z,255);
                     }
+                    int before=result.Parts.Count;
                     SplitRoads(result,road,x0,y0);
+                    result.PendingRoads=result.Parts.Count-before;
                     continue;
                 }
                 // Split only flat-colored layers. Keep the water vertices welded
@@ -303,6 +314,7 @@ namespace Zhulu.Presentation
                         part.Colors[j]=part.Colors[j+1]=part.Colors[j+2]=color;
                         part.Faces[j]=j;part.Faces[j+1]=j+1;part.Faces[j+2]=j+2;
                     }
+                    if(layer==2 && scale==2) result.PendingRoads++;
                     result.Parts.Enqueue(part);
                 }
             }
@@ -430,6 +442,7 @@ namespace Zhulu.Presentation
             if(CapitalBuilt && ((Math.Abs(x-_capitalX)<9.5f && Math.Abs(y-_capitalY)<10.6f) ||
                 (Math.Abs(x-_capitalX)<2.65f && y>=_capitalY && y<_capitalY+_avenueLength))) return -100;
             var r=_tiles[Cell(x,y)].Relief;
+            if(r.PendingRoads!=0) return -100;
             float h=r.Road.Sample(x,-y,-100);
             if(h<.04f || (r.Decks!=null && r.Decks.Sample(x,-y,-100)>h)) return -100;
             return h;
@@ -443,20 +456,100 @@ namespace Zhulu.Presentation
             for(int row=0;row<=rows*2;row++)
             {
                 int j=2*cy+(row%2==0?row/2:-(row+1)/2);
-                float y=(j+.5f)*.5f;
+                float rowY=(j+.5f)*.5f;
                 for(int col=0;col<=columns*2;col++)
                 {
                     if(_garden.Points.Count>35500) return;
                     int i=start+(col%2==0?col/2:-(col+1)/2);
-                    float x=(i+.5f-.5f*(j&1))*.8f;
+                    float x=(i+.5f-.5f*(j&1))*.8f,y=rowY;
                     float h=StoneHeight(x,y);
                     if(h<0) continue;
                     float a=StoneHeight(x-.39f,y+.24f),b=StoneHeight(x-.39f,y-.24f);
                     float c=StoneHeight(x+.39f,y-.24f),d=StoneHeight(x+.39f,y+.24f);
-                    if(Math.Min(Math.Min(a,b),Math.Min(c,d))<0 ||
-                       Math.Abs(h-(a+b+c+d)*.25f)>.017f) continue;
-                    _garden.RoadStone(x,y,a,b,c,d,LandscapeDetail.Hash(i,j));
+                    // At a diagonal shoulder, fit a shorter block to the actual
+                    // road instead of losing a full course at each bend.
+                    float dx=.39f,dz=.24f;
+                    if(Math.Min(Math.Min(a,b),Math.Min(c,d))<0)
+                    {
+                        if(a>=0 && b>=0) { x-=.20f; dx=.19f; }
+                        else if(c>=0 && d>=0) { x+=.20f; dx=.19f; }
+                        else if(a>=0 && d>=0) { y+=.125f; dz=.115f; }
+                        else if(b>=0 && c>=0) { y-=.125f; dz=.115f; }
+                        else continue;
+                        h=StoneHeight(x,y);
+                        a=StoneHeight(x-dx,y+dz); b=StoneHeight(x-dx,y-dz);
+                        c=StoneHeight(x+dx,y-dz); d=StoneHeight(x+dx,y+dz);
+                        if(h<0 || Math.Min(Math.Min(a,b),Math.Min(c,d))<0) continue;
+                    }
+                    // The cap follows the centre sample. Still reject sharp
+                    // discontinuities where the road meets a different deck.
+                    if(Math.Abs(h-(a+b+c+d)*.25f)>.055f) continue;
+                    _garden.RoadStone(x,y,h,a,b,c,d,LandscapeDetail.Hash(i,j),dx,dz);
                 }
+            }
+        }
+
+        // Sample the actual land triangles, including the shared tile halo.
+        // Intersect each east/south edge just above the water. Each edge has
+        // one owner even when the neighbouring sector hasn't streamed in yet.
+        void Contours(RectInt window,int ready)
+        {
+            int stop=Math.Min(_garden.Points.Count+14000,49500);
+            int x1=Math.Min(4*LandX,Mathf.CeilToInt(window.xMax/LandPitch));
+            int y1=Math.Min(4*LandY,Mathf.CeilToInt(window.yMax/LandPitch));
+            int x0=Math.Max(0,Mathf.FloorToInt(window.xMin/LandPitch));
+            int y0=Math.Max(0,Mathf.FloorToInt(window.yMin/LandPitch));
+            int cx=(x0+x1)/2,cy=(y0+y1)/2;
+            // Visit concentric square rings so the closest ledges survive
+            // the vertex budget even at the rim of a large mountain range.
+            for(int ring=0;ring<=Math.Max(x1-x0,y1-y0)/2;ring++)
+            for(int s=0;s<Math.Max(1,ring*8);s++)
+            {
+                int i=cx,j=cy;
+                if(ring>0)
+                {
+                    int offset=s%(ring*2)-ring;
+                    switch(s/(ring*2))
+                    {
+                        case 0: i+=offset; j-=ring; break;
+                        case 1: i+=ring; j+=offset; break;
+                        case 2: i-=offset; j+=ring; break;
+                        default: i-=ring; j-=offset; break;
+                    }
+                }
+                if(i<x0 || j<y0 || i>=x1 || j>=y1) continue;
+                if(_garden.Points.Count+41>stop) return;
+                int id=i/LandX+4*(j/LandY);
+                if((ready&(1<<id))==0) continue;
+                var r=_tiles[id].Relief;
+                var a=r.Land;
+                if(a==null) continue;
+                int k=(j%LandY+1)*LandRow+i%LandX+1;
+                float h=a[k],x=i*LandPitch,y=j*LandPitch;
+                float dx=a[k+1]-a[k],dy=a[k+LandRow]-a[k];
+                const float line=.055f;
+                bool east=(h<line)!=(a[k+1]<line), south=(h<line)!=(a[k+LandRow]<line);
+                bool wet=east || south;
+                uint seed=LandscapeDetail.Hash(i,j);
+                if(wet)
+                {
+                    if((seed&7)<3 || (LandscapeDetail.Hash(i>>3,j>>3)&3)==0) continue;
+                    if(east) x+=(line-h)/dx*LandPitch;
+                    else y+=(line-h)/dy*LandPitch;
+                    h=line;
+                }
+                else if(h<2 || Math.Max(Math.Abs(dx),Math.Abs(dy))<.42f || (seed&7)>1) continue;
+                float len=(float)Math.Sqrt(dx*dx+dy*dy);
+                if(len<.001f || r.Road.Sample(x,-y,-100)>-99 ||
+                    (r.Decks!=null && r.Decks.Sample(x,-y,-100)>-99)) continue;
+                if(CapitalBuilt && Math.Abs(x-_capitalX)<11 && Math.Abs(y-_capitalY)<12) continue;
+                bool occupied=false;
+                foreach(var plot in _plots)
+                    if(Math.Abs(x-plot.x)<4f && Math.Abs(y-plot.y)<4f) { occupied=true; break; }
+                if(occupied) continue;
+                float span=(wet?.32f:.68f)+((seed>>7)&31)*(wet?.013f:.023f);
+                float rise=span*(wet?.44f:.58f);
+                _garden.Shelf(new Vector3(x,h-.035f,-y),new Vector3(dy/len,0,dx/len),span,rise,seed,wet);
             }
         }
 
@@ -467,16 +560,20 @@ namespace Zhulu.Presentation
                 if(_grassObject!=null) _grassObject.SetActive(false);
                 return;
             }
-            int ready=0;
+            int ready=0,roads=0;
             for(int i=0;i<TileCount;i++)
-                if((_desired&(1<<i))!=0 && _tiles[i]!=null && _tiles[i].Root.activeSelf) ready|=1<<i;
+            {
+                if((_desired&(1<<i))==0 || _tiles[i]==null || !_tiles[i].Root.activeSelf) continue;
+                ready|=1<<i;
+                if(_tiles[i].Relief.PendingRoads==0) roads|=1<<i;
+            }
             int cx=Mathf.FloorToInt(_view.center.x/8)*8, cy=Mathf.FloorToInt(_view.center.y/8)*8;
             int rx=Mathf.Min(132,Mathf.CeilToInt(_view.width/16)*8+12);
             int ry=Mathf.Min(84,Mathf.CeilToInt(_view.height/16)*8+16);
             var window=new RectInt(cx-rx,cy-ry,rx*2,ry*2);
             var capital=CapitalBuilt ? new Vector3(_capitalX,_capitalY,_avenueLength) : Vector3.zero;
             bool compact=_scale<16;
-            int signature=unchecked(_plotSignature*2+(compact?1:0));
+            int signature=unchecked((_plotSignature*2+(compact?1:0))*65537+roads);
             if(_grassObject!=null)
             {
                 _grassObject.SetActive(true);
@@ -520,6 +617,7 @@ namespace Zhulu.Presentation
                 }
             }
             if(!compact) PaveRoads(cx,cy,rx,ry);
+            if(Campaign) Contours(window,ready);
             // Bound both sampling work and the 16-bit mesh, even on wide tablets.
             int step=compact ? 2 : 1;
             int cells=window.width*window.height/(step*step);
@@ -537,7 +635,7 @@ namespace Zhulu.Presentation
                     y<_capitalY+Math.Max(11f,_avenueLength) && (y<_capitalY+6.2f || Math.Abs(x-_capitalX)<2.1f)) continue;
                 bool clear=true;
                 foreach(var plot in _plots)
-                    if(Math.Abs(x-plot.x)<1.15f && y>plot.y-1.1f && y<plot.y+2.28f) { clear=false;break; }
+                    if(Math.Abs(x-plot.x)<3.3f && Math.Abs(y-plot.y)<3.3f) { clear=false;break; }
                 if(!clear || (_campVisible && _home!=null && Math.Abs(x-_home.X)<3.75f &&
                     y>_home.Y+1.68f && y<_home.Y+2.52f)) continue;
                 var tile=_tiles[id];
@@ -571,8 +669,10 @@ namespace Zhulu.Presentation
             if(part.Normals!=null) m.normals=part.Normals;
             else m.RecalculateNormals();
             m.UploadMeshData(true);
-            if (Campaign && part.Name.StartsWith("驿道",StringComparison.Ordinal)) material=_roadPaint;
+            bool road=Campaign && part.Name.StartsWith("驿道",StringComparison.Ordinal);
+            if(road) material=_roadPaint;
             Place(tile.Root.transform,m,material);
+            if(road) tile.Relief.PendingRoads--;
             tile.DetailFaces+=part.Faces.Length/3;
         }
     }

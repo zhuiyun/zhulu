@@ -82,6 +82,32 @@ namespace Zhulu.Simulation
             foreach(var pawn in Pawns) AutoGather(pawn);
         }
 
+        bool WorkPathClear(float x,float y)
+        {
+            if(InCapitalFootprint(x,y) || ObstacleAt(x,y)) return false;
+            foreach(var b in Buildings)
+            {
+                if(IsClearing(b.Kind) || b.Kind=="base" || b.Kind=="trap" || (b.Kind=="gate"&&!b.Shut)) continue;
+                float r=BuildingRadius(b.Kind);
+                if(Math.Abs(x-b.X)<r && Math.Abs(y-b.Y)<r) return false;
+            }
+            return true;
+        }
+
+        public int FoodShare=50;
+        public int EmployIdle(int ratio)
+        {
+            if(!Empire||Paused||InBattle||WatchWorld||AllAI||!DirectControl)return 0;
+            FoodShare=Math.Max(0,Math.Min(100,ratio));
+            int n=0;
+            foreach(var p in Pawns){
+                if(p.Kind!=WorldPawnKind.Farmer||p.Order!=WorldPawnOrder.Idle)continue;
+                AutoGather(p);
+                if(p.Order==WorldPawnOrder.Gather)n++;
+            }
+            return n;
+        }
+
         void AutoGather(WorldPawn pawn)
         {
             if(!Empire || !DirectControl || AllAI || WatchWorld || pawn==null ||
@@ -100,22 +126,13 @@ namespace Zhulu.Simulation
             {
                 if(GatherCheck(k)!="") continue;
                 GatherTarget(pawn.Worker,k,out float gx,out float gy);
-                float rank=(k==0?busy[0]:busy[1]+busy[2])*1000+busy[k]*10;
+                int total=busy[0]+busy[1]+busy[2]+1;
+                bool food=busy[0]*100+50<=total*Math.Max(0,Math.Min(100,FoodShare));
+                float rank=((k==0)==food?0:1000)+busy[k]*10;
                 float dx=gx-sx,dy=gy-sy;
                 float weight=rank+Math.Min(9f,(float)Math.Sqrt(dx*dx+dy*dy)*.1f);
                 if(weight>=score) continue;
-                bool Clear(float x,float y)
-                {
-                    if(InCapitalFootprint(x,y) || ObstacleAt(x,y)) return false;
-                    foreach(var b in Buildings)
-                    {
-                        if(IsClearing(b.Kind) || b.Kind=="base" || b.Kind=="trap" || (b.Kind=="gate"&&!b.Shut)) continue;
-                        float r=BuildingRadius(b.Kind);
-                        if(Math.Abs(x-b.X)<r && Math.Abs(y-b.Y)<r) return false;
-                    }
-                    return true;
-                }
-                var path=WorldRouting.Find(sx,sy,gx,gy,Clear,.5f,Width,WorldHeight);
+                var path=WorldRouting.Find(sx,sy,gx,gy,WorkPathClear,.5f,Width,WorldHeight);
                 if(path==null) continue;
                 best=k; score=weight; route=path;
             }

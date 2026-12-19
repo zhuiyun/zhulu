@@ -121,3 +121,28 @@ foreach($seed in @(2718)+(0..11)){
   Check ($copy.WorkerResource(3) -eq -1 -and $copy.Local.Gathering[1].Due -eq $r.Local.Gathering[1].Due) 'load restarted work'
 }
 Write-Host 'PASS automatic gathering, travel, manual assignment, stop, depletion and reload'
+# Compare horizontal/depth bounds of the actual packed meshes with placement radii.
+foreach($kind in [RealmState]::Sites[1..11]){
+  $model=[RealmState]::WorldBuildModel($kind)
+  $file=[IO.File]::OpenRead("$assets/Resources/ZhuluWorld/Stream/Model_$model.bytes")
+  $reader=[IO.BinaryReader]::new([IO.Compression.GZipStream]::new($file,[IO.Compression.CompressionMode]::Decompress))
+  try {
+    Check ([Text.Encoding]::ASCII.GetString($reader.ReadBytes(4)) -eq 'ZWM2') "format $kind"
+    $unit=$reader.ReadUInt16()
+    [void]$reader.ReadBytes($reader.ReadByte())
+    $n=$reader.ReadUInt16()
+    [void]$reader.ReadUInt16()
+    $max=0
+    for($i=0;$i -lt $n;$i++){
+      $x=[math]::Abs([int]$reader.ReadInt16())
+      [void]$reader.ReadInt16()
+      $z=[math]::Abs([int]$reader.ReadInt16())
+      $max=[math]::Max($max,[math]::Max($x,$z))
+    }
+    $extent=$max*[RealmState]::SiteScale($kind)/$unit
+    Check ($extent -ge 1.99 -and $extent -le [RealmState]::BuildingRadius($kind)+.001) "extent $kind $extent"
+  }finally{$reader.Dispose()}
+}
+Check ([math]::Abs(6*[RealmState]::SiteScale('wall')-[RealmState]::WallStep) -lt .001) 'wall gap'
+Check ([Math]::Abs([RealmState]::KeepScale - 0.56) -lt 0.00001) 'capital size'
+'PASS 11 site mesh bounds, wall spacing and capital scale'

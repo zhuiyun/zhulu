@@ -4,7 +4,7 @@ namespace Zhulu.Simulation
 {
     [Serializable] public sealed class Production
     {
-        public int Side, Facility, Unit, Count;
+        public int Side, Facility, Unit, Count, Reinforce;
         // End remains the final deadline for compatibility with existing saves.
         // Count is the number still reserved, including the unit in training.
         public long End;
@@ -137,17 +137,171 @@ namespace Zhulu.Simulation
             Orders.Add(new Production{Side=a,Facility=facility,Unit=u,Count=count,End=start+Seconds[u]*count});
             f.Food-=Grain[u]*count;f.Coins-=Cash[u]*count;return "";
         }
-        public void CancelProduction(Production o)
+        public int Affordable(int unit)
         {
-            if(WatchWorld||Paused||o.Side!=Player||!Orders.Remove(o))return;
-            Local.Food+=Grain[o.Unit]*o.Count;Local.Coins+=Cash[o.Unit]*o.Count;
-            long t=Time;
-            foreach(var p in Orders)if(p.Side==Player&&p.Facility==o.Facility)
-            {p.End=Math.Min(p.End,t+Seconds[p.Unit]*p.Count);t=p.End;}
+            int n=Math.Min(99,Capacity(Player)-Headcount(Player)-Reserved(Player));
+            if(Grain[unit]>0)n=Math.Min(n,Local.Food/Grain[unit]);
+            if(Cash[unit]>0)n=Math.Min(n,Local.Coins/Cash[unit]);
+            return Math.Max(0,n);
         }
+
+        // Reserve all orders together. Compare next completion times, including
+        // existing work, so a busy camp does not delay an idle neighbour.
+        public string TrainTogether(List<int> ids,int fallback,int unit,int count)
+        {
+            if(WatchWorld||AllAI||(uint)unit>=8||count<1||count>99)return "无法训练";
+            if(ids==null||ids.Count<2||unit==7)return Enlist(Player,fallback,unit,count);
+            var sites=Buildings.FindAll(b=>ids.Contains(b.Id)&&b.Ready&&b.Health>0&&b.Kind==Sites[Facility[unit]]);
+            if(sites.Count==0)return "生产建筑不可用";
+            if(count>Affordable(unit))return "资源或人口不足";
+            var ends=new long[sites.Count];
+            var batch=new int[sites.Count];
+            for(int i=0;i<sites.Count;i++){
+                ends[i]=Time;
+                foreach(var o in Orders)if(o.Side==Player&&o.Facility==sites[i].Id)ends[i]=Math.Max(ends[i],o.End);
+            }
+            for(int j=0;j<count;j++){
+                int best=0;
+                for(int i=1;i<sites.Count;i++)if(ends[i]<ends[best])best=i;
+                batch[best]++;ends[best]+=Seconds[unit];
+            }
+            int start=Orders.Count;
+            for(int i=0;i<sites.Count;i++){
+                if(batch[i]==0)continue;
+                string err=Enlist(Player,sites[i].Id,unit,batch[i]);
+                if(err=="")continue;
+                while(Orders.Count>start)CancelProduction(Orders[Orders.Count-1]);
+                return err;
+            }
+            return "";
+        }
+
+        public bool Prioritize(Production order)
+        {
+            if(WatchWorld||Paused||InBattle||order==null||order.Side!=Player||!Orders.Contains(order))return false;
+            var line=Orders.FindAll(o=>o.Side==Player&&o.Facility==order.Facility);
+            if(line.IndexOf(order)<2)return false;
+            Orders.Remove(order);
+            Orders.Insert(Orders.IndexOf(line[0])+1,order);
+            long t=line[0].End;
+            foreach(var o in Orders)
+                if(o.Side==Player&&o.Facility==order.Facility&&o!=line[0]){
+                    t+=Seconds[o.Unit]*o.Count;
+                    o.End=t;
+                }
+            return true;
+        }
+
+        void DispatchRecruit(WorldPawn p,WorldBuilding b)
+        {
+            if(b==null)return;
+            if(b.RallyGroup>=1&&b.RallyGroup<=3)p.CommandGroup=b.RallyGroup;
+            if(!b.RallyEnabled||!Finite(b.RallyX)||!Finite(b.RallyY))return;
+            if(b.RallyX<0||b.RallyY<0||b.RallyX>=Width||b.RallyY>=WorldHeight)return;
+            for(int i=0;i<9;i++){
+                int slot=(p.Id+i)%9;
+                float x=b.RallyX+(slot%3-1)*WorldUnit,y=b.RallyY+(slot/3-1)*WorldUnit;
+                if(x<0||y<0||x>=Width||y>=WorldHeight||!WorkPathClear(x,y))continue;
+                var path=WorldRouting.Find(p.X,p.Y,x,y,WorkPathClear,.5f,Width,WorldHeight);
+                if(path==null)continue;
+                SendPawn(p,x,y,WorldPawnOrder.Move);
+                if(SetPawnRoute(p.Id,path)!="")StopPawnMotion(p);
+                return;
+            }
+            Note("集结路线受阻，新兵留在营地");
+        }
+
+        public void CancelProduction(Production o) => CancelSelected(new[]{o});
+
+        // Only references that are still in the local queue may be removed.
+        // A completed order may already have been replaced by auto-training.
+        public int CancelSelected(IEnumerable<Production> selected)
+        {
+            if(!Empire||WatchWorld||AllAI||Paused||InBattle||selected==null)return 0;
+            var batch=new HashSet<Production>(selected);
+            var affected=new HashSet<int>();
+            int count=0;
+            for(int i=Orders.Count-1;i>=0;i--){
+                var o=Orders[i];
+                if(o.Side!=Player||!batch.Contains(o))continue;
+                Orders.RemoveAt(i);
+                Local.Food+=Grain[o.Unit]*o.Count;
+                Local.Coins+=Cash[o.Unit]*o.Count;
+                count+=o.Count;
+                affected.Add(o.Facility);
+            }
+            // Preserve time spent on any surviving active order at each site.
+            var ends=new Dictionary<int,long>();
+            foreach(var o in Orders){
+                if(o.Side!=Player||!affected.Contains(o.Facility))continue;
+                if(!ends.TryGetValue(o.Facility,out long t))t=Time;
+                o.End=Math.Min(o.End,t+Seconds[o.Unit]*o.Count);
+                ends[o.Facility]=o.End;
+            }
+            return count;
+        }
+        public int[] Muster=new int[21];
+        public int TrainingReserve=100;
+        public bool Replenishing(int group)
+        {
+            if(Muster==null||Muster.Length!=21||group<1||group>3)return false;
+            for(int u=0;u<7;u++)if(Muster[(group-1)*7+u]>0)return true;
+            return false;
+        }
+        public void ToggleMuster(int group)
+        {
+            if(WatchWorld||AllAI||InBattle||group<1||group>3)return;
+            if(Muster==null||Muster.Length!=21)Muster=new int[21];
+            int offset=(group-1)*7;
+            if(Replenishing(group)){Array.Clear(Muster,offset,7);return;}
+            foreach(var p in Pawns){
+                if(p.Kind!=WorldPawnKind.Army||p.CommandGroup!=group)continue;
+                int u=Array.IndexOf(Units,p.Troop??"guard");
+                if((uint)u<7)Muster[offset+u]++;
+            }
+        }
+
+        bool AutoTrain()
+        {
+            if(!DirectControl||WatchWorld||AllAI||Paused||InBattle||!Local.Active||!Local.Founded)return false;
+            bool changed=false;
+            int reserve=Math.Max(0,TrainingReserve);
+            bool Allowed(int u)=>Local.Food-Grain[u]>=reserve&&Local.Coins-Cash[u]>=reserve;
+            int[] need=null;
+            if(Replenishing(1)||Replenishing(2)||Replenishing(3)){
+                need=(int[])Muster.Clone();
+                foreach(var p in Pawns){
+                    if(p.Kind!=WorldPawnKind.Army||p.CommandGroup<1||p.CommandGroup>3)continue;
+                    int u=Array.IndexOf(Units,p.Troop??"guard");
+                    if((uint)u<7)need[(p.CommandGroup-1)*7+u]--;
+                }
+                foreach(var o in Orders)if(o.Side==Player&&o.Unit<7){
+                    int group=o.Reinforce;
+                    if(group==0)group=Buildings.Find(b=>b.Id==o.Facility)?.RallyGroup??0;
+                    if(group>0&&group<=3)need[(group-1)*7+o.Unit]-=o.Count;
+                }
+            }
+            foreach(var b in Buildings){
+                if(!b.Ready||b.Health<=0||(need==null&&b.RepeatUnitPlusOne==0))continue;
+                if(Orders.Exists(o=>o.Side==Player&&o.Facility==b.Id))continue;
+                int unit=b.RepeatUnitPlusOne-1,group=0;
+                if(need!=null)for(int i=0;i<21;i++){
+                    if(need[i]<=0||Sites[Facility[i%7]]!=b.Kind||!Allowed(i%7))continue;
+                    unit=i%7;group=i/7+1;break;
+                }
+                if((uint)unit>=7||!Allowed(unit)||Enlist(Player,b.Id,unit,1)!="")continue;
+                Orders[Orders.Count-1].Reinforce=group;
+                if(group>0)need[7*(group-1)+unit]--;
+                changed=true;
+            }
+            return changed;
+        }
+
         long NextEmpire(long end)
         {
             if(!Empire)return end;
+            if(DirectControl&&!AllAI&&!WatchWorld&&(Replenishing(1)||Replenishing(2)||Replenishing(3)||Buildings.Exists(b=>b.RepeatUnitPlusOne>0)))
+                end=Math.Min(end,Time-Time%5+5);
             foreach(var o in Orders)end=Math.Min(end,Math.Max(Time+1,o.Next));
             if(DirectControl&&Jobs.Exists(j=>j.Kind=="move"&&j.Side!=Player&&j.To==Local.Capital)&&Buildings.Exists(b=>b.Ready&&b.Kind=="tower"))
                 end=Math.Min(end,Time-Time%2+2);
@@ -156,7 +310,7 @@ namespace Zhulu.Simulation
         WorldPawn DeployAtDoor(WorldPawnKind kind,int site,WorldBuilding source,int sequence)
         {
             float x=source?.X??Local.HomeX, y=source?.Y??Local.HomeY;
-            float offset=source!=null ? 2.65f : HasCampaignPlots ? 7.25f : 5;
+            float offset=source!=null ? BuildingRadius(source.Kind)+.55f : HasCampaignPlots ? 7.25f : 5;
             for(int ring=0;ring<14;ring++)
             {
                 int slots=8+ring*4;
@@ -164,7 +318,7 @@ namespace Zhulu.Simulation
                 {
                     float tx=x+(((sequence+i)%slots)-(slots-1)*.5f)*.85f, ty=y+offset+ring*.85f;
                     if(tx<0||ty<0||tx>=Width||ty>=WorldHeight||InCapitalFootprint(tx,ty)||ObstacleAt(tx,ty))continue;
-                    if(Buildings.Exists(b=>!IsClearing(b.Kind)&&Math.Abs(tx-b.X)<2.3f&&Math.Abs(ty-b.Y)<2.3f))continue;
+                    if(Buildings.Exists(b=>!IsClearing(b.Kind)&&Math.Max(Math.Abs(tx-b.X),Math.Abs(ty-b.Y))<BuildingRadius(b.Kind)+.2f))continue;
                     if(Pawns.Exists(p=>Math.Abs(tx-p.ToX)<.78f&&Math.Abs(ty-p.ToY)<.78f))continue;
                     return AddPawn(kind,site,tx,ty);
                 }
@@ -205,11 +359,21 @@ namespace Zhulu.Simulation
                         var b=Buildings.Find(v=>v.Id==o.Facility);
                         var p=DeployAtDoor(WorldPawnKind.Army,home.Id,b,f.Drilled[o.Unit]);
                         p.Soldiers=1;p.Troop=Units[o.Unit];
+                        DispatchRecruit(p,b);
+                        if(o.Reinforce>=1&&o.Reinforce<=3){
+                            p.CommandGroup=o.Reinforce;
+                            var lead=Pawns.Find(v=>v!=p&&v.Kind==WorldPawnKind.Army&&v.CommandGroup==p.CommandGroup&&!v.Detached);
+                            if(lead!=null){
+                                PawnPosition(lead,Time,out float tx,out float ty);
+                                DispatchRecruit(p,new WorldBuilding{RallyEnabled=true,RallyX=tx,RallyY=ty});
+                            }
+                        }
                     }
                     else home.Garrison++;
                 }
                 if(human)Note(UnitLabels[o.Unit]+" 已集结"+(o.Count>0?" · 剩余 "+o.Count+" 名":""));
             }
+            if((Time%5==0||changed)&&AutoTrain())changed=true;
             if(Time%2==0&&Jobs.Count>0)TowerWatch();
             if(Time%60!=0)return changed;
             foreach(var f in Powers){Normalize(f);f.FieldCount=0;}
@@ -306,8 +470,12 @@ namespace Zhulu.Simulation
             int first=NextBuildingId;
             for(int i=0;i<count;i++)
             {
-                var error=PlaceWorldBuilding("wall",x+i*dx*3,y+i*dy*3);
-                if(error=="")continue;
+                var error=PlaceWorldBuilding("wall",x+i*dx*WallStep,y+i*dy*WallStep);
+                if(error=="")
+                {
+                    if(dy!=0) Buildings[Buildings.Count-1].Facing=2;
+                    continue;
+                }
                 for(int j=first;j<NextBuildingId;j++)CancelWorldBuilding(j);
                 return error;
             }

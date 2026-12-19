@@ -19,7 +19,7 @@ namespace Zhulu.Presentation
         Material _contactMaterial;
         int _contactCount;
         void Contact(MeshFilter model) => Contact(model.sharedMesh.bounds,model.transform);
-        void Contact(Bounds b,Transform t)
+        void PrepareContact()
         {
             if (_contactMesh==null)
             {
@@ -32,6 +32,12 @@ namespace Zhulu.Presentation
                 _contactMesh.triangles=new[]{0,2,1,0,3,2};
                 _contactMesh.UploadMeshData(true);
             }
+        }
+
+        void Contact(Bounds b,Transform t)
+        {
+            PrepareContact();
+            if(_contactMesh==null) return;
             if(_contactCount==_contacts.Count)
             {
                 var shadow=new GameObject("接地影"){layer=AtlasLayer};shadow.transform.SetParent(_root.transform,false);
@@ -78,10 +84,9 @@ namespace Zhulu.Presentation
                 min=Vector2.Min(min,p); max=Vector2.Max(max,p);
             }
             var at=t.localPosition;
-            float padding=4/_scale;
-            var rect=Rect.MinMaxRect(min.x-padding,min.y-padding,max.x+padding,max.y+padding);
-            float minTouch=42/_scale;
-            var size=Vector2.Max(rect.size,new Vector2(minTouch,minTouch));
+            var pad=AtlasBearing.Units(new Vector2(4,4),_scale);
+            var rect=Rect.MinMaxRect(min.x-pad.x,min.y-pad.y,max.x+pad.x,max.y+pad.y);
+            var size=Vector2.Max(rect.size,AtlasBearing.Units(new Vector2(42,42),_scale));
             return new Hit {Id=id,Body=rect,Bounds=new Rect(rect.center-size*.5f,size),Foot=Project(new Vector2(at.x,-at.z),at.y)};
         }
 
@@ -90,12 +95,12 @@ namespace Zhulu.Presentation
         void AddLabelHit(List<Hit> hits,int id,Vector2 screen,float width)
         {
             if(!OnScreen(screen,0)) return;
-            var center=_center+(screen-_middle)/_scale;
-            var size=new Vector2(width,26)/_scale;
+            var center=_center+AtlasBearing.Units(screen-_middle,_scale);
+            var size=AtlasBearing.Units(new Vector2(width,26),_scale);
             hits.Add(new Hit {Id=id,Bounds=new Rect(center-size*.5f,size)});
         }
 
-        static int Pick(List<Hit> hits,Vector2 point,bool body=false)
+        int Pick(List<Hit> hits,Vector2 point,bool body=false)
         {
             float best=float.MaxValue;
             int found=-1;
@@ -103,7 +108,7 @@ namespace Zhulu.Presentation
             {
                 if (!(body?h.Body:h.Bounds).Contains(point)) continue;
                 var delta=point-h.Bounds.center;
-                float distance=delta.sqrMagnitude;
+                float distance=AtlasBearing.Pixels(delta,_scale).sqrMagnitude;
                 if (distance<best) { best=distance; found=h.Id; }
             }
             return found;
@@ -156,10 +161,18 @@ namespace Zhulu.Presentation
                     Mathf.Abs(RealmState.PropY(key)+pos.z)>.126f) continue;
                 var hit=ModelHit(key,filter);
                 if(!hit.Body.Contains(point)) continue;
-                float score=(point-hit.Body.center).sqrMagnitude;
+                float score=AtlasBearing.Pixels(point-hit.Body.center,_scale).sqrMagnitude;
                 if(score<best) {best=score;found=key;}
             }
             return found;
+        }
+
+        public bool TraversableGround(float x,float y)
+        {
+            if(_art==null)return false;
+            float h=_art.WalkingHeight(x,y,0);
+            return h>=.12f&&Math.Abs(_art.WalkingHeight(x+1,y,h)-_art.WalkingHeight(x-1,y,h))<=3&&
+                Math.Abs(_art.WalkingHeight(x,y+1,h)-_art.WalkingHeight(x,y-1,h))<=3;
         }
 
         public float[] Route(WorldPawn pawn,Vector2 target)
@@ -171,9 +184,7 @@ namespace Zhulu.Presentation
             {
                 if (_realm.ObstacleAt(x,y)) return false;
                 if (_realm.HasCampaignPlots && _realm.InCapitalFootprint(x,y)) return false;
-                float h=_art.WalkingHeight(x,y,0);
-                if (h<.12f || Math.Abs(_art.WalkingHeight(x+1,y,h)-_art.WalkingHeight(x-1,y,h))>3 ||
-                    Math.Abs(_art.WalkingHeight(x,y+1,h)-_art.WalkingHeight(x,y-1,h))>3) return false;
+                if(!TraversableGround(x,y))return false;
                 bool endpoint=(x-ex)*(x-ex)+(y-ey)*(y-ey)<9;
                 if (!endpoint)
                 {
@@ -219,10 +230,7 @@ namespace Zhulu.Presentation
             if(kind=="base") return _realm.HasCampaignPlots
                 ? (_realm.Empire ? RealmState.KeepScale : 1f) : CapitalSize[_realm.WorldIndex];
             if(!_realm.Empire || !_realm.HasCampaignPlots) return _realm.SiteRadius*.045f;
-            return kind switch {
-                "house"=>.43f, "farm"=>.44f, "market"=>.41f, "workshop"=>.59f,
-                "clinic"=>.52f, "gate"=>.37f, "tower"=>.47f, _=>.5f
-            };
+            return RealmState.SiteScale(kind);
         }
 
         void DirectModels()
@@ -234,7 +242,7 @@ namespace Zhulu.Presentation
                 if(b.ClearDue>0) continue;
                 var at=new Vector3(b.X,Height(b.X,b.Y,0),-b.Y);
                 bool palace=b.Kind=="base" && _realm.HasCampaignPlots;
-                float padding=palace?Mathf.Max(80,18*_scale):80;
+                float padding=Mathf.Max(80,(palace?18:7)*_scale);
                 if (!OnScreen(ScreenPoint(Project(new Vector2(b.X,b.Y),at.y)),padding)) continue;
                 int first=_used;
                 float size=BuildingScale(b.Kind);
@@ -259,7 +267,7 @@ namespace Zhulu.Presentation
                 if(!OnScreen(point,30)) continue;
                 var worker=_realm.Pawn(b.Worker);
                 bool walking=worker!=null && worker.Arrives>_realm.Time;
-                Circle(point,Mathf.Max(9,_scale*(b.Kind=="clear"?6:1)),Gold,2);
+                GroundRing(point,Mathf.Max(9,_scale*(b.Kind=="clear"?6:1)),Gold,2);
                 Label(point-Vector2.up*22,(walking?"赶路 ":"清障 ")+((walking?worker.Arrives:b.ClearDue)-_realm.Time)+"秒",Gold);
             }
             foreach (var hit in _pawnHits)
@@ -268,16 +276,16 @@ namespace Zhulu.Presentation
                 var p=_realm.Pawn(hit.Id);
                 if (p==null) continue;
                 var point=ScreenPoint(hit.Foot);
-                Circle(point,Mathf.Max(12,_scale*(_art?.Scale??1)*1.5f),Jade,2.5f);
+                GroundRing(point,Mathf.Max(12,_scale*(_art?.Scale??1)*1.5f),Jade,2.5f);
             }
             foreach (var hit in _buildingHits)
             {
                 var b=_realm.Buildings.Find(q=>q.Id==hit.Id);
                 if (b==null) continue;
-                if (_selectedBuildingIds.Contains(b.Id)) Circle(ScreenPoint(hit.Foot),Mathf.Max(18,_scale*(_art?.Scale??1)*4),Jade,2.5f);
+                if (_selectedBuildingIds.Contains(b.Id)) GroundRing(ScreenPoint(hit.Foot),Mathf.Max(18,_scale*(_art?.Scale??1)*4),Jade,2.5f);
                 if(b.Ready && _realm.Empire && _selectedBuildingIds.Contains(b.Id) && b.Kind=="tower"){
-                    Circle(ScreenPoint(hit.Foot),16*_scale,Jade,2);
-                    Circle(ScreenPoint(hit.Foot),8*_scale,Gold,2);
+                    GroundRing(ScreenPoint(hit.Foot),16*_scale,Jade,2);
+                    GroundRing(ScreenPoint(hit.Foot),8*_scale,Gold,2);
                 }
                 if(b.Ready && _realm.Empire && (ShowBuildingNames || _selectedBuildingIds.Contains(b.Id)))Label(ScreenPoint(hit.Foot)+Vector2.up*42,RealmState.WorldBuildName(b.Kind),Gold,true);
                 if (b.Ready) continue;

@@ -63,7 +63,7 @@ namespace Zhulu.Presentation {
         zip.CopyTo(m);m.Position=4;return new BinaryReader(m);
     }
     static readonly Dictionary<(int,int),(Vector3,Vector3,Color32)> seams=new();
-    static int stones;
+    static int stones,cutStones,wet,dry;
     void CheckLand(Relief r,int id) {
         if(r.Patches.Length!=16 || r.Ground!=null) throw new Exception("ground staging");
         int relief=0;
@@ -113,6 +113,16 @@ namespace Zhulu.Presentation {
         Console.WriteLine($"view {x},{y}: {count} vertices, {d.Faces.Count/3} faces");
     }
     public static void Run(string path,string dest) {
+        var cover=MeadowPixels(512);
+        int bright=0,dark=0,stone=0;
+        foreach(var c in cover) {
+            if(c.r>170)bright++;
+            if(c.r<100)dark++;
+            if(c.b>0)stone++;
+        }
+        if(cover.Length!=262144 || bright<5000 || dark<5000 || stone<7000 || stone>30000)
+            throw new Exception("meadow coverage");
+        Console.WriteLine($"PASS meadow highlights={bright} shade={dark} gravel={stone}");
         for(int i=0;i<16;i++) {
             var art=new WorldArt();
             var r=DecodeRelief(File.ReadAllBytes(Path.Combine(path,$"Relief4_{i}.bytes")),4,i,2);
@@ -120,11 +130,60 @@ namespace Zhulu.Presentation {
             r.Ground=File.ReadAllBytes(Path.Combine(path,$"CampaignGround4_{i}.bytes"));
             SculptLand(r,i);
             art.CheckLand(r,i);
+            ShadeProbe.Check(art,i%4*600+300,i/4*400+200);
+            art._garden.Clear();
+            int before=wet+dry;
+            for(int row=0;row<400;row+=80)
+            for(int col=0;col<600;col+=100)
+            {
+                var d=art._garden;
+                d.Clear();
+                art.Contours(new RectInt(i%4*600+col,i/4*400+row,100,80),1<<i);
+                if(d.Points.Count%41!=0 || d.Faces.Count!=d.Points.Count/41*210 ||
+                    d.Points.Count>14000 || d.Colors.Count!=d.Points.Count) throw new Exception("shelf buffer");
+                foreach(int v in d.Faces) if((uint)v>=d.Points.Count) throw new Exception("shelf index");
+                for(int v=40;v<d.Points.Count;v+=41)
+                {
+                    var p=d.Points[v];
+                    float h=art.FloorAt(art._tiles[i],p.x-i%4*600,-p.z-i/4*400);
+                    if(!float.IsFinite(p.y) || p.y<=h || d.Points[v-40].y>=h) throw new Exception("floating ledge");
+                    if(h<1) {
+                        if(Math.Abs(h-.055f)>.002f) throw new Exception("shore drift");
+                        wet++;
+                    } else dry++;
+                }
+            }
+            if(wet+dry==before)throw new Exception("missing landscape "+i);
             art._garden.Clear();
             art.PaveRoads(i%4*600+300,i/4*400+200,44,32);
-            stones+=art._garden.Points.Count/8;
+            if(art._garden.Points.Count!=0 || r.PendingRoads<1)
+                throw new Exception("paving before road surface");
+            var layers=r.Parts.ToArray();
+            int pending=r.PendingRoads;
+            while(r.PendingRoads>0) art.UploadPart(art._tiles[i],null);
+            art.PaveRoads(i%4*600+300,i/4*400+200,44,32);
+            var detail=art._garden;
+            if(detail.Points.Count%LandscapeDetail.RoadVertices!=0 || detail.Points.Count>35500+LandscapeDetail.RoadVertices)
+                throw new Exception("paving budget");
+            stones+=detail.Points.Count/LandscapeDetail.RoadVertices;
+            for(int t=0;t<detail.Points.Count;t+=LandscapeDetail.RoadVertices) {
+                // Opposite long edges give the complete footprint even with bevels.
+                var a=detail.Points[t+2];var b=detail.Points[t+10];
+                var c=detail.Points[t];var d=detail.Points[t+8];
+                var center=detail.Points[t+LandscapeDetail.RoadVertices-1];
+                float height=art.StoneHeight(center.x,-center.z);
+                if(height<0 || Math.Abs(center.y-height-.018f)>.0001f)
+                    throw new Exception("paver outside route or lifted above ramp");
+                if(Math.Abs(a.x-b.x)<.6f || Math.Abs(c.z-d.z)<.36f) cutStones++;
+            }
+            for(int t=0;t<detail.Faces.Count;t+=3) {
+                var a=detail.Points[detail.Faces[t]];
+                var b=detail.Points[detail.Faces[t+1]]-a;
+                var c=detail.Points[detail.Faces[t+2]]-a;
+                if(b.z*c.x-b.x*c.z<=0) throw new Exception("inverted stone face");
+            }
             int roadParts=0,roadFaces=0;
-            foreach(var part in r.Parts) {
+            foreach(var part in layers) {
                 if(part.Normals!=null) {
                     roadParts++;roadFaces+=part.Faces.Length/3;
                     foreach(var v in part.Normals)
@@ -133,25 +192,59 @@ namespace Zhulu.Presentation {
                 if(part.Vertices.Length>65535)throw new Exception("16 bit mesh overflow");
                 foreach(int j in part.Faces)if((uint)j>=part.Vertices.Length)throw new Exception("terrain index");
             }
-            if(roadParts<1 || roadParts>12 || roadFaces<=0) throw new Exception("road bounds");
+            if(pending!=roadParts || roadParts<1 || roadParts>12 || roadFaces<=0) throw new Exception("road bounds");
             foreach(int width in new[]{16,32,66,80,150})art.Check(i%4*600+300,i/4*400+200,width,"");
             if(i==3) { art.Check(2348,116,46,dest);art.Check(2259,192,54,dest); }
             if(i==5)art.Check(833,491,78,dest);
+            if(i==6) { art.Check(1498,529,30,dest);art.Check(1341,601,40,dest); }
             if(i==8)art.Check(135,850,76,dest);
             art._scale=1;art.UpdateMeadow();
             if(art._grassObject.activeSelf)throw new Exception("visible in overview");
         }
-        if(stones==0 || seams.Count<40000) throw new Exception("empty ground details");
-        Console.WriteLine($"PASS 256 patches, {seams.Count} edge samples, {stones} bevelled pavers");
+        Console.WriteLine($"PASS {wet} shoreline rocks, {dry} hillside ledges"); if(wet==0||dry==0) throw new Exception("empty relief");
+        if(stones==0 || cutStones==0 || cutStones>=stones || seams.Count<40000) throw new Exception("empty ground details");
+        Console.WriteLine($"PASS 256 patches, {seams.Count} edge samples, {stones} bevelled pavers including {cutStones} edge blocks");
+    }
+ }
+ internal class ShadeProbe {
+    WorldArt _art;
+    readonly List<Vector3> _shadePoints=new();
+    readonly List<Vector2> _shadeUV=new();
+    readonly List<int> _shadeFaces=new();
+    /* canopy */
+    public static void Check(WorldArt art,float x,float y) {
+        var batch=new ShadeProbe{_art=art};
+        for(int j=0;j<48;j++) {
+            batch.AddShade(x+j,y,2,1.74f,4);
+            batch.AddShade(x+j,y,.8f,.8f,2);
+        }
+        if(batch._shadePoints.Count!=1632 || batch._shadeUV.Count!=1632 || batch._shadeFaces.Count>5760)
+            throw new Exception("canopy batch");
+        foreach(int index in batch._shadeFaces) {
+            var p=batch._shadePoints[index];
+            if(p.y<.087f || Math.Abs(art.CanopyFloor(p.x,-p.z)+.027f-p.y)>.0001f)
+                throw new Exception("canopy height");
+        }
+        if(art.CanopyFloor(-1,y)>0 || art.CanopyFloor(x,1600)>0)
+            throw new Exception("canopy beyond map");
+        if(art.CanopyFloor(x,y)>.1f && batch._shadeFaces.Count==0)
+            throw new Exception("missing canopy");
     }
  }
  public static class TerrainProbe { public static void Run(string path,string dest)=>WorldArt.Run(path,dest); }
 }
 '@
+$atlas=[IO.File]::ReadAllText("$source/WorldAtlasView.cs")
+$start=$atlas.IndexOf('void AddShade(')
+$probe=$probe.Replace('/* canopy */',$atlas.Substring($start,$atlas.IndexOf('void UpdateCanopyShade(')-$start))
+$campaign=[IO.File]::ReadAllText("$source/CampaignArt.cs")
+$start=$campaign.IndexOf('static Color32[] MeadowPixels')
+$end=$campaign.IndexOf('void PrepareCampaign()', $start)
+$probe+="`nnamespace Zhulu.Presentation { internal sealed partial class WorldArt { " + $campaign.Substring($start,$end-$start) + " } }"
 foreach($n in 'WorldSurface','LandscapeDetail'){
     $s=[IO.File]::ReadAllText("$source/$n.cs")
     $probe+="`n"+$s.Substring($s.IndexOf('namespace Zhulu.Presentation'))
 }
 Add-Type -TypeDefinition $probe -CompilerOptions '/nowarn:0649'
 [Zhulu.Presentation.TerrainProbe]::Run("$root/Resources/ZhuluWorld/Stream",$ExportDir)
-Write-Host 'PASS 16 terrain packets, 80 detail views, 16-bit indices, cache reuse and overview culling'
+Write-Host 'PASS 16 terrain packets, 80 detail views plus farm and arch, 16-bit indices, cache reuse and overview culling'

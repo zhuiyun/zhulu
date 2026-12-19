@@ -464,12 +464,12 @@ namespace Zhulu.Presentation
             {
                 int dx=x-(int)_wallStart.x,dy=y-(int)_wallStart.y;
                 bool horizontal=Math.Abs(dx)>=Math.Abs(dy);
-                int steps=Math.Min(12,1+Math.Max(Math.Abs(dx),Math.Abs(dy))/3);
+                int steps=Math.Min(12,1+Math.Max(Math.Abs(dx),Math.Abs(dy))/RealmState.WallStep);
                 int sx=horizontal?Math.Sign(dx):0,sy=horizontal?0:Math.Sign(dy);
                 for(int j=0;j<steps;j++)
                 {
-                    var cell=_wallStart+new Vector2(sx,sy)*(j*3);
-                    var at=_worldViewport.center+(_worldView.PreviewFoot(cell)-_atlasCenter)*_cellSize;
+                    var cell=_wallStart+new Vector2(sx,sy)*(j*RealmState.WallStep);
+                    var at=_worldViewport.center+AtlasBearing.Pixels(_worldView.PreviewFoot(cell)-_atlasCenter,_cellSize);
                     if(_worldViewport.Contains(at))ChibiTheme.Fill(new Rect(at.x-6,at.y-6,12,12),new Color32(255,196,36,252),6);
                 }
                 int key=Dock("城墙 · "+steps+" 段 · "+(steps*RealmState.Price(kind))+" 铜钱","重选起点","取消","确认建造");
@@ -479,11 +479,12 @@ namespace Zhulu.Presentation
                 return;
             }
             string title=error!=""?error:clear?"开垦 · 确认后自动清障":RealmState.WorldBuildName(kind)+" · "+RealmState.Price(kind)+" 铜钱";
-            int n=Dock(title,"取消",kind=="wall"?"连续建墙":"换位置",clear?"确认开垦":kind=="trap"?"确认布设":"确认建造",error!="");
+            int n=Dock(title,"取消",kind=="wall"?"连续建墙":kind=="base"?"换位置":_repeatBuild?"结束连建":"连续建造",clear?"确认开垦":kind=="trap"?"确认布设":"确认建造",error!="");
             if(n==0) EmpireClose();
             if(n==1)
             {
                 if(kind=="wall"){_wallChain=true;_wallStart=_candidate;_notice="拖动预览或点击终点，最多 12 段";}
+                else if(kind!="base")_repeatBuild=!_repeatBuild;
                 else _notice="拖动预览，或点地图选择新位置";
             }
             if(n==2) ConfirmSettlement();
@@ -533,6 +534,34 @@ namespace Zhulu.Presentation
 
         void GroupsPage()
         {
+            if(_quickSelect){
+                if(EmpireHeader(_subsetOnly?"筛选当前部队":"快速调度")){
+                    _quickSelect=_subsetOnly=false;return;
+                }
+                CountArmy(_subsetOnly);
+                for(int i=0;i<8;i++){
+                    string name=i==7?(_subsetOnly?"保留全部":"全军"):RealmState.UnitLabels[i];
+                    if(EB(77+i%4*214,116+i/4*71,202,60,name+" "+_typeCount[i],i==7,_typeCount[i]==0)){
+                        FilterArmy(i,_subsetOnly);return;
+                    }
+                }
+                if(_subsetOnly){
+                    ET(70,270,860,49,"只筛选已选士兵，其他部队保留原有军令",19);
+                    if(EB(330,340,340,57,"返回战场"))_groups=_quickSelect=_subsetOnly=false;
+                    return;
+                }
+                if(EB(156,394,680,44,"自动训练预留粮、钱各 "+_realm.TrainingReserve+" · 点击调整")){
+                    _realm.TrainingReserve=(_realm.TrainingReserve+100)%600;AutoSave();
+                }
+                ET(70,266,860,45,"空闲与新农民采粮目标 "+_realm.FoodShare+"% · 保留当前任务");
+                for(int i=0;i<5;i++){
+                    int share=i*25;
+                    if(EB(77+i*171,325,160,57,"粮 "+share+"%",share==_realm.FoodShare)){
+                        int n=_realm.EmployIdle(share);EmpireClose();AutoSave();_notice="已派工 "+n+" 人";return;
+                    }
+                }
+                return;
+            }
             if(EmpireHeader("部队编组")){_groups=false;return;}
             ReadWorldCards();
             for(int i=1;i<=3;i++)
@@ -548,16 +577,20 @@ namespace Zhulu.Presentation
                         if(p.CommandGroup==i&&!p.Detached&&p.Kind==WorldPawnKind.Army&&(p.Troop??"guard")==RealmState.Units[u]) count++;
                     if(count>0) summary+=RealmState.UnitLabels[u]+" "+count+"  ";
                 }
-                JadeText(429,y,297,56,summary==""?"外派 "+_worldAway[i]+" 人":summary,summary.Length>19?13:17);
+                JadeText(429,y,276,56,summary==""?"外派 "+_worldAway[i]+" 人":summary,summary.Length>19?13:17);
                 Rule(y+62);
-                if(EB(755,y+4,140,50,"选中",false,_worldCounts[i]==0))
+                bool replenishing=_realm.Replenishing(i);
+                if(EB(715,y+4,106,50,replenishing?"停补":"补兵",replenishing,!replenishing&&_worldCounts[i]==0)){_realm.ToggleMuster(i);AutoSave();}
+                if(EB(827,y+4,92,50,"选中",false,_worldCounts[i]==0))
                 {PickWorldGroup(i);_groups=false;return;}
             }
-            if(EB(123,361,231,52,"新建编队")){ _groups=false;_ordersOpen=true;_worldAction=WorldAction.Orders; }
-            if(EB(385,361,231,52,"合并选择")){ _groups=false;_ordersOpen=true;_worldAction=WorldAction.Merge; }
-            if(EB(646,361,231,52,"编队指令",true)){ _groups=false;_ordersOpen=true; }
+            if(EB(706,361,206,52,"快速调度",true)){_quickSelect=true;_subsetOnly=false;}
+            if(EB(76,361,199,52,"新建编队")){ _groups=false;_ordersOpen=true;_worldAction=WorldAction.Orders; }
+            if(EB(286,361,199,52,"合并选择")){ _groups=false;_ordersOpen=true;_worldAction=WorldAction.Merge; }
+            if(EB(496,361,199,52,"编队指令",true)){ _groups=false;_ordersOpen=true; }
         }
 
+        static readonly string[] FormationNames={"方阵","纵阵","横阵","锋矢","雁行","圆阵","散兵","双列"};
         void PartyPanel(WorldPawn p)
         {
             if(_groups) { GroupsPage();return; }
@@ -573,7 +606,10 @@ namespace Zhulu.Presentation
             }
             if(_formation)
             {
-                int selected=Dock("选择阵型 · 点击地图确定阵心","方阵","纵阵","横阵");
+                if(EmpireHeader("选择阵型")){_formation=false;return;}
+                int selected=-1;
+                for(int i=0;i<8;i++)
+                    if(EB(86+i%4*210,147+i/4*99,190,77,FormationNames[i],_formationKind==i+1))selected=i;
                 if(selected>=0){_formationKind=selected+1;_formation=false;_notice="点击空地确定阵心 · 旋转地图调整朝向";}
                 return;
             }

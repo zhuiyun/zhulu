@@ -50,6 +50,7 @@ namespace Zhulu.Presentation
             }
             if (point.x<0 || point.x>=W || point.y<70 || point.y>=H) return false;
 
+            if(_planning)return true;
             if (_worldBuildOpen || WorldControlsBlock(point)) return false;
             if(_realm.Empire) return true;
             if (StrategicView) return true;
@@ -60,7 +61,7 @@ namespace Zhulu.Presentation
         {
             CollapseWorldOrders();
             _formation=_gatherPick=_groups=_wallChain=false;
-            _formationKind=0;_pendingSite=-1;
+            _rallyFacilities=null;_quickSelect=_subsetOnly=false;_formationKind=0;_pendingSite=-1;
             _worldPawn=_worldWorker=_worldBuilding=-1;
             _worldSelectedPawns.Clear(); _worldSelectedBuildings.Clear();
             _worldSiteSelected=_worldBuildOpen=_placingCapital=false;
@@ -133,11 +134,11 @@ namespace Zhulu.Presentation
         {
             CollapseWorldOrders();
             _formation=_gatherPick=_groups=_wallChain=false;
-            _formationKind=0;_pendingSite=-1;
+            _rallyFacilities=null;_quickSelect=_subsetOnly=false;_formationKind=0;_pendingSite=-1;
             _worldPawn=_worldWorker=_worldBuilding=-1;
             _worldSelectedPawns.Clear(); _worldSelectedBuildings.Clear(); _worldSiteSelected=false;
             _groups=_wallChain=false;_panelId=-99;_detailStep=DetailStep.Summary;
-            _worldBlueprint=kind; _worldBuildOpen=false; _placingCapital=true;
+            _repeatBuild=false;_worldBlueprint=kind; _worldBuildOpen=false; _placingCapital=true;
             var c=_realm.Cells[_realm.Local.Capital];
             if(_realm.FreePlacement)
             {
@@ -217,12 +218,12 @@ namespace Zhulu.Presentation
         private void InspectWatchPoint(Vector2 point)
         {
             if(_watchClean) { _watchClean=false; return; }
-            float nearest=36f*36f/(_cellSize*_cellSize);
+            float nearest=36f*36f;
             Province found=null;
             foreach(var site in _realm.Cells)
             {
                 if(site.Owner<0 && site.Site==WorldSite.Clearing) continue;
-                float d=(WorldPoint(site)-point).sqrMagnitude;
+                float d=AtlasBearing.Pixels(WorldPoint(site)-point,_cellSize).sqrMagnitude;
                 if(d>=nearest) continue;
                 found=site; nearest=d;
             }
@@ -261,6 +262,35 @@ namespace Zhulu.Presentation
                 (fight.Owner==fight.Side ? "攻下" : "守住")+$" · 余 {fight.Remaining}";
         }
 
+        void DrawMarchPlan()
+        {
+            for(int i=0;i<_marchPlan.Count;i++){
+                var mark=_marchPlan[i];
+                var v=_worldViewport.center+(_worldView.PreviewFoot(mark.Center)-_atlasCenter)*_cellSize;
+                if(v.x<18||v.x>W-18||v.y<88||v.y>H-18)continue;
+                var badge=new Rect(v.x-17,v.y-17,34,34);
+                ChibiTheme.Fill(badge,new Color32(255,197,68,245),17);
+                Label(badge,(i+1).ToString(),18,ChibiTheme.Ink,TextAnchor.MiddleCenter);
+            }
+            float pitch=Mathf.Min(110,(W-20)/6);
+            float X(int i)=>LeftHanded?10+i*pitch:W-10-(i+1)*pitch;
+            if(JewelButton(X(0),9,pitch-5,50,"执行",true,_marchPlan.Count==0)){
+                string error=CommitPlan();
+                if(error==""){LeavePlan();Paused=false;_notice="开始按计划行军";AutoSave();return;}
+                _notice=error;
+            }
+            if(JewelButton(X(1),9,pitch-5,50,"撤一步",false,_marchPlan.Count==0))UndoMark();
+            if(JewelButton(X(2),9,pitch-5,50,"放弃")){LeavePlan();return;}
+            for(int i=1;i<=3;i++)
+                if(JewelButton(X(i+2),9,pitch-5,50,i+" 队",false,!_realm.Pawns.Exists(p=>p.CommandGroup==i&&!p.Detached&&_realm.PawnSoldiers(p)>0)))
+                    PickWorldGroup(i);
+            string tip="暂停 · 选中 "+_worldSelectedPawns.Count+" 人 · 路标 "+_marchPlan.Count+"/8 · "+_notice;
+            var plate=new Rect(W/2-233,71,466,34);
+            ChibiTheme.Fill(plate,new Color32(251,227,171,238),14);
+            Label(plate,tip,15,ChibiTheme.Ink,TextAnchor.MiddleCenter);
+            if(Event.current.type==EventType.Repaint)_overlayBlock=plate;
+        }
+
         private void DrawWorldHud()
         {
             var safe=ScreenLayout.Current;
@@ -284,6 +314,7 @@ namespace Zhulu.Presentation
                 if(!_realm.Jobs.Contains(_following))_following=null;
                 else WorldFocus=Vector2.Lerp(WorldPoint(_realm.Cells[_following.At]),WorldPoint(_realm.Cells[_following.Next]),_realm.MarchProgress(_following,_realm.Time));
             }
+            if(_planning&&(!Paused||_realm.WatchWorld||_realm.InBattle))LeavePlan();
             ClampAtlas();
             DrawAtlas(view);
             if(Event.current.type==EventType.Repaint)_overlayBlock=default;
@@ -297,7 +328,11 @@ namespace Zhulu.Presentation
             if(!_realm.EndSeen&&(!_realm.Local.Active||_realm.WonEmpire)){WorldOutcome();return;}
             if(Paused&&!_realm.InBattle)
             {
+                if(_planning){DrawMarchPlan();return;}
                 HomeCaption(new Rect(W/2-180,H*.33f,360,62),"战局已暂停",32);
+                if(!IsNetworked&&_realm.Empire&&_realm.Local.Founded&&JewelButton(W/2-98,H*.33f+70,196,54,"战术布令",true)){
+                    BeginPlan();return;
+                }
                 if(Event.current.type==EventType.Repaint)_overlayBlock=new Rect(W/2-315,H-95,630,75);
                 if(JewelButton(W/2-310,H-88,196,56,"返回主城")){ClearWorldSelection();WorldHome();}
                 if(JewelButton(W/2-98,H-88,196,56,"打开菜单"))ShowMenu();

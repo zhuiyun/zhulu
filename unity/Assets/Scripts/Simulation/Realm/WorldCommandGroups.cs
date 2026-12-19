@@ -79,6 +79,30 @@ namespace Zhulu.Simulation
 
         // Validate ALL endpoints and paths before reserving troops or replacing any orders.
         // Rendering supplies routes, since only the atlas has the detailed terrain.
+        public string MarchWaypoints(IReadOnlyList<int> ids,float[][] marks,Func<float,float,bool> terrain=null)
+        {
+            if(!Empire||WatchWorld||Paused||InBattle||ids==null||ids.Count==0||ids.Count!=marks?.Length)return "无法行军";
+            bool Open(float x,float y)=>WorkPathClear(x,y)&&(terrain==null||terrain(x,y));
+            var paths=new float[ids.Count][];
+            for(int i=0;i<ids.Count;i++){
+                var p=Pawn(ids[i]);
+                var points=marks[i];
+                if(p==null||points==null||points.Length<2||points.Length>16||points.Length%2!=0)return "无效路标";
+                PawnPosition(p,Time,out float x,out float y);
+                var path=new List<float>{x,y};
+                for(int j=0;j<points.Length;j+=2){
+                    float tx=points[j],ty=points[j+1];
+                    if(!Finite(tx)||!Finite(ty)||tx<0||ty<0||tx>=Width||ty>=WorldHeight)return "路标越界";
+                    var part=WorldRouting.Find(x,y,tx,ty,Open,.5f,Width,WorldHeight);
+                    if(part==null)return "路线受阻，保留原令";
+                    for(int k=2;k<part.Length;k++)path.Add(part[k]);
+                    x=tx;y=ty;
+                }
+                paths[i]=path.ToArray();
+            }
+            return MarchWorldFormation(ids,paths);
+        }
+
         public string MarchWorldFormation(IReadOnlyList<int> selected,float[][] routes)
         {
             if(!DirectControl || Paused || InBattle) return "请先继续游戏";

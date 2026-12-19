@@ -65,6 +65,7 @@ Shader "Zhulu/URP/WorldMap"
                 float4 uv : TEXCOORD0;
                 half3 shade : TEXCOORD1;
                 float3 surface : TEXCOORD2;
+                half4 normalGlaze : TEXCOORD3;
             };
 
             Pixel AtlasVertex(Input v)
@@ -87,6 +88,7 @@ Shader "Zhulu/URP/WorldMap"
                 // Keep map coordinates in float, including at the far edge of the atlas.
                 p.uv = float4(v.uv,world.x,-world.z);
                 half3 n = TransformObjectToWorldNormal(v.normalOS);
+                p.normalGlaze=half4(n,0);
                 half light = saturate(dot(n, half3(-.46h,.77h,-.44h)));
                 half3 shade = half3(.64h,.69h,.70h) + light * half3(.64h,.56h,.43h);
                 if (_GroundDetail>2.5h)
@@ -108,13 +110,11 @@ Shader "Zhulu/URP/WorldMap"
                            +soft*half3(.98h,.84h,.57h);
                     half3 eye=UNITY_MATRIX_V[2].xyz;
                     half facing=saturate(dot(n,eye));
-                    half shine=saturate(dot(n,normalize(eye+key)));
-                    half spec=shine*shine;
-                    spec*=spec;
-                    spec*=spec;
-                    half glaze=saturate((v.color.r-v.color.b-.16h)*3.0h);
-                    shade+=half3(.34h,.28h,.17h)*(spec*spec)*(.32h+.68h*glaze)
-                          +half3(.16h,.16h,.12h)*(1-facing)*(1-facing)*sky;
+                    // A warm yellow or cool ceramic finish. Red timber stays matte.
+                    half gold=saturate((v.color.g-v.color.b-.11h)*4)*saturate((v.color.r-v.color.g+.04h)*6);
+                    half tile=saturate((v.color.b-v.color.r-.07h)*5)*saturate(v.color.g*3);
+                    p.normalGlaze.w=max(gold,tile*.64h);
+                    shade+=half3(.16h,.16h,.12h)*(1-facing)*(1-facing)*sky;
                 }
                 p.shade = lerp(half3(1,1,1),shade,_LightAmount);
                 #if defined(UNITY_COLORSPACE_GAMMA)
@@ -225,6 +225,34 @@ Shader "Zhulu/URP/WorldMap"
                         half strata=(1-smoothstep(.025h,.13h,seam))*cliff*nearWeight;
                         rgb*=lerp(half3(1,1,1),half3(.74h,.86h,.90h),bank);
                         rgb*=1-.16h*strata;
+                        // Feather the pilot around the actual founded city. Use explicit
+                        // gradients so pixels on the branch boundary select stable mips.
+                        float2 offset=ground-_KeepFootprint.xy;
+                        // The stone-arch camera in WorldAndroidProbe covers this bank.
+                        float2 bridge=ground-float2(1341.172,600.993);
+                        half bankWeight=1-smoothstep(16.0*16.0,24.0*24.0,dot(bridge,bridge));
+                        half townWeight=_KeepFootprint.z*
+                            (1-smoothstep(28.0*28.0,40.0*40.0,dot(offset,offset)));
+                        half localWeight=nearWeight*max(townWeight,bankWeight);
+                        float2 fieldUV=ground*.125;
+                        float2 dx=ddx(fieldUV),dy=ddy(fieldUV);
+                        UNITY_BRANCH if(localWeight>.001h)
+                        {
+                            half3 cover=SAMPLE_TEXTURE2D_GRAD(_GroundAtlas,sampler_GroundAtlas,fieldUV,dx,dy).rgb;
+                            half turf=(1-cliff)*(1-bank)*(1-smoothstep(3,6,p.surface.x));
+                            half apron=1-smoothstep(.0,1.35,abs(offset.x)-1.36+.38*mottling);
+                            apron*=townWeight*smoothstep(4.76,5.88,offset.y)*(1-smoothstep(_KeepFootprint.w,_KeepFootprint.w+2,offset.y));
+                            half earth=saturate(apron+smoothstep(.07h,.34h,mottling+.44h*grit)*.42h);
+                            half gravel=saturate(bank+earth+.18h);
+                            half relief=(cover.r-.502h)*turf*(1-earth)*.83h+(cover.g-.502h)*gravel;
+                            half3 tint=lerp(half3(1,1,1),half3(1.26h,.86h,.66h),earth*turf);
+                            tint=lerp(tint,half3(1.22h,1.06h,.96h),cover.b*gravel);
+                            #if defined(UNITY_COLORSPACE_GAMMA)
+                                tint=sqrt(tint);
+                                relief*=.56h;
+                            #endif
+                            rgb*=lerp(half3(1,1,1),tint*(1+relief),localWeight);
+                        }
                     }
                     rgb*=lerp(detail,1.0h,_QSurface>0.5h ? .53h-.29h*nearWeight : 0.0h);
                 }
@@ -277,8 +305,8 @@ Shader "Zhulu/URP/WorldMap"
                     {
                         // Match the overview's lit Blender riverbed and silt gradient.
                         // Depth is interpolated on the welded water vertices.
-                        deep=half3(.013h,.356h,.409h);
-                        shoal=half3(.19h,.81h,.63h);
+                        deep=half3(.009h,.244h,.293h);
+                        shoal=half3(.115h,.724h,.535h);
                         shallow=1-smoothstep(.02,1.65,depth+.12*(ripple-.5h));
                     }
                     #if defined(UNITY_COLORSPACE_GAMMA)
@@ -303,16 +331,27 @@ Shader "Zhulu/URP/WorldMap"
                         half crest=smoothstep(.74h,.93h,wave)*smoothstep(.34h,.69h,ripple);
                         half rim=1-smoothstep(.015,.065,abs(depth-.34+.08*wave+.06*lap));
                         half bed=shallow*(1-smoothstep(.04h,.28h,abs(wave-.54h)));
-                        rgb*=1+resolved*(.08h*(wave-.5h)+.052h*bed);
+                        // A thin broken reflection at the front of each wave.
+                        // Broaden it by the pixel footprint rather than relying on MSAA.
+                        float front=wave+.16*ripple-.68;
+                        float aa=max(.012,fwidth(front)*.55);
+                        half silver=(1-smoothstep(.012,.033+aa,abs(front)))
+                            *smoothstep(.38h,.77h,ripple)*(1-smoothstep(.065,.20,aa));
+                        rgb*=1+resolved*(.18h*(wave-.5h)+.071h*bed);
+                        rgb+=resolved*silver*half3(.19h,.27h,.22h);
                         // Sparse glints anchored in map space, filtered before
                         // the short rays become smaller than one screen pixel.
                         float2 cells=ground*.62;
-                        float2 delta=frac(cells)-.5;
-                        half phase=WaterNoise(floor(cells)*5.13);
+                        float phase=WaterNoise(floor(cells)*5.13);
+                        float2 jitter=(frac(phase*float2(7.3,13.7))-.5)*.42;
+                        float2 delta=frac(cells)-.5-jitter;
                         half pulse=smoothstep(.76,1,sin(phase*39+_Time.y*1.8));
                         float2 ray=abs(delta);
                         float star=min(ray.x+ray.y*.16,ray.y+ray.x*.12);
-                        half sparkle=(1-smoothstep(.004,.024,star))*pulse*smoothstep(.28,.68,wave);
+                        float radius2=dot(delta,delta);
+                        half rays=(1-smoothstep(.006,.036,star))*(1-smoothstep(.024,.073,radius2));
+                        half halo=1-smoothstep(.0,.018,radius2);
+                        half sparkle=(rays+.44h*halo)*pulse*smoothstep(.25,.65,wave);
                         rgb+=resolved*sparkle*half3(.98h,.91h,.66h);
                         thread=resolved*(thread+.61h*crest+.33h*rim*smoothstep(.31h,.71h,wave));
                     }
@@ -338,7 +377,28 @@ Shader "Zhulu/URP/WorldMap"
                     rgb*=lerp(half3(1,1,1),half3(1.09h,1.26h,.94h),land);
                     rgb*=lerp(half3(1,1,1),half3(.85h,1.78h,1.69h),sea);
                 }
-                return half4(rgb*p.shade,1);
+                half3 result=rgb*p.shade;
+                if (_QSurface>3.5h && _Meadow>.5h)
+                {
+                    // Interpolate curved normals before evaluating the highlight. Fade
+                    // unresolved lobes at distance and when a roof is edge-on.
+                    half3 n=SafeNormalize(p.normalGlaze.xyz);
+                    half3 h=SafeNormalize((half3)UNITY_MATRIX_V[2].xyz+half3(-.48h,.78h,-.40h));
+                    half gloss=saturate(dot(n,h));
+                    half width=abs(ddx(gloss))+abs(ddy(gloss));
+                    half resolved=(1-smoothstep(.025h,.18h,width))*
+                        (1-smoothstep(.055,.19,max(fwidth(ground.x),fwidth(ground.y))));
+                    half lobe=gloss*gloss;
+                    lobe*=lobe;
+                    lobe*=lobe;
+                    lobe*=lobe;
+                    half reflection=lobe*lobe*resolved*p.normalGlaze.w*_LightAmount;
+                    #if defined(UNITY_COLORSPACE_GAMMA)
+                        reflection*=.52h;
+                    #endif
+                    result+=reflection*half3(.39h,.32h,.21h);
+                }
+                return half4(result,1);
             }
             ENDHLSL
         }

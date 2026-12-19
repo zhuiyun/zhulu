@@ -18,6 +18,7 @@ namespace Zhulu.Simulation
         public WorldPawnOrder Order;
         public float X, Y, FromX, FromY, ToX, ToY;
         public long Started, Arrives;
+        public bool Patrol;
         public float[] Route;
         public float RouteLength;
     }
@@ -132,7 +133,7 @@ namespace Zhulu.Simulation
         void StopPawnMotion(WorldPawn p)
         {
             PawnPosition(p, Time, out p.X, out p.Y);
-            p.Route=null; p.RouteLength=0;
+            p.Patrol=false; p.Route=null; p.RouteLength=0;
             p.FromX = p.ToX = p.X; p.FromY = p.ToY = p.Y;
             p.Started = p.Arrives = Time; p.Order = WorldPawnOrder.Idle; p.TargetSite = -1;
         }
@@ -140,7 +141,7 @@ namespace Zhulu.Simulation
         void SendPawn(WorldPawn p, float x, float y, WorldPawnOrder order, int site = -1)
         {
             PawnPosition(p, Time, out p.X, out p.Y);
-            p.Route=null; p.RouteLength=0;
+            p.Patrol=false; p.Route=null; p.RouteLength=0;
             CapitalApproach(ref x,ref y);
             p.FromX = p.X; p.FromY = p.Y; p.ToX = x; p.ToY = y;
             p.Started = Time;
@@ -276,6 +277,26 @@ namespace Zhulu.Simulation
             {
                 PawnPosition(p, Time, out p.X, out p.Y);
                 if (p.Arrives > Time || p.Order == WorldPawnOrder.Idle || p.Order == WorldPawnOrder.Gather || p.Order == WorldPawnOrder.Attack || p.Order == WorldPawnOrder.Build) continue;
+                if(p.Patrol&&p.Kind==WorldPawnKind.Army&&p.Order==WorldPawnOrder.Move&&p.Route!=null&&p.RouteLength>.01f)
+                {
+                    var reverse=new List<float>{p.X,p.Y};
+                    float x=p.X,y=p.Y;
+                    for(int k=p.Route.Length-4;k>=0;k-=2){
+                        float tx=p.Route[k],ty=p.Route[k+1];
+                        var leg=WorldRouting.Find(x,y,tx,ty,WorkPathClear,.5f,Width,WorldHeight);
+                        if(leg==null){reverse.Clear();break;}
+                        for(int j=2;j<leg.Length;j++)reverse.Add(leg[j]);
+                        x=tx;y=ty;
+                    }
+                    var path=reverse.ToArray();
+                    p.Patrol=false;
+                    if(path.Length>=4&&ValidateWorldRoute(path,p.X,p.Y,x,y,out float distance)==""){
+                        SendPawn(p,x,y,WorldPawnOrder.Move);
+                        ApplyWorldRoute(p,path,distance);
+                        p.Patrol=true;changed=true;continue;
+                    }
+                    Note("巡逻路线中断，部队原地驻守");
+                }
                 if (p.Order == WorldPawnOrder.Found)
                 {
                     string problem = Found((int)p.ToX, (int)p.ToY);

@@ -7,7 +7,13 @@ namespace Zhulu.Presentation
     {
         Texture2D _empireAtlas,_empirePanel;
         int _unitChoice=-1,_trainCount=1,_queueOffset,_panelId=-99;
-        bool _queueOpen,_training;
+        bool _queueOpen,_training,_batchMode;
+        readonly System.Collections.Generic.HashSet<Production> _refundOrders=new System.Collections.Generic.HashSet<Production>();
+        void ResetBatch()
+        {
+            _batchMode=false;
+            _refundOrders.Clear();
+        }
         static readonly Color Brown=new Color32(87,47,17,255);
         static Texture2D EmpireTexture(string name)
         {
@@ -84,6 +90,7 @@ namespace Zhulu.Presentation
         }
         void EmpireClose()
         {
+            ResetBatch();
             _panelId=-99;_queueOpen=_training=_needHouse=_wallChain=false;_detailStep=DetailStep.Summary;
             ClearWorldSelection();CancelAtlasInput();
         }
@@ -98,27 +105,48 @@ namespace Zhulu.Presentation
             int first=k==4?0:k==5?4:k==6?6:7, count=k==4?4:k==5?2:1;
             if(_unitChoice<first||_unitChoice>=first+count)_unitChoice=first;
             if(_needHouse){PopulationPage(_unitChoice);return;}
-            if(EmpireHeader(k==4?"军营训练":k==5?"攻城工坊":k==6?"医馆招募":"招募农民")){EmpireClose();return;}
+            if(EmpireHeader(k==4&&_worldSelectedBuildings.Count>1?"联合训练 · "+_worldSelectedBuildings.Count+" 座":k==4?"军营训练":k==5?"攻城工坊":k==6?"医馆招募":"招募农民")){EmpireClose();return;}
             float width=574f/count;
             for(int j=0;j<count;j++){
                 int unit=first+j;
                 float x=57+j*width;
-                Rect r=ER(x,126,width-10,280);
+                Rect r=ER(x,126,width-10,215);
                 if(ChibiTheme.Tap(r,true,out bool down))_unitChoice=unit;
                 PaperCard(r,_unitChoice==unit||down);
-                EmpirePicture(ER(x+3,137,width-16,202),unit+12);
-                ChibiTheme.Fill(ER(x+5,340,width-20,53),new Color32(214,159,82,255),13);
-                ChibiTheme.Fill(ER(x+7,342,width-24,48),new Color32(255,231,183,255),12);
-                ET(x,337,width-10,56,RealmState.UnitLabels[unit],23);
+                EmpirePicture(ER(x+3,137,width-16,143),unit+12);
+                ChibiTheme.Fill(ER(x+5,280,width-20,53),new Color32(214,159,82,255),13);
+                ChibiTheme.Fill(ER(x+7,282,width-24,48),new Color32(255,231,183,255),12);
+                ET(x,277,width-10,56,RealmState.UnitLabels[unit],23);
             }
             int u=_unitChoice,q=_trainCount;
+            if(EB(57,354,85,51,"+5"))_trainCount=Math.Min(99,q+5);
+            if(EB(148,354,90,51,"+10"))_trainCount=Math.Min(99,q+10);
+            if(EB(244,354,102,51,"最大"))_trainCount=Math.Max(1,_realm.Affordable(u));
+            var source=_realm.Buildings.Find(b=>b.Id==_worldBuilding);
+            if(k!=0&&source!=null){
+                if(EB(352,354,132,51,source.RallyEnabled?"撤集结":"集结点")){
+                    int[] ids=_worldSelectedBuildings.Count>1?_worldSelectedBuildings.ToArray():new[]{source.Id};
+                    if(source.RallyEnabled){
+                        foreach(var b in _realm.Buildings)if(Array.IndexOf(ids,b.Id)>=0)b.RallyEnabled=false;
+                        AutoSave();
+                    }else{
+                        EmpireClose();_rallyFacilities=ids;_notice="点击地图指定新兵集结点";return;
+                    }
+                }
+                if(EB(490,354,130,51,source.RallyGroup==0?"不入队":"入 "+source.RallyGroup+" 队")){
+                    int group=(source.RallyGroup+1)%4;
+                    foreach(var b in _realm.Buildings)
+                        if(b==source||_worldSelectedBuildings.Contains(b.Id))b.RallyGroup=group;
+                    AutoSave();
+                }
+            }
             ET(641,109,295,40,RealmState.UnitLabels[u],29);
             JadeText(641,151,295,29,UnitRoles[u],17);
             EmpirePicture(ER(655,183,38,38),22);
             ET(694,182,87,39,(RealmState.Grain[u]*q).ToString());
             ChibiTheme.Icon(ER(793,183,38,38),3);
             ET(835,182,87,39,(RealmState.Cash[u]*q).ToString());
-            ET(641,286,295,31,RealmState.Seconds[u]+" 秒 / 名 · 共 "+RealmState.Seconds[u]*q+" 秒 · 人口 "+q,16);
+            ET(641,286,295,31,RealmState.Seconds[u]+" 秒 / 名 · 人口 "+q,16);
             if(EB(656,231,60,51,"−"))_trainCount=Math.Max(1,q-1);
             ET(716,229,142,55,q.ToString(),28);
             if(EB(858,231,60,51,"+"))_trainCount=Math.Min(99,q+1);
@@ -130,15 +158,22 @@ namespace Zhulu.Presentation
             if(EB(654,320,268,54,problem!=""?problem:k==5?"确认制造":k==4?"确认训练":"确认招募",true,!full&&problem!=""))
             {
                 if(full){_needHouse=true;return;}
-                var err=_realm.Enlist(_realm.Player,_worldBuilding,u,q);
+                var err=_realm.TrainTogether(_worldSelectedBuildings,_worldBuilding,u,q);
                 if(err==""){_queueOffset=0;_queueOpen=true;AutoSave();}else _notice=err;
             }
-            if(EB(654,380,268,40,"生产队列")){_queueOffset=0;_queueOpen=true;}
+            if(k!=0&&source!=null&&EB(654,380,131,44,source.RepeatUnitPlusOne>0?"停连训":"连续训练")){
+                int repeat=source.RepeatUnitPlusOne>0?0:u+1;
+                foreach(var b in _realm.Buildings)
+                    if(b.Kind==source.Kind&&(b==source||_worldSelectedBuildings.Contains(b.Id)))b.RepeatUnitPlusOne=repeat;
+                AutoSave();
+            }
+            if(EB(k==0?654:790,380,k==0?268:132,44,"生产队列")){_queueOffset=0;_queueOpen=true;}
         }
         void EmpireQueue()
         {
-            if(EmpireHeader("生产队列")){EmpireClose();return;}
+            if(EmpireHeader(_batchMode?"批量撤销":"生产队列")){EmpireClose();return;}
             var orders=_realm.Orders.FindAll(o=>o.Side==_realm.Player);
+            if(_batchMode)_refundOrders.RemoveWhere(o=>!orders.Contains(o));
             _queueOffset=Math.Min(_queueOffset,Math.Max(0,(orders.Count-1)/4*4));
             if(orders.Count==0)ET(100,179,800,70,"暂无生产任务",24);
             for(int i=_queueOffset;i<Math.Min(orders.Count,_queueOffset+4);i++)
@@ -148,19 +183,45 @@ namespace Zhulu.Presentation
                 ET(180,y,190,58,RealmState.UnitLabels[o.Unit]+" × "+o.Count);
                 bool waiting=o.End-RealmState.Seconds[o.Unit]*o.Count>_realm.Time;
                 JadeText(365,y,250,58,(waiting?"排队中":o.Unit==4||o.Unit==5?"制造中":"招募中")+" · "+(waiting?"等待 "+(o.Next-RealmState.Seconds[o.Unit]-_realm.Time):"下一名 "+Math.Max(0,o.Next-_realm.Time))+" 秒",16);
-                if(EB(621,y+5,114,47,"定位")){FocusFacility(o.Facility);return;}
+                if(_batchMode){
+                    bool picked=_refundOrders.Contains(o);
+                    if(EB(639,y+5,246,47,picked?"已选 · 取消选择":"选取",picked)){
+                        if(picked)_refundOrders.Remove(o);
+                        else _refundOrders.Add(o);
+                    }
+                    Rule(y+60);
+                    continue;
+                }
+                if(waiting&&EB(711,y+5,90,47,"优先")){if(_realm.Prioritize(o))AutoSave();return;}
+                if(EB(619,y+5,86,47,"定位")){FocusFacility(o.Facility);return;}
                 Rule(y+60);
-                if(EB(742,y+5,154,47,"撤销")){_realm.CancelProduction(o);AutoSave();return;}
+                if(EB(807,y+5,92,47,"撤销")){_realm.CancelProduction(o);AutoSave();return;}
             }
             if(EB(76,375,178,48,"上一页",false,_queueOffset==0))_queueOffset-=4;
-            if(EB(265,375,222,48,"查看民居")){var house=_realm.Buildings.Find(h=>h.Kind=="house"&&h.Ready);if(house!=null)FocusFacility(house.Id);else ChooseWorldBlueprint("house");}
-            if(EB(502,375,222,48,"返回地图",true))EmpireClose();
+            if(_batchMode){
+                int food=0,coins=0;
+                foreach(var o in _refundOrders){
+                    food+=RealmState.Grain[o.Unit]*o.Count;
+                    coins+=RealmState.Cash[o.Unit]*o.Count;
+                }
+                if(EB(260,375,118,48,"返回"))ResetBatch();
+                if(EB(386,375,340,48,"撤销 "+_refundOrders.Count+" 单 · 退粮 "+food+" 钱 "+coins,true,_refundOrders.Count==0)){
+                    int n=_realm.CancelSelected(_refundOrders);
+                    ResetBatch();
+                    if(n>0){_notice="已撤销 "+n+" 人 · 自动训练设置不变";AutoSave();}
+                    return;
+                }
+            }else{
+                if(EB(261,375,155,48,"查看民居")){var house=_realm.Buildings.Find(h=>h.Kind=="house"&&h.Ready);if(house!=null)FocusFacility(house.Id);else ChooseWorldBlueprint("house");}
+                if(EB(422,375,148,48,"批量撤销",false,orders.Count==0))_batchMode=true;
+                if(EB(576,375,152,48,"返回地图",true))EmpireClose();
+            }
             if(EB(735,375,178,48,"下一页",false,_queueOffset+4>=orders.Count))_queueOffset+=4;
         }
         void EmpireDetails(WorldBuilding b)
         {
             int id=b?.Id??-1,k=b==null?0:Array.IndexOf(RealmState.Sites,b.Kind);
-            if(_panelId!=id){_panelId=id;_trainCount=k==4?5:1;_unitChoice=-1;_queueOpen=_training=_needHouse=false;_detailStep=DetailStep.Summary;}
+            if(_panelId!=id){ResetBatch();_panelId=id;_trainCount=k==4?5:1;_unitChoice=-1;_queueOpen=_training=_needHouse=false;_detailStep=DetailStep.Summary;}
             if(_queueOpen){EmpireQueue();return;}
             if(k==4||k==5||_training){EmpireTrain(k);return;}
             BuildingPage(b,k);

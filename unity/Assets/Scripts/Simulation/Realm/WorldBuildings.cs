@@ -12,6 +12,9 @@ namespace Zhulu.Simulation
         public List<int> Objects;
         public int Salvage;
         public bool Ready, Automatic, Silent, Shut, Spent;
+        public bool RallyEnabled;
+        public float RallyX, RallyY;
+        public int RallyGroup, RepeatUnitPlusOne;
         public int Health=100, Facing, Priority;
     }
 
@@ -41,9 +44,17 @@ namespace Zhulu.Simulation
         }
 
         public const float KeepScale=.56f;
+        // World-space widths derived from the packed meshes. Keep walls flush.
+        public const int WallStep=4;
+        public static float SiteScale(string kind) => kind switch {
+            "camp"=>.72f, "workshop"=>.81f, "clinic"=>.76f, "house"=>.60f,
+            "farm"=>.62f, "market"=>.60f, "gate"=>.53f, "tower"=>.67f,
+            "wall"=>WallStep/6f, "stakes" or "trap"=>.68f, _=>.5f
+        };
         public static float BuildingRadius(string kind) => kind switch {
-            "camp"=>2.3f, "gate" or "workshop"=>2.15f, "wall" or "trap" or "stakes"=>1.5f,
-            "tower" or "house"=>1.8f, _=>2f
+            "camp"=>3.25f, "gate"=>3.05f, "workshop"=>2.9f, "farm"=>2.95f, "market"=>2.8f,
+            "clinic"=>2.75f, "wall"=>WallStep*.5f, "trap" or "stakes"=>2.1f,
+            "tower"=>2.55f, "house"=>2.5f, _=>2f
         };
         public bool IsFreePlot(int at,int x,int y,string kind=null) => PlotProblem(at,x,y,kind)=="";
 
@@ -56,6 +67,15 @@ namespace Zhulu.Simulation
             float radius = Math.Max(.65f, SiteRadius * .22f);
             if ((x-Local.HomeX)*(x-Local.HomeX)+(y-Local.HomeY)*(y-Local.HomeY) < radius*radius*4)
                 return "此处靠近主城，请留出通路";
+            if(Empire && HasCampaignPlots)
+            {
+                float margin=BuildingRadius(kind);
+                int ax=Math.Abs(x-Local.HomeX),south=y-Local.HomeY;
+                if(ax<WallHalfWidth+margin && south>WallNorth-margin && south<WallSouth+margin)
+                    return "请避开主城外墙";
+                if(ax<1.36f+margin && south>=WallSouth && south<CapitalAvenueLength(Local.HomeX,Local.HomeY)+margin)
+                    return "请留出主城通路";
+            }
             float spacing=HasCampaignPlots ? 5f : radius*radius*2.8f;
             foreach (var b in Buildings)
                 {
