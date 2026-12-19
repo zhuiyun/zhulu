@@ -40,7 +40,7 @@ namespace Zhulu.Simulation
             {
                 int n = Local.Workers + Local.Scouts;
                 foreach (var c in Cells) if (c.Owner == Player) n += c.Garrison;
-                foreach (var j in Jobs) if (j.Side == Player && (j.Kind == "move" || j.Kind == "aid")) n += j.Number;
+                foreach (var j in Jobs) if (j.Side == Player && (j.Kind == "move" || j.Kind == "aid" || j.Kind == "deploy")) n += j.Number;
                 if (Pawns != null) foreach (var p in Pawns) n += p.Soldiers;
                 if (InBattle) n += Attackers;
                 return n;

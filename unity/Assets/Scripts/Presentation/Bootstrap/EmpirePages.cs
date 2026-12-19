@@ -401,6 +401,10 @@ namespace Zhulu.Presentation
                 var from=_realm.Cells[job.At]; var to=_realm.Cells[job.Next];
                 var pos=Vector2.Lerp(new Vector2(from.X,from.Y),to.Id==_realm.Local.Capital?
                     new Vector2(_realm.Local.HomeX,_realm.Local.HomeY):new Vector2(to.X,to.Y),_realm.MarchProgress(job,_realm.Time));
+                if(job.Track!=null&&job.Track.Length>=4)
+                {
+                    _realm.FieldPosition(job,_realm.Time,out float mx,out float my);pos=new Vector2(mx,my);
+                }
                 float d=(pos-new Vector2(tower?.X??_realm.Local.HomeX,tower?.Y??_realm.Local.HomeY)).sqrMagnitude;
                 if(d>=best) continue;
                 best=d;focus=_worldView.PreviewFoot(pos);

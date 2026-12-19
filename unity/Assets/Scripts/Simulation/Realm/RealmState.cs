@@ -58,7 +58,10 @@ namespace Zhulu.Simulation
     {
         public int Side, From, To, Number, At, Next, Legs;
         public long Due;
-        [NonSerialized] public long LegStart;
+        public long LegStart;
+        public int Facility,Unit;
+        public float[] Track;
+        public float Distance;
         public string Kind;
     }
 
@@ -192,7 +195,7 @@ namespace Zhulu.Simulation
         [NonSerialized] public readonly List<WorldClash> Clashes = new List<WorldClash>();
         public float MarchProgress(RealmJob job,double clock)
         {
-            long start=job.LegStart>0 ? job.LegStart : job.Due-Leg(Cells[job.Next],job.Side);
+            long start=LivingWorld||job.LegStart>0 ? job.LegStart : job.Due-Leg(Cells[job.Next],job.Side);
             return (float)Math.Clamp((clock-start)/Math.Max(1,job.Due-start),0,1);
         }
 

@@ -182,7 +182,7 @@ namespace Zhulu.Presentation
             float ex=target.x,ey=target.y;
             return WorldRouting.Find(sx,sy,ex,ey,(x,y)=>
             {
-                if (_realm.ObstacleAt(x,y)) return false;
+                if (_realm.Flooded(x,y) || _realm.ForeignObstacle(x,y) || _realm.ObstacleAt(x,y)) return false;
                 if (_realm.HasCampaignPlots && _realm.InCapitalFootprint(x,y)) return false;
                 if(!TraversableGround(x,y))return false;
                 bool endpoint=(x-ex)*(x-ex)+(y-ey)*(y-ey)<9;

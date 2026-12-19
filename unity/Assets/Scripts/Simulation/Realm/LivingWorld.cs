@@ -66,7 +66,7 @@ namespace Zhulu.Simulation
                 int ring=(k>=7?19:12)+i/64*5;
                 int x=f.HomeX+(int)Math.Round(Math.Cos(angle)*ring);
                 int y=f.HomeY+(int)Math.Round(Math.Sin(angle)*ring);
-                if(!TerrainAllows(x,y,false)||Math.Abs(x-f.HomeX)<5&&y>f.HomeY||
+                if((!TerrainAllows(x,y,false)&&!SafeFoundation(x,y)&&Landscape?.Test(x,y,false)!=true)||Math.Abs(x-f.HomeX)<5&&y>f.HomeY||
                     OccupiedTown(x,y,radius)||Buildings.Exists(b=>Math.Max(Math.Abs(x-b.X),Math.Abs(y-b.Y))<radius+BuildingRadius(b.Kind)))continue;
                 if(Powers.Exists(other=>other.Active&&Math.Max(Math.Abs(x-other.HomeX),Math.Abs(y-other.HomeY))<9+radius))continue;
                 bool blocked=false;
@@ -128,10 +128,10 @@ namespace Zhulu.Simulation
             var f=Powers[side];var xy=Cells[f.Capital].ResourceXY;
             if(xy==null||xy.Length<=resource*2+1)return false;
             float sx=f.HomeX+(worker%2==0?-1:1),sy=f.HomeY+9;
-            if(t.Path!=null){WorkerPoint(t,Time,out sx,out sy);}
+            if(t.Path!=null&&t.Path.Length>=4){WorkerPoint(t,Time,out sx,out sy);}
             bool Walk(float x,float y)
             {
-                if(InsideWalls(x-f.HomeX,y-f.HomeY)||ObstacleAt(x,y))return false;
+                if(Flooded(x,y)||InsideWalls(x-f.HomeX,y-f.HomeY)||ObstacleAt(x,y))return false;
                 foreach(var b in f.Town)if(b.Kind!="trap"&&b.Kind!="gate"&&
                     Math.Max(Math.Abs(x-b.X),Math.Abs(y-b.Y))<BuildingRadius(b.Kind))return false;
                 return true;
@@ -165,7 +165,7 @@ namespace Zhulu.Simulation
         public static void WorkerPoint(WorldWorker t,double time,out float x,out float y)
         {
             x=t.ToX;y=t.ToY;
-            if(t.Path==null||time>=t.Arrive)return;
+            if(t.Path==null||t.Path.Length<4||time>=t.Arrive)return;
             float d=PathDistance(t.Path)*(float)Math.Max(0,time-t.Depart)/Math.Max(1,t.Arrive-t.Depart);
             var path=t.Path;
             for(int i=2;i<path.Length;i+=2)

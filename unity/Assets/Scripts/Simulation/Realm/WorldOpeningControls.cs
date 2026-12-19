@@ -84,7 +84,7 @@ namespace Zhulu.Simulation
 
         bool WorkPathClear(float x,float y)
         {
-            if(InCapitalFootprint(x,y) || ObstacleAt(x,y)) return false;
+            if(Flooded(x,y) || InCapitalFootprint(x,y) || ObstacleAt(x,y)) return false;
             foreach(var b in Buildings)
             {
                 if(IsClearing(b.Kind) || b.Kind=="base" || b.Kind=="trap" || (b.Kind=="gate"&&!b.Shut)) continue;

@@ -8,12 +8,14 @@ $map=Packet Map4
 $plots=Packet CampaignPlots
 $open=Packet OpenPlots
 $land=Packet Clearance
+$plains=[Plains]::new((Packet LivingPlains))
 foreach($seed in @(2718)+@(0..11)){
     $r=[RealmState]::CreateWorld($seed,4,0,0,1,$map)
     $r.InstallCampaignPlots($plots)
     $r.AttachOpenPlots($open)
     $r.AttachClearance($land)
     $r.AllAI=$r.WatchWorld=($seed -eq 11)
+    $r.AttachLandscape($plains)
     $r.StartLivingWorld()
     Check ($r.ValidWorld() -and $r.Powers.TrueForAll({param($p) $p.Founded})) "invalid start $seed"
     Check ($r.CalendarSeconds -eq 25200 -and $r.Time -eq 0) 'clock'
@@ -28,3 +30,30 @@ foreach($seed in @(2718)+@(0..11)){
     Check ($r.ValidWorld() -and $town[0].Ready) "invalid late $seed"
     Write-Host "seed=$seed towns=$($r.Powers.Where({$_.Town.Count -gt 0}).Count) drills=$($r.Powers.Where({$_.Infrastructure[4] -gt 0}).Count)"
 }
+$options=[System.Text.Json.JsonSerializerOptions]::new()
+$options.IncludeFields=$true
+$options.IgnoreReadOnlyProperties=$true
+function Snapshot($a){[System.Text.Json.JsonSerializer]::Serialize($a,[RealmState],$options)}
+function Restore($a){
+    $b=[System.Text.Json.JsonSerializer]::Deserialize((Snapshot $a),[RealmState],$options)
+    $b.AttachOpenPlots($open);$b.AttachClearance($land);$b.AttachLandscape($plains)
+    return $b
+}
+$r.Advance(309)
+$copy=Restore $r
+# The nonserialized, read-only spectator feed starts empty after restore. Compare all new reports.
+$r.Clashes.Clear()
+Check ($copy.ValidWorld()) 'invalid saved realm'
+Check ($r.Jobs.Exists({param($j) $j.Kind -eq 'move' -and $j.Track.Length -ge 4})) 'field march missing'
+$r.Advance(120)
+1..120 | ForEach-Object { $copy.Advance(1) }
+Check ((Snapshot $r) -ceq (Snapshot $copy)) 'simulation depended on update interval'
+Check ($r.Clashes.Count -gt 0) 'no skirmish'
+Check (($r.Powers.Where({$_.Drilled[0]+$_.Drilled[1]+$_.Drilled[2] -gt 0})).Count -gt 40) 'idle training'
+$copy.Paused=$true
+$t=$copy.CalendarSeconds
+$copy.Advance(150)
+Check ($copy.CalendarSeconds -eq $t) 'paused calendar'
+$fronts=0..200 | ForEach-Object { $r.WeatherAt(240*$_) } | Sort-Object -Unique
+Check ($fronts.Count -eq 8) 'weather coverage'
+Write-Host "PASS living world replay, military routes, $($r.Clashes.Count) engagements, weather"

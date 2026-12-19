@@ -172,7 +172,19 @@ namespace Zhulu.Presentation
             int used=0;
             foreach(var job in _realm.Jobs)
             {
-                if(job.Kind!="move" || used>=36) continue;
+                if(used>=36)break;
+                if(job.Kind=="deploy")
+                {
+                    if(job.Track==null||job.Track.Length<4)continue;
+                    _realm.FieldPosition(job,_clock,out float sx,out float sy);
+                    _realm.FieldPosition(job,_clock+.1,out float ex,out float ey);
+                    var facing=new Vector3(ex-sx,0,sy-ey);
+                    int id=-300000-job.Facility*100-job.Unit*10-(int)(job.LegStart%10);
+                    WatchActor(id,job.Side,new Vector3(sx,0,-sy),facing.sqrMagnitude>.000001f?facing:Vector3.forward,
+                        "Walk",ref used,job.Distance*_realm.MarchProgress(job,_clock),-1,RealmState.Units[job.Unit]);
+                    continue;
+                }
+                if(job.Kind!="move")continue;
                 var from=WorldPos(_realm.Cells[job.At]);
                 var target=_realm.Cells[job.Next];
                 var to=WorldPos(target);
@@ -189,7 +201,16 @@ namespace Zhulu.Presentation
                 float distance=Mathf.Max(0,step.magnitude-stop);
                 float advance=Mathf.Min(1,t/(clash ? .8f : 1f));
                 var pos=from+dir*(distance*advance);
-                bool contact=clash && t>=.8f;
+                if(job.Track!=null&&job.Track.Length>=4)
+                {
+                    _realm.FieldPosition(job,_clock,out float px,out float py);
+                    _realm.FieldPosition(job,_clock+.1,out float qx,out float qy);
+                    var along=new Vector3(qx-px,0,py-qy);
+                    if(along.sqrMagnitude>.000001f)dir=along.normalized;
+                    across=Vector3.Cross(Vector3.up,dir);
+                    pos=new Vector3(px,0,-py);distance=job.Distance;advance=t;
+                }
+                bool contact=clash && t>=(job.Track!=null&&job.Track.Length>=4?.95f:.8f);
                 if(!OnScreen(ScreenPoint(Project(new Vector2(pos.x,-pos.z),pos.y)),Mathf.Max(120,LocalScale*_scale*9f)) && !clash) continue;
                 int key=-100000-(job.Side*2048+job.At)*8;
                 for(int i=0;i<Math.Min(3,job.Number);i++)
@@ -228,7 +249,7 @@ namespace Zhulu.Presentation
             }
         }
 
-        private void WatchActor(int id,int side,Vector3 pos,Vector3 direction,string clip,ref int used,float travel=0,int resource=-1)
+        private void WatchActor(int id,int side,Vector3 pos,Vector3 direction,string clip,ref int used,float travel=0,int resource=-1,string troop="guard")
         {
             if(used>=40 || !OnScreen(ScreenPoint(Project(new Vector2(pos.x,-pos.z),pos.y)),Mathf.Max(48,LocalScale*_scale*9f)) ||
                 !_art.ReadyAt(pos.x,-pos.z)) return;
@@ -236,7 +257,7 @@ namespace Zhulu.Presentation
             pos.y=_art.FootHeight(pos.x,-pos.z,pos.y);
             if(!_actors.TryGetValue(id,out var actor))
             {
-                string key=id<=-2000000 || clip=="Gather" ? "C_farmer" : "K_guard";
+                string key=id<=-2000000 || clip=="Gather" ? "C_farmer" : "K_"+troop;
                 var model=_actorMaterial==null || _missingActors.Contains(key) ? null :
                     HanModelInstance.Create(key,_root.transform,_actorMaterial);
                 if(model==null)
@@ -254,12 +275,14 @@ namespace Zhulu.Presentation
             if(actor.WatchSide!=side) { actor.Model.SetTeam(WatchColor(side)); actor.WatchSide=side; }
             var root=actor.Model.Root.transform;
             actor.Model.Root.SetActive(true);
-            float scale=1.65f*LocalScale/Mathf.Max(.1f,actor.Model.RestBounds.size.y);
+            float scale=(actor.Mounted?1.65f:actor.Vehicle?2.1f:1f)*1.65f*LocalScale/Mathf.Max(.1f,actor.Model.RestBounds.size.y);
             root.localScale=Vector3.one*scale;
             root.localPosition=pos-Vector3.up*(actor.Model.RestBounds.min.y*scale);
             var facing=Quaternion.LookRotation(direction,Vector3.up);
             float elapsed=(float)Math.Max(0,_watchMotion-actor.Clock);
             root.localRotation=actor.Clip==null?facing:Quaternion.RotateTowards(root.localRotation,facing,720*elapsed);
+            if(clip=="Walk"&&actor.Mounted)clip="Gallop";
+            if(clip=="Walk"&&actor.Vehicle)clip="Move";
             if(resource>=0) clip=resource==0?"HoeHarvest":resource==1?"Attack":"Build";
             if(!actor.Model.Has(clip)) clip="Idle";
             actor.Clip=clip;

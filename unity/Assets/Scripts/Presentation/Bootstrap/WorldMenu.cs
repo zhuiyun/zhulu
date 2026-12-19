@@ -21,9 +21,17 @@ namespace Zhulu.Presentation
         private bool _previewRequested;
         private string _worldName;
 
-        private static void LoadOpenPlots(RealmState world)
+        private static void LoadOpenPlots(RealmState world,bool fresh=false)
         {
-            if(!world.HasCampaignPlots || world.FreePlacement) return;
+            if(!world.HasCampaignPlots)return;
+            if((fresh||world.LivingWorld)&&world.Landscape==null)
+            {
+                var plains=Resources.Load<TextAsset>("ZhuluWorld/LivingPlains");
+                if(plains==null)throw new System.IO.InvalidDataException("缺少平原数据");
+                try {world.AttachLandscape(new Plains(plains.bytes));}
+                finally {Resources.UnloadAsset(plains);}
+            }
+            if(world.FreePlacement)return;
             var map=Resources.Load<TextAsset>("ZhuluWorld/OpenPlots");
             if(map==null) throw new System.IO.InvalidDataException("缺少全境建设地块");
             try { world.AttachOpenPlots(map.bytes); }
@@ -106,7 +114,7 @@ namespace Zhulu.Presentation
                 }
                 try { world.InstallCampaignPlots(plots.bytes); }
                 finally { Resources.UnloadAsset(plots); }
-                LoadOpenPlots(world);
+                LoadOpenPlots(world,true);
                 if(_watchOpening)
                 {
                     world.AllAI=world.WatchWorld=true;

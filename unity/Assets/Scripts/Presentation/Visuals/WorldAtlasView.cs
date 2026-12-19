@@ -195,6 +195,14 @@ namespace Zhulu.Presentation
 
         // Only active, large-enough models acquire a renderer. Every instance shares a
         // mesh and palette with the terrain decoration, never a cloned material.
+        // Only adjust vertical proportions. Footprints and wall joints stay in world units.
+        private Vector3 ModelSize(string name,float size)
+        {
+            float h=!_realm.LivingWorld?1f:name switch {
+                "Beacon"=>1.16f,"Market"=>1.16f,"Pass"=>1.24f,"Infirmary"=>.9f,
+                "Chevaux"=>.63f,"Pitfall"=>.42f,"Rampart"=>.87f,_=>1f};
+            return new Vector3(size,size*h,size);
+        }
         private void Instance(string name,Vector3 point,float size,float yaw=0)
         {
             if (!_art.ReadyAt(point.x,-point.z)) return;
@@ -220,7 +228,7 @@ namespace Zhulu.Presentation
             slot.sharedMesh=mesh;
             slot.transform.localPosition=point;
             slot.transform.localRotation=Quaternion.Euler(0,yaw,0);
-            slot.transform.localScale=Vector3.one*size;
+            slot.transform.localScale=ModelSize(name,size);
             if (!slot.gameObject.activeSelf) slot.gameObject.SetActive(true);
             Contact(slot);
         }
@@ -530,7 +538,7 @@ namespace Zhulu.Presentation
             _cityPreview.GetComponent<MeshFilter>().sharedMesh=model;
             _previewTint.SetColor("_BaseColor",_valid ? (_realm.Survey(_blueprint,x,y).Count>0 ? Gold : new Color(.56f,1f,.95f)) : new Color(1f,.51f,.38f));
             _cityPreview.transform.localPosition=new Vector3(x,Height(x,y,c.Elevation),-y);
-            _cityPreview.transform.localScale=Vector3.one*BuildingScale(_blueprint);
+            _cityPreview.transform.localScale=ModelSize(BuildingModel(_blueprint),BuildingScale(_blueprint));
             _cityPreview.SetActive(true);
         }
 
@@ -901,9 +909,14 @@ namespace Zhulu.Presentation
                 var a=ScreenPoint(SitePoint(_realm.Cells[job.At]));
                 var b=ScreenPoint(SitePoint(_realm.Cells[job.Next]));
                 var point=Vector2.Lerp(a,b,_realm.MarchProgress(job,_clock));
+                if(job.Track!=null&&job.Track.Length>=4)
+                {
+                    _realm.FieldPosition(job,_clock,out float mx,out float my);
+                    point=ScreenPoint(Project(new Vector2(mx,my),Height(mx,my,0)));
+                }
                 if(!OnScreen(point,16)) continue;
                 var color=WatchColor(job.Side);
-                if(!Overview) Line(point,b,1.5f,color);
+                if(!Overview&&(job.Track==null||job.Track.Length==0)) Line(point,b,1.5f,color);
                 Circle(point,Overview ? 2.5f : 4,color,0);
                 if(!Overview) Label(point+Vector2.down*15,_realm.Powers[job.Side].Name+" · "+job.Number,color);
             }

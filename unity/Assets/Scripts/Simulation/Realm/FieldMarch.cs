@@ -1,0 +1,126 @@
+using System;
+using System.Collections.Generic;
+
+namespace Zhulu.Simulation
+{
+    public sealed partial class RealmState
+    {
+        // Strategic orders keep concrete waypoints even while their district is off screen.
+        void FieldPoint(int at,out float x,out float y)
+        {
+            var c=Cells[at];
+            x=c.X;y=c.Y;
+            if(c.Capital&&c.Owner>=0&&Powers[c.Owner].Capital==at)
+            {
+                var f=Powers[c.Owner];x=f.HomeX;y=f.HomeY+9;
+            }
+        }
+        bool FieldRoute(RealmJob job)
+        {
+            if(!LivingWorld)return true;
+            FieldPoint(job.At,out float sx,out float sy);
+            FieldPoint(job.Next,out float tx,out float ty);
+            var nearby=new List<WorldBuilding>();
+            void Include(List<WorldBuilding> list)
+            {
+                if(list==null)return;
+                foreach(var b in list)
+                    if(b.X>Math.Min(sx,tx)-14&&b.X<Math.Max(sx,tx)+14&&b.Y>Math.Min(sy,ty)-14&&b.Y<Math.Max(sy,ty)+14&&
+                       !IsClearing(b.Kind)&&b.Health>0&&b.Kind!="trap"&&b.Kind!="gate")nearby.Add(b);
+            }
+            Include(Buildings);
+            foreach(var f in Powers)if(f.Active&&f.HomeX>Math.Min(sx,tx)-48&&f.HomeX<Math.Max(sx,tx)+48&&
+                f.HomeY>Math.Min(sy,ty)-48&&f.HomeY<Math.Max(sy,ty)+48)Include(f.Town);
+            bool Walk(float x,float y)
+            {
+                if(Flooded(x,y)||ObstacleAt(x,y))return false;
+                foreach(var b in nearby)if(Math.Max(Math.Abs(b.X-x),Math.Abs(b.Y-y))<BuildingRadius(b.Kind))return false;
+                return true;
+            }
+            float dx=sx-tx,dy=sy-ty;
+            double angle=Math.Atan2(dy,dx);
+            float[] path=null;
+            for(int k=0;k<8;k++)
+            {
+                double a=angle+(k%2==0?k:-k)*Math.PI/8;
+                float r=Cells[job.Next].Capital?1.5f:5f;
+                float x=tx+r*(float)Math.Cos(a),y=ty+r*(float)Math.Sin(a);
+                if(!Walk(x,y))continue;
+                path=WorldRouting.Find(sx,sy,x,y,Walk,2,Width,WorldHeight);
+                break;
+            }
+            if(path==null)return false;
+            job.Track=path;job.Distance=PathDistance(path);job.LegStart=Time;
+            double direct=Math.Max(1,Math.Sqrt(dx*dx+dy*dy));
+            job.Due=Time+Math.Max(1,(long)Math.Ceiling(Leg(Cells[job.Next],job.Side)*Math.Max(1,job.Distance/direct)));
+            return true;
+        }
+        public void FieldPosition(RealmJob job,double now,out float x,out float y)
+        {
+            float t=MarchProgress(job,now);
+            if(job.Track==null||job.Track.Length<4)
+            {
+                FieldPoint(job.At,out float ax,out float ay);FieldPoint(job.Next,out float bx,out float by);
+                x=ax+(bx-ax)*t;y=ay+(by-ay)*t;return;
+            }
+            float d=t*job.Distance;
+            var p=job.Track;
+            x=p[p.Length-2];y=p[p.Length-1];
+            for(int i=2;i<p.Length;i+=2)
+            {
+                float dx=p[i]-p[i-2],dy=p[i+1]-p[i-1],length=(float)Math.Sqrt(dx*dx+dy*dy);
+                if(length>0&&d<=length){x=p[i-2]+dx*d/length;y=p[i-1]+dy*d/length;return;}
+                d-=length;
+            }
+        }
+        void MusterAtDoor(Production o,RealmPower f)
+        {
+            var b=f.Town.Find(site=>site.Id==o.Facility);
+            if(b==null)return;
+            float x=b.X,y=b.Y+BuildingRadius(b.Kind)+.6f;
+            FieldPoint(f.Capital,out float tx,out float ty);
+            bool Free(float px,float py)
+            {
+                if(Flooded(px,py)||ObstacleAt(px,py)||InsideWalls(px-f.HomeX,py-f.HomeY))return false;
+                foreach(var site in f.Town)
+                    if(site.Health>0&&site.Kind!="gate"&&site.Kind!="trap"&&
+                       Math.Max(Math.Abs(px-site.X),Math.Abs(py-site.Y))<BuildingRadius(site.Kind))return false;
+                return true;
+            }
+            float[] path=null;
+            for(int i=0;i<8&&path==null;i++)
+            {
+                float gx=tx+((i+1)/2)*(i%2==0?1:-1);
+                if(Free(gx,ty))path=WorldRouting.Find(x,y,gx,ty,Free,1,Width,WorldHeight);
+            }
+            // A blocked door keeps its trained unit at the facility until a path reopens.
+            float length=path==null?0:PathDistance(path);
+            string troop=Units[o.Unit];
+            long travel=path==null?10:Math.Max(1,(long)Math.Ceiling(length/PawnSpeed(new WorldPawn{Kind=WorldPawnKind.Army,Troop=troop})));
+            Jobs.Add(new RealmJob{Side=o.Side,From=f.Capital,At=f.Capital,Next=f.Capital,To=f.Capital,Number=1,
+                Kind="deploy",Track=path,Distance=length,LegStart=Time,Due=Time+travel,Facility=b.Id,Unit=o.Unit});
+        }
+        void DefendTowns()
+        {
+            for(int i=Jobs.Count-1;i>=0;i--)
+            {
+                var j=Jobs[i];if(j.Kind!="move"||j.Next!=j.To)continue;
+                var c=Cells[j.To];
+                if(!c.Capital||c.Owner<0||c.Owner==j.Side)continue;
+                var f=Powers[c.Owner];
+                if(!f.Active||f.Capital!=c.Id)continue;
+                FieldPosition(j,Time,out float x,out float y);
+                var structures=c.Owner==Player&&!AllAI?Buildings:f.Town;
+                if(structures==null)continue;
+                foreach(var b in structures)
+                {
+                    if(!b.Ready||b.Health<=0||b.Kind!="tower")continue;
+                    float dx=x-b.X,dy=y-b.Y,d=dx*dx+dy*dy;
+                    if(c.Owner==Player&&!AllAI&&!b.Silent&&d<=256&&AlertUntil<=Time)
+                    {AlertCount=j.Number;AlertUntil=Time+12;Note("警戒箭塔 · 敌军来袭 "+j.Number+" 人");}
+                    if(d<=64&&--j.Number==0){Jobs.RemoveAt(i);break;}
+                }
+            }
+        }
+    }
+}

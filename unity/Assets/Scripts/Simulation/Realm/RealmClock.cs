@@ -57,7 +57,7 @@ namespace Zhulu.Simulation
         {
             int weight=0;
             foreach(var c in Cells) if(c.Owner==side) weight+=4*c.Garrison;
-            foreach(var j in Jobs) if(j.Side==side && (j.Kind=="move" || j.Kind=="aid")) weight+=4*j.Number;
+            foreach(var j in Jobs) if(j.Side==side && (j.Kind=="move" || j.Kind=="aid" || j.Kind=="deploy")) weight+=4*j.Number;
             if(InBattle && side==Player) weight+=AttackWeight;
             if(InBattle && side==Defender) weight+=DefenseWeight;
             if (DirectControl && side == Player) foreach (var p in Pawns) weight += 4 * p.Soldiers;

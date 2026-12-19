@@ -154,6 +154,9 @@ namespace Zhulu.Simulation
                 || Jobs.Exists(j=>j.To==to))) return "接管需要相邻且无在途任务的敌方或中立地区";
             int first=Next(side,from,to);
             if (first<0) return "道路不通，请先签署通行协定";
+            var column=new RealmJob{Side=side, From=from, At=from, Next=first, To=to,
+                Number=count, Kind="move", LegStart=Time, Due=Time+Leg(Cells[first],side)};
+            if(!front&&!FieldRoute(column))return "目标暂时没有通路";
             Cells[from].Garrison-=count;
             if (front)
             {
@@ -164,8 +167,7 @@ namespace Zhulu.Simulation
                 dest.Garrison=0;
                 Observe();
             }
-            else Jobs.Add(new RealmJob{Side=side, From=from, At=from, Next=first, To=to,
-                Number=count, Kind="move", LegStart=Time, Due=Time+Leg(Cells[first],side)});
+            else Jobs.Add(column);
             return "";
         }
 
@@ -234,6 +236,13 @@ namespace Zhulu.Simulation
             if(Empire&&!Powers[job.Side].Active)return;
             var cell=Cells[job.To];
             int a=job.Side;
+            if(job.Kind=="deploy")
+            {
+                if(job.Track==null||job.Track.Length<4)
+                    MusterAtDoor(new Production{Side=a,Unit=job.Unit,Facility=job.Facility},Powers[a]);
+                else if(cell.Owner==a)cell.Garrison++;
+                return;
+            }
             if (job.Kind=="aid")
             {
                 int receiver=cell.Owner;
@@ -272,8 +281,7 @@ namespace Zhulu.Simulation
                         job.Next=n;
                         job.LegStart=Time;
                         job.Due=Time+Leg(Cells[n],a);
-                        Jobs.Add(job);
-                        return;
+                        if(FieldRoute(job)){Jobs.Add(job);return;}
                     }
                 }
                 Return(a,job.From,job.Number,false);
