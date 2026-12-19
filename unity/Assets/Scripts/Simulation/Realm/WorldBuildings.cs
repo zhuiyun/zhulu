@@ -90,6 +90,7 @@ namespace Zhulu.Simulation
         public string CanBuildWorld(string kind, int x, int y)
         {
             if(WatchWorld) return "观战中无法下令";
+            if(OccupiedTown(x,y,BuildingRadius(kind)))return "此地已有城镇建筑";
             if(Buildings.Count>=2048) return "建设队列已满";
             if(CanOpenLand)
             {

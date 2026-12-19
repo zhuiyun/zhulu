@@ -116,6 +116,7 @@ namespace Zhulu.Presentation
             private readonly float _mapScale;
             public byte[] Bytes;
             private byte[] _ground;
+            private Zhulu.Simulation.Plains _plains;
             public Task<Prototype[]> Batch;
             public Task<Relief> Decoded;
             public Exception Error;
@@ -124,11 +125,11 @@ namespace Zhulu.Presentation
 
             private Load(Job job,float scale) { Job=job; _mapScale=scale; }
 
-            public static Load Start(Job job,float scale)
+            public static Load Start(Job job,float scale,Zhulu.Simulation.Plains plains)
             {
                 lock (Active)
                     if (Active.Count>=RequestLimit || !Active.Add(job.Key)) return null;
-                var load=new Load(job,scale);
+                var load=new Load(job,scale){_plains=plains};
                 try { Resources.LoadAsync<TextAsset>(job.Key).completed+=load.Complete; }
                 catch (Exception error) { load.Error=error; load.Release(); }
                 return load;
@@ -179,7 +180,7 @@ namespace Zhulu.Presentation
                             try
                             {
                                 var relief=DecodeRelief(data,Job.World,Job.TileId,_mapScale);
-                                if (_ground!=null) DecodeCampaignTile(relief,Job.TileId,Bytes,_ground);
+                                if (_ground!=null) DecodeCampaignTile(relief,Job.TileId,Bytes,_ground,_plains);
                                 return relief;
                             }
                             catch (Exception error) { Error=error; return null; }
@@ -441,7 +442,7 @@ namespace Zhulu.Presentation
                 foreach (var request in _pending)
                     if (request.Job.Key==job.Key) { loading=true; break; }
                 if (loading) continue;
-                var next=Load.Start(job,_mapScale);
+                var next=Load.Start(job,_mapScale,LandState?.Landscape);
                 if (next==null) break;
                 _pending.Add(next);
             }

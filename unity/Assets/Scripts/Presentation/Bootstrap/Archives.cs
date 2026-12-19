@@ -67,7 +67,7 @@ namespace Zhulu.Presentation
             return WriteSlot(Prefix+"A"+n,n);
         }
 
-        private void StageSave(RealmState realm) => WriteSlot(CampaignPrefix+"D"+((realm.Time/86400-1)%7));
+        private void StageSave(RealmState realm) => WriteSlot(CampaignPrefix+"D"+((realm.CalendarSeconds/86400-1)%7));
 
         // Old titles end with “ · 地图名 · 游戏时间”. Inspect the last field
         // separator so a custom name containing the map name cannot spoof it.

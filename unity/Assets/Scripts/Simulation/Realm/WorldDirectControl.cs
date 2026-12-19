@@ -40,7 +40,7 @@ namespace Zhulu.Simulation
             {
                 int n = Local.Workers + Local.Scouts;
                 foreach (var c in Cells) if (c.Owner == Player) n += c.Garrison;
-                foreach (var j in Jobs) if (j.Side == Player && (j.Kind == "move" || j.Kind == "aid")) n += j.Number;
+                foreach (var j in Jobs) if (j.Side == Player && (j.Kind == "move" || j.Kind == "aid" || j.Kind == "deploy")) n += j.Number;
                 if (Pawns != null) foreach (var p in Pawns) n += p.Soldiers;
                 if (InBattle) n += Attackers;
                 return n;
@@ -157,7 +157,7 @@ namespace Zhulu.Simulation
             double pace = p.Kind == WorldPawnKind.Scout ? 5 : p.Kind == WorldPawnKind.Farmer ? 3 : 2.5;
             if(Empire&&p.Troop=="cavalry")pace=4.5;
             if(Empire&&(p.Troop=="breaker"||p.Troop=="ram"))pace=1.65;
-            return pace * (Empire ? 3 : 1.5) * WorldUnit * (Width == CampaignWidth ? 1.5 : 1.0);
+            return pace * TravelFactor * (Empire ? 4.5 : 1.5) * WorldUnit * (Width == CampaignWidth ? 1.5 : 1.0);
         }
 
         public string MovePawn(int id, float x, float y, int target = -1)
@@ -248,13 +248,14 @@ namespace Zhulu.Simulation
             }
             ReinforceBorder(dest,Player,count);
             FrontFrom=from; FrontTo=to; Defender=dest.Owner;
+            var defenseRoster=HomeDefense(dest);
             Attackers=count; Defenders=dest.Garrison;
             AttackWeight=count*4; DefenseWeight=Defenders*4;
             dest.Garrison=0;
             foreach (var q in force) Pawns.Remove(q);
             config=new MatchConfig {Front=true, NeutralSite=WorldNeutrals.Token(Sandbox,Cells[to]),FrontAttack=Attackers,FrontDefense=Defenders,AiMask=2,
                 FrontAssignments=FrontAssignments(force,count),
-                HasClinic=Empire&&Built(Player,6)>0,FrontKinds=Empire?FieldKinds(force):null,EnemyKinds=ArmyKinds(Defender,Defenders),
+                HasClinic=Empire&&Built(Player,6)>0,FrontKinds=Empire?FieldKinds(force):null,EnemyKinds=defenseRoster??ArmyKinds(Defender,Defenders),
                 Factions=new[]{Local.Name,Defender<0?"地方守军":Powers[Defender].Name},Difficulty=Difficulty,
                 Map=dest.Terrain,Era=Era,Mode=MatchMode.Base,Seed=unchecked(Seed^(uint)(Time+to*17))};
             Observe();

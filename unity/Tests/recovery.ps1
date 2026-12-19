@@ -141,6 +141,7 @@ namespace Zhulu.Presentation
     }
     public class BattleAudio
     {
+        public void WorldAmbience(int weather) {}
         public void ResetMatch() {}
         public void CommandCue(SimState state,int side,SimCommand cmd,string error) {}
         public void Sync(FordGameHost host,int side,bool play,Vec2 center,bool watch,bool full) {}

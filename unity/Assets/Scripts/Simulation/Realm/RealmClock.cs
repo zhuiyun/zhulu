@@ -22,6 +22,15 @@ namespace Zhulu.Simulation
                 int manager=Cells[Topic].Owner;
                 if(manager>=0 && Topic!=FrontTo) Powers[manager].Held+=(int)(next-Time);
                 Time=next;
+                if(LivingWorld&&Time%2==0)
+                    for(int side=0;side<Powers.Count;side++)
+                    {
+                        var f=Powers[side];
+                        if(f.Active&&f.Founded&&f.Gathering!=null&&
+                            (f.Gathering.Length>0&&Array.Exists(f.Gathering,t=>t!=null&&t.Sheltered)||
+                             Jobs.Exists(j=>j.Kind=="move"&&j.Next==f.Capital&&j.To==f.Capital&&j.Side!=side)))
+                            ShelterWorkers(side,f);
+                    }
                 bool changed=FinishGathering();
                 changed=AdvancePawns() || changed;
                 changed=AdvanceBuildings() || changed;
@@ -45,10 +54,11 @@ namespace Zhulu.Simulation
                     if(Time%900==0) Strategy();
                     changed=true;
                 }
+                changed=FinishTowns()||changed;
                 changed=AdvanceEmpire()||changed;
                 SyncWorldArmies();
                 if(changed) Observe();
-                if(Time%86400==0) saveday?.Invoke(this);
+                if(CalendarSeconds%86400==0) saveday?.Invoke(this);
             }
         }
 
@@ -56,7 +66,7 @@ namespace Zhulu.Simulation
         {
             int weight=0;
             foreach(var c in Cells) if(c.Owner==side) weight+=4*c.Garrison;
-            foreach(var j in Jobs) if(j.Side==side && (j.Kind=="move" || j.Kind=="aid")) weight+=4*j.Number;
+            foreach(var j in Jobs) if(j.Side==side && (j.Kind=="move" || j.Kind=="aid" || j.Kind=="deploy")) weight+=4*j.Number;
             if(InBattle && side==Player) weight+=AttackWeight;
             if(InBattle && side==Defender) weight+=DefenseWeight;
             if (DirectControl && side == Player) foreach (var p in Pawns) weight += 4 * p.Soldiers;

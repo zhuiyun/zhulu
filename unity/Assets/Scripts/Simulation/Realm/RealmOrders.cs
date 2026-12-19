@@ -99,7 +99,7 @@ namespace Zhulu.Simulation
             if(c.Road) travel=travel*(Era==Era.Industry ? 45 : 68)/100;
             if(Relation(side,c.Owner)?.Transit>Time) travel=travel*7/10;
             if(!Sandbox)return travel;
-            return Empire ? (travel+2)/3 : (travel*2+2)/3;
+            return Empire ? Math.Max(1,(travel*2+8)/9) : (travel*2+2)/3;
         }
 
         // Use public geography only when plotting a route into the fog.
@@ -154,6 +154,10 @@ namespace Zhulu.Simulation
                 || Jobs.Exists(j=>j.To==to))) return "接管需要相邻且无在途任务的敌方或中立地区";
             int first=Next(side,from,to);
             if (first<0) return "道路不通，请先签署通行协定";
+            var column=new RealmJob{Side=side, From=from, At=from, Next=first, To=to,
+                Number=count, Kind="move", LegStart=Time, Due=Time+Leg(Cells[first],side)};
+            if(!front&&!FieldRoute(column))return "目标暂时没有通路";
+            if(LivingWorld&&!front)column.Units=Depart(Cells[from],count);
             Cells[from].Garrison-=count;
             if (front)
             {
@@ -164,8 +168,7 @@ namespace Zhulu.Simulation
                 dest.Garrison=0;
                 Observe();
             }
-            else Jobs.Add(new RealmJob{Side=side, From=from, At=from, Next=first, To=to,
-                Number=count, Kind="move", LegStart=Time, Due=Time+Leg(Cells[first],side)});
+            else Jobs.Add(column);
             return "";
         }
 
@@ -234,6 +237,16 @@ namespace Zhulu.Simulation
             if(Empire&&!Powers[job.Side].Active)return;
             var cell=Cells[job.To];
             int a=job.Side;
+            if(job.Kind=="deploy")
+            {
+                if(job.Track==null||job.Track.Length<4)
+                    MusterAtDoor(new Production{Side=a,Unit=job.Unit,Facility=job.Facility},Powers[a]);
+                else if(cell.Owner==a)
+                {
+                    FitRoster(cell);cell.Roster.Add(job.Unit);cell.Garrison++;
+                }
+                return;
+            }
             if (job.Kind=="aid")
             {
                 int receiver=cell.Owner;
@@ -272,8 +285,7 @@ namespace Zhulu.Simulation
                         job.Next=n;
                         job.LegStart=Time;
                         job.Due=Time+Leg(Cells[n],a);
-                        Jobs.Add(job);
-                        return;
+                        if(FieldRoute(job)){Jobs.Add(job);return;}
                     }
                 }
                 Return(a,job.From,job.Number,false);
@@ -282,23 +294,50 @@ namespace Zhulu.Simulation
             }
             if (Protected(a,cell)) { Return(a,job.From,job.Number,false); return; }
             bool report=a==Player || cell.Owner==Player;
-            ReinforceBorder(cell,a,job.Number);
+            if(job.ContactTime==0)ReinforceBorder(cell,a,job.Number);
             int enemy=cell.Owner, defense=cell.Garrison;
-            if(Empire && a!=enemy && enemy>=0 && cell.Id==Powers[enemy].Capital)job.Number=Repel(enemy,a,job.Number);
-            if (cell.Owner==a) cell.Garrison+=job.Number;
+            if(LivingWorld && enemy!=a && defense>0)
+            {
+                if(job.ContactTime==0 || job.Engaged!=enemy)
+                {
+                    job.InitialForce=job.Number;job.InitialDefense=defense;
+                    job.Engaged=enemy;job.ContactTime=Time;
+                    if(enemy>=0 && cell.Id==Powers[enemy].Capital)job.Number=Repel(enemy,a,job.Number,job);
+                }
+                // One exchange every two simulated seconds. Both sides lose real
+                // troops and any relief arriving before the next volley still counts.
+                if(job.Number>0)
+                {
+                    int loss=Math.Min(Math.Min(job.Number,cell.Garrison),Math.Max(1,(job.Number+cell.Garrison)/12));
+                    job.Number-=loss;cell.Garrison-=loss;
+                    if(job.Number>0 && cell.Garrison>0)
+                    {
+                        job.Due=Time+2;Jobs.Add(job);return;
+                    }
+                }
+            }
+            else if(!LivingWorld&&Empire&&a!=enemy&&enemy>=0&&cell.Id==Powers[enemy].Capital)
+                job.Number=Repel(enemy,a,job.Number);
+            if (cell.Owner==a)
+            {
+                if(LivingWorld)Receive(cell,job,job.Number);
+                else cell.Garrison+=job.Number;
+            }
             else if(job.Number>cell.Garrison)
             {
-                cell.Garrison=job.Number-cell.Garrison;
+                int survivors=job.Number-cell.Garrison;
                 int previous=cell.Owner;
                 cell.Owner=a;
+                if(LivingWorld){cell.Garrison=0;Receive(cell,job,survivors);}
+                else cell.Garrison=survivors;
                 if(Sandbox) OnWorldCaptured(cell,previous,a);
             }
             else cell.Garrison-=job.Number;
             if(WatchWorld && enemy!=a && defense>0)
             {
                 if(Clashes.Count>=64) Clashes.RemoveAt(0);
-                Clashes.Add(new WorldClash { Site=cell.Id, Side=a, Enemy=enemy, Sent=job.Number,
-                    Defenders=defense, Remaining=cell.Garrison, Owner=cell.Owner, Tick=Time });
+                Clashes.Add(new WorldClash { Site=cell.Id, Side=a, Enemy=enemy, Sent=job.ContactTime>0?job.InitialForce:job.Number,
+                    Defenders=job.ContactTime>0?job.InitialDefense:defense, Remaining=cell.Garrison, Owner=cell.Owner, Tick=Time });
             }
             if(report)
             {

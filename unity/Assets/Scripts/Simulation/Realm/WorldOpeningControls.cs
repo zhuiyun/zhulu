@@ -84,7 +84,7 @@ namespace Zhulu.Simulation
 
         bool WorkPathClear(float x,float y)
         {
-            if(InCapitalFootprint(x,y) || ObstacleAt(x,y)) return false;
+            if(Flooded(x,y) || InCapitalFootprint(x,y) || ObstacleAt(x,y)) return false;
             foreach(var b in Buildings)
             {
                 if(IsClearing(b.Kind) || b.Kind=="base" || b.Kind=="trap" || (b.Kind=="gate"&&!b.Shut)) continue;
@@ -160,6 +160,11 @@ namespace Zhulu.Simulation
             var pawn = DirectControl && side == Player ? Pawns.Find(p => p.Kind == WorldPawnKind.Farmer && p.Worker == worker) : null;
             if(task.Resource==resource && (pawn == null || resource < 0 || pawn.Order == WorldPawnOrder.Gather)) return "";
             if (pawn != null) CancelWorldConstruction(pawn.Id);
+            if(LivingWorld && pawn==null && resource>=0 && (side!=Player||AllAI))
+            {
+                if(!SendWorker(side,worker,resource,task))return "资源点不可达";
+                task.Resource=resource;return "";
+            }
             task.Resource=resource;
             task.Due=resource<0 ? 0 : Time+WorkerSeconds;
             if (pawn != null)
@@ -180,7 +185,8 @@ namespace Zhulu.Simulation
             if(!Sandbox) return end;
             foreach(var f in Powers)
                 if(f.Gathering!=null) foreach(var task in f.Gathering)
-                    if(task!=null && task.Resource>=0) end=Math.Min(end,Math.Max(Time,task.Due));
+                    if(task!=null&&task.Sheltered)end=Math.Min(end,Time-Time%2+2);
+                    else if(task!=null && task.Resource>=0) end=Math.Min(end,Math.Max(Time,task.Due));
             return end;
         }
 
@@ -197,6 +203,7 @@ namespace Zhulu.Simulation
                     var task=f.Gathering[i];
                     if(task==null || task.Resource<0 || task.Due>Time) continue;
                     changed=true;
+                    if(task.Sheltered){task.Due=Time+WorkerSeconds;continue;}
                     bool collected=i<f.Workers && GatherFor(side,task.Resource,false)=="";
                     if(!collected || GatherLeftAt(f.Capital,task.Resource)==0)
                     {

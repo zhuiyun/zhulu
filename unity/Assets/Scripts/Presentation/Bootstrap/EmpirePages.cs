@@ -98,7 +98,7 @@ namespace Zhulu.Presentation
             { _page=_resume;_notice="";return; }
             if(watch)
             {
-                JadeText(100,152,800,56,"万里山河  ·  第 "+(_realm.Time/86400+1)+" 日",28);
+                JadeText(100,152,800,56,"万里山河  ·  第 "+(_realm.CalendarSeconds/86400+1)+" 日",28);
                 if(EB(163,273,320,68,"退出观战")) Leave();
                 if(EB(516,273,320,68,"继续观战",true)) _page=Page.World;
                 return;
@@ -401,6 +401,10 @@ namespace Zhulu.Presentation
                 var from=_realm.Cells[job.At]; var to=_realm.Cells[job.Next];
                 var pos=Vector2.Lerp(new Vector2(from.X,from.Y),to.Id==_realm.Local.Capital?
                     new Vector2(_realm.Local.HomeX,_realm.Local.HomeY):new Vector2(to.X,to.Y),_realm.MarchProgress(job,_realm.Time));
+                if(job.Track!=null&&job.Track.Length>=4)
+                {
+                    _realm.FieldPosition(job,_realm.Time,out float mx,out float my);pos=new Vector2(mx,my);
+                }
                 float d=(pos-new Vector2(tower?.X??_realm.Local.HomeX,tower?.Y??_realm.Local.HomeY)).sqrMagnitude;
                 if(d>=best) continue;
                 best=d;focus=_worldView.PreviewFoot(pos);
@@ -412,7 +416,7 @@ namespace Zhulu.Presentation
         void WatchPanel()
         {
             if(_watchClean)return;
-            HomeCaption(new Rect(8,8,215,42),"全境观战 · 第 "+(_realm.Time/86400+1)+" 日" ,16);
+            HomeCaption(new Rect(8,8,215,42),"全境观战 · 第 "+(_realm.CalendarSeconds/86400+1)+" 日" ,16);
             float x=W-575;
             if(JewelButton(x,7,87,44,AtWorldOverview?"近景":"全图"))
             { _watchFollow=false;_following=null;ToggleWorldOverview(); }
@@ -645,7 +649,7 @@ namespace Zhulu.Presentation
             if(_realm.Local.Drilled!=null)foreach(int count in _realm.Local.Drilled) recruited+=count;
             int alive=0;
             foreach(var power in _realm.Powers)if(power.Active&&!power.Minor)alive++;
-            Hero(won?0:8,_realm.Local.Name+" · 第 "+(_realm.Time/86400+1)+" 日",won?"已统一万里山河":"敌军攻破了主城",
+            Hero(won?0:8,_realm.Local.Name+" · 第 "+(_realm.CalendarSeconds/86400+1)+" 日",won?"已统一万里山河":"敌军攻破了主城",
                 "占领据点",_realm.DistrictsHeld()+" 处","存续势力",alive+" 家","累计征募",recruited+" 人");
             if(First("返回首页")){Leave();return;}
             if(Second(won?"查看全图":"读取存档")||close)

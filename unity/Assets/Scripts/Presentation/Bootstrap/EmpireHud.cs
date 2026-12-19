@@ -63,7 +63,9 @@ namespace Zhulu.Presentation
         void EmpireBar()
         {
             float step=Mathf.Min(132,(W-312)/4);
-            HomeCaption(new Rect(3,14,step,41),"第 "+(_realm.Time/86400+1)+" 日",15);
+            long calendar=_realm.CalendarSeconds;
+            HomeCaption(new Rect(3,9,step,23),"第 "+(calendar/86400+1)+" 日",14);
+            HomeCaption(new Rect(3,30,step,22),$"{calendar/3600%24:00}:{calendar/60%60:00} "+(_realm.LivingWorld?RealmState.Skies[_realm.WeatherAt(_realm.Time)]:""),12);
             for(int j=0;j<3;j++)
             {
                 float x=step*(j+1),sz=Mathf.Min(step*.32f,34);

@@ -305,13 +305,24 @@ namespace Zhulu.Presentation
                 ResetWorldCommands(); ClearWorldSelection();
                 _following=null;_watchFollow=false;_overlayBlock=default;_panelId=-99;_dismissedAlert=0;
                 _watchClean=false; _marchIndex=0; _watchSideIndex=_realm.Player;
-                WorldHome();
+                if(_realm.LivingWorld&&_realm.Time==0&&!_realm.AllAI)
+                {
+                    InspectLand(_realm.Local.Capital);
+                    _worldView??=new WorldAtlasView(_realm,Catalog);
+                    FrameHome(_realm.Cells[_realm.Local.Capital]);
+                }
+                else WorldHome();
             }
             if(!_realm.AllAI) TimeScale=1;
             if(!_realm.WatchWorld) RefreshWorldRoster();
             if(_realm.WatchWorld && _watchFollow && _following!=null)
             {
                 if(!_realm.Jobs.Contains(_following))_following=null;
+                else if(_following.Track!=null&&_following.Track.Length>=4)
+                {
+                    _realm.FieldPosition(_following,_realm.Time+_accumulator,out float mx,out float my);
+                    WorldFocus=_worldView.PreviewFoot(new Vector2(mx,my));
+                }
                 else WorldFocus=Vector2.Lerp(WorldPoint(_realm.Cells[_following.At]),WorldPoint(_realm.Cells[_following.Next]),_realm.MarchProgress(_following,_realm.Time));
             }
             if(_planning&&(!Paused||_realm.WatchWorld||_realm.InBattle))LeavePlan();

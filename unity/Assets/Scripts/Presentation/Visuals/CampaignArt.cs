@@ -249,9 +249,31 @@ namespace Zhulu.Presentation
             return null;
         }
 
-        static void DecodeCampaignTile(Relief relief,int tile,byte[] props,byte[] ground)
+        static void DecodeCampaignTile(Relief relief,int tile,byte[] props,byte[] ground,Zhulu.Simulation.Plains plains)
         {
             if (ground.Length!=FineRow*(FineY+1)*3) throw new InvalidDataException("地表颜色长度不符");
+            if(plains!=null)
+            {
+                int ox=tile%4*FineX,oy=tile/4*FineY;
+                for(int y=-1;y<=FineY+1;y++)for(int x=-1;x<=FineX+1;x++)
+                {
+                    int i=(y+1)*HaloRow+x+1;
+                    int delta=plains.Delta(ox+x,oy+y);
+                    relief.Bed[i]=(short)(relief.Bed[i]+delta);
+                    if((uint)x>FineX||(uint)y>FineY||delta==0)continue;
+                    int c=(y*FineRow+x)*3;
+                    float a=Math.Min(1,Math.Abs(delta)/512f);
+                    for(int k=0;k<3;k++)ground[c+k]=(byte)(ground[c+k]*(1-a)+(k==0?141:k==1?177:89)*a);
+                }
+                foreach(var part in relief.Parts)
+                {
+                    if(part.Name.StartsWith("水面",StringComparison.Ordinal)||part.Name.StartsWith("驿道",StringComparison.Ordinal))continue;
+                    for(int i=0;i<part.Vertices.Length;i++)
+                    {
+                        var p=part.Vertices[i];p.y+=plains.OffsetAt(p.x,-p.z);part.Vertices[i]=p;
+                    }
+                }
+            }
             relief.Ground=ground;
             SculptLand(relief,tile);
             using var input=Open(props,"ZCP1");
@@ -273,6 +295,21 @@ namespace Zhulu.Presentation
                         Id=key,Position=new Vector3(input.ReadSingle(),input.ReadSingle(),input.ReadSingle()),
                         Yaw=input.ReadSingle(),Scale=new Vector3(input.ReadSingle(),input.ReadSingle(),input.ReadSingle())
                     };
+            }
+            if(plains!=null)foreach(var group in relief.Groups)
+            {
+                if(group.Priority==0)continue;
+                for(int j=0;j<group.Items.Length;j++)
+                {
+                    var item=group.Items[j];
+                    float shift=plains.OffsetAt(item.Position.x,-item.Position.z);
+                    item.Position.y+=shift;
+                    if(group.Priority==2)item.Scale.y*=.86f;
+                    if(item.Id.StartsWith("Boulder",StringComparison.Ordinal))item.Scale.y*=.79f;
+                    if(group.Priority==1&&!item.Id.StartsWith("Boulder",StringComparison.Ordinal)&&shift<-.125f)
+                        item.Scale=Vector3.zero;
+                    group.Items[j]=item;
+                }
             }
             if(bridges>0) ReadDecks(input,bridges,tile,relief);
             if(input.BaseStream.Position!=input.BaseStream.Length) throw new InvalidDataException("景物包长度不符");
@@ -414,6 +451,7 @@ namespace Zhulu.Presentation
             foreach(var d in group.Items)
             {
                 if(_used>=InstanceLimit) break;
+                if(d.Scale.x<=0)continue;
                 float x=d.Position.x,y=-d.Position.z;
                 var planar=_bearing.Forward(new Vector2(x,y));
                 if(planar.x<x0 || planar.x>x1) continue;
