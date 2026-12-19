@@ -6,6 +6,23 @@ namespace Zhulu.Presentation
     public sealed partial class BattleBootstrap
     {
         Soundscape soundscape;
+        partial void Impact(Vector3 end,bool stone)
+        {
+            if(!IsPlaying || Paused || CameraController==null)return;
+            var offset=end-CameraController.Pivot;
+            if(offset.sqrMagnitude>576)return;
+            var point=TerrainMeshBuilder.WorldToSim(end);
+            string key=Host.Map.TerrainAt(point.X,point.Y,Host.State.Tick)==TerrainType.Ford?"waterhit":"groundhit";
+            foreach(var b in Host.State.Buildings)
+                if(b.Kind!="trap" && Vec2.Distance(b.Pos,point)<1.5)
+                {key=b.Kind is "base" or "wall" or "tower"?"stonehit":"woodhit";break;}
+            if(key=="groundhit")
+                foreach(var u in Host.State.Units)
+                    if(Vec2.Distance(u.Pos,point)<.8 && (SpectatorOmniscient||Host.IsVisible(PlayerSide,u.Pos)))
+                    {key=u.Kind=="guard"?"shieldhit":u.Role==UnitRole.Cavalry?"metalhit":"clothhit";break;}
+            float pan=Vector3.Dot(offset,CameraController.transform.right)/18;
+            Soundscape.Fx(key,(stone?.9f:.58f)/(1+offset.magnitude*.11f),pan);
+        }
         partial void StartSoundscape()
         {
             soundscape=gameObject.AddComponent<Soundscape>();
@@ -81,7 +98,9 @@ namespace Zhulu.Presentation
                 string key=kind switch{"breaker"=>"launch","ram"=>"ram","cavalry"=>"lance","bow" or "BanditArcher"=>"bow",
                     "medic"=>"heal","pike" or "Guard"=>"pike",_=>"blade"};
                 Soundscape.Fx(key,Gain(strike.Pos),Pan(strike.Pos));
-                if(key=="launch")Soundscape.Fx("rockfly",Gain(strike.Pos)*.7f,Pan(strike.Pos));
+                if(key=="launch"||key=="bow")Soundscape.Fx(key=="launch"?"rockfly":"arrow",Gain(strike.Pos)*.7f,Pan(strike.Pos));
+                if(key=="ram")Soundscape.Fx("crack",Gain(strike.Pos)*.55f,Pan(strike.Pos));
+                if(strike.Id%5==0)Soundscape.Say(kind,strike.Id,kind.Length>0&&char.IsUpper(kind[0])?"work":"fight",Pan(strike.Pos),Gain(strike.Pos));
                 _nextImpact=time+(key=="launch"?.4f:.13f);
                 return;
             }

@@ -104,6 +104,7 @@ namespace Zhulu.Presentation
             flight.Model.SetActive(flight.Age>=0);
         }
 
+        partial void Impact(Vector3 end,bool stone);
         private void AnimateEffects(float dt,bool strategic)
         {
             // The player may lower the detail setting during a battle.
@@ -121,6 +122,8 @@ namespace Zhulu.Presentation
                 if(t>=1 || strategic || (IsSpectating && !SpectatorOmniscient &&
                     !Host.IsVisible(PlayerSide,TerrainMeshBuilder.WorldToSim(f.End))))
                 {
+                    if(t>=1 && !strategic && (SpectatorOmniscient || Host.IsVisible(PlayerSide,TerrainMeshBuilder.WorldToSim(f.End))))
+                        Impact(f.End,f.Stone);
                     f.Flying=false;
                     f.Model.SetActive(false);
                     continue;

@@ -35,3 +35,9 @@ Assets/Resources/ZhuluBattle.meta
 # Generated only in the isolated Android build copy
 Assets/Art/MobileTextures/
 Assets/Art/MobileTextures.meta
+
+# Built from the score, foley and cast before Unity imports the project.
+Assets/Resources/ZhuluAudio/
+Assets/Resources/ZhuluAudio.meta
+Assets/Resources/ZhuluVoices/
+Assets/Resources/ZhuluVoices.meta

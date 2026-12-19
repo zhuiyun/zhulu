@@ -42,8 +42,24 @@ def master(x, key):
     x *= min(.76/np.abs(x).max(), .119/np.sqrt(np.mean(x*x)))
     return checked(x,key)
 
+# Pronunciation hints for polyphonic Han characters in the bundled Kokoro lexicon.
+# The unchanged recording text is kept in lines.tsv for subtitles and review.
+READINGS = {
+    "何处": "何触", "末将": "末匠", "守将": "守匠", "重整": "崇整",
+    "树倒": "树岛", "背好药篓": "杯好药篓", "背起柴": "杯起柴",
+    "晒干": "晒甘", "放长": "放常", "扎紧": "匝紧", "扎成": "匝成",
+    "趁空": "趁控", "空当": "控档", "绞盘转": "绞盘赚",
+}
+
+def pronunciation(text):
+    if text == "着！":
+        return "招！"
+    for word,hint in READINGS.items():
+        text = text.replace(word,hint)
+    return text
+
 def speak(tts, row, sid, speed):
-    a = tts.generate(text=row['text'], sid=sid, speed=speed)
+    a = tts.generate(text=pronunciation(row["text"]), sid=sid, speed=speed)
     if a.sample_rate != RATE:
         raise ValueError('invalid model sample rate')
     return master(a.samples,row['path'])

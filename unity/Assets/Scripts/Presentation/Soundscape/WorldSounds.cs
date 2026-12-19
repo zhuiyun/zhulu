@@ -106,6 +106,7 @@ namespace Zhulu.Presentation
         bool observer;
         long tick,alert;
         int session;
+        readonly int[] remaining=new int[3];
         float lastSync,nextReport,nextBark,nextWork,nextStep,nextAttack,siegeUntil;
         int weather,moving,fighting,winning,priorScore,firstRecruit;
         float marchVolume,marchPan,battleVolume,battlePan;
@@ -160,6 +161,31 @@ namespace Zhulu.Presentation
             int hour=(int)(world.CalendarSeconds/3600%24);
             moving=fighting=0;
             marchVolume=battleVolume=0;
+            if(world.DirectControl && world.Local.Founded && !observer)
+            {
+                for(int i=0;i<3;i++)
+                {
+                    int left=world.GatherLeft(i);
+                    if(!fresh && remaining[i]>left)
+                    {
+                        var xy=world.Cells[world.Local.Capital].ResourceXY;
+                        if(xy!=null && xy.Length>=6)
+                        {
+                            float vol=view.Audible(xy[2*i],xy[2*i+1],out float side,true);
+                            if(vol>.05f)Soundscape.Fx(i==0?"grain":"haul",vol*.42f,side,"work");
+                            if(left==0 && vol>.21f)
+                                foreach(var pawn in world.Pawns)
+                                {
+                                    if(pawn.Kind!=WorldPawnKind.Farmer)continue;
+                                    world.PawnPosition(pawn,view.SoundTime,out float x,out float y);
+                                    if(Math.Abs(x-xy[2*i])+Math.Abs(y-xy[2*i+1])>10)continue;
+                                    Bark("farmer",pawn.Id,"empty",side,vol);break;
+                                }
+                        }
+                    }
+                    remaining[i]=left;
+                }
+            }
             Environment(hour);
             Settlements(now,fresh);
             ProductionSounds(fresh);
@@ -215,6 +241,11 @@ namespace Zhulu.Presentation
                 view.SoundOverview?2:moving>=10?8:hour>=20||hour<5?6:weather>=2&&weather<=5?7:
                 hour<8?3:ambient=="farm" || (world.CalendarSeconds/14400)%2==0?5:4;
             if(!fresh && score==8 && priorScore!=8 && moving>=31)Soundscape.Sting(6);
+            if(!fresh && score!=priorScore)
+            {
+                if(score==8)Bark("group",0,moving>=31?"rally":"march",marchPan,marchVolume);
+                if(score==9||score==10||score==11)Bark("group",0,score==9?"fight":"attack",battlePan,battleVolume);
+            }
             priorScore=score;
             Soundscape.Score(score);
         }
@@ -499,6 +530,7 @@ namespace Zhulu.Presentation
                     if(role=="cavalry"||role=="ram"||role=="breaker")Soundscape.Fx("brake",gain*.44f,pan,"march");
                     if(id>=0 && role!="farmer" && role!="scout" && clip=="Idle")Bark(role,id,"arrive",pan,gain);
                 }
+                if(!first && walking && work>=0 && role=="farmer")Bark(role,id,"resume",pan,gain);
                 if(!first && danger)Bark(role,id,"spot",pan,gain);
                 return;
             }
@@ -559,7 +591,7 @@ namespace Zhulu.Presentation
                 if(now>=m.voice)
                 {
                     m.voice=now+11;
-                    Bark(role,id,role[0]>='A'&&role[0]<='Z'?"work":"fight",pan,gain);
+                    Bark(role,id,!string.IsNullOrEmpty(role)&&char.IsUpper(role[0])?"work":role is "medic" or "ram" or "breaker"?"special":"fight",pan,gain);
                 }
             }
         }
