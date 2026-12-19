@@ -203,7 +203,8 @@ namespace Zhulu.Presentation
         // Only adjust vertical proportions. Footprints and wall joints stay in world units.
         private Vector3 ModelSize(string name,float size)
         {
-            float h=!_realm.LivingWorld?1f:name switch {
+            // The campaign kit has its own authored vertical silhouettes.
+            float h=(_art.Campaign || !_realm.LivingWorld)?1f:name switch {
                 "Beacon"=>1.16f,"Market" or "Bazaar"=>1.16f,"Pass" or "Checkpoint"=>1.24f,"Infirmary"=>.9f,
                 "Chevaux"=>.63f,"Pitfall"=>.42f,"Rampart"=>.87f,_=>1f};
             return new Vector3(size,size*h,size);

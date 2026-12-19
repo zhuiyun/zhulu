@@ -1,5 +1,5 @@
 """Generate Wanli Shanhe buildings. Run after the Blender export, or via q_world.py.
-Front is -Z. Keep source AABBs for picking, paving, placement and wall joins.
+Front is -Z. Keep source ground footprints for picking, paving, placement and wall joins.
 """
 import math
 import gzip
@@ -44,18 +44,46 @@ class Kit(Shape):
             self.tub(a,h,z,.24,.48,SAND,.08)
         self.box(x+.23*(n-1),h*.55,z-.2,n*.46,.21,.2,DARK)
 
-    def tent(self,x,z,r,c):
-        self.lathe((x,0,z),(r,r,r*.84),c,[(0,.99),(.16,1),(.94,.32),(1,.12)],12,.65)
-        self.lathe((x,0,z),(r,r,r*.84),DARK,[(.08,1.02),(.2,1)],12,.65)
-        self.box(x,r*.28,z-r*.695,r*.57,r*.56,r*.36,DARK)
-        self.ball(x,r,z,.17,GOLD)
-        for i in range(6):
-            a=i*math.pi/3
-            u,v=r*math.cos(a),r*.84*math.sin(a)
-            self.rod((x+u*1.05,.02,z+v*1.05),(x+u*.18,r,z+v*.18),.06,SAND)
-        for s in (-1,1):
-            self.rod((x+s*.31*r,0,z-.9*r),(x,r*.63,z-.79*r),.074,MILK)
-        self.tub(x,r*.83,z,r*.49,r*.18,RED,.52)
+    def camp(self,k,c):
+        army=k in ('Revolt','Uprising')
+        if army:
+            self.lathe((0,0,0),(2.81,1,2.36),c,[(0,1),(.23,.99),(2.31,.79),(2.56,.85),
+                       (2.73,.84),(3.08,.48),(3.37,.19)],12,.54)
+            self.lathe((0,0,0),(2.81,1,2.36),GOLD,[(2.47,.862),(2.61,.864)],12,.54)
+            self.tub(0,3.27,0,.58,.22,GOLD)
+            for side in (-1,1):
+                self.rod((side*2.36,0,-1.57),(side*1.86,2.61,-1.26),.126,SAND)
+                self.ball(side*1.86,2.61,-1.26,.203,GOLD)
+        else:
+            # A-frame sheet and crossed ridge poles.
+            for side in (-1,1):
+                start=len(self.p)
+                self.box(side*1.35,1.52,0,2.81,.23,4.02,c)
+                for v in self.p[start:]:
+                    v[1]+=1.52-abs(v[0])*1.07
+                for z in (-1.98,1.98):
+                    self.rod((side*2.72,0,z),(-side*.41,3.58,z),.164,WOOD)
+                start=len(self.p)
+                self.box(side*.89,1.42,-1.81,1.78,2.84,.28,RED if k=='Bandits' else c)
+                for v in self.p[start:]:
+                    u=v[1]/2.84
+                    v[0]=side*((1-u)*.96+abs(v[0])*(1-.92*u))
+            self.rod((0,3.03,-2.33),(0,3.03,2.34),.22,OAK)
+            for z in (-2,2): self.tub(0,2.86,z,.38,.25,SAND)
+            for x in (-1.69,1.1):
+                a=len(self.p)
+                self.box(x,1.53,0,.79,.18,.79,WOOD if k=='Remnants' else BLUE)
+                for v in self.p[a:]: v[1]+=1.74-abs(v[0])*1.07
+        a=len(self.p)
+        self.box(0,1.06,-2.37 if army else -1.62,2.04,2.12,.18,DARK)
+        for v in self.p[a:]:
+            v[0]*=1-v[1]*(.12 if army else .424)
+            if army: v[2]+=.218*v[1]
+        if army:
+            for side in (-1,1):
+                self.rod((side*1.09,.12,-2.34),(side*.93,.78,-2.26),.246,MILK,.63)
+                self.rod((side*.93,.78,-2.26),(side*.49,1.85,-2.12),.194,MILK,2.26)
+                self.tub(side*.93,.61,-2.26,.242,.22,RED)
 
     def box(self,x,y,z,w,h,d,c):
         # Simplify bevels on distant keeps.
@@ -63,7 +91,7 @@ class Kit(Shape):
             self.beam((x,y,z),(w/2,h/2,d/2),c,roundness=.09)
             return
         # Rounded cuboid built from shared edge loops. Preserve flat panel centres.
-        r=min(min(w,h,d)*.16,.102)
+        r=min(min(w,h,d)*.235,.158)
         dims=(w/2,h/2,d/2)
         center=(x,y,z)
         cache={}
@@ -154,49 +182,54 @@ class Kit(Shape):
             self.lathe((x,y,z),(w*.5,h,d*.5),c,[(0,1),(.22,1),(.9,.48)],12,.19,upturn=.32)
             self.box(x,y+h,z,w*.6,.23,.38,GOLD)
             return
-        n=max(4,round(w/.63))
-        rise=.42 if trim else .03
+        # Sweep a soft rectangular section along each curved tile.
+        end=w*(.255 if hip else .48)
+        n=max(4,round(w/.76))
+        rise=.48 if trim else .04
         for face in range(4 if hip else 2):
             side=face>=2
             sign=1 if face%2 else -1
-            span=d if side else w
             total=max(4,n-2) if side else n
             for j in range(total):
                 a=len(self.p)
-                self.box((j+.5)*span/total-span/2,0,0,span/total*.994,
-                         min(.35,h*.34),1,c)
-                for p in self.p[a:]:
-                    u=p[0]*2/span
-                    t=.5+p[2]
-                    factor=1-t*(.97 if side else .49) if hip else 1
-                    dx=u*factor
-                    dz=sign*(1-t*(.49 if side else 1))
-                    dy=(t*.75+t*t*.25+rise*u**4*(1-.65*t))*h
-                    # Both sheets need a positive determinant.
-                    if side: dx,dz=dz,-dx*sign
-                    else: dx*=sign
-                    p[:]=[x+dx*w/2,y+dy+p[1],z+dz*d/2]
-        end=w*(.255 if hip else .48)
-        col=GOLD if trim else WOOD
-        self.rod((x-end,y+h+.06,z),(x+end,y+h+.06,z),.16,col)
+                for row,(t,r) in enumerate(((-.044,.62),(-.025,.91),(.015,1),(.29,1),(.57,1),(.82,1),(1,.94))):
+                    for i in range(10):
+                        angle=math.tau*i/10
+                        u=((j+.5+.5*r*math.copysign(abs(math.cos(angle))**.42,math.cos(angle)))/total)*2-1
+                        v=r*math.copysign(abs(math.sin(angle))**.42,math.sin(angle))
+                        dx=u*(1-t*(.97 if side else .49) if hip else 1)
+                        dz=sign*(1-t*(.49 if side else 1))
+                        if side: dx,dz=dz,-dx*sign
+                        else: dx*=sign
+                        dy=(.25*t+.75*t*t+rise*u**4*(1-.75*t))*h
+                        self.p.append([x+dx*w/2,y+dy+v*min(.215,h*.24),z+dz*d/2])
+                        self.c.append(bytes.fromhex(c))
+                        if row:
+                            b=a+(row-1)*10+i
+                            e=a+(row-1)*10+(i+1)%10
+                            self.f.extend(((b,e,b+10),(e,e+10,b+10)))
+                for i in range(1,9):
+                    self.f.extend(((a,a+i+1,a+i),(a+60,a+60+i,a+61+i)))
+        col=GOLD if trim else 'c55d25'
+        self.rod((x-end,y+h+.07,z),(x+end,y+h+.07,z),.19,col)
         for s in (-1,1):
-            self.rod((x+s*end-.14,y+h*1.08,z),(x+s*end+.14,y+h*1.08,z),.24,col)
+            self.box(x+s*end,y+h*1.13,z,.37,.51,.5,col)
             if trim:
-                for t in (-1,1):
-                    a=(x+s*end,y+h*1.14,z)
-                    b=(x+s*(end+w*.5)*.5,y+h*.75,z+t*d*.26)
-                    e=(x+s*w*.495,y+h*.54,z+t*d*.49)
-                    self.rod(a,b,.124,GOLD)
-                    self.rod(b,e,.128,GOLD)
-                    self.ball(*e,.165,GOLD)
+                for sign in (-1,1):
+                    last=None
+                    for t in (0,.27,.56,.82,1):
+                        p=(x+s*(w*.5*(1-t)+end*t),y+h*(.54-.11*t+.71*t*t),z+sign*d*.5*(1-t))
+                        if last is not None: self.link(last,p,.162,GOLD)
+                        self.ball(*p,.174 if t else .214,GOLD)
+                        last=p
 
     def doors(self,x,y,z,w,h,c=RED):
         if self.coarse:
             self.box(x,y+h*.5,z,w,h,.32,c)
             return
-        self.box(x,y+h*.5,z,w+.32,h+.15,.27,DARK)
+        self.box(x,y+h*.5,z,w+.32,h+.15,.27,WOOD)
         for s in (-1,1):
-            self.box(x+s*w*.244,y+h*.5,z-.12,w*.48,h,.25,c)
+            self.box(x+s*w*.244,y+h*.5,z-.12,w*.48,h,.25,c if c!=WOOD else OAK)
             self.ball(x+s*w*.139,y+h*.59,z-.29,.078,GOLD)
             self.ring(x+s*w*.139,y+h*.53,z-.32,w*.081,.04,GOLD)
 
@@ -299,9 +332,15 @@ def build(k):
                 for j in (-1,0,1):
                     B(s*2.61,1.92,j*.83,.16,.63,.56,WOOD)
                     B(s*2.69,1.92,j*.83,.1,.45,.43,GOLD)
+        if k in ('City','Stronghold'):
+            for side in (-1,1):
+                m.wall(side*2.31,0,-2.61,2.14,1.78,1.01)
+                if k=='Stronghold':
+                    m.wall(side*2.73,1.65,-1.46,1.77,1.59,1.82)
+                    B(side*2.73,3.91,-1.46,1.58,1.29,1.62,RED)
+                    B(side*2.73,3.91,-2.31,.69,.62,.16,GOLD)
+                    m.roof(side*2.73,4.56,-1.46,2.42,2.29,1.01,TEAL,True)
         if k=='Stronghold':
-            m.spikes(-3.12,-2.48,4,1.24)
-            m.spikes(1.78,-2.48,4,1.24)
             for s in (-1,1): F(s*3.14,1,.15,3.64,RED)
     elif k in ('Village','Infirmary','Stable','Lumber'):
         H(0,0,.28,4.18,3.44,2.71,dict(Village=CORAL,Infirmary=JADE,Stable=HONEY,Lumber=LEAF)[k])
@@ -459,7 +498,21 @@ def build(k):
             T((i-1.5)*1.11,.23,-1.19,.27,.69,SAND,.05)
         for i in range(10): B(0,.56,.17+i*.24,5.55,.22,.236,OAK if i%3 else SAND)
         for x in (-2,-.68,.68,2): B(x,.69,1.21,.124,.15,2.58,HONEY)
-    elif k in ('Farm','Granary'):
+    elif k=='Granary':
+        T(0,0,0,2.28,3.07,MILK)
+        for y in (.21,1.18,2.74): T(0,y,0,2.38,.23,WOOD)
+        for i in range(16):
+            a=i*math.pi/8
+            x,z=math.cos(a),math.sin(a)
+            m.rod((x*2.56,2.98,z*2.56),(x*.46,4.53,z*.46),.52,GOLD,.27)
+        T(0,4.43,0,.74,.29,WOOD)
+        m.crest(0,2.05,-2.33,.64)
+        for x in (1.39,2.24):
+            T(x,.02,-1.82,.65,1.31,SAND,.73)
+            T(x,1.14,-1.82,.53,.15,RED)
+            m.ball(x,1.31,-1.82,.45,GOLD)
+        m.greens(-1.84,0,-1.88,1.46)
+    elif k=='Farm':
         B(0,.18,0,6,.37,4.8,WOOD)
         for s in (-1,1):
             for i in range(8): B((i-3.5)*.78,.29,s*2.31,.77,.59,.52,OAK)
@@ -476,22 +529,17 @@ def build(k):
                 m.leaf((x,.32,z),(x-.28,h*.99,z+.31),.185,'a4ae23')
                 for l in range(4):
                     for s in (-1,1):
-                        m.puff((x+.08+l*.154,h+l*.22-.043*l*l,z+s*.106),(.187,.181,.139),
-                               GOLD if s==1 else 'ffcc39',6)
-        if k=='Farm':
-            T(-1.64,.19,1.31,.101,2.19,WOOD)
-            m.rod((-2.61,1.91,1.31),(-.67,1.91,1.31),.132,WOOD)
-            T(-1.64,1.42,1.31,.374,.74,MILK,.78)
-            T(-1.64,2.08,1.31,.311,.13,RED)
-            m.ball(-1.64,2.48,1.31,.347,'8b4e26')
-            T(-1.64,2.61,1.31,.763,.524,HONEY,.16)
-            for s in (-1,1):
-                m.ball(-1.64+s*.127,2.45,.993,.039,DARK)
-                m.rod((-1.64,1.9,1.31),(-1.64+s*.68,1.9,1.31),.22,MILK)
-        else:
-            T(-1.57,.32,1.1,1.02,1.62,SAND)
-            T(-1.57,1.86,1.1,1.33,.92,HONEY,.12)
-            B(-1.57,1.04,.11,.62,.68,.22,WOOD)
+                        m.puff((x+.08+l*.154,h+l*.22-.043*l*l,z+s*.106),(.198,.181,.152),
+                               GOLD if s==1 else 'ffcc39',8)
+        T(-1.64,.19,1.31,.101,2.19,WOOD)
+        m.rod((-2.61,1.91,1.31),(-.67,1.91,1.31),.132,WOOD)
+        T(-1.64,1.42,1.31,.374,.74,MILK,.78)
+        T(-1.64,2.08,1.31,.311,.13,RED)
+        m.ball(-1.64,2.48,1.31,.347,'8b4e26')
+        T(-1.64,2.61,1.31,.763,.524,HONEY,.16)
+        for s in (-1,1):
+            m.ball(-1.64+s*.127,2.45,.993,.039,DARK)
+            m.rod((-1.64,1.9,1.31),(-1.64+s*.68,1.9,1.31),.22,MILK)
     elif k in ('Market','Bazaar'):
         for x in (-2.23,2.23):
             for z in (-1.52,1.52):
@@ -502,7 +550,7 @@ def build(k):
         B(0,3.88,0,5.38,.35,.38,OAK)
         B(0,2.61,-1.89,5.64,.35,.37,OAK)
         for i in range(7):
-            col=MILK if i%2 else (CORAL if k=='Market' else PLUM)
+            col=MILK if i%2 else (CORAL if k=='Market' else RED)
             x=(i-3)*.72
             for s in (-1,1):
                 a=len(m.p)
@@ -523,39 +571,77 @@ def build(k):
         B(-2.88,2.47,-.89,1.67,.14,.17,WOOD)
         B(-3.02,1.76,-.89,.99,1.41,.15,RED if k=='Market' else PLUM)
         B(-3.02,1.94,-.99,.52,.74,.093,GOLD)
+        if k=='Bazaar':
+            H(3.68,0,.33,2.94,3.21,3.09,TEAL)
+            m.ball(4.97,2.16,-1.64,.51,RED)
+            for x in (2.78,3.71,4.56): T(x,.25,-1.83,.42,.92,OAK,.53)
     elif k=='Hamlet':
-        for x,z,c in [(-1.57,1,TEAL),(1.57,1,CORAL),(0,-1.45,HONEY)]:
-            H(x,0,z,2.18,1.93,1.53,c)
-        m.pine(-2.36,0,-1.27,2.73)
+        H(1.12,0,.48,2.79,2.65,2.44,CORAL)
+        H(-1.32,0,-.28,2.14,2.18,1.87,CORAL)
+        T(-1.15,0,1.29,.27,3.18,WOOD)
+        for j in range(7):
+            a=j*math.pi/3
+            m.ball(-1.15+.81*math.cos(a),3.14+.24*(j%2),1.29+.61*math.sin(a),.77,LEAF)
+        m.ball(-1.15,3.93,1.26,.88,'9abc2a')
+        m.greens(-.23,0,-1.74,.81)
     elif k in ('Ferry','Harbor','Pirates'):
+        pirate=k=='Pirates'
         for i in range(7):
-            B(0,.27,(i-3)*.78,6.9,.48,.77,OAK)
-        for x in (-3.16,3.16):
-            for z in (-2.47,2.47): T(x,0,z,.24,1.16,WOOD)
-        H(-1.52,.45,1.02,2.27,2,1.75,TEAL if k!='Pirates' else INK)
-        B(.66,.76,-1.51,4.38,.61,1.31,WOOD)
-        for x in (-1.07,2.39): m.ring(x,.81,-2.18,.185,.054,SAND)
-        for s in (-1,1):
-            B(.66+s*1.99,1.12,-1.51,.57,.59,1.32,RED)
-        T(.64,.9,-1.54,.1,3.61,WOOD)
-        for i in range(3):
-            B(1.46,1.52+i*.82,-1.58,2.23-i*.31,.83,.39,
-              {'Ferry':MILK,'Harbor':CORAL,'Pirates':INK}[k])
-        F(.64,3.65,-1.54,1.19,INK if k=='Pirates' else RED)
-        if k=='Pirates':
-            m.drum(1.47,2.38,-1.78,.52,MILK)
-            for x in (1.26,1.68): m.ball(x,2.4,-1.96,.136,DARK)
+            B(0,.33,(i-3)*.61,6.4,.46,.61,OAK)
+        for x in (-2.98,2.98):
+            for z in (-1.84,1.84):
+                T(x,0,z,.247,1.27,WOOD)
+                T(x,.86,z,.272,.17,GOLD)
         if k=='Harbor':
-            T(-2.69,.46,-.64,.65,3.86,STONE,.75)
-            T(-2.69,4.32,-.64,.57,.72,GOLD)
-            m.roof(-2.69,5.04,-.64,1.78,1.78,.59,RED)
+            B(-1.84,2.28,.36,.39,3.64,.41,WOOD)
+            m.rod((-1.84,4,.36),(-.06,3.92,.36),.24,OAK)
+            m.rod((-1.84,2.73,.36),(-.73,3.94,.36),.14,WOOD)
+            T(-.29,2.11,.36,.079,1.78,SAND)
+            for x,y,z in ((-.29,1.96,.36),(-1.65,1,-1),(-2.56,1,-1)):
+                B(x,y,z,.87,.87,.87,OAK)
+                for j in (-1,1):
+                    m.rod((x-.35,y+j*.35,z-.45),(x+.35,y-j*.35,z-.45),.067,WOOD)
+            T(1.51,.61,-1,.118,4.49,WOOD)
+            F(1.51,4.16,-1,1.24,RED)
+            for i in range(4):
+                B(1.56,1.78+i*.76,-1.18-.38*math.sin(i),2.59,.82,.61,RED if i in (0,3) else MILK)
+            m.crest(1.53,2.94,-1.83,.46)
+        else:
+            y=2.09 if pirate else .59
+            if pirate:
+                m.spikes(-2.88,1.56,13,1.64)
+                for x in (-1,1):
+                    m.rod((1+x*1.1,.45,-.54),(1-x*1.1,y,-.54),.157,OAK)
+                B(1,y,0,3.44,.38,2.34,WOOD)
+                F(2.58,1.32,-.31,2.88,INK)
+            for x in (-.28,2.28):
+                for z in (-.75,.9):
+                    B(x,1.21+y,z,.33,2.48,.36,WOOD if pirate else RED)
+                    B(x,y+.2,z,.54,.5,.55,STONE)
+            B(1,y+2.33,0,3.23,.31,2.25,OAK)
+            m.roof(1,y+2.52,0,3.91,3.04,1.19,TEAL if pirate else BLUE,True)
+            m.ball(2.46,y+1.84,-1.02,.366,RED)
+            if pirate: B(1,y+.65,-.87,3.3,.21,.22,OAK)
+        x=1.48 if k=='Harbor' else -1.35
+        start=len(m.p)
+        B(x,.48,-2.32,3.93,.83,1.57,RED if k=='Harbor' else WOOD)
+        for p in m.p[start:]:
+            p[1]+=.39*((p[0]-x)/2)**4
+            p[2]=-2.32+(p[2]+2.32)*(1-.54*((p[0]-x)/2)**4)
+        B(x,.93,-2.32,3.48,.19,1.42,OAK)
+        if k!='Harbor':
+            for i in range(6):
+                m.lathe((x-.34+i*.29,1,-2.31),(.17,.82,.72),RED if pirate else HONEY,
+                        [(-1,.88),(-.76,1),(.76,1),(1,.88)],10,axis=0)
+            m.drum(x,1.21,-3.02,.22,GOLD)
     elif k in ('Mine','Mountain','Ruins'):
-        for x,z,h in [(-2,.6,2.84),(.25,1.24,4.67),(2.05,.16,2.41)]:
+        for x,z,h in [(-2,.6,3.14),(.25,1.24,4.67),(2.05,.16,3.51),(-2.49,-.92,1.86),(2.57,-1.17,1.43)]:
             if k=='Ruins':
                 m.wall(x,0,z,1.65,h*.64,1.5)
             else:
-                T(x,0,z,1.81,h,ROCK,.39)
-                T(x,h*.85,z,.92,h*.21,LEAF if k=='Mountain' else STONE,.61)
+                m.lathe((x,0,z),(1.62,h,1.46),'978c86' if k=='Mine' else '7d8675',
+                        [(0,1),(.53,.94),(.88,.69),(1,.41)],7,.71)
+                if k=='Mountain': m.ball(x,h,z,.54,LEAF)
         if k=='Mine':
             B(0,1,-1.14,2.57,2,.42,INK)
             for s in (-1,1):
@@ -568,14 +654,19 @@ def build(k):
             for j in range(3): B(0,.12,-1.65-j*.77,1.88,.15,.21,WOOD)
             B(0,.69,-2.62,1.76,.82,1.03,WOOD)
             for x in (-.58,.58): m.drum(x,.37,-3.11,.31,INK)
-            for x in (-.5,.11,.58): m.ball(x,1.11,-2.61,.39,GOLD)
+            for x in (-.5,.11,.58): m.ball(x,1.11,-2.61,.39,'7b8093')
         elif k=='Mountain':
-            H(0,.08,-1.13,2.85,2.26,1.87,RED)
+            H(0,.08,-1.13,2.85,2.26,1.87,TEAL,WOOD)
+            for x in (-3.15,1.41): m.spikes(x,-2.12,5,1.65)
+            F(-1.28,2.35,-.74,2.15,RED)
             m.pine(-2.61,0,-1.36,2.53)
         else:
             for i in range(5):
                 B(i-2,.3,-1.36+.37*(i%2),.94,.6,.83,STONE)
-            m.pine(2.36,0,-1.64,1.91)
+            T(-2.31,0,-1.45,.49,2.6,RED)
+            T(-2.31,2.29,-1.45,.56,.2,GOLD)
+            m.greens(1.98,0,-1.85,1.32)
+            m.roof(-1,.25,-1.88,2.04,1.36,.53,TEAL,False,False)
     elif k in ('Bandits','Nomads','Refugees','Uprising','Revolt','Remnants'):
         c=dict(Bandits=INK,Nomads=MILK,Refugees=SAND,Uprising=HONEY,
                Revolt=RED,Remnants=BLUE)[k]
@@ -590,28 +681,42 @@ def build(k):
                 T(2.54*math.cos(a),.09,2.54*math.sin(a),.066,1.42,WOOD)
             T(0,.15,0,2.61,.14,TEAL)
             m.wheel(2.4,.8,-1.7,.78)
+            for i in range(12):
+                a=i*math.pi/6
+                m.ball(2.61*math.cos(a),1.65,2.61*math.sin(a),.115,GOLD)
         else:
-            m.tent(-.95,.41,2.16,c)
-            m.tent(1.79,.6,1.53,SAND if k!='Revolt' else RED)
+            m.camp(k,c)
+            if k in ('Uprising','Revolt'):
+                m.crest(0,2.19,-2.06,.46)
+                for x in (-2.68,-2.21):
+                    T(x,0,-1.79,.088,2.63,WOOD)
+                    T(x,2.56,-1.79,.23,.69,STONE,.04)
+                    T(x,2.17,-1.79,.18,.42,RED,.39)
             if k=='Refugees':
-                B(.82,.74,-1.53,2.12,.97,1.24,OAK)
-                for j in range(3): m.ball(.15+j*.64,1.23,-1.54,.39,SAND)
-                B(.82,.51,-1.53,2.32,.18,1.37,WOOD)
-                m.wheel(.82,.68,-2.12,.66)
+                B(.82,.74,-2.24,2.12,.97,1.24,OAK)
+                for j in range(3): m.ball(.15+j*.64,1.23,-2.26,.39,SAND)
+                B(.82,.51,-2.24,2.32,.18,1.37,WOOD)
+                m.wheel(.82,.68,-2.88,.66)
+                T(-1.47,0,-2.43,.58,.96,WOOD,.83)
+                T(-1.47,.91,-2.43,.51,.17,OAK)
             else:
-                F(-1.04,1.82,.41,2.04,c if k!='Bandits' else RED)
+                F(0,3.25,.32,1.41,c if k!='Bandits' else INK)
                 if k=='Bandits':
-                    m.drum(-.97,1.48,-.84,.404,INK)
+                    m.drum(0,2.14,-2.11,.404,INK)
                     for sign in (-1,1):
-                        m.rod((-1.28,1.48+.29*sign,-1.07),(-.66,1.48-.29*sign,-1.07),.06,MILK)
+                        m.rod((-.31,2.14+.29*sign,-2.34),(.31,2.14-.29*sign,-2.34),.06,MILK)
                 if k in ('Revolt','Bandits'):
                     for x in (-3,1.17): m.spikes(x,-1.75,5,1.16 if k=='Revolt' else .69)
                 if k=='Remnants':
-                    m.wall(1.25,0,-1.54,3.05,1.13,1.13)
-                    m.wheel(-2.27,.82,-1.21,.82)
+                    m.wall(2.28,0,.61,2.58,2.42,1.46)
+                    m.drum(-1.84,.87,-2.31,.86,WOOD)
+                    m.ring(-1.84,.87,-2.49,.76,.09,ROCK)
+                    m.ball(-1.84,.87,-2.49,.224,STONE)
                 if k=='Uprising':
-                    for x in (-2.69,2.25): F(x,0,-1.24,3.29,GOLD)
-            if k in ('Bandits','Uprising','Revolt'):
+                    m.rod((1.68,1.03,-2.53),(1.68,1.03,-1.59),.79,RED)
+                    m.drum(1.68,1.03,-2.55,.79,SAND)
+                    for x in (1.26,2.1): B(x,.21,-2.07,.31,.42,1.18,RED)
+            if k=='Bandits':
                 T(0,0,-2.12,.55,.39,ROCK)
                 T(0,.35,-2.12,.39,.86,CORAL,.06)
                 T(0,.36,-2.34,.26,.58,GOLD,.08)
@@ -646,6 +751,16 @@ def bounds():
 def bake_all():
     models={}
     for k,(lo,hi) in bounds().items():
+        # Fit the silhouette to the reference without moving the footprint or floor.
+        ratio={'base':.94,'baseFar':.94,'Village':.86,'Farm':.62,'Barracks':.83,
+               'Market':.78,'Arsenal':.87,'Infirmary':.9,'Pass':.69,'Rampart':.65,
+               'Pitfall':.48,'Chevaux':.63,'Beacon':1.28,'City':.93,'Hamlet':.83,
+               'Granary':.99,'Stronghold':1.08,'Ferry':.78,'Harbor':.93,'Stable':.79,
+               'Mine':.76,'Lumber':.92,'Bandits':.94,'Revolt':.96,'Nomads':.88,
+               'Uprising':.99,'Remnants':.9,'Refugees':.79,'Pirates':1.03,
+               'Ruins':.71,'Checkpoint':.79,'Mountain':.88,'Bazaar':.8}[k]
+        hi=hi.copy()
+        hi[1]=lo[1]+(hi[0]-lo[0])*ratio
         v,f=build(k).bake(lo,hi)
         assert np.isfinite(v['n']).all() and f.max()<len(v)
         assert np.allclose(v['p'].min(0),lo,atol=1e-5)

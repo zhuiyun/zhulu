@@ -62,7 +62,12 @@ class Buildings(unittest.TestCase):
         self.assertEqual(sizes['baseFar'], sizes['base'])
         self.assertLess(triangles['baseFar'] * 4, triangles['base'])
         self.assertEqual(sizes['Rampart'][0], (-3,3))
-        self.assertEqual(sizes['Village'], sizes['Hamlet'])
+        for i in (0,2):
+            self.assertEqual(sizes['Village'][i], sizes['Hamlet'][i])
+        for key, target in {'base':.94,'Village':.86,'Farm':.62,'Barracks':.83,
+                            'Beacon':1.28,'Rampart':.65,'Pass':.69}.items():
+            x,y,_=sizes[key]
+            self.assertAlmostEqual((y[1]-y[0])/(x[1]-x[0]),target,places=5)
         for key, bounds in sizes.items():
             name = {'Granary':'Farm','Bazaar':'Market','Checkpoint':'Pass'}.get(key,key)
             if name in ('base','baseFar','Village','Hamlet'):
@@ -73,9 +78,10 @@ class Buildings(unittest.TestCase):
                 self.assertEqual(f.read(n).decode(), name)
                 count, _ = struct.unpack('<HH', f.read(4))
                 xyz = list(struct.iter_unpack('<3h', f.read(count*6)))
-                for (lo, hi), axis in zip(bounds, zip(*xyz)):
+                for dim, ((lo, hi), axis) in enumerate(zip(bounds, zip(*xyz))):
                     self.assertAlmostEqual(lo, min(axis)/unit, places=5)
-                    self.assertAlmostEqual(hi, max(axis)/unit, places=5)
+                    if dim != 1:
+                        self.assertAlmostEqual(hi, max(axis)/unit, places=5)
 
 
 if __name__ == '__main__':
