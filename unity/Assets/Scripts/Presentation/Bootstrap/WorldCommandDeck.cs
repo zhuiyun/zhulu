@@ -24,7 +24,7 @@ namespace Zhulu.Presentation
         private int _lastWorldCount=-1, _lastWorldNext=-1;
 
         int[] _rallyFacilities;
-        bool _quickSelect;
+        bool _quickSelect,_subsetOnly;
         private int _formationKind,_pendingSite=-1;
         private bool _formation,_groups,_gatherPick,_wallChain;
         private Rect _overlayBlock;
@@ -56,7 +56,7 @@ namespace Zhulu.Presentation
 
         private void ResetWorldCommands()
         {
-            DropGesture();
+            LeavePlan();
             CollapseWorldOrders();
             _worldBackIds.Clear();
             _peekScale=_worldBackScale=0;
@@ -282,6 +282,72 @@ namespace Zhulu.Presentation
             if(error=="" || _worldAction==WorldAction.Rally) CloseWorldOrders();
         }
 
+        // Positions are resolved at tap time. Rotating the map before
+        // resuming must not rotate a previously placed formation.
+        sealed class MarchMark
+        {
+            public int[] Ids;
+            public Vector2 Center;
+            public Vector2[] Goals;
+        }
+        readonly List<MarchMark> _marchPlan=new List<MarchMark>();
+        bool _planning;
+        void LeavePlan()
+        {
+            _planning=false;
+            _marchPlan.Clear();
+            CancelAtlasInput();
+        }
+        void BeginPlan()
+        {
+            if(!_realm.Paused||_realm.WatchWorld||_realm.AllAI||_realm.InBattle||!_realm.Empire||!_realm.Local.Founded)return;
+            LeavePlan();
+            if(_realm.Pawn(_worldPawn)?.Kind!=WorldPawnKind.Army)ClearWorldSelection();
+            CollapseWorldOrders();
+            _groups=_quickSelect=_subsetOnly=_formation=false;
+            _pendingSite=-1;
+            _planning=true;
+            _notice="选择士兵，再点地面排入路标";
+        }
+        void PlanMark(Vector2 center)
+        {
+            if(!_planning||!_realm.Paused||_realm.WatchWorld||_realm.InBattle)return;
+            if(_marchPlan.Count>=8){_notice="最多八个路标";return;}
+            int n=_worldSelectedPawns.Count;
+            if(n==0){_notice="请先选兵";return;}
+            var mark=new MarchMark{Ids=_worldSelectedPawns.ToArray(),Center=center,Goals=new Vector2[n]};
+            for(int i=0;i<n;i++){
+                if(_realm.PawnSoldiers(_realm.Pawn(mark.Ids[i]))==0){_notice="请重新选兵";return;}
+                mark.Goals[i]=WorldMoveTarget(center,i,n);
+            }
+            _marchPlan.Add(mark);
+            _notice="已排入 "+n+" 人";
+        }
+        void UndoMark()
+        {
+            if(_planning&&_marchPlan.Count>0)_marchPlan.RemoveAt(_marchPlan.Count-1);
+        }
+        string CommitPlan()
+        {
+            if(!_planning||!_realm.Paused||_realm.WatchWorld||_realm.AllAI||_realm.InBattle||
+               _realm.Pending.Count!=0||_marchPlan.Count==0)return "当前无法执行";
+            var paths=new Dictionary<int,List<float>>();
+            foreach(var mark in _marchPlan)for(int i=0;i<mark.Ids.Length;i++){
+                int id=mark.Ids[i];
+                if(!paths.TryGetValue(id,out var path))paths[id]=path=new List<float>();
+                path.Add(mark.Goals[i].x);path.Add(mark.Goals[i].y);
+            }
+            var ids=new List<int>(paths.Keys);
+            ids.Sort();
+            var marks=new float[ids.Count][];
+            for(int i=0;i<ids.Count;i++)marks[i]=paths[ids[i]].ToArray();
+            // Synchronous validation and atomic mobilization. Only the UI's
+            // successful resume action can restart the campaign clock.
+            _realm.Paused=false;
+            try {return _realm.MarchWaypoints(ids,marks,_worldView.TraversableGround);}
+            finally {_realm.Paused=true;}
+        }
+
         enum MapTool { Pan, Box, Rope, Path, Patrol }
         MapTool _mapTool;
         bool _wheel;
@@ -292,8 +358,8 @@ namespace Zhulu.Presentation
         {
             _wheel=false;_mapTool=MapTool.Pan;_stroke.Clear();_pressAt=double.PositiveInfinity;
         }
-        bool CanTrace()=>_realm.Sandbox&&_realm.Empire&&!_realm.WatchWorld&&!_realm.InBattle&&!StrategicView&&
-            !_placingCapital&&!_worldBuildOpen&&_worldBuilding<0&&!_worldSiteSelected&&_worldView!=null&&
+        bool CanTrace()=>!_planning&&_realm.Sandbox&&_realm.Empire&&!_realm.WatchWorld&&!_realm.InBattle&&!StrategicView&&
+            !_groups&&!_formation&&!_gatherPick&&!_placingCapital&&!_worldBuildOpen&&_worldBuilding<0&&!_worldSiteSelected&&_worldView!=null&&
             _rallyFacilities==null&&!_ordersOpen&&_worldAction==WorldAction.Normal;
         void BeginTrace(Vector2 point)
         {
@@ -316,22 +382,72 @@ namespace Zhulu.Presentation
             _moving=true;
             return true;
         }
+        static readonly string[] GroundWheel={"框选","空闲兵","全军","套索","空闲农"};
+        static readonly string[] FarmerWheel={"框选","采集","全军","套索","空闲农","派闲农","定位"};
+        static readonly string[] ArmyWheel={"框选","画路","全军","套索","巡逻","筛兵","驻守","回营"};
+        string[] ContextWheel()
+        {
+            var kind=_realm.Pawn(_worldPawn)?.Kind;
+            return kind==WorldPawnKind.Army?ArmyWheel:kind==WorldPawnKind.Farmer?FarmerWheel:GroundWheel;
+        }
+
+        // Keep the original press as the gesture origin even near the safe-area
+        // boundary. Translate the whole palette together to avoid button overlap.
         int WheelSector()
         {
             Vector2 d=_tip-_pointerStart;
             if(d.sqrMagnitude<32*32)return -1;
-            if(d.x>0&&-d.y>d.x*.42f&&-d.y<d.x*2.4f)return 4;
-            return Math.Abs(d.x)>Math.Abs(d.y)?(d.x>0?1:3):(d.y>0?2:0);
+            float x=Math.Abs(d.x),y=Math.Abs(d.y);
+            if(y>x*.42f&&y<x*2.4f){
+                int diagonal=d.y<0?(d.x>0?4:5):(d.x>0?7:6);
+                if(diagonal<ContextWheel().Length)return diagonal;
+            }
+            return x>y?(d.x>0?1:3):(d.y>0?2:0);
+        }
+
+        readonly int[] _typeCount=new int[8];
+        readonly HashSet<int> _scope=new HashSet<int>();
+        void CountArmy(bool subset,int choose=-1,List<int> result=null)
+        {
+            Array.Clear(_typeCount,0,8);
+            _scope.Clear();
+            if(subset)foreach(int id in _worldSelectedPawns)_scope.Add(id);
+            foreach(var p in _realm.Pawns){
+                if(p.Kind!=WorldPawnKind.Army||_realm.PawnSoldiers(p)<=0||(subset&&!_scope.Contains(p.Id)))continue;
+                int u=Array.IndexOf(RealmState.Units,p.Troop??"guard");
+                if((uint)u<7)_typeCount[u]++;
+                _typeCount[7]++;
+                if(choose==7||choose==u)result?.Add(p.Id);
+            }
+        }
+        void FilterArmy(int unit,bool subset)
+        {
+            if(_realm.WatchWorld||_realm.InBattle||(uint)unit>7)return;
+            var chosen=new List<int>();
+            CountArmy(subset,unit,chosen);
+            if(chosen.Count==0){_notice="没有可选士兵";return;}
+            ClearWorldSelection();
+            _worldSelectedPawns.AddRange(chosen);
+            SyncWorldLeader();
+            _notice="已选 "+chosen.Count+" 人";
+        }
+        void SelectIdleFarmers()
+        {
+            var idle=_realm.Pawns.FindAll(p=>p.Kind==WorldPawnKind.Farmer&&p.Order==WorldPawnOrder.Idle);
+            if(idle.Count==0){_notice="没有空闲农民";return;}
+            ClearWorldSelection();
+            foreach(var worker in idle)_worldSelectedPawns.Add(worker.Id);
+            SyncWorldLeader();
         }
         void PaintTrace(Rect view)
         {
             if(_wheel){
-                string[] names={"框选","画路","全军","套索","巡逻"};
+                var names=ContextWheel();
+                float cx=Mathf.Clamp(_pointerStart.x,138,W-138);
+                float cy=Mathf.Clamp(_pointerStart.y,164,H-96);
                 for(int i=0;i<names.Length;i++){
-                    float x=_pointerStart.x+(i==1||i==4?96:i==3?-96:0);
-                    float y=_pointerStart.y+(i==2?68:i==0||i==4?-68:0);
-                    x=Mathf.Clamp(x,view.x+42,view.xMax-42);
-                    y=Mathf.Clamp(y,view.y+24,view.y+view.height-24);
+                    float x=cx+(i==1||i==4||i==7?96:i==3||i==5||i==6?-96:0);
+                    float y=cy+(i==2||i==6||i==7?68:i==0||i==4||i==5?-68:0);
                     bool hot=WheelSector()==i;
                     ChibiTheme.Fill(new Rect(x-41,y-21,82,46),new Color32(141,74,31,255),17);
                     ChibiTheme.Fill(new Rect(x-40,y-22,80,43),new Color32(255,203,91,255),16);
@@ -366,19 +482,37 @@ namespace Zhulu.Presentation
         {
             if(!_wheel&&_mapTool==MapTool.Pan)return;
             if(!CanTrace()||!AtlasAccepts(view,_tip)){DropGesture();return;}
-            bool all=false;
             if(_wheel){
                 int sector=WheelSector();DropGesture();
                 if(sector<0)return;
-                all=sector==2;
-                if(!all){
-                    if((sector==1||sector==4)&&_realm.Pawn(_worldPawn)?.Kind!=WorldPawnKind.Army){_notice="先选择军队";return;}
-                    _mapTool=sector==0?MapTool.Box:sector==4?MapTool.Patrol:sector==1?MapTool.Path:MapTool.Rope;
-                    _notice=sector==0?"拖动框选军队":sector==4?"绘制往返巡逻路线":sector==1?"拖动绘制路线":"圈选军队";
+                if(sector==2){FilterArmy(7,false);return;}
+                var kind=_realm.Pawn(_worldPawn)?.Kind;
+                if(kind!=WorldPawnKind.Army){
+                    if(sector==1){
+                        if(kind==WorldPawnKind.Farmer)_gatherPick=true;
+                        else ChooseIdleArmy();
+                        return;
+                    }
+                    if(sector==4){SelectIdleFarmers();return;}
+                    if(sector==5){_notice="已派工 "+_realm.EmployIdle(_realm.FoodShare)+" 人";return;}
+                    if(sector==6){FocusWorldLeader();return;}
+                }
+                if(sector==5){_groups=_quickSelect=_subsetOnly=true;return;}
+                if(sector==6){
+                    foreach(int id in _worldSelectedPawns)_realm.StopPawn(id);
+                    _notice="所选军队已原地驻守";return;
+                }
+                if(sector==7){
+                    var f=_realm.Local;
+                    _ordersOpen=true;
+                    PreviewWorldShift(new Vector2(f.HomeX,f.HomeY+(_realm.HasCampaignPlots?11.75f:_realm.SiteRadius)),true);
                     return;
                 }
+                _mapTool=sector==0?MapTool.Box:sector==4?MapTool.Patrol:sector==1?MapTool.Path:MapTool.Rope;
+                _notice=sector==0?"拖动框选军队":sector==4?"绘制往返巡逻路线":sector==1?"拖动绘制路线":"圈选军队";
+                return;
             }
-            if(!all&&_stroke.Count<2){DropGesture();return;}
+            if(_stroke.Count<2){DropGesture();return;}
             if(_mapTool==MapTool.Path||_mapTool==MapTool.Patrol){
                 var marks=new List<Vector2>();
                 int stride=Math.Max(1,(_stroke.Count+6)/7);
@@ -394,7 +528,7 @@ namespace Zhulu.Presentation
                     }
                     points[i]=route.ToArray();
                 }
-                string error=_realm.MarchWaypoints(_worldSelectedPawns,points);
+                string error=_realm.MarchWaypoints(_worldSelectedPawns,points,_worldView.TraversableGround);
                 if(error==""&&_mapTool==MapTool.Patrol)
                     foreach(int id in _worldSelectedPawns)_realm.Pawn(id).Patrol=true;
                 _notice=error==""?(_mapTool==MapTool.Patrol?"往返巡逻":"沿路线行军"):error;
@@ -404,7 +538,7 @@ namespace Zhulu.Presentation
                     if(p.Kind!=WorldPawnKind.Army||_realm.PawnSoldiers(p)<=0)continue;
                     _realm.PawnPosition(p,_realm.Time,out float x,out float y);
                     var screen=view.center+(_worldView.PreviewFoot(new Vector2(x,y))-_atlasCenter)*_cellSize;
-                    if(all||InsideTrace(screen))ids.Add(p.Id);
+                    if(InsideTrace(screen))ids.Add(p.Id);
                 }
                 if(ids.Count>0){ClearWorldSelection();_worldSelectedPawns.AddRange(ids);SyncWorldLeader();}
                 _notice=ids.Count==0?"未圈中军队":"已选 "+ids.Count+" 人";

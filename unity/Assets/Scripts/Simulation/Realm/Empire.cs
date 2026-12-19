@@ -211,13 +211,34 @@ namespace Zhulu.Simulation
             Note("集结路线受阻，新兵留在营地");
         }
 
-        public void CancelProduction(Production o)
+        public void CancelProduction(Production o) => CancelSelected(new[]{o});
+
+        // Only references that are still in the local queue may be removed.
+        // A completed order may already have been replaced by auto-training.
+        public int CancelSelected(IEnumerable<Production> selected)
         {
-            if(WatchWorld||Paused||o.Side!=Player||!Orders.Remove(o))return;
-            Local.Food+=Grain[o.Unit]*o.Count;Local.Coins+=Cash[o.Unit]*o.Count;
-            long t=Time;
-            foreach(var p in Orders)if(p.Side==Player&&p.Facility==o.Facility)
-            {p.End=Math.Min(p.End,t+Seconds[p.Unit]*p.Count);t=p.End;}
+            if(!Empire||WatchWorld||AllAI||Paused||InBattle||selected==null)return 0;
+            var batch=new HashSet<Production>(selected);
+            var affected=new HashSet<int>();
+            int count=0;
+            for(int i=Orders.Count-1;i>=0;i--){
+                var o=Orders[i];
+                if(o.Side!=Player||!batch.Contains(o))continue;
+                Orders.RemoveAt(i);
+                Local.Food+=Grain[o.Unit]*o.Count;
+                Local.Coins+=Cash[o.Unit]*o.Count;
+                count+=o.Count;
+                affected.Add(o.Facility);
+            }
+            // Preserve time spent on any surviving active order at each site.
+            var ends=new Dictionary<int,long>();
+            foreach(var o in Orders){
+                if(o.Side!=Player||!affected.Contains(o.Facility))continue;
+                if(!ends.TryGetValue(o.Facility,out long t))t=Time;
+                o.End=Math.Min(o.End,t+Seconds[o.Unit]*o.Count);
+                ends[o.Facility]=o.End;
+            }
+            return count;
         }
         public int[] Muster=new int[21];
         public int TrainingReserve=100;

@@ -379,7 +379,7 @@ namespace Zhulu.Presentation
 
         private void DrawAtlas(Rect viewport)
         {
-            if(!(_realm.Sandbox && Paused && !_realm.WatchWorld)) AtlasInput(viewport);
+            if(_planning||!(_realm.Sandbox && Paused && !_realm.WatchWorld)) AtlasInput(viewport);
             if (Event.current.type != EventType.Repaint) return;
             Box(viewport.x, viewport.y, viewport.width, viewport.height, MapInk);
             if (_realm.Sandbox)

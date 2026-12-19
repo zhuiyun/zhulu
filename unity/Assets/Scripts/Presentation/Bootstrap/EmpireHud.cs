@@ -7,7 +7,13 @@ namespace Zhulu.Presentation
     {
         Texture2D _empireAtlas,_empirePanel;
         int _unitChoice=-1,_trainCount=1,_queueOffset,_panelId=-99;
-        bool _queueOpen,_training;
+        bool _queueOpen,_training,_batchMode;
+        readonly System.Collections.Generic.HashSet<Production> _refundOrders=new System.Collections.Generic.HashSet<Production>();
+        void ResetBatch()
+        {
+            _batchMode=false;
+            _refundOrders.Clear();
+        }
         static readonly Color Brown=new Color32(87,47,17,255);
         static Texture2D EmpireTexture(string name)
         {
@@ -84,6 +90,7 @@ namespace Zhulu.Presentation
         }
         void EmpireClose()
         {
+            ResetBatch();
             _panelId=-99;_queueOpen=_training=_needHouse=_wallChain=false;_detailStep=DetailStep.Summary;
             ClearWorldSelection();CancelAtlasInput();
         }
@@ -164,8 +171,9 @@ namespace Zhulu.Presentation
         }
         void EmpireQueue()
         {
-            if(EmpireHeader("生产队列")){EmpireClose();return;}
+            if(EmpireHeader(_batchMode?"批量撤销":"生产队列")){EmpireClose();return;}
             var orders=_realm.Orders.FindAll(o=>o.Side==_realm.Player);
+            if(_batchMode)_refundOrders.RemoveWhere(o=>!orders.Contains(o));
             _queueOffset=Math.Min(_queueOffset,Math.Max(0,(orders.Count-1)/4*4));
             if(orders.Count==0)ET(100,179,800,70,"暂无生产任务",24);
             for(int i=_queueOffset;i<Math.Min(orders.Count,_queueOffset+4);i++)
@@ -175,20 +183,45 @@ namespace Zhulu.Presentation
                 ET(180,y,190,58,RealmState.UnitLabels[o.Unit]+" × "+o.Count);
                 bool waiting=o.End-RealmState.Seconds[o.Unit]*o.Count>_realm.Time;
                 JadeText(365,y,250,58,(waiting?"排队中":o.Unit==4||o.Unit==5?"制造中":"招募中")+" · "+(waiting?"等待 "+(o.Next-RealmState.Seconds[o.Unit]-_realm.Time):"下一名 "+Math.Max(0,o.Next-_realm.Time))+" 秒",16);
+                if(_batchMode){
+                    bool picked=_refundOrders.Contains(o);
+                    if(EB(639,y+5,246,47,picked?"已选 · 取消选择":"选取",picked)){
+                        if(picked)_refundOrders.Remove(o);
+                        else _refundOrders.Add(o);
+                    }
+                    Rule(y+60);
+                    continue;
+                }
                 if(waiting&&EB(711,y+5,90,47,"优先")){if(_realm.Prioritize(o))AutoSave();return;}
                 if(EB(619,y+5,86,47,"定位")){FocusFacility(o.Facility);return;}
                 Rule(y+60);
                 if(EB(807,y+5,92,47,"撤销")){_realm.CancelProduction(o);AutoSave();return;}
             }
             if(EB(76,375,178,48,"上一页",false,_queueOffset==0))_queueOffset-=4;
-            if(EB(265,375,222,48,"查看民居")){var house=_realm.Buildings.Find(h=>h.Kind=="house"&&h.Ready);if(house!=null)FocusFacility(house.Id);else ChooseWorldBlueprint("house");}
-            if(EB(502,375,222,48,"返回地图",true))EmpireClose();
+            if(_batchMode){
+                int food=0,coins=0;
+                foreach(var o in _refundOrders){
+                    food+=RealmState.Grain[o.Unit]*o.Count;
+                    coins+=RealmState.Cash[o.Unit]*o.Count;
+                }
+                if(EB(260,375,118,48,"返回"))ResetBatch();
+                if(EB(386,375,340,48,"撤销 "+_refundOrders.Count+" 单 · 退粮 "+food+" 钱 "+coins,true,_refundOrders.Count==0)){
+                    int n=_realm.CancelSelected(_refundOrders);
+                    ResetBatch();
+                    if(n>0){_notice="已撤销 "+n+" 人 · 自动训练设置不变";AutoSave();}
+                    return;
+                }
+            }else{
+                if(EB(261,375,155,48,"查看民居")){var house=_realm.Buildings.Find(h=>h.Kind=="house"&&h.Ready);if(house!=null)FocusFacility(house.Id);else ChooseWorldBlueprint("house");}
+                if(EB(422,375,148,48,"批量撤销",false,orders.Count==0))_batchMode=true;
+                if(EB(576,375,152,48,"返回地图",true))EmpireClose();
+            }
             if(EB(735,375,178,48,"下一页",false,_queueOffset+4>=orders.Count))_queueOffset+=4;
         }
         void EmpireDetails(WorldBuilding b)
         {
             int id=b?.Id??-1,k=b==null?0:Array.IndexOf(RealmState.Sites,b.Kind);
-            if(_panelId!=id){_panelId=id;_trainCount=k==4?5:1;_unitChoice=-1;_queueOpen=_training=_needHouse=false;_detailStep=DetailStep.Summary;}
+            if(_panelId!=id){ResetBatch();_panelId=id;_trainCount=k==4?5:1;_unitChoice=-1;_queueOpen=_training=_needHouse=false;_detailStep=DetailStep.Summary;}
             if(_queueOpen){EmpireQueue();return;}
             if(k==4||k==5||_training){EmpireTrain(k);return;}
             BuildingPage(b,k);

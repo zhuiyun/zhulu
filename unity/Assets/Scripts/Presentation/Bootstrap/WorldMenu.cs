@@ -306,6 +306,12 @@ namespace Zhulu.Presentation
             _pendingSite=-1;_gatherPick=false;
             var home=_realm.Cells[_realm.Local.Capital];
             var raw=_worldView?.GroundPoint(point) ?? point+new Vector2(0,WorldAtlasView.ProjectionSlope*home.Elevation);
+            if(_planning){
+                int actor=_worldView?.PickPawn(point)??-1;
+                if(actor>=0&&_realm.Pawn(actor)?.Kind==WorldPawnKind.Army)SelectWorldPawn(actor);
+                else PlanMark(raw);
+                return;
+            }
             if(_rallyFacilities!=null){
                 int changed=0;
                 foreach(var b in _realm.Buildings)

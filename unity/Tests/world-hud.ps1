@@ -8,7 +8,7 @@ function Members($file,$names) {
         if(($node -is [MethodDeclarationSyntax] -or $node -is [PropertyDeclarationSyntax]) -and $names -contains $node.Identifier.ValueText) { $node.ToString() }
     }
 }
-$controls=Members 'Bootstrap/WorldHud' @('ShowNorth','NorthButton','DrawWorldContext','WorldContext','WorldBuildPanel','AtlasAccepts','DoubleWorldTap','SelectWorldPawn','ClearWorldSelection')
+$controls=Members 'Bootstrap/WorldHud' @('DrawMarchPlan','ShowNorth','NorthButton','DrawWorldContext','WorldContext','WorldBuildPanel','AtlasAccepts','DoubleWorldTap','SelectWorldPawn','ClearWorldSelection')
 $deck=[CSharpSyntaxTree]::ParseText([IO.File]::ReadAllText("$scripts/Presentation/Bootstrap/WorldCommandDeck.cs"))
 $deckClass=$deck.GetRoot().DescendantNodes() | Where-Object { $_ -is [ClassDeclarationSyntax] -and $_.Identifier.ValueText -eq 'BattleBootstrap' }
 $controls+=@($deckClass.Members|ForEach-Object { $_.ToString() })
@@ -119,6 +119,8 @@ namespace Zhulu.Presentation {
                 int n=input.ReadUInt16();
                 for(int i=0;i<n;i++) heights[(input.ReadUInt16()*2,input.ReadUInt16()*2)]=input.ReadInt16()/256f;
             }
+            public float BlockedX=float.NaN;
+            public bool TraversableGround(float x,float y)=>x!=BlockedX;
             public float[] Route(WorldPawn p,Vector2 v)=>v.x<0?null:new[]{p.X,p.Y,v.x,v.y};
             public bool PawnVisible(int id)=>id!=3;
             public Vector2 SitePoint(Province c)=>Project(new Vector2(c.X,c.Y),c.Elevation);
@@ -155,11 +157,13 @@ namespace Zhulu.Presentation {
         bool LeftHanded;
         string click;
         float cardX;
-        int _land=0,contextButtons;
+        int _land=0,contextButtons,_autoSaves;
+        bool Paused {get=>_realm.Paused;set=>_realm.Pause(value);}
+        void AutoSave(){_autoSaves++;}
         void ConfirmSettlement() => throw new Exception("unexpected construction");
         bool JewelButton(float x,float y,float w,float h,string label,bool active=false,bool disabled=false,bool warm=false,bool selected=false,int icon=-1)
         {
-            Check(x>=0 && x+w<=W && y>=70 && y+h<=H && h>=48 && w>=48,"unsafe deck target");
+            Check(x>=0 && x+w<=W && y>=(_planning?0:70) && y+h<=H && h>=48 && w>=48,"unsafe deck target");
             if(_worldBuilding>=0) {
                 Check(label=="招募 +2","unexpected building control");
                 contextButtons++;
@@ -307,6 +311,38 @@ namespace Zhulu.Presentation {
                 "two-finger pinch drift");
             Finger(WorldPhase.Ended,mid+shift-span*2); Release();
             Check(_orders==2,"last pinch contact became a tap");
+            // Carry full input phases through AtlasTouch, including synthetic
+            // mouse suppression, with the actual production gesture handlers.
+            _realm.Empire=true;
+            void Hold()
+            {
+                Finger(WorldPhase.Began,start);
+                Time.realtimeSinceStartupAsDouble+=.42;
+                Finger(WorldPhase.Moved,start);
+                Check(_wheel,"held finger did not open wheel");
+            }
+            Hold();
+            Finger(WorldPhase.Ended,start-new Vector2(0,76)); Release();
+            Check(_mapTool==MapTool.Box&&_orders==2,"wheel selection issued an order");
+            Finger(WorldPhase.Began,start);
+            Finger(WorldPhase.Moved,start+delta);
+            Finger(WorldPhase.Canceled,start+delta); Release();
+            Check(!_wheel&&_mapTool==MapTool.Pan&&_orders==2,"canceled box leaked");
+            Hold();
+            Finger(WorldPhase.Moved,start,start+span);
+            Finger(WorldPhase.Ended,start); Release();
+            Check(!_wheel&&_mapTool==MapTool.Pan&&_orders==2,"second finger issued a command");
+            Hold();
+            Finger(WorldPhase.Ended,start-span); Release();
+            Check(_mapTool==MapTool.Rope,"left sector should arm lasso");
+            Finger(WorldPhase.Began,start);
+            Finger(WorldPhase.Moved,start+span);
+            Finger(WorldPhase.Moved,start+span+new Vector2(0,66));
+            Finger(WorldPhase.Moved,start+new Vector2(0,66));
+            Check(InsideTrace(start+new Vector2(20,20))&&!InsideTrace(start-span),"lasso bounds");
+            Finger(WorldPhase.Ended,start); Release();
+            Check(_orders==2&&_mapTool==MapTool.Pan,"lasso sent a march");
+            _realm.Empire=false;
             _placingCapital=true;
             _candidate=WorldFocus;
             var keep=_candidate;
@@ -362,6 +398,48 @@ namespace Zhulu.Presentation {
             ToggleWorldOverview();
             Check((origin-_worldView.GroundPoint(WorldFocus)).sqrMagnitude<.0001f,"return from rotated overview moved focus");
             _worldView.elevation=0;
+        }
+        void CheckTacticalPause(byte[] map)
+        {
+            _realm=RealmState.CreateWorld(1,RealmState.CampaignWorld,0,0,1,map);
+            _realm.EnableDirectControl();_realm.EnableEmpire();
+            var c=_realm.Cells[_realm.Local.Capital];
+            Check(_realm.Found(c.X,c.Y)=="","plan founding");
+            _realm.Advance(31);
+            var troops=_realm.Pawns.FindAll(p=>_realm.PawnSoldiers(p)>0);
+            Check(troops.Count>=2,"plan fixture");
+            var a=troops[0];var b=troops[1];
+            ClearWorldSelection();
+            _realm.Pause(true);
+            long at=_realm.Time;
+            BeginPlan();
+            Check(_planning,"plan unavailable");
+            SelectWorldPawn(a.Id);
+            PlanMark(new Vector2(c.X+14,c.Y+14));
+            PlanMark(new Vector2(c.X+13,c.Y+16));
+            SelectWorldPawn(b.Id);
+            PlanMark(new Vector2(c.X-14,c.Y+14));
+            click="撤一步";DrawMarchPlan();
+            Check(click==null&&_marchPlan.Count==2&&_marchPlan[0].Ids[0]==a.Id,"undo removed wrong waypoint");
+            PlanMark(new Vector2(c.X-14,c.Y+14));
+            _realm.Advance(10);
+            Check(_realm.Time==at && a.Order==WorldPawnOrder.Idle&&b.Order==WorldPawnOrder.Idle,"plan advanced clock");
+            _realm.WatchWorld=true;
+            Check(CommitPlan()!=""&&_realm.Paused,"spectator committed plan");
+            _realm.WatchWorld=false;
+            _worldView.BlockedX=c.X-14;
+            Check(CommitPlan()!=""&&a.Order==WorldPawnOrder.Idle&&b.Order==WorldPawnOrder.Idle,"water destination ignored");
+            _worldView.BlockedX=float.NaN;
+            _marchPlan[2].Goals[0]=new Vector2(-1,0);
+            Check(CommitPlan()!=""&&_realm.Paused&&a.Order==WorldPawnOrder.Idle,"failed plan partially dispatched");
+            UndoMark();
+            PlanMark(new Vector2(c.X-14,c.Y+14));
+            LeftHanded=true;
+            click="执行";DrawMarchPlan();
+            LeftHanded=false;
+            Check(!_realm.Paused&&_autoSaves==1&&click==null&&a.Order==WorldPawnOrder.Move&&b.Order==WorldPawnOrder.Move&&a.Route.Length>=6&&
+                  a.Started==at&&b.Started==at&&a.ToX==c.X+13&&b.ToX==c.X-14,"simultaneous plan "+_notice);
+            Check(!_planning&&_marchPlan.Count==0&&_realm.ValidWorld(),"stale plan or bad state");
         }
         void CheckWorldGroups()
         {
@@ -474,6 +552,33 @@ namespace Zhulu.Presentation {
             LeftHanded=false;
             _realm.Buildings.Remove(camp);
             ClearWorldSelection();
+            _realm.Empire=true;
+            var army=_realm.Pawns.FindAll(v=>v.Kind==WorldPawnKind.Army&&_realm.PawnSoldiers(v)>0);
+            Check(army.Count>=3,"test needs three soldiers");
+            army[0].Troop=army[2].Troop="bow";
+            army[1].Troop="guard";
+            _worldSelectedPawns.Add(army[0].Id);
+            _worldSelectedPawns.Add(army[1].Id);
+            SyncWorldLeader();
+            var order=army[1].Order;
+            var pt=_worldFrame.center;
+            BeginAtlasDrag(_worldViewport,pt);
+            Time.realtimeSinceStartupAsDouble+=.42;
+            ContinueAtlasDrag(_worldViewport,pt-new Vector2(96,68));
+            Check(WheelSector()==5&&ContextWheel()[5]=="筛兵","missing army sector");
+            FinishTrace(_worldViewport);
+            Check(_groups&&_quickSelect&&_subsetOnly,"scope lost");
+            CountArmy(true);
+            Check(_typeCount[2]==1&&_typeCount[7]==2,"outside archer in local count");
+            FilterArmy(2,true);
+            Check(_worldPawn==army[0].Id&&_worldSelectedPawns.Count==1&&army[1].Order==order,"subset issued an order");
+            FilterArmy(2,false);
+            Check(_worldSelectedPawns.Contains(army[2].Id),"global mode lost outside archer");
+            ClearWorldSelection();
+            SelectWorldPawn(0);
+            Check(ContextWheel()[1]=="采集","farmer commands missing");
+            ClearWorldSelection();
+            _realm.Empire=false;
         }
         void CheckOpening()
         {
@@ -565,6 +670,7 @@ namespace Zhulu.Presentation {
             t.CheckEdges(2400,1600);
             t.CheckGestures();
             t.CheckWorldGroups();
+            t.CheckTacticalPause(map);
             t._orders=0;
             for(uint seed=0;seed<12;seed++) {
                 t._realm=RealmState.CreateWorld(seed,RealmState.CampaignWorld,0,0,1,map);
@@ -589,4 +695,4 @@ if (!$result.Success) { $result.Diagnostics|Where-Object Severity -eq 'Error'|Fo
 [void][Reflection.Assembly]::Load($buffer.ToArray()); $buffer.Dispose()
 [Zhulu.Presentation.WorldHudProbe]::Run([IO.File]::ReadAllBytes("$scripts/../Resources/ZhuluWorld/Map4.bytes"),
     [IO.File]::ReadAllBytes("$scripts/../Resources/ZhuluWorld/Stream/Overview4.bytes"))
-Write-Host 'PASS 3 group cards, merge/half, peek, regroup, rally controls, march, recruitment, picking, HUD input, 72 opening and placement views, 480 new/legacy drag destinations, pointer, touch, pinch, 72 bearings, elevated pivot, rotated blueprint, safe full map and march bounds'
+Write-Host 'PASS tactical pause, simultaneous dispatch, subset, wheel, lasso, 3 group cards, merge/half, peek, regroup, rally controls, march, recruitment, picking, HUD input, 72 opening and placement views, 480 new/legacy drag destinations, pointer, touch, pinch, 72 bearings, elevated pivot, rotated blueprint, safe full map and march bounds'

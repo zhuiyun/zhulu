@@ -535,16 +535,20 @@ namespace Zhulu.Presentation
         void GroupsPage()
         {
             if(_quickSelect){
-                if(EmpireHeader("快速调度")){_quickSelect=false;return;}
+                if(EmpireHeader(_subsetOnly?"筛选当前部队":"快速调度")){
+                    _quickSelect=_subsetOnly=false;return;
+                }
+                CountArmy(_subsetOnly);
                 for(int i=0;i<8;i++){
-                    int unit=i;
-                    var list=_realm.Pawns.FindAll(v=>v.Kind==WorldPawnKind.Army&&_realm.PawnSoldiers(v)>0&&
-                        (unit==7||(v.Troop??"guard")==RealmState.Units[unit]));
-                    if(EB(77+i%4*214,116+i/4*71,202,60,(i==7?"全军":RealmState.UnitLabels[i])+" "+list.Count,i==7,list.Count==0)){
-                        ClearWorldSelection();
-                        foreach(var v in list)_worldSelectedPawns.Add(v.Id);
-                        SyncWorldLeader();return;
+                    string name=i==7?(_subsetOnly?"保留全部":"全军"):RealmState.UnitLabels[i];
+                    if(EB(77+i%4*214,116+i/4*71,202,60,name+" "+_typeCount[i],i==7,_typeCount[i]==0)){
+                        FilterArmy(i,_subsetOnly);return;
                     }
+                }
+                if(_subsetOnly){
+                    ET(70,270,860,49,"只筛选已选士兵，其他部队保留原有军令",19);
+                    if(EB(330,340,340,57,"返回战场"))_groups=_quickSelect=_subsetOnly=false;
+                    return;
                 }
                 if(EB(156,394,680,44,"自动训练预留粮、钱各 "+_realm.TrainingReserve+" · 点击调整")){
                     _realm.TrainingReserve=(_realm.TrainingReserve+100)%600;AutoSave();
@@ -580,7 +584,7 @@ namespace Zhulu.Presentation
                 if(EB(827,y+4,92,50,"选中",false,_worldCounts[i]==0))
                 {PickWorldGroup(i);_groups=false;return;}
             }
-            if(EB(706,361,206,52,"快速调度",true))_quickSelect=true;
+            if(EB(706,361,206,52,"快速调度",true)){_quickSelect=true;_subsetOnly=false;}
             if(EB(76,361,199,52,"新建编队")){ _groups=false;_ordersOpen=true;_worldAction=WorldAction.Orders; }
             if(EB(286,361,199,52,"合并选择")){ _groups=false;_ordersOpen=true;_worldAction=WorldAction.Merge; }
             if(EB(496,361,199,52,"编队指令",true)){ _groups=false;_ordersOpen=true; }

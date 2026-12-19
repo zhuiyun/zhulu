@@ -52,6 +52,22 @@ $army[0].Patrol=$true
 $end=$army[0].Arrives
 $r.Advance([int]($end-$r.Time))
 Check ($army[0].Patrol -and $army[0].Arrives -gt $end) "reverse patrol"
+# Restore a live patrol while a second facility is still turning out troops.
+$opt=[JsonSerializerOptions]::new()
+$opt.IncludeFields=$true
+$opt.IgnoreReadOnlyProperties=$true
+function DispatchCopy($state) {
+    $json=[JsonSerializer]::Serialize($state,[RealmState],$opt)
+    return [JsonSerializer]::Deserialize($json,[RealmState],$opt)
+}
+$copy=DispatchCopy $r
+$patrol=$copy.Pawn($one[0])
+Check ($copy.ValidWorld() -and $patrol.Patrol -and $patrol.Arrives -eq $army[0].Arrives) 'patrol reload'
+Check ($copy.FoodShare -eq 75 -and $copy.Reserved(0) -eq $r.Reserved(0)) 'work or queue lost'
+Check (@($copy.Buildings | Where-Object { $_.RallyEnabled -and $_.RallyGroup -eq 2 }).Count -eq 2) 'lost rally'
+$at=$patrol.Arrives
+$copy.Advance([int]($at-$copy.Time))
+Check ($patrol.Patrol -and $patrol.Arrives -gt $at) 'patrol stopped on reload'
 $old=$army[0].Route
 $marks[0][0]=[float]::NaN
 Check ($r.MarchWaypoints($one,$marks) -ne '' -and [object]::ReferenceEquals($old,$army[0].Route)) 'invalid route replaced order'
@@ -66,6 +82,10 @@ $lost=($r.Pawns | Where-Object CommandGroup -eq 2)[0]
 [void]$r.Pawns.Remove($lost)
 $r.Advance(5)
 Check (@($r.Orders|Where-Object Reinforce -eq 2).Count -eq 1) 'duplicate or missing refill'
+$copy=DispatchCopy $r
+Check ($copy.Replenishing(2) -and $copy.Reserved(0) -eq 1) 'muster lost during load'
+$copy.Advance(30)
+Check ($copy.Reserved(0) -eq 0 -and @($copy.Pawns | Where-Object CommandGroup -eq 2).Count -eq 7) 'duplicate replacement after load'
 $r.Advance(30)
 Check (@($r.Orders|Where-Object Reinforce -eq 2).Count -eq 0) 'refill loop'
 $r.ToggleMuster(2)
@@ -78,3 +98,28 @@ $r.TrainingReserve=100
 $r.Advance(5)
 Check ($r.Reserved(0) -eq 1) 'auto train did not resume'
 'PASS replacement count, repeat and reserves'
+# Preserve partially completed production across multiple camps and a save.
+$copy=DispatchCopy $r
+foreach($site in $copy.Buildings){$site.RepeatUnitPlusOne=0}
+Check ($copy.UpgradeTown(0) -eq "") "room for batch"
+$active=$copy.Orders.Find([Predicate[Production]]{param($o) $o.Side -eq 0})
+$other=$ids[1]
+Check ($copy.Enlist(0,$active.Facility,1,2) -eq '') 'pending batch A'
+$pending=$copy.Orders[-1]
+Check ($copy.Enlist(0,$active.Facility,2,1) -eq '') 'remaining queue'
+$last=$copy.Orders[-1]
+Check ($copy.Enlist(0,$other,0,3) -eq '') 'pending batch B'
+$second=$copy.Orders[-1]
+$copy.Advance(2)
+$deadline=$active.End
+$batch=[Production[]]@($pending,$pending,$second)
+$coins=$copy.Local.Coins
+$grain=$copy.Local.Food
+$copy.WatchWorld=$true
+Check ($copy.CancelSelected($batch) -eq 0) 'spectator refund'
+$copy.WatchWorld=$false
+Check ($copy.CancelSelected($batch) -eq 5) 'wrong refund count'
+Check ($copy.Local.Coins-$coins -eq 60 -and $copy.Local.Food-$grain -eq 140) 'wrong refund'
+Check ($copy.CancelSelected($batch) -eq 0 -and $active.End -eq $deadline -and $last.End -eq $deadline+10) 'duplicate or retiming'
+Check ($copy.Reserved(0) -eq 2) 'population release'
+'PASS multi-site batch refund and retained progress'

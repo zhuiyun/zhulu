@@ -162,6 +162,14 @@ namespace Zhulu.Presentation
             return found;
         }
 
+        public bool TraversableGround(float x,float y)
+        {
+            if(_art==null)return false;
+            float h=_art.WalkingHeight(x,y,0);
+            return h>=.12f&&Math.Abs(_art.WalkingHeight(x+1,y,h)-_art.WalkingHeight(x-1,y,h))<=3&&
+                Math.Abs(_art.WalkingHeight(x,y+1,h)-_art.WalkingHeight(x,y-1,h))<=3;
+        }
+
         public float[] Route(WorldPawn pawn,Vector2 target)
         {
             if (_art==null) return null;
@@ -171,9 +179,7 @@ namespace Zhulu.Presentation
             {
                 if (_realm.ObstacleAt(x,y)) return false;
                 if (_realm.HasCampaignPlots && _realm.InCapitalFootprint(x,y)) return false;
-                float h=_art.WalkingHeight(x,y,0);
-                if (h<.12f || Math.Abs(_art.WalkingHeight(x+1,y,h)-_art.WalkingHeight(x-1,y,h))>3 ||
-                    Math.Abs(_art.WalkingHeight(x,y+1,h)-_art.WalkingHeight(x,y-1,h))>3) return false;
+                if(!TraversableGround(x,y))return false;
                 bool endpoint=(x-ex)*(x-ex)+(y-ey)*(y-ey)<9;
                 if (!endpoint)
                 {
