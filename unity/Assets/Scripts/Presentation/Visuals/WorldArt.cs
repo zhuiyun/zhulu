@@ -30,7 +30,7 @@ namespace Zhulu.Presentation
         private readonly Transform _root;
         private readonly Shader _shader;
         private readonly int _world;
-        private bool Campaign => _world==4 && _mapScale==2;
+        internal bool Campaign => _world==4 && _mapScale==2;
         private readonly Texture _groundAtlas;
         private Texture2D _grain;
         private Material _detailMaterial;
@@ -357,7 +357,7 @@ namespace Zhulu.Presentation
             if (!Detailed || string.IsNullOrEmpty(id)) return null;
             if (Campaign && id=="base")
             {
-                // Keep the fitted high-detail roof, wall, stair and gate meshes at close range.
+                // Keep the tiered palace, gate towers and roof details at close range.
                 // While a zoom requests another bundle, keep the current silhouette on screen.
                 bool near=_scale>=5f;
                 var keep=near ? CampaignMesh("base","base") : CampaignMesh("Village","baseFar");
@@ -365,7 +365,13 @@ namespace Zhulu.Presentation
                 _campaignMeshes.TryGetValue(near ? "baseFar" : "base",out var previous);
                 return previous;
             }
-            if (Campaign && id=="Village") return CampaignMesh(id,id);
+            if (Campaign && (id is "Village" or "Barracks" or "Farm" or "Market" or "Infirmary" or
+                "Arsenal" or "Rampart" or "Pass" or "Beacon" or "Chevaux" or "Pitfall" or
+                "City" or "Hamlet" or "Granary" or "Bazaar" or "Checkpoint" or "Stable" or
+                "Mine" or "Lumber" or "Ferry" or "Harbor" or "Ruins" or "Mountain" or
+                "Bandits" or "Stronghold" or "Pirates" or "Nomads" or "Refugees" or
+                "Uprising" or "Revolt" or "Remnants"))
+                return CampaignMesh("Village",id);
             // Deposits are dynamic. Reuse the plant bundle without baking them into tile scatter.
             if (Campaign && (id=="Food" || id=="Wood" || id=="Ore")) return CampaignMesh("Herbs",id);
             bool first=!_wanted.Contains(id);

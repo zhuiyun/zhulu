@@ -582,80 +582,6 @@ def roof(m,x,y,z,w,d,h,color):
             m.puff((x+w*i*.102,y+.38*h*(i/9)**2,z+side*d*.99),(.052*w,.08,.11),color,6)
 
 
-def hut(m,x,y,z,c,detailed=True):
-    m.beam((x,y+.64,z),(1.34,.65,.98),'f5d194')
-    for a in [-1,1]:
-        m.beam((x+a*1.24,y+.64,z-.99),(.102,.64,.12),RED)
-    m.beam((x,y+.49,z-1),(.46,.53,.08),WOOD)
-    if not detailed:
-        roof(m,x,y+1.31,z,1.71,1.32,.88,c)
-        return
-    m.beam((x,y+.06,z),(1.46,.11,1.07),'9a8570')
-    m.beam((x,y+.1,z-1.22),(.63,.12,.24),'d4b795')
-    for side in (-1,1):
-        xx=x+side*.84
-        m.beam((xx,y+.69,z-1),(.26,.34,.048),'ffb844')
-        for t in (-1,0,1):
-            m.beam((xx+t*.22,y+.69,z-1.05),(.024,.36,.035),'713622')
-            m.beam((xx,y+.69+t*.27,z-1.05),(.25,.028,.039),'713622')
-        m.puff((x+side*.13,y+.56,z-1.09),(.06,.061,.038),GOLD)
-        for j in range(-5,6):
-            u=j*.15
-            rib=[(x+1.71*r*u,y+1.31+.88*(a+.45*u*u*r)+.052,z+side*1.34*r)
-                 for r,a in [(1,0),(.99,.13),(.73,.34),(.43,.72),(.19,1)]]
-            for a,b in zip(rib,rib[1:]):
-                m.link(a,b,.047,'4689a6' if c==TILE else 'ffca52')
-    roof(m,x,y+1.31,z,1.71,1.32,.88,c)
-
-
-def palace(m):
-    m.beam((0,-.12,0),(8.65,.24,7.65),STONE)
-    for x,z,w,d in [(0,7,8,.54),(-8,0,.54,7),(8,0,.54,7),(-5,-7,3,.54),(5,-7,3,.54)]:
-        m.beam((x,1.49,z),(w,1.81,d),'bf9272')
-        m.beam((x,3.28,z),(w+.09,.21,d+.09),STONE)
-        for j in range(int(max(w,d)*2)):
-            a=j+.5-max(w,d)
-            m.beam((x+(a if w>d else 0),3.66,z+(a if d>w else 0)),(.35,.25,.35),STONE)
-    for side in (-1,1):
-        for row in range(4):
-            for i in range(3):
-                x=side*(3.29+i*1.18+.18*(row%2))
-                m.beam((x,.41+.78*row,-7.54),(.59,.383,.09),
-                       ['e7b788','f4d4ac','edc599'][(row+i)%3])
-        for z in (-7,6.8):
-            for row in range(4):
-                for i in (-1,0,1):
-                    m.beam((side*7.65+i,.43+.83*row,z-1.51),(.49,.41,.12),
-                           'e6bd93' if (i+row)%2 else STONE)
-    for x in [-7.65,7.65]:
-        for z in [-7,6.8]:
-            m.beam((x,1.6,z),(1.49,1.99,1.52),STONE)
-            hut(m,x,3.55,z,TILE,False)
-    for x in [-2.45,2.45]:
-        m.beam((x,1.72,-7.75),(.59,2,1.33),STONE)
-        m.beam((x,2,-9.18),(.24,2.2,.24),RED)
-        m.puff((x,4.26,-9.18),(.28,.25,.28),GOLD)
-        m.puff((x,3.21,-9.57),(.39,.51,.37),'ff5125')
-    m.beam((0,3.81,-7.75),(3.02,.42,1.5),RED)
-    roof(m,0,4.22,-7.75,3.41,1.99,1.58,TILE)
-    m.beam((0,.62,1.6),(5.68,.73,4.52),STONE)
-    for i in range(6):
-        m.beam((0,i*.19,-5.04+.39*i),(2.53,.23,.31),STONE)
-        m.beam((0,i*.19+.21,-5.04+.39*i),(.96,.035,.31),RED)
-    m.beam((0,3.32,1.78),(4.55,2.12,3.36),'a52f20')
-    for i in range(-4,5):
-        x=i*1.13
-        m.beam((x,3.28,-2.17),(.21,2.06,.21),RED,1,1)
-        for y in [1.53,4.85]:
-            m.beam((x,y,-2.17),(.26,.13,.26),GOLD)
-        if i<4:
-            for j in range(4):
-                m.beam((x+.2+j*.23,3.54,-1.65),(.029,.81,.05),GOLD)
-    roof(m,0,5.24,1.45,6.19,4.86,2.68,'f58a16')
-    m.beam((0,7.05,1.45),(3.53,.61,2.61),RED)
-    roof(m,0,7.69,1.45,5.13,3.85,3.37,'ffa417')
-
-
 def crossings():
     from natural_bridges import _arch, _road
     items={}
@@ -720,9 +646,6 @@ def crossings():
 
 def build(group):
     old={k:(v['p'].min(0),v['p'].max(0)) for k,v,f in read(group)}
-    if group=='Village':
-        _,keep,_=next(read('base'))
-        old['baseFar']=(keep['p'].min(0),keep['p'].max(0))
     if group=='Herbs':
         for key in list(old):
             if key.startswith('Field') and not key.endswith(('Mid','Far')):
@@ -744,14 +667,9 @@ def build(group):
             tree(m,k,lod)
         elif group=='Ridges' or k.startswith('Shoal'):
             ridge(m,k,lod,rng)
-        elif key=='baseFar':
-            palace(m)
-        elif group=='Village':
-            for x,z,c in [(-2,1,TILE),(2,1,RED),(0,-1.4,TILE)]:
-                hut(m,x,0,z,c)
         else:
             garden(m,k,lod,rng)
-        out[key]=m.bake(*old[key if key=='baseFar' else k])
+        out[key]=m.bake(*old[k])
         if group=='Canopy':
             # Bake ambient shade in local space so the underside keeps depth
             # even when the mobile camera rotates or shadows are unavailable.
@@ -766,5 +684,7 @@ def build(group):
 
 if __name__=='__main__':
     crossings()
-    for group in ('Canopy','Ridges','Herbs','Village'):
+    for group in ('Canopy','Ridges','Herbs'):
         build(group)
+    from q_buildings import bake_all
+    bake_all()

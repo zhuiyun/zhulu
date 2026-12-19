@@ -204,7 +204,7 @@ namespace Zhulu.Presentation
         private Vector3 ModelSize(string name,float size)
         {
             float h=!_realm.LivingWorld?1f:name switch {
-                "Beacon"=>1.16f,"Market"=>1.16f,"Pass"=>1.24f,"Infirmary"=>.9f,
+                "Beacon"=>1.16f,"Market" or "Bazaar"=>1.16f,"Pass" or "Checkpoint"=>1.24f,"Infirmary"=>.9f,
                 "Chevaux"=>.63f,"Pitfall"=>.42f,"Rampart"=>.87f,_=>1f};
             return new Vector3(size,size*h,size);
         }
@@ -465,7 +465,12 @@ namespace Zhulu.Presentation
                 }
                 if (size<=0) continue;
                 int before=_used;
-                Instance(model,pos,size,yaw);
+                // Keep the authored scale, yaw and site identity, including after capture.
+                string meshId=_art.Campaign ? model switch {
+                    "Village"=>"Hamlet", "Farm"=>"Granary", "Market"=>"Bazaar",
+                    "Pass"=>"Checkpoint", _=>model
+                } : model;
+                Instance(meshId,pos,size,yaw);
                 _detail[c.Id]=_used>before;
                 if (_used>before) _siteHits.Add(ModelHit(c.Id,_instances[_used-1]));
                 if(_used>before && c.Owner<0 && _realm.Sandbox && !founding && _scale*LocalScale>=3)
