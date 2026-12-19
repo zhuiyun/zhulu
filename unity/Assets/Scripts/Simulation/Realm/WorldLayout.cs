@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Text;
 
@@ -142,6 +143,14 @@ namespace Zhulu.Simulation
                 (c.BuildRows[v] & (1<<u))!=0;
         }
 
+        bool SoundPath(float[] points)
+        {
+            if(points==null||points.Length==0)return true;
+            if(points.Length<4||points.Length>2048||points.Length%2!=0)return false;
+            for(int i=0;i<points.Length;i++)
+                if(!Finite(points[i])||points[i]<0||points[i]>=(i%2==0?Width:WorldHeight))return false;
+            return true;
+        }
         public bool ValidWorld()
         {
             if(!Sandbox || (uint)WorldIndex>=Starts.Length || (uint)LayoutIndex>=12 ||
@@ -200,6 +209,27 @@ namespace Zhulu.Simulation
                     var c=Cells[Local.Capital];
                     if(!PalacePlot(c,Local.HomeX,Local.HomeY) && !RetiredPlot(Local.HomeX,Local.HomeY,true)) return false;
                 }
+            }
+            if(LivingWorld)
+            {
+                var ids=new HashSet<int>();
+                if(Buildings==null)return false;
+                foreach(var b in Buildings)if(b==null||!ids.Add(b.Id))return false;
+                foreach(var f in Powers)
+                {
+                    if(f.Town==null||f.Town.Count>2048)return false;
+                    foreach(var b in f.Town)
+                        if(b==null||(uint)b.X>=Width||(uint)b.Y>=WorldHeight||b.Id<0||b.Id>=NextBuildingId||
+                            !ids.Add(b.Id)||Array.IndexOf(Sites,b.Kind)<=0||b.Health<0||b.Health>100||
+                            (f.Active&&!b.Ready&&(b.Due<Time||b.ClearDue>b.Due)))return false;
+                    if(f.Gathering!=null)foreach(var t in f.Gathering)
+                        if(!SoundPath(t.Path)||t.Arrive<t.Depart)return false;
+                }
+                foreach(var site in Cells)
+                    if(site.Roster!=null&&site.Roster.Exists(unit=>(uint)unit>=7))return false;
+                foreach(var j in Jobs)if((j.Units!=null&&Array.Exists(j.Units,unit=>(uint)unit>=7))||
+                    !SoundPath(j.Track)||(j.Kind=="deploy"&&(uint)j.Unit>=7)||
+                    !Finite(j.Distance)||j.Distance<0)return false;
             }
             return ValidPawns() && ValidBuildings() && (!Empire || ValidEmpire());
         }

@@ -291,7 +291,9 @@ namespace Zhulu.Presentation
             }
             UpdateMobilePower(show);
             var center=CameraController==null ? new Vec2(42,25) : TerrainMeshBuilder.WorldToSim(CameraController.Pivot);
-            _sound.Sync(Host, PlayerSide, IsPlaying && (IsSpectating ? SpectatorPlaying : !Paused),
+            if(_page==Page.World&&_realm!=null&&_realm.LivingWorld&&!Paused&&!_background)
+                _sound.WorldAmbience(_realm.WeatherAt(_realm.Time));
+            else _sound.Sync(Host, PlayerSide, IsPlaying && (IsSpectating ? SpectatorPlaying : !Paused),
                 center, IsSpectating, SpectatorOmniscient);
         }
 

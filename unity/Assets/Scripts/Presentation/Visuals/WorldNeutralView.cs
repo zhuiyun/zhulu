@@ -105,7 +105,7 @@ namespace Zhulu.Presentation
                     {
                         actor.Rig.Release(); _locals.Remove(key); actor=null;
                     }
-                    float radius=1.65f*LocalScale;
+                    float radius=.79f*LocalScale;
                     bool danger=alarm>.52f && threat.sqrMagnitude>.001f;
                     if(actor==null)
                     {
@@ -116,7 +116,7 @@ namespace Zhulu.Presentation
                                 threat.normalized*(civil ? -1 : 1) : Quaternion.Euler(0,150+slot*55,0)*Vector3.forward);
                             var pos=center+outward*(Perimeter(pair.Value,outward)+radius*1.35f);
                             if(!Footing(ref pos,radius)) continue;
-                            actor=new LocalActor { Rig=new NeutralRig(role,_root.transform,LocalScale*1.32f),
+                            actor=new LocalActor { Rig=new NeutralRig(role,_root.transform,LocalScale*.56f),
                                 Outward=outward,Position=pos,Last=_watchMotion };
                             _locals.Add(key,actor);
                             break;
@@ -138,7 +138,7 @@ namespace Zhulu.Presentation
                         if(civil && Vector3.Dot(desired,actor.Outward)>.3f) dir=desired;
                         if(!civil && alarm>=.8f) dir=Vector3.zero;
                     }
-                    float step=dt*actor.Rig.Scale*(danger ? 2.25f : .79f);
+                    float step=dt*LocalScale*1.98f*(danger ? 2.25f : .79f);
                     var next=here+dir*step;
                     bool moved=step>0 && dir.sqrMagnitude>.01f && (next-center).sqrMagnitude<
                         Mathf.Pow(Perimeter(pair.Value,actor.Outward)+radius*3.5f,2) && Footing(ref next,radius);

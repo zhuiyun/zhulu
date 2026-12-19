@@ -67,6 +67,7 @@ namespace Zhulu.Simulation
             bool palace=kind=="base", area=IsClearing(kind);
             float reach=palace?15:area?ClearRadius(kind):5;
 
+            float half=LivingWorld&&!area&&!palace?BuildingRadius(kind):1.6f;
             int total=0;
             for(int row=Math.Max(0,(int)(y-reach))>>3;row<=(int)(y+reach)>>3;row++)
             for(int col=Math.Max(0,(int)(x-reach))>>3;col<=(int)(x+reach)>>3;col++)
@@ -81,7 +82,7 @@ namespace Zhulu.Simulation
                     float distance=dx*dx+dy*dy;
                     if(area ? distance>reach*reach : palace ?
                         Math.Abs(dx)>10+r || dy< -9-r || dy>11+r :
-                        Math.Abs(dx)>1.6f+r || Math.Abs(dy)>1.6f+r) continue;
+                        Math.Abs(dx)>half+r || Math.Abs(dy)>half+r) continue;
                     keys?.Add(key);
                     if(size==0) {plan.Grass++;total++;}
                     else if(size>0) {plan.Trees++;plan.Wood+=r>=1?10:4;total+=r>=1?8:4;}
@@ -94,6 +95,10 @@ namespace Zhulu.Simulation
 
         bool LandReserved(List<int> keys)
         {
+            if(keys.Count==0)return false;
+            if(LivingWorld)foreach(var f in Powers)if(f.Active&&f.Town!=null)
+                foreach(var site in f.Town)if(site.ClearDue>0&&site.Objects!=null)
+                    foreach(int key in keys)if(site.Objects.Contains(key))return true;
             foreach(var b in Buildings)
                 if(b.ClearDue>0 && b.Objects!=null)
                     foreach(int key in keys) if(b.Objects.Contains(key)) return true;

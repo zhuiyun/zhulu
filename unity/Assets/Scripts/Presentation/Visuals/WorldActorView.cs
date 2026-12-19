@@ -78,7 +78,8 @@ namespace Zhulu.Presentation
             }
             _actorsSeen.Add(pawn.Id); actor.Seen=_clock;
             var root=actor.Model.Root.transform;
-            float size=4.6f*LocalScale/Mathf.Max(.1f,actor.Model.RestBounds.size.y);
+            float stature=pawn.Troop switch {"cavalry"=>1.65f,"ram"=>1.8f,"breaker"=>2.4f,"guard"=>1.05f,"pike"=>1.08f,"bow"=>1.03f,_=>actor.Mounted?1.65f:1f};
+            float size=stature*1.65f*LocalScale/Mathf.Max(.1f,actor.Model.RestBounds.size.y);
             root.localScale=Vector3.one*size;
             root.localPosition=new Vector3(x,ground-actor.Model.RestBounds.min.y*size,-y);
             actor.Model.Root.SetActive(true);
@@ -171,7 +172,19 @@ namespace Zhulu.Presentation
             int used=0;
             foreach(var job in _realm.Jobs)
             {
-                if(job.Kind!="move" || used>=36) continue;
+                if(used>=36)break;
+                if(job.Kind=="deploy")
+                {
+                    if(job.Track==null||job.Track.Length<4)continue;
+                    _realm.FieldPosition(job,_clock,out float sx,out float sy);
+                    _realm.FieldPosition(job,_clock+.1,out float ex,out float ey);
+                    var facing=new Vector3(ex-sx,0,sy-ey);
+                    int id=-300000-job.Facility*100-job.Unit*10-(int)(job.LegStart%10);
+                    WatchActor(id,job.Side,new Vector3(sx,0,-sy),facing.sqrMagnitude>.000001f?facing:Vector3.forward,
+                        "Walk",ref used,job.Distance*_realm.MarchProgress(job,_clock),-1,RealmState.Units[job.Unit]);
+                    continue;
+                }
+                if(job.Kind!="move")continue;
                 var from=WorldPos(_realm.Cells[job.At]);
                 var target=_realm.Cells[job.Next];
                 var to=WorldPos(target);
@@ -188,11 +201,21 @@ namespace Zhulu.Presentation
                 float distance=Mathf.Max(0,step.magnitude-stop);
                 float advance=Mathf.Min(1,t/(clash ? .8f : 1f));
                 var pos=from+dir*(distance*advance);
-                bool contact=clash && t>=.8f;
+                if(job.Track!=null&&job.Track.Length>=4)
+                {
+                    _realm.FieldPosition(job,_clock,out float px,out float py);
+                    _realm.FieldPosition(job,_clock+.1,out float qx,out float qy);
+                    var along=new Vector3(qx-px,0,py-qy);
+                    if(along.sqrMagnitude>.000001f)dir=along.normalized;
+                    across=Vector3.Cross(Vector3.up,dir);
+                    pos=new Vector3(px,0,-py);distance=job.Distance;advance=t;
+                }
+                bool contact=clash && t>=(job.Track!=null&&job.Track.Length>=4 ? .95f : .8f);
+                if(contact&&job.Track!=null&&job.Track.Length>=4)to=pos+dir*4.1f;
                 if(!OnScreen(ScreenPoint(Project(new Vector2(pos.x,-pos.z),pos.y)),Mathf.Max(120,LocalScale*_scale*9f)) && !clash) continue;
                 int key=-100000-(job.Side*2048+job.At)*8;
                 for(int i=0;i<Math.Min(3,job.Number);i++)
-                    WatchActor(key-i,job.Side,pos+across*((i-1)*2.6f),dir,contact?"Attack":"Walk",ref used,distance*advance);
+                    WatchActor(key-i,job.Side,pos+across*((i-1)*1.1f),dir,contact?"Attack":"Walk",ref used,distance*advance,-1,RealmState.MarchKind(job,i));
                 if(clash && t>.6f && !_neutralSites.ContainsKey(target.Id))
                     for(int i=0;i<Math.Min(3,target.Garrison);i++)
                         WatchActor(key-4-i,target.Owner,to-dir*3+across*((i-1)*2.6f),-dir,contact?"Attack":"Idle",ref used);
@@ -208,12 +231,26 @@ namespace Zhulu.Presentation
                     if((uint)resource>=3) continue;
                     var spot=new Vector3(c.ResourceXY[resource*2],0,-c.ResourceXY[resource*2+1]);
                     var dir=i%2==0 ? Vector3.right : Vector3.left;
-                    WatchActor(-1-c.Owner*5-i,c.Owner,spot-dir*2,dir,"Gather",ref used,0,resource);
+                    var task=f.Gathering[i];
+                    int key=-2000000-c.Owner*2048-i;
+                    if(task.Path==null){WatchActor(key,c.Owner,spot-dir*2,dir,"Gather",ref used,0,resource);continue;}
+                    RealmState.WorkerPoint(task,_clock,out float x,out float y);
+                    bool walking=_clock<task.Arrive;
+                    var at=new Vector3(x,0,-y);
+                    if(walking)
+                    {
+                        RealmState.WorkerPoint(task,_clock+.08,out float nx,out float ny);
+                        dir=new Vector3(nx-x,0,y-ny);
+                    }
+                    else dir=spot-at;
+                    float traveled=RealmState.WalkDistance(task,_clock);
+                    WatchActor(key,c.Owner,at,dir.sqrMagnitude<.000001f?Vector3.forward:dir,
+                        walking?"Walk":task.Sheltered?"Idle":"Gather",ref used,traveled,walking||task.Sheltered?-1:resource);
                 }
             }
         }
 
-        private void WatchActor(int id,int side,Vector3 pos,Vector3 direction,string clip,ref int used,float travel=0,int resource=-1)
+        private void WatchActor(int id,int side,Vector3 pos,Vector3 direction,string clip,ref int used,float travel=0,int resource=-1,string troop="guard")
         {
             if(used>=40 || !OnScreen(ScreenPoint(Project(new Vector2(pos.x,-pos.z),pos.y)),Mathf.Max(48,LocalScale*_scale*9f)) ||
                 !_art.ReadyAt(pos.x,-pos.z)) return;
@@ -221,13 +258,13 @@ namespace Zhulu.Presentation
             pos.y=_art.FootHeight(pos.x,-pos.z,pos.y);
             if(!_actors.TryGetValue(id,out var actor))
             {
-                string key=clip=="Gather" ? "C_farmer" : "K_guard";
+                string key=id<=-2000000 || clip=="Gather" ? "C_farmer" : "K_"+troop;
                 var model=_actorMaterial==null || _missingActors.Contains(key) ? null :
                     HanModelInstance.Create(key,_root.transform,_actorMaterial);
                 if(model==null)
                 {
                     _missingActors.Add(key);
-                    Instance(clip=="Gather" ? "Farmer" : "Guard",pos,LocalScale*1.6f);
+                    Instance(id<=-2000000 || clip=="Gather" ? "Farmer" : "Guard",pos,LocalScale*1.6f);
                     return;
                 }
                 model.Root.layer=AtlasLayer;
@@ -239,17 +276,20 @@ namespace Zhulu.Presentation
             if(actor.WatchSide!=side) { actor.Model.SetTeam(WatchColor(side)); actor.WatchSide=side; }
             var root=actor.Model.Root.transform;
             actor.Model.Root.SetActive(true);
-            float scale=4.6f*LocalScale/Mathf.Max(.1f,actor.Model.RestBounds.size.y);
+            float scale=(actor.Mounted?1.65f:actor.Vehicle?2.1f:1f)*1.65f*LocalScale/Mathf.Max(.1f,actor.Model.RestBounds.size.y);
             root.localScale=Vector3.one*scale;
             root.localPosition=pos-Vector3.up*(actor.Model.RestBounds.min.y*scale);
             var facing=Quaternion.LookRotation(direction,Vector3.up);
             float elapsed=(float)Math.Max(0,_watchMotion-actor.Clock);
             root.localRotation=actor.Clip==null?facing:Quaternion.RotateTowards(root.localRotation,facing,720*elapsed);
+            if(clip=="Attack")clip=actor.Vehicle?"Action":actor.Mounted?"RideAttack":troop=="bow"?"DrawAndLoose":troop=="pike"?"LungeThrust":"Attack";
+            if(clip=="Walk"&&actor.Mounted)clip="Gallop";
+            if(clip=="Walk"&&actor.Vehicle)clip="Move";
             if(resource>=0) clip=resource==0?"HoeHarvest":resource==1?"Attack":"Build";
             if(!actor.Model.Has(clip)) clip="Idle";
             actor.Clip=clip;
             float duration=Mathf.Max(.1f,actor.Model.Duration(clip));
-            float phase=clip=="Walk"?travel/(.72f*scale):(float)(_watchMotion/duration);
+            float phase=clip=="Walk"?travel/(.72f*scale):clip=="Gallop"?travel/(1.65f*scale):clip=="Move"?travel/(3.35f*scale):(float)(_watchMotion/duration);
             actor.Model.Animate(clip,Mathf.Repeat(phase+id%11*.13f,1),elapsed,resource);
             actor.Clock=_watchMotion;
             Contact(actor.Model.RestBounds,root);

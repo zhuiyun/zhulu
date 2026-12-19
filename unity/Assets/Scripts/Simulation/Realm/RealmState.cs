@@ -20,6 +20,8 @@ namespace Zhulu.Simulation
         public int[] Links, ResourceXY, BuildRows;
         // Separate counters; Harvest remains the legacy packed opening counter and mine counter.
         public int[] OpeningHarvest;
+        public List<int> Roster;
+        public int RosterOwner=-1;
         public bool Looted;
         public long RespawnAt;
     }
@@ -35,6 +37,7 @@ namespace Zhulu.Simulation
         public long DelegateUntil;
         public int Tier=1, FieldCount;
         public int[] Infrastructure, Drilled;
+        public List<WorldBuilding> Town = new List<WorldBuilding>();
         public int Workers=4, Scouts=1, Wood, Horses, Coins, Plans, Personality;
         public int HomeX, HomeY;
         public bool Founded;
@@ -46,6 +49,10 @@ namespace Zhulu.Simulation
     public sealed class WorldWorker
     {
         public int Resource = -1;
+        public float FromX,FromY,ToX,ToY;
+        public long Depart,Arrive;
+        public bool Sheltered;
+        public float[] Path;
         public long Due;
     }
 
@@ -54,7 +61,13 @@ namespace Zhulu.Simulation
     {
         public int Side, From, To, Number, At, Next, Legs;
         public long Due;
-        [NonSerialized] public long LegStart;
+        public long LegStart;
+        public int Facility,Unit;
+        public int Engaged,InitialForce,InitialDefense;
+        public int[] Units;
+        public long ContactTime;
+        public float[] Track;
+        public float Distance;
         public string Kind;
     }
 
@@ -154,7 +167,8 @@ namespace Zhulu.Simulation
         public void Note(string message)
         {
             if (News.Count >= 50) News.RemoveAt(0);
-            News.Add($"{Time / 3600}时{Time / 60 % 60:00}分  {message}");
+            long stamp=CalendarSeconds;
+            News.Add($"{(LivingWorld?stamp/3600%24:stamp/3600)}时{stamp / 60 % 60:00}分  {message}");
         }
 
         public IEnumerable<int> Neighbors(int i)
@@ -188,7 +202,8 @@ namespace Zhulu.Simulation
         [NonSerialized] public readonly List<WorldClash> Clashes = new List<WorldClash>();
         public float MarchProgress(RealmJob job,double clock)
         {
-            long start=job.LegStart>0 ? job.LegStart : job.Due-Leg(Cells[job.Next],job.Side);
+            if(job.ContactTime>0)return 1;
+            long start=LivingWorld||job.LegStart>0 ? job.LegStart : job.Due-Leg(Cells[job.Next],job.Side);
             return (float)Math.Clamp((clock-start)/Math.Max(1,job.Due-start),0,1);
         }
 

@@ -227,6 +227,14 @@ namespace Zhulu.Presentation
             Cue(best);
         }
 
+        public void WorldAmbience(int weather)
+        {
+            if(_background||_wind==null)return;
+            if(!_running){_running=true;_wind.Play();_water.Play();}
+            _waterLevel=weather==5?.34f:weather==4?.26f:weather==3?.16f:.035f;
+            ApplyVolumes();
+        }
+
         public void Sync(FordGameHost host, int side, bool playing, Vec2 center,
             bool spectating = false, bool omniscient = false)
         {
