@@ -20,6 +20,7 @@ namespace Zhulu.Presentation
         {
             _page=_previous;
             _extraSettings=false;
+            _audioPage=0;
             _guideTab=0;
             _notice="";
         }
@@ -28,6 +29,7 @@ namespace Zhulu.Presentation
             _previous=_page;
             _page=page;
             _extraSettings=false;
+            _audioPage=0;
             _guideTab=0;
             _notice="";
         }
@@ -99,6 +101,7 @@ namespace Zhulu.Presentation
             if(watch)
             {
                 JadeText(100,152,800,56,"万里山河  ·  第 "+(_realm.CalendarSeconds/86400+1)+" 日",28);
+                if(EB(373,212,254,48,"声音设置")){OpenSub(Page.Sound);_audioPage=1;return;}
                 if(EB(163,273,320,68,"退出观战")) Leave();
                 if(EB(516,273,320,68,"继续观战",true)) _page=Page.World;
                 return;
@@ -152,14 +155,13 @@ namespace Zhulu.Presentation
 
         void EmpireSettings()
         {
+            try { DrawGameSettings(); }
+            finally { if(GUIUtility.hotControl==0)SoundPrefs.Flush(); }
+        }
+        void DrawGameSettings()
+        {
+            if(_audioPage!=0){DrawSoundPage();return;}
             if(EmpireHeader("游戏设置")) { ReturnPage();return; }
-            float Volume(string label,int y,float value)
-            {
-                ET(90,y,201,50,label);
-                value=ChibiTheme.Slider(ER(295,y,460,50),value);
-                JadeText(760,y,155,50,Mathf.RoundToInt(value*100)+"%");
-                return value;
-            }
             bool Toggle(int index,string label,string key,bool value)
             {
                 if(!EB(109+265*index,295,250,52,label+(value?"  开":"  关"),value))return value;
@@ -168,8 +170,8 @@ namespace Zhulu.Presentation
             }
             if(!_extraSettings)
             {
-                _sound.MusicVolume=Volume("背景音乐",105,_sound.MusicVolume);
-                _sound.MasterVolume=Volume("主音量",162,_sound.MasterVolume);
+                SettingsVolume("music","背景音乐",90,105,825,50);
+                SettingsVolume("master","总音量",90,162,825,50);
                 ET(90,226,201,48,"画面质量");
                 for(int i=0;i<4;i++)
                     if(EB(296+149*i,223,140,50,Tiers[i],Quality==i))
@@ -180,16 +182,17 @@ namespace Zhulu.Presentation
             }
             else
             {
-                _sound.VoiceVolume=Volume("军令语音",110,_sound.VoiceVolume);
-                if(EB(116,184,244,56,"试听军令")) _sound.Cue("order");
+                SettingsVolume("voice","角色语音",90,110,825,50);
+                if(EB(116,184,244,56,"角色试听")){_audioPage=3;_notice="";}
                 if(EB(379,184,503,56,DragToMarch?"前线单指拖动 · 行军":"前线单指拖动 · 框选"))
                 { DragToMarch=!DragToMarch; PlayerPrefs.SetInt("zl.dragMarch",DragToMarch?1:0);PlayerPrefs.Save(); }
                 ColorAssist=Toggle(0,"色觉辅助","zl.colors",ColorAssist);
                 Haptics=Toggle(1,"操作震动","zl.touch",Haptics);
                 TutorialEnabled=Toggle(2,"新手指引","zl.learn",TutorialEnabled);
             }
-            if(EB(234,369,252,48,_extraSettings?"基本设置":"更多操作")) _extraSettings=!_extraSettings;
-            if(EB(514,369,252,48,"完成",true)) ReturnPage();
+            if(EB(109,369,250,48,"声音设置")){_audioPage=1;_notice="";}
+            if(EB(374,369,250,48,_extraSettings?"基本设置":"更多操作")) _extraSettings=!_extraSettings;
+            if(EB(639,369,250,48,"完成",true)) ReturnPage();
         }
 
         static readonly string[][] Lessons={
@@ -484,7 +487,7 @@ namespace Zhulu.Presentation
             }
             string title=error!=""?error:clear?"开垦 · 确认后自动清障":RealmState.WorldBuildName(kind)+" · "+RealmState.Price(kind)+" 铜钱";
             int n=Dock(title,"取消",kind=="wall"?"连续建墙":kind=="base"?"换位置":_repeatBuild?"结束连建":"连续建造",clear?"确认开垦":kind=="trap"?"确认布设":"确认建造",error!="");
-            if(n==0) EmpireClose();
+            if(n==0){Soundscape.Fx("cancelbuild",.6f,0,"ui");EmpireClose();}
             if(n==1)
             {
                 if(kind=="wall"){_wallChain=true;_wallStart=_candidate;_notice="拖动预览或点击终点，最多 12 段";}
@@ -604,7 +607,7 @@ namespace Zhulu.Presentation
                 var site=_realm.Cells[_pendingSite];
                 string attack=p.Troop=="ram"?"破门":p.Troop=="breaker"?"攻击城门":"集中攻击";
                 int key=Dock(site.Name+" · 守军 "+site.Garrison+" 人","撤回",attack);
-                if(key==1)foreach(int id in _worldSelectedPawns)MoveWorldPawn(id,new Vector2(site.X,site.Y),site.Id);
+                if(key==1)SendWorldParty(new Vector2(site.X,site.Y),site.Id);
                 if(key>=0)_pendingSite=-1;
                 return;
             }

@@ -384,6 +384,8 @@ namespace Zhulu.Presentation
             return null;
         }
 
+        WorldAudioProbe _mixProbe;
+
         IEnumerator TestCampaign()
         {
             // Use the production actions. Never force the page, map index or player side.
@@ -392,10 +394,49 @@ namespace Zhulu.Presentation
             yield return new WaitForEndOfFrame();
             if(_page!=Page.Home || IsNetworked || InRealm)
             { Debug.LogError("MAP_FAIL home"); yield break; }
+            _mixProbe=WorldAudioProbe.Attach();
+            if(!_mixProbe) yield break;
+            _mixProbe.StartTake("home");
+            yield return new WaitForSecondsRealtime(5);
+            _mixProbe.FinishTake();
             CaptureMapFrame("home");
             OpenSub(Page.Sound);
             yield return new WaitForEndOfFrame();
             CaptureMapFrame("settings");
+            _audioPage=1;
+            yield return new WaitForEndOfFrame();
+            CaptureMapFrame("audio-levels");
+            // The title screen is quiet with its music down. Record every
+            // character separately through the production voice engine. Other
+            // map tests below require independent, real player action cues.
+            float musicLevel=SoundPrefs.Get("music");
+            SoundPrefs.Set("music",0f);
+            yield return new WaitForSecondsRealtime(.6f);
+            int voiceIndex=0;
+            foreach(var role in RealmState.Units)
+            {
+                int voices=role switch {"farmer"=>4,"ram" or "breaker"=>2,_=>3};
+                for(int id=0;id<voices;id++)
+                {
+                    _mixProbe.StartTake($"sample{voiceIndex++:D2}");
+                    Soundscape.Say(role,id,"select");
+                    yield return new WaitForSecondsRealtime(3.5f);
+                    _mixProbe.FinishTake();
+                }
+            }
+            foreach(NeutralRole role in System.Enum.GetValues(typeof(NeutralRole)))
+            {
+                if(role==NeutralRole.None) continue;
+                _mixProbe.StartTake($"sample{voiceIndex++:D2}");
+                Soundscape.Say(role.ToString(),0,"select");
+                yield return new WaitForSecondsRealtime(3.5f);
+                _mixProbe.FinishTake();
+            }
+            SoundPrefs.Set("music",musicLevel);
+            _audioPage=2;
+            yield return new WaitForEndOfFrame();
+            CaptureMapFrame("audio-options");
+            _audioPage=0;
             ReturnPage();
             OpenSub(Page.Help);
             yield return new WaitForEndOfFrame();
@@ -447,6 +488,7 @@ namespace Zhulu.Presentation
             for(int worker=0;worker<4;worker++)
                 if(_realm.WorkerResource(worker)<0) { Debug.LogError("MAP_FAIL idle opening farmer "+worker);yield break; }
             Debug.Log("MAP_AUTOWORK opening=4");
+            _mixProbe.StartTake("farmer");
             Tap(_worldView.ProbeFarmer);
             if(_worldPawn!=0) { Debug.LogError("MAP_FAIL farmer "+map); yield break; }
             Tap(GatherPoint(_realm.Cells[_realm.Local.Capital],2));
@@ -494,6 +536,7 @@ namespace Zhulu.Presentation
                     Debug.LogWarning("MAP_MOTION pending failure"+motionFailure);
                 }
             }
+            _mixProbe.FinishTake();
             long due=_realm.Local.Gathering[0].Due;
             if(_realm.Time<due && _realm.Local.Coins==iron) _realm.Advance(due-_realm.Time);
             if(_realm.Local.Coins<=iron) { Debug.LogError("MAP_FAIL unpaid trade"); yield break; }
@@ -521,6 +564,30 @@ namespace Zhulu.Presentation
             Debug.Log($"MAP_WORK food={food}->{_realm.Local.Food} coins={wood}->{_realm.Local.Coins} motion={foodMotion},{woodMotion} frames={workFrames}");
             if(foodMotion<.14f || woodMotion<.14f || food>=_realm.Local.Food || wood>=_realm.Local.Coins)
             { Debug.LogError("MAP_FAIL harvesting"); yield break; }
+            // Observe an assigned worker at true camera scale. Match the
+            // rig test's bounded time steps to avoid skipping a full swing.
+            var priorCenter=_atlasCenter;
+            float priorZoom=_cellSize;
+            _realm.PawnPosition(_realm.Pawn(1),_realm.Time,out float fx,out float fy);
+            _cellSize=MaxWorldScale;
+            WorldFocus=_worldView.PreviewFoot(new Vector2(fx,fy));
+            ClampAtlas();
+            _skipResumeDelta=true;
+            yield return new WaitForEndOfFrame();
+            _mixProbe.StartTake("harvest");
+            SelectWorldPawn(1);
+            var captureStart=Time.realtimeSinceStartup;
+            for(int frame=0;frame<120 && (frame<28 || Time.realtimeSinceStartup-captureStart<6);frame++)
+            {
+                _skipResumeDelta=true;
+                _accumulator+=.125;
+                yield return new WaitForEndOfFrame();
+                _mixProbe.Picture();
+            }
+            _mixProbe.FinishTake();
+            _atlasCenter=priorCenter;
+            _cellSize=priorZoom;
+            SelectWorldPawn(0);
             _realm.StopPawn(0);
             yield return new WaitForSecondsRealtime(.5f);
             yield return new WaitForEndOfFrame();
@@ -671,11 +738,20 @@ namespace Zhulu.Presentation
             ClampAtlas();
             yield return WaitForMapFrame(()=>_worldView.ProbeCampPlan);
             if(!CheckMapShot("barracks-preview",_worldView.ProbeCampPlan)) yield break;
+            _mixProbe.StartTake("construction");
             ConfirmSettlement();
             var barracks=_realm.Buildings.Find(b=>b.Kind=="camp");
             if(barracks==null){Debug.LogError("MAP_FAIL camp placement "+_notice);yield break;}
+            for(int frame=0;frame<8;frame++)
+            {
+                _skipResumeDelta=true;
+                _accumulator+=.2;
+                yield return new WaitForEndOfFrame();
+            }
             _realm.Advance(System.Math.Max(1,barracks.Due-_realm.Time));
             yield return WaitForMapFrame(()=>_worldView.ProbeBarracks);
+            yield return new WaitForSecondsRealtime(1.5f);
+            _mixProbe.FinishTake();
             if(!CheckMapShot("barracks",barracks.Ready && _worldView.ProbeBarracks)) yield break;
             if(!CheckMapShot("camp-close",_worldView.BuildingVisible(barracks.Id))) yield break;
             TurnAtlas(57,anchor);
@@ -816,6 +892,11 @@ namespace Zhulu.Presentation
             yield return new WaitForSecondsRealtime(1);
             yield return new WaitForEndOfFrame();
             if(!CaptureWatch("world-overview")) yield break;
+            WatchNextConflict();
+            _mixProbe.StartTake("spectator");
+            Paused=false;
+            yield return new WaitForSecondsRealtime(5);
+            _mixProbe.FinishTake();
             Leave();
             yield return null;
             // The separate LAN transport still needs its own read-only checks.
@@ -1078,7 +1159,13 @@ namespace Zhulu.Presentation
                     $"frames={frames} fps={1000*frames/elapsed:F2} meanMs={elapsed/frames:F2} maxMs={worstMs:F2} "+
                     $"managedBytes={heap}->{heapAfter} gc0={gc} frameMs=[{perFrame}]");
             }
+            // Separate from the timed 200v200 live interval above.
+            _mixProbe.StartTake("battle");
+            Paused=false;
+            yield return new WaitForSecondsRealtime(5);
+            _mixProbe.FinishTake();
             Leave();
+            _mixProbe.Detach();
             Debug.Log("MAP_DONE");
         }
 

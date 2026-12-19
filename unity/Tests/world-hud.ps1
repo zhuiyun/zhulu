@@ -12,7 +12,7 @@ $controls=Members 'Bootstrap/WorldHud' @('DrawMarchPlan','ShowNorth','NorthButto
 $deck=[CSharpSyntaxTree]::ParseText([IO.File]::ReadAllText("$scripts/Presentation/Bootstrap/WorldCommandDeck.cs"))
 $deckClass=$deck.GetRoot().DescendantNodes() | Where-Object { $_ -is [ClassDeclarationSyntax] -and $_.Identifier.ValueText -eq 'BattleBootstrap' }
 $controls+=@($deckClass.Members|ForEach-Object { $_.ToString() })
-$controls+=Members 'Bootstrap/WorldMenu' @('MapBearing','WorldFit','FrameHome','WorldFocus','FitWorld','ResizeAtlas','AtWorldOverview','StrategicView','ToggleWorldOverview','FocusWorldPoint','RememberWorldView','WorldPoint','GatherPoint','WorldMoveTarget','MoveWorldPawn')
+$controls+=Members 'Bootstrap/WorldMenu' @('MapBearing','WorldFit','FrameHome','WorldFocus','FitWorld','ResizeAtlas','AtWorldOverview','StrategicView','ToggleWorldOverview','FocusWorldPoint','RememberWorldView','WorldPoint','GatherPoint','WorldMoveTarget','MoveWorldPawn','SendWorldParty')
 $controls+=Members 'Bootstrap/RealmMenu' @('ClampAtlas','SetPreviewCell','ZoomAtlas','TurnAtlas','TwistAtlas','SelectAtlasPosition','BeginAtlasDrag','ContinueAtlasDrag','CancelAtlasInput','AtlasTouch','AtlasInput')
 $atlasTree=[CSharpSyntaxTree]::ParseText([IO.File]::ReadAllText("$scripts/Presentation/Visuals/WorldAtlasView.cs"))
 $bearing=($atlasTree.GetRoot().DescendantNodes() | Where-Object { $_ -is [StructDeclarationSyntax] -and $_.Identifier.ValueText -eq 'AtlasBearing' }).ToString()
@@ -154,6 +154,13 @@ namespace Zhulu.Presentation {
         string _notice;
         List<int> _worldSelectedPawns=new(),_worldSelectedBuildings=new();
         void SelectCue() {}
+        string heard;
+        void MenuCue(string key)=>heard=key;
+        static class Soundscape {
+            public static int Calls;
+            public static string Reply;
+            public static void Say(string role,int id,string evt){Calls++;Reply=$"{role}:{id}:{evt}";}
+        }
         bool LeftHanded;
         string click;
         float cardX;
@@ -652,10 +659,17 @@ namespace Zhulu.Presentation {
             Check(!t._watchClean && t._orders==0,"restoring spectator HUD sent an order");
             t._realm.WatchWorld=false;
             Time.realtimeSinceStartupAsDouble=10;
+            Soundscape.Calls=0;
             t.SelectWorldPawn(0);
+            Check(t.heard=="select"&&Soundscape.Calls==1&&Soundscape.Reply=="farmer:0:select","farmer voice");
             Check(t._worldSelectedPawns.Count==1 && t._worldWorker==0,"single click selects one farmer");
             Time.realtimeSinceStartupAsDouble=10.25;
             t.SelectWorldPawn(0);
+            Check(t.heard=="group"&&Soundscape.Calls==2,"group must answer once");
+            t._realm.WatchWorld=true;
+            t.WorldAck("move");
+            Check(Soundscape.Calls==2&&t.heard=="group","observer issued an order cue");
+            t._realm.WatchWorld=false;
             Check(t._worldSelectedPawns.Count==3 && !t._worldSelectedPawns.Contains(4) && !t._worldSelectedPawns.Contains(3),"double click includes wrong type or invisible unit");
             Time.realtimeSinceStartupAsDouble=11;
             t.SelectWorldPawn(4);

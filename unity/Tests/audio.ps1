@@ -141,6 +141,7 @@ public static class AudioChecks
         ship.Engaged=true;
         ship.NextAttackTick=30;
         ship.Route.Add(new Vec2(27,32));
+        s.Tick=25; ship.MovedAt=s.Tick;
         Time.unscaledTime=24;
         mixer.Sync(host,0,true,ship.Pos);
         Check(log.Contains("oars") && log.Contains("arrow") && !log.Contains("walk"),"fleet audio");

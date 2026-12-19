@@ -10,6 +10,8 @@ namespace Zhulu.Presentation
         sealed class LocalActor
         {
             public NeutralRig Rig;
+            public WorldSounds.Motion Sound;
+            public string Voice;
             public Vector3 Position,Outward;
             public float Travel;
             public double Last;
@@ -117,7 +119,7 @@ namespace Zhulu.Presentation
                             var pos=center+outward*(Perimeter(pair.Value,outward)+radius*1.35f);
                             if(!Footing(ref pos,radius)) continue;
                             actor=new LocalActor { Rig=new NeutralRig(role,_root.transform,LocalScale*.56f),
-                                Outward=outward,Position=pos,Last=_watchMotion };
+                                Outward=outward,Position=pos,Last=_watchMotion,Voice=role.ToString() };
                             _locals.Add(key,actor);
                             break;
                         }
@@ -155,6 +157,8 @@ namespace Zhulu.Presentation
                         action ? NeutralRig.Action : NeutralRig.Idle;
                     if(dt>0 || !actor.Placed)
                         actor.Rig.Sample(clip,action ? (danger ? Mathf.Repeat(time,length) : phase-3) : time,actor.Travel);
+                    Sounds?.Animate(ref actor.Sound,key,actor.Voice,here.x,-here.z,
+                        moved?(danger?"Run":"Walk"):action?(civil?"Civil":"Attack"):"Idle",actor.Rig.SamplePhase,-1,false,danger);
                     actor.Placed=true;
                     root.localPosition=here+Vector3.up*actor.Rig.Support(here,root.localRotation,_art,null,0);
                     Contact(new Bounds(new Vector3(0,1,0),new Vector3(1.45f,2,1.03f)),root);

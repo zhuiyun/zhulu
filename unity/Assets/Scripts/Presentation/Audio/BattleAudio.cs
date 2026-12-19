@@ -7,7 +7,7 @@ namespace Zhulu.Presentation
 {
     // Sound is local presentation only. Neither audio settings nor the listener
     // position can change a command, clock, replay or peer simulation.
-    public sealed class BattleAudio : MonoBehaviour
+    public sealed partial class BattleAudio : MonoBehaviour
     {
         const string Prefix = "zhulu.audio.";
         static readonly int[] Theme = { 294,0,330,392,440,0,392,330,247,0,294,330,392,294,0,0 };
@@ -82,6 +82,7 @@ namespace Zhulu.Presentation
             _score.volume = ambient * _music;
             _wind.volume = ambient * .22f;
             _water.volume = ambient * _waterLevel;
+            ApplySettings();
         }
 
         static AudioClip Clip(string key, float[] samples)
@@ -119,6 +120,9 @@ namespace Zhulu.Presentation
             if (cmd.Type == CommandType.Group) { Cue("group"); return; }
             if (state == null || cmd.UnitIds == null || cmd.UnitIds.Length == 0) { Cue("order"); return; }
 
+            bool handled=false;
+            UnitReply(state,side,cmd,ref handled);
+            if(handled)return;
             int speed = state.Players[side].Faction switch {
                 "河冠" or "曹魏" => 95, "赤岩" or "蜀汉" => 99, "雾港" or "东吴" => 103, _ => 107
             };
@@ -182,6 +186,9 @@ namespace Zhulu.Presentation
             if (t < _duckUntil && (code == "fight" || code == "order" || code == "select" || code == "cargo")) return;
             _cooldown[code] = t + Wait(code);
             if (Urgency(code) >= 4) _duckUntil = t + 1.1f;
+            bool handled=false;
+            NewCue(code,_spectating,ref handled);
+            if(handled)return;
             // The commander voice addresses a player and would imply a side.
             if (!_spectating) Speak(code, t, speed);
             ApplyVolumes();
@@ -227,13 +234,11 @@ namespace Zhulu.Presentation
             Cue(best);
         }
 
-        public void WorldAmbience(int weather)
-        {
-            if(_background||_wind==null)return;
-            if(!_running){_running=true;_wind.Play();_water.Play();}
-            _waterLevel=weather==5?.34f:weather==4?.26f:weather==3?.16f:.035f;
-            ApplyVolumes();
-        }
+        partial void MixNewField(SimState state,SimUnit moving,SimUnit strike,SimBuilding building,
+            bool contact,bool danger,Vec2 center,float time,ref bool handled);
+        partial void UnitReply(SimState state,int side,SimCommand command,ref bool handled);
+        partial void NewCue(string code,bool spectating,ref bool handled);
+        partial void ApplySettings();
 
         public void Sync(FordGameHost host, int side, bool playing, Vec2 center,
             bool spectating = false, bool omniscient = false)
@@ -307,11 +312,13 @@ namespace Zhulu.Presentation
                         nearestStrike = d;
                     }
                 }
-                bool step = _spectating ? u.MovedAt > 0 && s.Tick - u.MovedAt <= 1 : own && u.Route.Count > 0;
+                bool step = _spectating ? u.MovedAt > 0 && s.Tick - u.MovedAt <= 1 : own && u.MovedAt>0 && s.Tick-u.MovedAt<=1;
                 if (step && d < nearest) { moving = u; nearest = d; }
             }
             (_lastStrikes, _strikes) = (_strikes, _lastStrikes);
-            if (strike != null)
+            bool handled=false;
+            MixNewField(s,moving,strike,null,contact,false,center,t,ref handled);
+            if (!handled && strike != null)
             {
                 string kind = FordEconomySim.GetCard(s, strike.Kind)?.BaseKind;
                 string weapon = strike.Role == UnitRole.Boat ? (_industrial ? "siege" : "arrow") :
@@ -340,6 +347,7 @@ namespace Zhulu.Presentation
             _baseInDanger = danger;
             if (contact && !_contact) Cue("fight");
             _contact = contact;
+            if(handled){MixNewField(s,moving,null,building,contact,danger,center,t,ref handled);return;}
             if (moving != null && t >= _nextStep)
             {
                 var ground = host.Map.TerrainAt(moving.Pos.X, moving.Pos.Y, s.Tick);

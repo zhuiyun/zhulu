@@ -152,11 +152,13 @@ namespace Zhulu.Presentation
         }
 
         // Ground offset lives on the skeleton, never on the simulation root.
+        internal float SamplePhase { get; private set; }
         public void Sample(int clip,float seconds,float distance)
         {
             var t=asset.Clips[clip];
             float phase=t.Stride>0 ? Mathf.Repeat(distance/(Scale*t.Stride),1) :
                 clip==Idle ? Mathf.Repeat(seconds/t.Duration,1) : Mathf.Clamp01(seconds/t.Duration);
+            SamplePhase=phase;
             float frame=phase*t.Frames;
             int f=Mathf.Min((int)frame,t.Frames-1);
             float blend=frame-f;

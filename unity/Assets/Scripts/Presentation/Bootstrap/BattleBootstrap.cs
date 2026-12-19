@@ -52,6 +52,8 @@ namespace Zhulu.Presentation
         partial void EndMobilePower();
         partial void ClearWorldCards(bool force);
 
+        partial void StartSoundscape();
+        partial void MixSoundscape(bool activeBattle);
         private void Start()
         {
             if(CameraController==null && Camera.main!=null)
@@ -60,6 +62,7 @@ namespace Zhulu.Presentation
             _input=GetComponent<RtsInputController>() ?? gameObject.AddComponent<RtsInputController>();
             _input.Bootstrap=this;
             _sound=gameObject.AddComponent<BattleAudio>();
+            StartSoundscape();
             LoadPreferences();
             _store=new SlotStore(Path.Combine(Application.persistentDataPath,"zhulu"));
             _seedField=Seed.ToString();
@@ -291,10 +294,9 @@ namespace Zhulu.Presentation
             }
             UpdateMobilePower(show);
             var center=CameraController==null ? new Vec2(42,25) : TerrainMeshBuilder.WorldToSim(CameraController.Pivot);
-            if(_page==Page.World&&_realm!=null&&_realm.LivingWorld&&!Paused&&!_background)
-                _sound.WorldAmbience(_realm.WeatherAt(_realm.Time));
-            else _sound.Sync(Host, PlayerSide, IsPlaying && (IsSpectating ? SpectatorPlaying : !Paused),
-                center, IsSpectating, SpectatorOmniscient);
+            bool activeBattle=IsPlaying && (IsSpectating ? SpectatorPlaying : !Paused);
+            MixSoundscape(activeBattle);
+            _sound.Sync(Host,PlayerSide,activeBattle,center,IsSpectating,SpectatorOmniscient);
         }
 
         private void OnApplicationPause(bool background)

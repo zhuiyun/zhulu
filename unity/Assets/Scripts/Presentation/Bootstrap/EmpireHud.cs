@@ -51,7 +51,9 @@ namespace Zhulu.Presentation
             if(!_empirePanel)_empirePanel=EmpireTexture("EmpirePanel");
             GUI.DrawTexture(ER(0,0,1000,470),_empirePanel);
             HomeCaption(ER(312,24,376,55),n,Mathf.RoundToInt(30*FitEmpire));
-            return ChibiTheme.Tap(ER(895,13,95,89),true,out _);
+            if(!ChibiTheme.Tap(ER(895,13,95,89),true,out _))return false;
+            MenuCue("close");
+            return true;
         }
         void PaperCard(Rect r,bool chosen)
         {
@@ -87,7 +89,7 @@ namespace Zhulu.Presentation
                 EmpirePicture(ER(x+18,y+3+(down?3:0),105,87),i);
                 ET(x,y+88,141,30,RealmState.SiteLabels[i],21);
                 ET(x,y+116,141,27,i==0?(lockIt?"已建成":"免费"):lockIt?(_realm.Local.Founded?"主城二级":"先建主城"):RealmState.Prices[i]+" 铜钱",16);
-                if(go){ChooseWorldBlueprint(RealmState.Sites[i]);return;}
+                if(go){MenuCue("open");ChooseWorldBlueprint(RealmState.Sites[i]);return;}
             }
         }
         void EmpireClose()
@@ -98,7 +100,7 @@ namespace Zhulu.Presentation
         }
         void EmpireResult(string error,string msg)
         {
-            if(error!=""){_notice=error;return;}
+            if(error!=""){MenuCue("reject");_notice=error;return;}
             EmpireClose();_notice=msg;AutoSave();
         }
         static readonly string[] UnitRoles={"持盾抵挡箭矢","克制骑兵冲锋","远程火力支援","快速突击","近距离撞击城门","远程攻城","随队治疗伤兵","采集与开垦"};
@@ -113,7 +115,11 @@ namespace Zhulu.Presentation
                 int unit=first+j;
                 float x=57+j*width;
                 Rect r=ER(x,126,width-10,215);
-                if(ChibiTheme.Tap(r,true,out bool down))_unitChoice=unit;
+                if(ChibiTheme.Tap(r,true,out bool down)){
+                    _unitChoice=unit;
+                    MenuCue("select");
+                    Soundscape.Say(RealmState.Units[unit],0,"select");
+                }
                 PaperCard(r,_unitChoice==unit||down);
                 EmpirePicture(ER(x+3,137,width-16,143),unit+12);
                 ChibiTheme.Fill(ER(x+5,280,width-20,53),new Color32(214,159,82,255),13);
@@ -159,9 +165,10 @@ namespace Zhulu.Presentation
             bool full=problem=="人口不足，增建民居";
             if(EB(654,320,268,54,problem!=""?problem:k==5?"确认制造":k==4?"确认训练":"确认招募",true,!full&&problem!=""))
             {
-                if(full){_needHouse=true;return;}
+                if(full){Soundscape.Say("announcer",0,"population");_needHouse=true;return;}
                 var err=_realm.TrainTogether(_worldSelectedBuildings,_worldBuilding,u,q);
-                if(err==""){_queueOffset=0;_queueOpen=true;AutoSave();}else _notice=err;
+                if(err==""){Soundscape.Fx("queue",.7f,0,"ui");_queueOffset=0;_queueOpen=true;AutoSave();}
+                else {MenuCue("reject");_notice=err;}
             }
             if(k!=0&&source!=null&&EB(654,380,131,44,source.RepeatUnitPlusOne>0?"停连训":"连续训练")){
                 int repeat=source.RepeatUnitPlusOne>0?0:u+1;

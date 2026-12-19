@@ -14,6 +14,7 @@ namespace Zhulu.Presentation
             public double Clock, Seen;
             public int WatchSide=int.MinValue;
             public string Clip;
+            public WorldSounds.Motion Sound;
             public readonly bool Mounted, Vehicle;
             public double IdleSince=-1;
 
@@ -158,6 +159,8 @@ namespace Zhulu.Presentation
             }
             actor.Clip=clip;
             actor.Model.Animate(clip,phase,elapsed,job);
+            Sounds?.Animate(ref actor.Sound,pawn.Id,pawn.Kind==WorldPawnKind.Farmer?"farmer":pawn.Troop??"guard",
+                x,y,clip,phase,job,pawn.Order==WorldPawnOrder.Build);
             actor.Clock=_clock;
             Contact(actor.Model.RestBounds,root);
             actor.Ground(size);
@@ -290,7 +293,9 @@ namespace Zhulu.Presentation
             actor.Clip=clip;
             float duration=Mathf.Max(.1f,actor.Model.Duration(clip));
             float phase=clip=="Walk"?travel/(.72f*scale):clip=="Gallop"?travel/(1.65f*scale):clip=="Move"?travel/(3.35f*scale):(float)(_watchMotion/duration);
-            actor.Model.Animate(clip,Mathf.Repeat(phase+id%11*.13f,1),elapsed,resource);
+            float sample=Mathf.Repeat(phase+id%11*.13f,1);
+            actor.Model.Animate(clip,sample,elapsed,resource);
+            Sounds?.Animate(ref actor.Sound,id,id<=-2000000?"farmer":troop,pos.x,-pos.z,clip,sample,resource);
             actor.Clock=_watchMotion;
             Contact(actor.Model.RestBounds,root);
             actor.Ground(scale);

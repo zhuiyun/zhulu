@@ -369,6 +369,7 @@ namespace Zhulu.Presentation
                     if (b.Id==building || (all && b.Kind==selected.Kind && (b.X-selected.X)*(b.X-selected.X)+(b.Y-selected.Y)*(b.Y-selected.Y)<=1600 &&
                         (_worldView?.BuildingVisible(b.Id)??false))) _worldSelectedBuildings.Add(b.Id);
                 _worldBuilding=building; _worldPawn=_worldWorker=-1; _worldSiteSelected=false;
+                MenuCue(all?"group":"select");
                 return;
             }
             int site=_worldView?.PickSite(point) ?? -1;
@@ -397,8 +398,7 @@ namespace Zhulu.Presentation
                 }
                 else
                 {
-                    for (int i=0;i<_worldSelectedPawns.Count;i++)
-                        MoveWorldPawn(_worldSelectedPawns[i],WorldMoveTarget(raw,i,_worldSelectedPawns.Count));
+                    SendWorldParty(raw);
                 }
                 return;
             }
@@ -440,17 +440,30 @@ namespace Zhulu.Presentation
                 Mathf.Clamp(point.y+index/4*spacing,0,_realm.WorldHeight-.1f));
         }
 
-        private void MoveWorldPawn(int id,Vector2 target,int site=-1)
+        private void SendWorldParty(Vector2 point,int site=-1)
+        {
+            _acceptedOrders.Clear();
+            int count=_worldSelectedPawns.Count;
+            for(int i=0;i<count;i++)
+            {
+                int id=_worldSelectedPawns[i];
+                if(MoveWorldPawn(id,site<0?WorldMoveTarget(point,i,count):point,site))_acceptedOrders.Add(id);
+            }
+            WorldAck(site<0?"move":"attack",_acceptedOrders);
+        }
+
+        private bool MoveWorldPawn(int id,Vector2 target,int site=-1)
         {
             var p=_realm.Pawn(id);
-            if (p==null) return;
+            if (p==null) return false;
             _realm.CapitalApproach(ref target.x,ref target.y);
             var route=_worldView?.Route(p,target);
-            if (route==null) { _notice="此处没有可通行路线，请避开水面、陡坡和建筑"; return; }
+            if (route==null) { _notice="此处没有可通行路线，请避开水面、陡坡和建筑"; return false; }
             string error=_realm.MovePawn(id,target.x,target.y,site);
             if (error=="") error=_realm.SetPawnRoute(id,route);
             if(error=="") MarkWorldAssignment(p);
             _notice=error==""?"已下达移动命令":error;
+            return error=="";
         }
 
         private void ClearWithFarmer(WorldPawn farmer,int key)
@@ -469,9 +482,11 @@ namespace Zhulu.Presentation
                 if(route==null) continue;
                 string error=_realm.SendFarmerToClear(farmer.Id,key,route);
                 _notice=error!=""?error:size==0?"农民前往除草":size>0?"农民前往伐木":"农民前往清石";
-                if(error=="") AutoSave();
+                if(error==""){WorldAck(size==0?"grass":size>0?"tree":"stone",new[]{farmer.Id});AutoSave();}
+                else MenuCue("reject");
                 return;
             }
+            MenuCue("reject");
             _notice="农民无法到达，请先打通道路";
         }
 
@@ -480,6 +495,7 @@ namespace Zhulu.Presentation
             var pawn=_realm.Pawn(_worldPawn);
             if (pawn==null || pawn.Kind!=WorldPawnKind.Farmer) { _notice="请先点选农民"; return; }
             string error="";
+            _acceptedOrders.Clear();
             foreach (int id in _worldSelectedPawns)
             {
                 var selected=_realm.Pawn(id);
@@ -492,9 +508,11 @@ namespace Zhulu.Presentation
                     if (route==null) { error="农民找不到通往资源的路线"; continue; }
                     string issue=_realm.AssignWorker(selected.Worker,resource);
                     if (issue=="") issue=_realm.SetPawnRoute(id,route);
-                    if (issue!="") error=issue;
+                    if (issue!="") error=issue;else _acceptedOrders.Add(id);
                 }
             }
+            if(_acceptedOrders.Count>0)WorldAck(resource==0?"grain":"coin",_acceptedOrders);
+            else if(error!="")MenuCue("reject");
             _notice=error!="" ? error : "所选农民前往"+(resource==0?"采粮":"收钱")+" · 抵达后持续采集";
         }
 
@@ -578,7 +596,7 @@ namespace Zhulu.Presentation
         {
             if (!_placingCapital) return;
             string error=_realm.PlaceWorldBuilding(_worldBlueprint,(int)_candidate.x,(int)_candidate.y);
-            if (error!="") { _notice=error; return; }
+            if (error!="") { MenuCue("reject");_notice=error; return; }
             _placingCapital=_repeatBuild&&_worldBlueprint!="base";
             CancelAtlasInput();
             _notice=RealmState.IsClearing(_worldBlueprint)?"已开始开垦":RealmState.WorldBuildName(_worldBlueprint)+"已开始自动建设";

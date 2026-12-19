@@ -117,7 +117,7 @@ namespace Zhulu.Presentation
         int cues;
         float labelY;
         Color caption;
-        void SelectCue()=>cues++;
+        void MenuCue(string key)=>cues++;
         void Label(Rect r,string text,int size,Color color,TextAnchor anchor,bool bold=false) { labelY=r.y; caption=color; }
         static void Check(bool ok,string why) { if(!ok) throw new Exception(why); }
         static void Pointer(EventType type,float x)

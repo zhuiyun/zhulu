@@ -146,6 +146,36 @@ namespace Zhulu.Presentation
             SyncWorldLeader();
         }
 
+        // A single representative per accepted order, even for a mixed selection.
+        // A tie goes to the first type to reach the largest count.
+        readonly int[] _replyCounts=new int[RealmState.Units.Length];
+        readonly int[] _replyIds=new int[RealmState.Units.Length];
+        readonly HashSet<int> _replySelection=new HashSet<int>();
+        readonly List<int> _acceptedOrders=new List<int>();
+        void WorldAck(string evt,IList<int> recipients=null)
+        {
+            if(_realm==null||_realm.WatchWorld)return;
+            recipients??=_worldSelectedPawns;
+            if(recipients.Count==0){MenuCue("reject");return;}
+            bool pick=evt=="select";
+            MenuCue(pick?(recipients.Count>1?"group":"select"):"order");
+            Array.Clear(_replyCounts,0,_replyCounts.Length);
+            _replySelection.Clear();
+            foreach(int id in recipients)_replySelection.Add(id);
+            int winner=-1,most=0;
+            foreach(var p in _realm.Pawns)
+            {
+                if(!_replySelection.Contains(p.Id))continue;
+                int slot=p.Kind==WorldPawnKind.Farmer?7:
+                    p.Kind==WorldPawnKind.Army?Array.IndexOf(RealmState.Units,p.Troop??"guard"):-1;
+                if(slot<0)continue;
+                int count=++_replyCounts[slot];
+                if(count==1)_replyIds[slot]=p.Id;
+                if(count>most){most=count;winner=slot;}
+            }
+            if(winner>=0)Soundscape.Say(RealmState.Units[winner],_replyIds[winner],evt);
+        }
+
         private void SyncWorldLeader()
         {
             _worldPawn=_worldSelectedPawns.Count>0?_worldSelectedPawns[0]:-1;
@@ -197,6 +227,7 @@ namespace Zhulu.Presentation
             if(remove) _worldSelectedPawns.RemoveAll(id=>!_worldMemberSet.Contains(id));
             SyncWorldLeader();
             if(locate) FocusWorldLeader();
+            if(!remove)WorldAck("select");
             _notice="已选 "+_worldSelectedPawns.Count+" 人"+(merge?" · 点其他队卡增减，点完成退出":" · 再点队卡定位");
         }
 
@@ -208,6 +239,7 @@ namespace Zhulu.Presentation
             _worldSelectedPawns.Clear();
             foreach(var p in army) _worldSelectedPawns.Add(p.Id);
             SyncWorldLeader();
+            WorldAck("select");
             _notice="已选空闲士兵 "+army.Count+" 人";
         }
 
@@ -278,6 +310,7 @@ namespace Zhulu.Presentation
             string error=_realm.MarchWorldFormation(_worldSelectedPawns,routes);
             if(error=="" && _worldHalf.Count>0)
                 foreach(int id in _worldSelectedPawns) MarkWorldAssignment(_realm.Pawn(id));
+            if(error=="")WorldAck(_worldAction==WorldAction.Rally?"rally":"move");else MenuCue("reject");
             _notice=error==""?"已派出 "+count+" 人":error+" · 全队保留原令";
             if(error=="" || _worldAction==WorldAction.Rally) CloseWorldOrders();
         }
@@ -429,6 +462,7 @@ namespace Zhulu.Presentation
             ClearWorldSelection();
             _worldSelectedPawns.AddRange(chosen);
             SyncWorldLeader();
+            WorldAck("select");
             _notice="已选 "+chosen.Count+" 人";
         }
         void SelectIdleFarmers()
@@ -438,6 +472,7 @@ namespace Zhulu.Presentation
             ClearWorldSelection();
             foreach(var worker in idle)_worldSelectedPawns.Add(worker.Id);
             SyncWorldLeader();
+            WorldAck("select");
         }
         void PaintTrace(Rect view)
         {
@@ -531,6 +566,7 @@ namespace Zhulu.Presentation
                 string error=_realm.MarchWaypoints(_worldSelectedPawns,points,_worldView.TraversableGround);
                 if(error==""&&_mapTool==MapTool.Patrol)
                     foreach(int id in _worldSelectedPawns)_realm.Pawn(id).Patrol=true;
+                if(error=="")WorldAck(_mapTool==MapTool.Patrol?"patrol":"move");else MenuCue("reject");
                 _notice=error==""?(_mapTool==MapTool.Patrol?"往返巡逻":"沿路线行军"):error;
             }else{
                 var ids=new List<int>();
@@ -540,7 +576,7 @@ namespace Zhulu.Presentation
                     var screen=view.center+(_worldView.PreviewFoot(new Vector2(x,y))-_atlasCenter)*_cellSize;
                     if(InsideTrace(screen))ids.Add(p.Id);
                 }
-                if(ids.Count>0){ClearWorldSelection();_worldSelectedPawns.AddRange(ids);SyncWorldLeader();}
+                if(ids.Count>0){ClearWorldSelection();_worldSelectedPawns.AddRange(ids);SyncWorldLeader();WorldAck("select");}
                 _notice=ids.Count==0?"未圈中军队":"已选 "+ids.Count+" 人";
             }
             DropGesture();

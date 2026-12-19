@@ -17,6 +17,7 @@ namespace Zhulu.Presentation
 
         private void LoadPreferences()
         {
+            ApplySoundLevels();
             _buildingNames=PlayerPrefs.GetInt("zl.buildingNames",0)!=0;
             _alertsEnabled=PlayerPrefs.GetInt("zl.alerts",1)!=0;
             LeftHanded=PlayerPrefs.GetInt("zl.left",0)!=0;
@@ -115,7 +116,7 @@ namespace Zhulu.Presentation
                     PlayerPrefs.Save();
                     ApplyDetail();
                 }
-            if(Btn(x,y+106,201,46,"试听军令")) _sound.Cue("order");
+            if(Btn(x,y+106,201,46,"试听军令")) VoiceSample();
             if(Btn(x+207,y+106,244,46,DragToMarch ? "单指拖动　拖兵行军" : "单指拖动　直接框选",selected:DragToMarch))
             {
                 DragToMarch=!DragToMarch;

@@ -38,6 +38,24 @@ jobs:
       - name: Sync 3D GLB & texture assets into Unity project
         run: bash unity/sync-assets.sh
 
+      - name: Cache rendered dialogue
+        id: dialogue
+        uses: actions/cache@v4
+        with:
+          path: unity/Assets/Resources/ZhuluVoices
+          key: zhulu-kokoro-v1-${{ hashFiles('unity/Tools/voices/**') }}
+      - name: Render local Mandarin cast
+        if: steps.dialogue.outputs.cache-hit != 'true'
+        run: bash unity/Tools/voices/render.sh
+      - name: Validate dialogue and compose instrumental score and world effects
+        run: |
+          python3 unity/Tools/voices/book.py --check
+          test "$(find unity/Assets/Resources/ZhuluVoices -name '*.ogg' | wc -l)" = 1670
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends ffmpeg
+          python3 -m pip install numpy scipy
+          bash unity/Tools/sound/bake.sh
+
       - name: Check Zhulu simulation, saves, assets and LAN loopback
         run: pwsh -NoProfile -File unity/Tests/run.ps1
 
@@ -68,7 +86,7 @@ jobs:
 
       - name: Stage emulator probe only for pull requests
         if: github.event_name == 'pull_request'
-        run: cp unity/Tests/WorldAndroidProbe.cs build/AndroidProject/Assets/Scripts/Presentation/Bootstrap/
+        run: cp unity/Tests/World{Android,Audio}Probe.cs build/AndroidProject/Assets/Scripts/Presentation/Bootstrap/
 
       - name: Cache Unity Library
         uses: actions/cache@v4
@@ -502,7 +520,7 @@ jobs:
       matrix:
         renderer: [vulkan, gles]
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 45
     permissions:
       contents: read
     steps:
@@ -516,6 +534,13 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
+      - name: Provide an isolated audio sink for the emulator
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends ffmpeg pulseaudio pulseaudio-utils
+          pulseaudio --check || pulseaudio --start --exit-idle-time=-1
+          pactl load-module module-null-sink sink_name=zhulu rate=48000 channels=2
+          pactl set-default-sink zhulu
       - name: Verify the capital, map coverage, pan, zoom and tile streaming on Android
         uses: reactivecircus/android-emulator-runner@v2
         env:
@@ -526,8 +551,11 @@ jobs:
           profile: pixel_5
           ram-size: 4096M
           cores: 4
-          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot ${{ matrix.renderer == 'gles' && '-feature -Vulkan' || '' }}
+          emulator-options: -no-window -gpu swiftshader_indirect -no-boot-anim -no-snapshot ${{ matrix.renderer == 'gles' && '-feature -Vulkan' || '' }}
           script: bash unity/Tests/android-world.sh
+      - name: Verify listener PCM and export gameplay video with its live mix
+        if: always()
+        run: python3 unity/Tests/verify_android_mix.py evidence/mix
       - uses: actions/upload-artifact@v4
         if: always()
         with:

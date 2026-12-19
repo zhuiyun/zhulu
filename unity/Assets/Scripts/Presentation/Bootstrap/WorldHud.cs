@@ -91,7 +91,7 @@ namespace Zhulu.Presentation
             _worldPawn=id; _worldWorker=p.Kind==WorldPawnKind.Farmer ? p.Worker : -1;
             _worldBuilding=-1; _worldSiteSelected=_worldBuildOpen=false;
             _notice="";
-            SelectCue();
+            WorldAck("select");
         }
 
         private bool WorldIconButton(float x,int icon,string title,bool active=false,bool selected=false,bool home=false)
@@ -276,7 +276,7 @@ namespace Zhulu.Presentation
             float X(int i)=>LeftHanded?10+i*pitch:W-10-(i+1)*pitch;
             if(JewelButton(X(0),9,pitch-5,50,"执行",true,_marchPlan.Count==0)){
                 string error=CommitPlan();
-                if(error==""){LeavePlan();Paused=false;_notice="开始按计划行军";AutoSave();return;}
+                if(error==""){WorldAck("move",_marchPlan[0].Ids);LeavePlan();Paused=false;_notice="开始按计划行军";AutoSave();return;}
                 _notice=error;
             }
             if(JewelButton(X(1),9,pitch-5,50,"撤一步",false,_marchPlan.Count==0))UndoMark();

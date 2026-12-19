@@ -35,7 +35,12 @@ namespace Zhulu.Presentation
         private string _visibleWorldNotice;
         private double _worldNoticeUntil;
 
-        public void SelectCue() { _sound?.Cue("select"); Pulse(); }
+        public void SelectCue() { MenuCue("select"); }
+        void MenuCue(string key)
+        {
+            Soundscape.Fx(key,.72f,0,"ui");
+            Pulse();
+        }
 
         private static void Box(float x,float y,float w,float h,Color color)
         {
@@ -72,7 +77,7 @@ namespace Zhulu.Presentation
             var text=new Rect(x,y+shift,w,h-4);
             Label(text,label,Mathf.Min(_page==Page.Home ? (h>60 ? 26 : 20) : 17,Mathf.Max(12,Mathf.FloorToInt((w-10)/Mathf.Max(1,label.Length)))),
                 !disabled ? ChibiTheme.Porcelain : ChibiTheme.Ink,TextAnchor.MiddleCenter,bold:true);
-            if(pressed) SelectCue();
+            if(pressed) MenuCue(selected?"tab":active||warm?"confirm":"tap");
             return pressed;
         }
 
@@ -197,7 +202,7 @@ namespace Zhulu.Presentation
             if(icon>=0) ChibiTheme.Icon(new Rect(x+7,y+h*.14f+shift,inset,inset),icon);
             int size=Mathf.Min(h>=60 ? 27 : 19,Mathf.Max(12,Mathf.FloorToInt((w-inset-18)/Mathf.Max(1,label.Length))));
             HomeCaption(new Rect(x+inset,y+shift-1,w-inset,h),label,size);
-            if(click) SelectCue();
+            if(click) MenuCue(selected?"tab":active||warm?"confirm":"tap");
             return click;
         }
 
