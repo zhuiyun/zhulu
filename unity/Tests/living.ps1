@@ -49,6 +49,8 @@ $r.Advance(120)
 1..120 | ForEach-Object { $copy.Advance(1) }
 Check ((Snapshot $r) -ceq (Snapshot $copy)) 'simulation depended on update interval'
 Check ($r.Clashes.Count -gt 0) 'no skirmish'
+$r.Advance(1671)
+Check (!$r.Jobs.Exists({param($j) $j.Kind -eq "deploy" -and $j.Track.Length -lt 4})) "stranded recruits"
 Check (($r.Powers.Where({$_.Drilled[0]+$_.Drilled[1]+$_.Drilled[2] -gt 0})).Count -gt 40) 'idle training'
 $copy.Paused=$true
 $t=$copy.CalendarSeconds

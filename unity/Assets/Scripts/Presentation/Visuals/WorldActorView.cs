@@ -210,7 +210,8 @@ namespace Zhulu.Presentation
                     across=Vector3.Cross(Vector3.up,dir);
                     pos=new Vector3(px,0,-py);distance=job.Distance;advance=t;
                 }
-                bool contact=clash && t>=(job.Track!=null&&job.Track.Length>=4?.95f:.8f);
+                bool contact=clash && t>=(job.Track!=null&&job.Track.Length>=4 ? .95f : .8f);
+                if(contact&&job.Track!=null&&job.Track.Length>=4)to=pos+dir*4.1f;
                 if(!OnScreen(ScreenPoint(Project(new Vector2(pos.x,-pos.z),pos.y)),Mathf.Max(120,LocalScale*_scale*9f)) && !clash) continue;
                 int key=-100000-(job.Side*2048+job.At)*8;
                 for(int i=0;i<Math.Min(3,job.Number);i++)

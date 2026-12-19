@@ -290,9 +290,30 @@ namespace Zhulu.Simulation
             }
             if (Protected(a,cell)) { Return(a,job.From,job.Number,false); return; }
             bool report=a==Player || cell.Owner==Player;
-            ReinforceBorder(cell,a,job.Number);
+            if(job.ContactTime==0)ReinforceBorder(cell,a,job.Number);
             int enemy=cell.Owner, defense=cell.Garrison;
-            if(Empire && a!=enemy && enemy>=0 && cell.Id==Powers[enemy].Capital)job.Number=Repel(enemy,a,job.Number);
+            if(LivingWorld && enemy!=a && defense>0)
+            {
+                if(job.ContactTime==0 || job.Engaged!=enemy)
+                {
+                    job.InitialForce=job.Number;job.InitialDefense=defense;
+                    job.Engaged=enemy;job.ContactTime=Time;
+                    if(enemy>=0 && cell.Id==Powers[enemy].Capital)job.Number=Repel(enemy,a,job.Number);
+                }
+                // One exchange every two simulated seconds. Both sides lose real
+                // troops and any relief arriving before the next volley still counts.
+                if(job.Number>0)
+                {
+                    int loss=Math.Min(Math.Min(job.Number,cell.Garrison),Math.Max(1,(job.Number+cell.Garrison)/12));
+                    job.Number-=loss;cell.Garrison-=loss;
+                    if(job.Number>0 && cell.Garrison>0)
+                    {
+                        job.Due=Time+2;Jobs.Add(job);return;
+                    }
+                }
+            }
+            else if(!LivingWorld&&Empire&&a!=enemy&&enemy>=0&&cell.Id==Powers[enemy].Capital)
+                job.Number=Repel(enemy,a,job.Number);
             if (cell.Owner==a) cell.Garrison+=job.Number;
             else if(job.Number>cell.Garrison)
             {
@@ -305,8 +326,8 @@ namespace Zhulu.Simulation
             if(WatchWorld && enemy!=a && defense>0)
             {
                 if(Clashes.Count>=64) Clashes.RemoveAt(0);
-                Clashes.Add(new WorldClash { Site=cell.Id, Side=a, Enemy=enemy, Sent=job.Number,
-                    Defenders=defense, Remaining=cell.Garrison, Owner=cell.Owner, Tick=Time });
+                Clashes.Add(new WorldClash { Site=cell.Id, Side=a, Enemy=enemy, Sent=job.ContactTime>0?job.InitialForce:job.Number,
+                    Defenders=job.ContactTime>0?job.InitialDefense:defense, Remaining=cell.Garrison, Owner=cell.Owner, Tick=Time });
             }
             if(report)
             {

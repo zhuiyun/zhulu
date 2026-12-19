@@ -21,12 +21,16 @@ namespace Zhulu.Simulation
             if(roll<92)return 5;
             return day%12>=9 ? 7 : 6;
         }
+        // The rate is latched when issuing a route, so later weather cannot move a pawn backwards.
+        public double TravelFactor => !LivingWorld?1:WeatherAt(Time) switch {
+            3=>.96,4=>.87,5=>.9,7=>.91,_=>1};
         public static readonly string[] Skies={"晴","多云","阴","小雨","暴雨","雷雨","雾","雪"};
         public void StartLivingWorld()
         {
             if(Time!=0 || LivingWorld || !FreePlacement || Powers.Exists(f=>f.Founded))
                 throw new InvalidOperationException("只能在新地图初始化城池");
             LivingWorld=true;
+            News.Clear();
             EnableEmpire();
             // Found the first seat before issuing any work or creating its garrison.
             var c=Cells[Local.Capital];
@@ -39,6 +43,7 @@ namespace Zhulu.Simulation
             WorldOpening();
             if(Powers.Exists(f=>f.Active&&!f.Founded))throw new InvalidOperationException("出生地缺少主城空地");
             if(!AllAI)EnableDirectControl();
+            Note(AllAI?"各方主城已就绪，进入观战":$"主城已就绪 · 粮食 {Local.Food} · 铜钱 {Local.Coins} · 农民已开工");
         }
 
         bool OccupiedTown(int x,int y,float radius)
@@ -76,9 +81,16 @@ namespace Zhulu.Simulation
                 var keys=new List<int>();
                 var plan=Survey(kind,x,y,keys);
                 if(LandReserved(keys))continue;
+                var candidate=new WorldBuilding{Id=NextBuildingId,X=x,Y=y,Kind=kind,Automatic=true,Worker=-1,
+                    Objects=keys,Salvage=plan.Wood,ClearDue=keys.Count>0?Time+plan.Seconds:0,Due=Time+plan.Seconds+20};
+                f.Town.Add(candidate);
+                bool connected=true;
+                foreach(var site in f.Town)
+                    if((site.Kind=="camp"||site.Kind=="clinic"||site.Kind=="workshop")&&site.Health>0&&RallyRoute(f,site)==null)
+                    {connected=false;break;}
+                if(!connected){f.Town.RemoveAt(f.Town.Count-1);continue;}
+                NextBuildingId++;
                 f.Coins-=Prices[k];
-                f.Town.Add(new WorldBuilding{Id=NextBuildingId++,X=x,Y=y,Kind=kind,Automatic=true,Worker=-1,
-                    Objects=keys,Salvage=plan.Wood,ClearDue=keys.Count>0?Time+plan.Seconds:0,Due=Time+plan.Seconds+20});
                 return true;
             }
             return false;

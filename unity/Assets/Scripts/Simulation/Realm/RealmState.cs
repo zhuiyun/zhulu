@@ -60,6 +60,8 @@ namespace Zhulu.Simulation
         public long Due;
         public long LegStart;
         public int Facility,Unit;
+        public int Engaged,InitialForce,InitialDefense;
+        public long ContactTime;
         public float[] Track;
         public float Distance;
         public string Kind;
@@ -161,7 +163,8 @@ namespace Zhulu.Simulation
         public void Note(string message)
         {
             if (News.Count >= 50) News.RemoveAt(0);
-            News.Add($"{Time / 3600}时{Time / 60 % 60:00}分  {message}");
+            long stamp=CalendarSeconds;
+            News.Add($"{(LivingWorld?stamp/3600%24:stamp/3600)}时{stamp / 60 % 60:00}分  {message}");
         }
 
         public IEnumerable<int> Neighbors(int i)
@@ -195,6 +198,7 @@ namespace Zhulu.Simulation
         [NonSerialized] public readonly List<WorldClash> Clashes = new List<WorldClash>();
         public float MarchProgress(RealmJob job,double clock)
         {
+            if(job.ContactTime>0)return 1;
             long start=LivingWorld||job.LegStart>0 ? job.LegStart : job.Due-Leg(Cells[job.Next],job.Side);
             return (float)Math.Clamp((clock-start)/Math.Max(1,job.Due-start),0,1);
         }

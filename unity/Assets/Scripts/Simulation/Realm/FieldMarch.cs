@@ -31,8 +31,12 @@ namespace Zhulu.Simulation
             Include(Buildings);
             foreach(var f in Powers)if(f.Active&&f.HomeX>Math.Min(sx,tx)-48&&f.HomeX<Math.Max(sx,tx)+48&&
                 f.HomeY>Math.Min(sy,ty)-48&&f.HomeY<Math.Max(sy,ty)+48)Include(f.Town);
+            var walls=new List<RealmPower>();
+            foreach(var f in Powers)if(f.Active&&f.Founded&&f.HomeX>Math.Min(sx,tx)-18&&f.HomeX<Math.Max(sx,tx)+18&&
+                f.HomeY>Math.Min(sy,ty)-18&&f.HomeY<Math.Max(sy,ty)+18)walls.Add(f);
             bool Walk(float x,float y)
             {
+                foreach(var seat in walls)if(InsideWalls(x-seat.HomeX,y-seat.HomeY))return false;
                 if(Flooded(x,y)||ObstacleAt(x,y))return false;
                 foreach(var b in nearby)if(Math.Max(Math.Abs(b.X-x),Math.Abs(b.Y-y))<BuildingRadius(b.Kind))return false;
                 return true;
@@ -52,7 +56,7 @@ namespace Zhulu.Simulation
             if(path==null)return false;
             job.Track=path;job.Distance=PathDistance(path);job.LegStart=Time;
             double direct=Math.Max(1,Math.Sqrt(dx*dx+dy*dy));
-            job.Due=Time+Math.Max(1,(long)Math.Ceiling(Leg(Cells[job.Next],job.Side)*Math.Max(1,job.Distance/direct)));
+            job.Due=Time+Math.Max(1,(long)Math.Ceiling(Leg(Cells[job.Next],job.Side)*Math.Max(1,job.Distance/direct)/TravelFactor));
             return true;
         }
         public void FieldPosition(RealmJob job,double now,out float x,out float y)
@@ -73,11 +77,9 @@ namespace Zhulu.Simulation
                 d-=length;
             }
         }
-        void MusterAtDoor(Production o,RealmPower f)
+        float[] RallyRoute(RealmPower f,WorldBuilding b)
         {
-            var b=f.Town.Find(site=>site.Id==o.Facility);
-            if(b==null)return;
-            float x=b.X,y=b.Y+BuildingRadius(b.Kind)+.6f;
+            // Keep the deployment ring connected even when a later wall closes the first exit.
             FieldPoint(f.Capital,out float tx,out float ty);
             bool Free(float px,float py)
             {
@@ -87,16 +89,37 @@ namespace Zhulu.Simulation
                        Math.Max(Math.Abs(px-site.X),Math.Abs(py-site.Y))<BuildingRadius(site.Kind))return false;
                 return true;
             }
-            float[] path=null;
-            for(int i=0;i<8&&path==null;i++)
+            float radius=BuildingRadius(b.Kind)+.7f;
+            for(int door=0;door<12;door++)
             {
-                float gx=tx+((i+1)/2)*(i%2==0?1:-1);
-                if(Free(gx,ty))path=WorldRouting.Find(x,y,gx,ty,Free,1,Width,WorldHeight);
+                int face=door/3;
+                float offset=(door%3==0?0:door%3==1?-1:1)*radius*.65f;
+                float x=b.X+(face==1?-radius:face==2?radius:offset);
+                float y=b.Y+(face==0?radius:face==3?-radius:offset);
+                if(!Free(x,y))continue;
+                for(int row=0;row<3;row++)
+                {
+                    float gy=ty+row*1.4f;
+                    for(int i=0;i<7;i++)
+                    {
+                        float gx=tx+((i+1)/2)*(i%2==0?1:-1);
+                        if(!Free(gx,gy))continue;
+                        var path=WorldRouting.Find(x,y,gx,gy,Free,.8f,Width,WorldHeight);
+                        if(path!=null)return path;
+                        break;
+                    }
+                }
             }
-            // A blocked door keeps its trained unit at the facility until a path reopens.
+            return null;
+        }
+        void MusterAtDoor(Production o,RealmPower f)
+        {
+            var b=f.Town.Find(site=>site.Id==o.Facility);
+            if(b==null)return;
+            var path=RallyRoute(f,b);
             float length=path==null?0:PathDistance(path);
             string troop=Units[o.Unit];
-            long travel=path==null?10:Math.Max(1,(long)Math.Ceiling(length/PawnSpeed(new WorldPawn{Kind=WorldPawnKind.Army,Troop=troop})));
+            long travel=path==null?60:Math.Max(1,(long)Math.Ceiling(length/PawnSpeed(new WorldPawn{Kind=WorldPawnKind.Army,Troop=troop})));
             Jobs.Add(new RealmJob{Side=o.Side,From=f.Capital,At=f.Capital,Next=f.Capital,To=f.Capital,Number=1,
                 Kind="deploy",Track=path,Distance=length,LegStart=Time,Due=Time+travel,Facility=b.Id,Unit=o.Unit});
         }
