@@ -225,7 +225,10 @@ namespace Zhulu.Simulation
                     if(f.Gathering!=null)foreach(var t in f.Gathering)
                         if(!SoundPath(t.Path)||t.Arrive<t.Depart)return false;
                 }
-                foreach(var j in Jobs)if(!SoundPath(j.Track)||(j.Kind=="deploy"&&(uint)j.Unit>=7)||
+                foreach(var site in Cells)
+                    if(site.Roster!=null&&site.Roster.Exists(unit=>(uint)unit>=7))return false;
+                foreach(var j in Jobs)if((j.Units!=null&&Array.Exists(j.Units,unit=>(uint)unit>=7))||
+                    !SoundPath(j.Track)||(j.Kind=="deploy"&&(uint)j.Unit>=7)||
                     !Finite(j.Distance)||j.Distance<0)return false;
             }
             return ValidPawns() && ValidBuildings() && (!Empire || ValidEmpire());

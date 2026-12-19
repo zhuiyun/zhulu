@@ -185,7 +185,8 @@ namespace Zhulu.Simulation
             if(!Sandbox) return end;
             foreach(var f in Powers)
                 if(f.Gathering!=null) foreach(var task in f.Gathering)
-                    if(task!=null && task.Resource>=0) end=Math.Min(end,Math.Max(Time,task.Due));
+                    if(task!=null&&task.Sheltered)end=Math.Min(end,Time-Time%2+2);
+                    else if(task!=null && task.Resource>=0) end=Math.Min(end,Math.Max(Time,task.Due));
             return end;
         }
 
@@ -202,6 +203,7 @@ namespace Zhulu.Simulation
                     var task=f.Gathering[i];
                     if(task==null || task.Resource<0 || task.Due>Time) continue;
                     changed=true;
+                    if(task.Sheltered){task.Due=Time+WorkerSeconds;continue;}
                     bool collected=i<f.Workers && GatherFor(side,task.Resource,false)=="";
                     if(!collected || GatherLeftAt(f.Capital,task.Resource)==0)
                     {

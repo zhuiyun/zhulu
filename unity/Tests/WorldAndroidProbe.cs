@@ -46,7 +46,8 @@ namespace Zhulu.Presentation
     {
         internal string ProbeState => $"rt={_target?.width}x{_target?.height} msaa={_target?.antiAliasing} ready={_ready} pawns={_pawnHits.Count} actors={_actorsSeen.Count} resources={_resourceHits.Count} tiles={_art?.ProbeResident} capitalGround={_art?.ProbeGroundPatches} props={_art?.VisibleScenery} meshFaces={_art?.DetailFaces} sites={_siteHits.Count} palace={_art?.CapitalBuilt} avenue={_art?.AvenueVisible} zoom={_scale:F3} drawn={_drawn}";
         internal bool ProbeReady => _ready && _art!=null && _art.ProbeBounded && _art.VisibleScenery>=3 && _art.DetailFaces>0 &&
-            _actorsSeen.Count>=5 && _resourceHits.Count==3 && _campLabels.Count==0 && _realm.Local.Founded;
+            _actorsSeen.Count>=5 && _actorsSeen.Contains(0) && _pawnHits.Exists(h=>h.Id==0) &&
+            _siteHits.Exists(h=>h.Id==_realm.Local.Capital) && _resourceHits.Count==3 && _campLabels.Count==0 && _realm.Local.Founded;
         private bool ProbeKeep(Mesh mesh) => mesh!=null &&
             (_scale>=5f ? mesh.name=="base" && mesh.GetIndexCount(0)>900000 :
                            mesh.name=="baseFar" && mesh.GetIndexCount(0)<105000);

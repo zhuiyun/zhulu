@@ -215,7 +215,7 @@ namespace Zhulu.Presentation
                 if(!OnScreen(ScreenPoint(Project(new Vector2(pos.x,-pos.z),pos.y)),Mathf.Max(120,LocalScale*_scale*9f)) && !clash) continue;
                 int key=-100000-(job.Side*2048+job.At)*8;
                 for(int i=0;i<Math.Min(3,job.Number);i++)
-                    WatchActor(key-i,job.Side,pos+across*((i-1)*2.6f),dir,contact?"Attack":"Walk",ref used,distance*advance);
+                    WatchActor(key-i,job.Side,pos+across*((i-1)*1.1f),dir,contact?"Attack":"Walk",ref used,distance*advance,-1,RealmState.MarchKind(job,i));
                 if(clash && t>.6f && !_neutralSites.ContainsKey(target.Id))
                     for(int i=0;i<Math.Min(3,target.Garrison);i++)
                         WatchActor(key-4-i,target.Owner,to-dir*3+across*((i-1)*2.6f),-dir,contact?"Attack":"Idle",ref used);
@@ -245,7 +245,7 @@ namespace Zhulu.Presentation
                     else dir=spot-at;
                     float traveled=RealmState.WalkDistance(task,_clock);
                     WatchActor(key,c.Owner,at,dir.sqrMagnitude<.000001f?Vector3.forward:dir,
-                        walking?"Walk":"Gather",ref used,traveled,walking?-1:resource);
+                        walking?"Walk":task.Sheltered?"Idle":"Gather",ref used,traveled,walking||task.Sheltered?-1:resource);
                 }
             }
         }
@@ -282,13 +282,14 @@ namespace Zhulu.Presentation
             var facing=Quaternion.LookRotation(direction,Vector3.up);
             float elapsed=(float)Math.Max(0,_watchMotion-actor.Clock);
             root.localRotation=actor.Clip==null?facing:Quaternion.RotateTowards(root.localRotation,facing,720*elapsed);
+            if(clip=="Attack")clip=actor.Vehicle?"Action":actor.Mounted?"RideAttack":troop=="bow"?"DrawAndLoose":troop=="pike"?"LungeThrust":"Attack";
             if(clip=="Walk"&&actor.Mounted)clip="Gallop";
             if(clip=="Walk"&&actor.Vehicle)clip="Move";
             if(resource>=0) clip=resource==0?"HoeHarvest":resource==1?"Attack":"Build";
             if(!actor.Model.Has(clip)) clip="Idle";
             actor.Clip=clip;
             float duration=Mathf.Max(.1f,actor.Model.Duration(clip));
-            float phase=clip=="Walk"?travel/(.72f*scale):(float)(_watchMotion/duration);
+            float phase=clip=="Walk"?travel/(.72f*scale):clip=="Gallop"?travel/(1.65f*scale):clip=="Move"?travel/(3.35f*scale):(float)(_watchMotion/duration);
             actor.Model.Animate(clip,Mathf.Repeat(phase+id%11*.13f,1),elapsed,resource);
             actor.Clock=_watchMotion;
             Contact(actor.Model.RestBounds,root);

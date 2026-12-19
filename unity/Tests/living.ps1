@@ -45,6 +45,7 @@ $copy=Restore $r
 $r.Clashes.Clear()
 Check ($copy.ValidWorld()) 'invalid saved realm'
 Check ($r.Jobs.Exists({param($j) $j.Kind -eq 'move' -and $j.Track.Length -ge 4})) 'field march missing'
+Check ($copy.Jobs.Exists({param($j) $j.Kind -eq 'move' -and $j.Units.Length -ge $j.Number -and $j.Number -gt 0})) 'missing march roster'
 $r.Advance(120)
 1..120 | ForEach-Object { $copy.Advance(1) }
 Check ((Snapshot $r) -ceq (Snapshot $copy)) 'simulation depended on update interval'

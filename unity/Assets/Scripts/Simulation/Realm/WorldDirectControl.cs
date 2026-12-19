@@ -248,13 +248,14 @@ namespace Zhulu.Simulation
             }
             ReinforceBorder(dest,Player,count);
             FrontFrom=from; FrontTo=to; Defender=dest.Owner;
+            var defenseRoster=HomeDefense(dest);
             Attackers=count; Defenders=dest.Garrison;
             AttackWeight=count*4; DefenseWeight=Defenders*4;
             dest.Garrison=0;
             foreach (var q in force) Pawns.Remove(q);
             config=new MatchConfig {Front=true, NeutralSite=WorldNeutrals.Token(Sandbox,Cells[to]),FrontAttack=Attackers,FrontDefense=Defenders,AiMask=2,
                 FrontAssignments=FrontAssignments(force,count),
-                HasClinic=Empire&&Built(Player,6)>0,FrontKinds=Empire?FieldKinds(force):null,EnemyKinds=ArmyKinds(Defender,Defenders),
+                HasClinic=Empire&&Built(Player,6)>0,FrontKinds=Empire?FieldKinds(force):null,EnemyKinds=defenseRoster??ArmyKinds(Defender,Defenders),
                 Factions=new[]{Local.Name,Defender<0?"地方守军":Powers[Defender].Name},Difficulty=Difficulty,
                 Map=dest.Terrain,Era=Era,Mode=MatchMode.Base,Seed=unchecked(Seed^(uint)(Time+to*17))};
             Observe();

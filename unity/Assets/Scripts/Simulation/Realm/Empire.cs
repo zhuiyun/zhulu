@@ -421,6 +421,7 @@ namespace Zhulu.Simulation
                 else if(b[3]==0&&f.Personality==4)k=3;
                 else if(f.Tier>=2&&(threat||f.Personality==2)&&b[9]<2)k=9;
                 else if(f.Tier==1&&k>=5)k=0;
+                else if(b[4]==1&&f.Tier>=2&&(threat||f.Personality==0||f.Personality==5))k=4;
             }
             if(k==0&&f.Tier<3)UpgradeTown(a);
             else if(k>0&&f.Coins>=Prices[k]&&b[k]<12)
@@ -439,6 +440,7 @@ namespace Zhulu.Simulation
             if(LivingWorld&&f.Tier>=2&&!threat&&(f.Personality==5||f.Personality==6)&&Time%120==0)u=3;
             if(f.Tier<Unlock[u])u=0;
             if(f.Coins>100||threat||Time%180==0)Enlist(a,-Facility[u]-1,u,1);
+            if(LivingWorld&&b[4]>1&&threat)Enlist(a,-5,2,1);
         }
         public string[] ArmyKinds(int side,int count)
         {
@@ -469,7 +471,7 @@ namespace Zhulu.Simulation
                 if(f.Workers<0||f.Workers>20480||f.Tier<1||f.Tier>3||f.Coins<0||f.Food<0)return false;
             return true;
         }
-        int Repel(int owner,int attacker,int number)
+        int Repel(int owner,int attacker,int number,RealmJob field=null)
         {
             int power=0;var f=Powers[attacker];Normalize(f);Normalize(Powers[owner]);
             if(LivingWorld||owner==Player&&!AllAI)
@@ -491,7 +493,12 @@ namespace Zhulu.Simulation
                 }
             }
             else power=Built(owner,9)*2+Built(owner,7)+Built(owner,8)+Built(owner,10)+Built(owner,11)*3;
-            power-=f.Drilled[4]+2*f.Drilled[5];
+            if(field?.Units!=null)
+            {
+                for(int i=0;i<Math.Min(number,field.Units.Length);i++)
+                    power-=field.Units[i]==4?1:field.Units[i]==5?2:0;
+            }
+            else power-=f.Drilled[4]+2*f.Drilled[5];
             return Math.Max(0,number-Math.Max(0,power));
         }
         public string[] FieldKinds(List<WorldPawn> force)

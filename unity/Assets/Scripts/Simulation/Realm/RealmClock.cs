@@ -22,6 +22,15 @@ namespace Zhulu.Simulation
                 int manager=Cells[Topic].Owner;
                 if(manager>=0 && Topic!=FrontTo) Powers[manager].Held+=(int)(next-Time);
                 Time=next;
+                if(LivingWorld&&Time%2==0)
+                    for(int side=0;side<Powers.Count;side++)
+                    {
+                        var f=Powers[side];
+                        if(f.Active&&f.Founded&&f.Gathering!=null&&
+                            (f.Gathering.Length>0&&Array.Exists(f.Gathering,t=>t!=null&&t.Sheltered)||
+                             Jobs.Exists(j=>j.Kind=="move"&&j.Next==f.Capital&&j.To==f.Capital&&j.Side!=side)))
+                            ShelterWorkers(side,f);
+                    }
                 bool changed=FinishGathering();
                 changed=AdvancePawns() || changed;
                 changed=AdvanceBuildings() || changed;

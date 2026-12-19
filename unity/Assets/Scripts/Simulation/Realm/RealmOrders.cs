@@ -157,6 +157,7 @@ namespace Zhulu.Simulation
             var column=new RealmJob{Side=side, From=from, At=from, Next=first, To=to,
                 Number=count, Kind="move", LegStart=Time, Due=Time+Leg(Cells[first],side)};
             if(!front&&!FieldRoute(column))return "目标暂时没有通路";
+            if(LivingWorld&&!front)column.Units=Depart(Cells[from],count);
             Cells[from].Garrison-=count;
             if (front)
             {
@@ -240,7 +241,10 @@ namespace Zhulu.Simulation
             {
                 if(job.Track==null||job.Track.Length<4)
                     MusterAtDoor(new Production{Side=a,Unit=job.Unit,Facility=job.Facility},Powers[a]);
-                else if(cell.Owner==a)cell.Garrison++;
+                else if(cell.Owner==a)
+                {
+                    FitRoster(cell);cell.Roster.Add(job.Unit);cell.Garrison++;
+                }
                 return;
             }
             if (job.Kind=="aid")
@@ -298,7 +302,7 @@ namespace Zhulu.Simulation
                 {
                     job.InitialForce=job.Number;job.InitialDefense=defense;
                     job.Engaged=enemy;job.ContactTime=Time;
-                    if(enemy>=0 && cell.Id==Powers[enemy].Capital)job.Number=Repel(enemy,a,job.Number);
+                    if(enemy>=0 && cell.Id==Powers[enemy].Capital)job.Number=Repel(enemy,a,job.Number,job);
                 }
                 // One exchange every two simulated seconds. Both sides lose real
                 // troops and any relief arriving before the next volley still counts.
@@ -314,12 +318,18 @@ namespace Zhulu.Simulation
             }
             else if(!LivingWorld&&Empire&&a!=enemy&&enemy>=0&&cell.Id==Powers[enemy].Capital)
                 job.Number=Repel(enemy,a,job.Number);
-            if (cell.Owner==a) cell.Garrison+=job.Number;
+            if (cell.Owner==a)
+            {
+                if(LivingWorld)Receive(cell,job,job.Number);
+                else cell.Garrison+=job.Number;
+            }
             else if(job.Number>cell.Garrison)
             {
-                cell.Garrison=job.Number-cell.Garrison;
+                int survivors=job.Number-cell.Garrison;
                 int previous=cell.Owner;
                 cell.Owner=a;
+                if(LivingWorld){cell.Garrison=0;Receive(cell,job,survivors);}
+                else cell.Garrison=survivors;
                 if(Sandbox) OnWorldCaptured(cell,previous,a);
             }
             else cell.Garrison-=job.Number;

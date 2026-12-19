@@ -20,6 +20,8 @@ namespace Zhulu.Simulation
         public int[] Links, ResourceXY, BuildRows;
         // Separate counters; Harvest remains the legacy packed opening counter and mine counter.
         public int[] OpeningHarvest;
+        public List<int> Roster;
+        public int RosterOwner=-1;
         public bool Looted;
         public long RespawnAt;
     }
@@ -49,6 +51,7 @@ namespace Zhulu.Simulation
         public int Resource = -1;
         public float FromX,FromY,ToX,ToY;
         public long Depart,Arrive;
+        public bool Sheltered;
         public float[] Path;
         public long Due;
     }
@@ -61,6 +64,7 @@ namespace Zhulu.Simulation
         public long LegStart;
         public int Facility,Unit;
         public int Engaged,InitialForce,InitialDefense;
+        public int[] Units;
         public long ContactTime;
         public float[] Track;
         public float Distance;
