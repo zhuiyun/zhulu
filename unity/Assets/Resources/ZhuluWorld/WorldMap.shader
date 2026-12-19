@@ -277,8 +277,8 @@ Shader "Zhulu/URP/WorldMap"
                     {
                         // Match the overview's lit Blender riverbed and silt gradient.
                         // Depth is interpolated on the welded water vertices.
-                        deep=half3(.013h,.356h,.409h);
-                        shoal=half3(.19h,.81h,.63h);
+                        deep=half3(.009h,.244h,.293h);
+                        shoal=half3(.115h,.724h,.535h);
                         shallow=1-smoothstep(.02,1.65,depth+.12*(ripple-.5h));
                     }
                     #if defined(UNITY_COLORSPACE_GAMMA)
@@ -303,16 +303,27 @@ Shader "Zhulu/URP/WorldMap"
                         half crest=smoothstep(.74h,.93h,wave)*smoothstep(.34h,.69h,ripple);
                         half rim=1-smoothstep(.015,.065,abs(depth-.34+.08*wave+.06*lap));
                         half bed=shallow*(1-smoothstep(.04h,.28h,abs(wave-.54h)));
-                        rgb*=1+resolved*(.08h*(wave-.5h)+.052h*bed);
+                        // A thin broken reflection at the front of each wave.
+                        // Broaden it by the pixel footprint rather than relying on MSAA.
+                        float front=wave+.16*ripple-.68;
+                        float aa=max(.012,fwidth(front)*.55);
+                        half silver=(1-smoothstep(.012,.033+aa,abs(front)))
+                            *smoothstep(.38h,.77h,ripple)*(1-smoothstep(.065,.20,aa));
+                        rgb*=1+resolved*(.18h*(wave-.5h)+.071h*bed);
+                        rgb+=resolved*silver*half3(.19h,.27h,.22h);
                         // Sparse glints anchored in map space, filtered before
                         // the short rays become smaller than one screen pixel.
                         float2 cells=ground*.62;
-                        float2 delta=frac(cells)-.5;
-                        half phase=WaterNoise(floor(cells)*5.13);
+                        float phase=WaterNoise(floor(cells)*5.13);
+                        float2 jitter=(frac(phase*float2(7.3,13.7))-.5)*.42;
+                        float2 delta=frac(cells)-.5-jitter;
                         half pulse=smoothstep(.76,1,sin(phase*39+_Time.y*1.8));
                         float2 ray=abs(delta);
                         float star=min(ray.x+ray.y*.16,ray.y+ray.x*.12);
-                        half sparkle=(1-smoothstep(.004,.024,star))*pulse*smoothstep(.28,.68,wave);
+                        float radius2=dot(delta,delta);
+                        half rays=(1-smoothstep(.006,.036,star))*(1-smoothstep(.024,.073,radius2));
+                        half halo=1-smoothstep(.0,.018,radius2);
+                        half sparkle=(rays+.44h*halo)*pulse*smoothstep(.25,.65,wave);
                         rgb+=resolved*sparkle*half3(.98h,.91h,.66h);
                         thread=resolved*(thread+.61h*crest+.33h*rim*smoothstep(.31h,.71h,wave));
                     }

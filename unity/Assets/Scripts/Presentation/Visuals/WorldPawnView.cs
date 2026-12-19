@@ -19,7 +19,7 @@ namespace Zhulu.Presentation
         Material _contactMaterial;
         int _contactCount;
         void Contact(MeshFilter model) => Contact(model.sharedMesh.bounds,model.transform);
-        void Contact(Bounds b,Transform t)
+        void PrepareContact()
         {
             if (_contactMesh==null)
             {
@@ -32,6 +32,12 @@ namespace Zhulu.Presentation
                 _contactMesh.triangles=new[]{0,2,1,0,3,2};
                 _contactMesh.UploadMeshData(true);
             }
+        }
+
+        void Contact(Bounds b,Transform t)
+        {
+            PrepareContact();
+            if(_contactMesh==null) return;
             if(_contactCount==_contacts.Count)
             {
                 var shadow=new GameObject("接地影"){layer=AtlasLayer};shadow.transform.SetParent(_root.transform,false);

@@ -120,7 +120,14 @@ namespace Zhulu.Presentation {
             r.Ground=File.ReadAllBytes(Path.Combine(path,$"CampaignGround4_{i}.bytes"));
             SculptLand(r,i);
             art.CheckLand(r,i);
+            ShadeProbe.Check(art,i%4*600+300,i/4*400+200);
             art._garden.Clear();
+            art.PaveRoads(i%4*600+300,i/4*400+200,44,32);
+            if(art._garden.Points.Count!=0 || r.PendingRoads<1)
+                throw new Exception("paving before road surface");
+            var layers=r.Parts.ToArray();
+            int pending=r.PendingRoads;
+            while(r.PendingRoads>0) art.UploadPart(art._tiles[i],null);
             art.PaveRoads(i%4*600+300,i/4*400+200,44,32);
             var detail=art._garden;
             if(detail.Points.Count%LandscapeDetail.RoadVertices!=0 || detail.Points.Count>35500+LandscapeDetail.RoadVertices)
@@ -133,7 +140,7 @@ namespace Zhulu.Presentation {
                 if(b.z*c.x-b.x*c.z<=0) throw new Exception("inverted stone face");
             }
             int roadParts=0,roadFaces=0;
-            foreach(var part in r.Parts) {
+            foreach(var part in layers) {
                 if(part.Normals!=null) {
                     roadParts++;roadFaces+=part.Faces.Length/3;
                     foreach(var v in part.Normals)
@@ -142,7 +149,7 @@ namespace Zhulu.Presentation {
                 if(part.Vertices.Length>65535)throw new Exception("16 bit mesh overflow");
                 foreach(int j in part.Faces)if((uint)j>=part.Vertices.Length)throw new Exception("terrain index");
             }
-            if(roadParts<1 || roadParts>12 || roadFaces<=0) throw new Exception("road bounds");
+            if(pending!=roadParts || roadParts<1 || roadParts>12 || roadFaces<=0) throw new Exception("road bounds");
             foreach(int width in new[]{16,32,66,80,150})art.Check(i%4*600+300,i/4*400+200,width,"");
             if(i==3) { art.Check(2348,116,46,dest);art.Check(2259,192,54,dest); }
             if(i==5)art.Check(833,491,78,dest);
@@ -154,9 +161,37 @@ namespace Zhulu.Presentation {
         Console.WriteLine($"PASS 256 patches, {seams.Count} edge samples, {stones} bevelled pavers");
     }
  }
+ internal class ShadeProbe {
+    WorldArt _art;
+    readonly List<Vector3> _shadePoints=new();
+    readonly List<Vector2> _shadeUV=new();
+    readonly List<int> _shadeFaces=new();
+    /* canopy */
+    public static void Check(WorldArt art,float x,float y) {
+        var batch=new ShadeProbe{_art=art};
+        for(int j=0;j<48;j++) {
+            batch.AddShade(x+j,y,2,1.74f,4);
+            batch.AddShade(x+j,y,.8f,.8f,2);
+        }
+        if(batch._shadePoints.Count!=1632 || batch._shadeUV.Count!=1632 || batch._shadeFaces.Count>5760)
+            throw new Exception("canopy batch");
+        foreach(int index in batch._shadeFaces) {
+            var p=batch._shadePoints[index];
+            if(p.y<.087f || Math.Abs(art.CanopyFloor(p.x,-p.z)+.027f-p.y)>.0001f)
+                throw new Exception("canopy height");
+        }
+        if(art.CanopyFloor(-1,y)>0 || art.CanopyFloor(x,1600)>0)
+            throw new Exception("canopy beyond map");
+        if(art.CanopyFloor(x,y)>.1f && batch._shadeFaces.Count==0)
+            throw new Exception("missing canopy");
+    }
+ }
  public static class TerrainProbe { public static void Run(string path,string dest)=>WorldArt.Run(path,dest); }
 }
 '@
+$atlas=[IO.File]::ReadAllText("$source/WorldAtlasView.cs")
+$start=$atlas.IndexOf('void AddShade(')
+$probe=$probe.Replace('/* canopy */',$atlas.Substring($start,$atlas.IndexOf('void UpdateCanopyShade(')-$start))
 foreach($n in 'WorldSurface','LandscapeDetail'){
     $s=[IO.File]::ReadAllText("$source/$n.cs")
     $probe+="`n"+$s.Substring($s.IndexOf('namespace Zhulu.Presentation'))

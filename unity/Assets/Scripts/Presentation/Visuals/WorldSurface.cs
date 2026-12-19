@@ -36,6 +36,8 @@ namespace Zhulu.Presentation
             public readonly short[] Bed=new short[HaloRow*(FineY+3)];
             public readonly Queue<Part> Parts=new Queue<Part>();
             public RoadSurface Road,Decks;
+            // Collision data is decoded before the road renderers reach the GPU.
+            public int PendingRoads;
             public byte[] Ground;
             public float[] Land;
             public Part[] Patches;
@@ -229,6 +231,13 @@ namespace Zhulu.Presentation
         }
 
 
+        internal float CanopyFloor(float x,float y)
+        {
+            if(x<0 || y<0 || x>=4*Width || y>=4*Depth || !ReadyAt(x,y)) return -100;
+            int id=Cell(x,y);
+            return FloorAt(_tiles[id],x-id%4*Width,y-id/4*Depth);
+        }
+
         static readonly string[] Layers={"水面","河滩与岸坡","驿道与车辙","岩层与碎石","草木"};
         static Relief DecodeRelief(byte[] data,int world,int tile,float scale)
         {
@@ -275,7 +284,9 @@ namespace Zhulu.Presentation
                         var c=sums[j]/Math.Max(1f,sums[j].w);
                         road.Colors[j]=new Color32((byte)c.x,(byte)c.y,(byte)c.z,255);
                     }
+                    int before=result.Parts.Count;
                     SplitRoads(result,road,x0,y0);
+                    result.PendingRoads=result.Parts.Count-before;
                     continue;
                 }
                 // Split only flat-colored layers. Keep the water vertices welded
@@ -303,6 +314,7 @@ namespace Zhulu.Presentation
                         part.Colors[j]=part.Colors[j+1]=part.Colors[j+2]=color;
                         part.Faces[j]=j;part.Faces[j+1]=j+1;part.Faces[j+2]=j+2;
                     }
+                    if(layer==2 && scale==2) result.PendingRoads++;
                     result.Parts.Enqueue(part);
                 }
             }
@@ -430,6 +442,7 @@ namespace Zhulu.Presentation
             if(CapitalBuilt && ((Math.Abs(x-_capitalX)<9.5f && Math.Abs(y-_capitalY)<10.6f) ||
                 (Math.Abs(x-_capitalX)<2.65f && y>=_capitalY && y<_capitalY+_avenueLength))) return -100;
             var r=_tiles[Cell(x,y)].Relief;
+            if(r.PendingRoads!=0) return -100;
             float h=r.Road.Sample(x,-y,-100);
             if(h<.04f || (r.Decks!=null && r.Decks.Sample(x,-y,-100)>h)) return -100;
             return h;
@@ -467,16 +480,20 @@ namespace Zhulu.Presentation
                 if(_grassObject!=null) _grassObject.SetActive(false);
                 return;
             }
-            int ready=0;
+            int ready=0,roads=0;
             for(int i=0;i<TileCount;i++)
-                if((_desired&(1<<i))!=0 && _tiles[i]!=null && _tiles[i].Root.activeSelf) ready|=1<<i;
+            {
+                if((_desired&(1<<i))==0 || _tiles[i]==null || !_tiles[i].Root.activeSelf) continue;
+                ready|=1<<i;
+                if(_tiles[i].Relief.PendingRoads==0) roads|=1<<i;
+            }
             int cx=Mathf.FloorToInt(_view.center.x/8)*8, cy=Mathf.FloorToInt(_view.center.y/8)*8;
             int rx=Mathf.Min(132,Mathf.CeilToInt(_view.width/16)*8+12);
             int ry=Mathf.Min(84,Mathf.CeilToInt(_view.height/16)*8+16);
             var window=new RectInt(cx-rx,cy-ry,rx*2,ry*2);
             var capital=CapitalBuilt ? new Vector3(_capitalX,_capitalY,_avenueLength) : Vector3.zero;
             bool compact=_scale<16;
-            int signature=unchecked(_plotSignature*2+(compact?1:0));
+            int signature=unchecked((_plotSignature*2+(compact?1:0))*65537+roads);
             if(_grassObject!=null)
             {
                 _grassObject.SetActive(true);
@@ -571,8 +588,10 @@ namespace Zhulu.Presentation
             if(part.Normals!=null) m.normals=part.Normals;
             else m.RecalculateNormals();
             m.UploadMeshData(true);
-            if (Campaign && part.Name.StartsWith("驿道",StringComparison.Ordinal)) material=_roadPaint;
+            bool road=Campaign && part.Name.StartsWith("驿道",StringComparison.Ordinal);
+            if(road) material=_roadPaint;
             Place(tile.Root.transform,m,material);
+            if(road) tile.Relief.PendingRoads--;
             tile.DetailFaces+=part.Faces.Length/3;
         }
     }

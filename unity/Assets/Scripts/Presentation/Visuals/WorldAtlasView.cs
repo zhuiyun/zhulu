@@ -285,6 +285,81 @@ namespace Zhulu.Presentation
             }
         }
 
+        // Batched, terrain-following shade for the visible tree meshes. The
+        // smaller footprint anchors the trunk, the wider one follows the sun.
+        readonly List<Vector3> _shadePoints=new List<Vector3>(1632);
+        readonly List<Vector2> _shadeUV=new List<Vector2>(1632);
+        readonly List<int> _shadeFaces=new List<int>(5760);
+        Mesh _shadeMesh;
+        GameObject _shadeObject;
+
+        void AddShade(float x,float y,float rx,float ry,int steps)
+        {
+            for(int j=0;j<=steps;j++)
+            for(int i=0;i<=steps;i++)
+            {
+                float u=(float)i/steps,v=(float)j/steps;
+                float a=x+(2*u-1)*rx,b=y+(2*v-1)*ry;
+                float h=_art.CanopyFloor(a,b);
+                int n=_shadePoints.Count;
+                _shadePoints.Add(new Vector3(a,h+.027f,-b));
+                _shadeUV.Add(new Vector2(u,v));
+                if(i==0 || j==0 || h<.06f) continue;
+                int prev=n-steps-1;
+                if(_shadePoints[prev].y<.087f || _shadePoints[prev-1].y<.087f ||
+                   _shadePoints[n-1].y<.087f) continue;
+                _shadeFaces.Add(prev-1); _shadeFaces.Add(prev); _shadeFaces.Add(n-1);
+                _shadeFaces.Add(n-1); _shadeFaces.Add(prev); _shadeFaces.Add(n);
+            }
+        }
+
+        void UpdateCanopyShade()
+        {
+            _shadePoints.Clear(); _shadeUV.Clear(); _shadeFaces.Clear();
+            if(_realm.HasCampaignPlots && _scale>=12f)
+            {
+                int left=48;
+                for(int i=0;i<_art.VisibleScenery && left>0;i++)
+                {
+                    if(!_art.IsCanopy(i)) continue;
+                    var prop=_art.VisibleProp(i);
+                    var t=prop.transform;
+                    var size=Vector3.Scale(prop.sharedMesh.bounds.size,t.localScale);
+                    var pos=t.localPosition;
+                    float r=Mathf.Clamp((size.x+size.z)*.33f,.42f,3f);
+                    if(!OnScreen(ScreenPoint(Project(new Vector2(pos.x,-pos.z),pos.y)),r*_scale)) continue;
+                    float floor=_art.CanopyFloor(pos.x,-pos.z);
+                    if(floor<.12f || Mathf.Abs(floor-pos.y)>.65f) continue;
+                    AddShade(pos.x+r*.32f,-pos.z-r*.26f,r,r*.87f,4);
+                    AddShade(pos.x,-pos.z,r*.4f,r*.4f,2);
+                    left--;
+                }
+            }
+            if(_shadeFaces.Count==0)
+            {
+                if(_shadeObject!=null) _shadeObject.SetActive(false);
+                return;
+            }
+            if(_shadeMesh==null)
+            {
+                PrepareContact();
+                if(_contactMaterial==null) return;
+                _shadeMesh=new Mesh{name="林下接地影"};
+                _shadeMesh.MarkDynamic();
+                _shadeObject=new GameObject(_shadeMesh.name){layer=AtlasLayer};
+                _shadeObject.transform.SetParent(_root.transform,false);
+                _shadeObject.AddComponent<MeshFilter>().sharedMesh=_shadeMesh;
+                var renderer=_shadeObject.AddComponent<MeshRenderer>();
+                renderer.sharedMaterial=_contactMaterial;
+                renderer.shadowCastingMode=ShadowCastingMode.Off;
+            }
+            _shadeMesh.Clear();
+            _shadeMesh.SetVertices(_shadePoints);
+            _shadeMesh.SetUVs(0,_shadeUV);
+            _shadeMesh.SetTriangles(_shadeFaces,0);
+            _shadeObject.SetActive(true);
+        }
+
         private void Rebuild()
         {
             _art.LandState=_realm;
@@ -392,29 +467,7 @@ namespace Zhulu.Presentation
 
             _art.PrepareGardens(_realm.Buildings,ShowCamp);
             _art.EndView();
-            if(_realm.HasCampaignPlots && _scale>=12f)
-            {
-                // Ground the nearest visible canopies with the existing pooled
-                // soft contact material. Never project a disk across a bridge.
-                int left=48;
-                for(int i=0;i<_art.VisibleScenery && left>0;i++)
-                {
-                    var prop=_art.VisibleProp(i);
-                    var t=prop.transform;
-                    var b=prop.sharedMesh.bounds;
-                    var size=Vector3.Scale(b.size,t.localScale);
-                    if(size.y<1.6f || size.y<Mathf.Max(size.x,size.z)*.87f || size.y>10) continue;
-                    var pos=t.localPosition;
-                    if(!OnScreen(ScreenPoint(Project(new Vector2(pos.x,-pos.z),pos.y)),size.x*_scale)) continue;
-                    float floor=Height(pos.x,-pos.z,pos.y);
-                    if(floor<.2f || Mathf.Abs(floor-pos.y)>.45f) continue;
-                    Contact(b,t);
-                    if(_contactCount==0 || _contactMesh==null) break;
-                    _contacts[_contactCount-1].transform.localPosition=
-                        new Vector3(pos.x+size.x*.11f,floor+.035f,pos.z+size.z*.09f);
-                    left--;
-                }
-            }
+            UpdateCanopyShade();
             for(int i=_contactCount;i<_contacts.Count;i++) _contacts[i].SetActive(false);
         }
 
@@ -973,6 +1026,9 @@ namespace Zhulu.Presentation
             if(_routeMaterial!=null) Object.Destroy(_routeMaterial);
             _routeMaterial=null;
             _contacts.Clear();
+            if(_shadeMesh!=null) Object.Destroy(_shadeMesh);
+            _shadeMesh=null;
+            _shadeObject=null;
             if(_contactMaterial!=null) Object.Destroy(_contactMaterial);
             if(_contactMesh!=null) Object.Destroy(_contactMesh);
             _contactMaterial=null; _contactMesh=null;

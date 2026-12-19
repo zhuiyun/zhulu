@@ -325,6 +325,8 @@ namespace Zhulu.Presentation
         }
 
         const int InstanceLimit=512;
+        readonly bool[] _canopySlots=new bool[InstanceLimit];
+        internal bool IsCanopy(int index)=>_canopySlots[index];
 
         void DrawCampaign()
         {
@@ -387,6 +389,7 @@ namespace Zhulu.Presentation
                 else if(middle!=null && pixels<(ridge?5.4f:pass==2?9f:16f)) mesh=middle;
                 if(_used==_props.Count)
                     _props.Add(Place(_root,mesh,_stonePaint).GetComponent<MeshFilter>());
+                _canopySlots[_used]=pass==2;
                 var slot=_props[_used++];
                 if(slot.sharedMesh!=mesh) slot.sharedMesh=mesh;
                 var t=slot.transform;

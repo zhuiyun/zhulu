@@ -26,6 +26,9 @@ namespace Zhulu.Presentation
         }
         internal bool ProbeCapitalReady => ProbeGroundPatches==16 &&
             _tiles[Cell(_capitalX,_capitalY)].Relief.Parts.Count==0 && _campaignMeshes.ContainsKey("Green");
+        internal bool ProbeSurfaceReady(Vector2 at) => ReadyAt(at.x,at.y) &&
+            _tiles[Cell(at.x,at.y)].Relief.PendingRoads==0 &&
+            _tiles[Cell(at.x,at.y)].Relief.Parts.Count==0;
         internal int ProbeResident => _resident;
         internal bool ProbeBounded => _resident>0 && _resident<=TileLimit && _resident<TileCount;
 
@@ -56,7 +59,7 @@ namespace Zhulu.Presentation
         internal bool ProbeBridge => ProbeRendered && _art.ProbeBounded && _art.ProbeCrossing;
         internal bool ProbeScenery(string key,Vector2 point)
         {
-            if(!ProbeRendered || !_art.ProbeBounded || !_art.ReadyAt(point.x,point.y)) return false;
+            if(!ProbeRendered || !_art.ProbeBounded || !_art.ProbeSurfaceReady(point)) return false;
             for(int i=0;i<_art.VisibleScenery;i++)
             {
                 var slot=_art.VisibleProp(i);
@@ -551,6 +554,8 @@ namespace Zhulu.Presentation
             if(!CheckMapShot("home-return",_worldView.ProbeCity)) yield break;
             // Same settlement and view transform as pinch zoom, with a whole
             // building shot before the gate fills the frame at maximum zoom.
+            // Deselect through the ordinary HUD path after verifying order retention.
+            ClearWorldSelection();
             var seatPoint=WorldPoint(_realm.Cells[_realm.Local.Capital]);
             var anchor=_worldFrame.center-_worldViewport.center;
             ZoomAtlas(Mathf.Min(_worldFrame.width/26f,_worldFrame.height/25f)/_cellSize,anchor);
@@ -559,8 +564,8 @@ namespace Zhulu.Presentation
             yield return WaitForMapFrame(()=>_worldView.ProbeCity);
             if(!CheckMapShot("city-framed",_worldView.ProbeCity)) yield break;
             ZoomAtlas(MaxWorldScale*1.01f/_cellSize,anchor);
-            // Maximum zoom must frame the complete landmark, not a roof-only crop.
-            WorldFocus=seatPoint-Vector2.up*2f;
+            // At maximum zoom leave room for the threshold and the first road slabs.
+            WorldFocus=seatPoint-Vector2.up*.65f;
             ClampAtlas();
             yield return WaitForMapFrame(()=>_worldView.ProbeCity);
             if(!CheckMapShot("city-close",_worldView.ProbeCity && Mathf.Approximately(_cellSize,MaxWorldScale))) yield break;
