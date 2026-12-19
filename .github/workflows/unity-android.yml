@@ -23,7 +23,51 @@ env:
   DOTNET_CLI_TELEMETRY_OPTOUT: "1"
 
 jobs:
+  render-audio:
+    if: ${{ !inputs.verify_signing_only && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [0, 1, 2, 3, 4, 5, score]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            unity/Tools/voices
+            unity/Tools/sound
+            unity/Assets/Scripts/Presentation/Soundscape
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/cache@v4
+        id: audio
+        with:
+          path: |
+            unity/Assets/Resources/ZhuluVoices
+            unity/Assets/Resources/ZhuluAudio
+          key: zhulu-audio-v2-${{ matrix.part }}-${{ hashFiles('unity/Tools/voices/**', 'unity/Tools/sound/**') }}
+      - name: Render local Mandarin dialogue
+        if: steps.audio.outputs.cache-hit != 'true' && matrix.part != 'score'
+        run: bash unity/Tools/voices/render.sh --parts 6 --shard ${{ matrix.part }}
+      - name: Compose score and effects
+        if: steps.audio.outputs.cache-hit != 'true' && matrix.part == 'score'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends ffmpeg
+          python3 -m pip install numpy==2.2.6 scipy==1.15.3
+          bash unity/Tools/sound/bake.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sound-bank-${{ matrix.part }}
+          path: unity/Assets/Resources
+          if-no-files-found: error
+          retention-days: 2
+
   build-android:
+    needs: render-audio
     name: Build Zhulu Unity Android APK
     if: ${{ !inputs.verify_signing_only && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
     permissions:
@@ -38,23 +82,17 @@ jobs:
       - name: Sync 3D GLB & texture assets into Unity project
         run: bash unity/sync-assets.sh
 
-      - name: Cache rendered dialogue
-        id: dialogue
-        uses: actions/cache@v4
+      - uses: actions/download-artifact@v4
         with:
-          path: unity/Assets/Resources/ZhuluVoices
-          key: zhulu-kokoro-v1-${{ hashFiles('unity/Tools/voices/**') }}
-      - name: Render local Mandarin cast
-        if: steps.dialogue.outputs.cache-hit != 'true'
-        run: bash unity/Tools/voices/render.sh
-      - name: Validate dialogue and compose instrumental score and world effects
+          pattern: sound-bank-*
+          merge-multiple: true
+          path: unity/Assets/Resources
+      - name: Validate complete voice bank, music and sound effects
         run: |
           python3 unity/Tools/voices/book.py --check
+          pwsh -NoProfile -File unity/Tools/voices/check-index.ps1
           test "$(find unity/Assets/Resources/ZhuluVoices -name '*.ogg' | wc -l)" = 1670
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq --no-install-recommends ffmpeg
-          python3 -m pip install numpy scipy
-          bash unity/Tools/sound/bake.sh
+          test "$(find unity/Assets/Resources/ZhuluAudio -name '*.ogg' | wc -l)" = 444
 
       - name: Check Zhulu simulation, saves, assets and LAN loopback
         run: pwsh -NoProfile -File unity/Tests/run.ps1

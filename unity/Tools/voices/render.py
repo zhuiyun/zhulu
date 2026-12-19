@@ -69,11 +69,15 @@ def main():
     cli.add_argument('--masters',type=Path)
     cli.add_argument('--check-only',action='store_true')
     cli.add_argument('--resume',action='store_true')
+    cli.add_argument('--shard', type=int, default=0)
+    cli.add_argument('--parts', type=int, default=1)
     args=cli.parse_args()
+    if not 0 <= args.shard < args.parts:
+        cli.error('invalid shard')
     if BOOK.read_text(encoding='utf8')!=compile_book()[0]:
         raise SystemExit('Regenerate recording sheet')
     with BOOK.open(encoding='utf8') as f:
-        rows=list(csv.DictReader(f,delimiter='\t'))
+        rows=list(csv.DictReader(f,delimiter='\t'))[args.shard::args.parts]
     if not args.check_only:
         tts=engine(args.model)
     seen=set()
