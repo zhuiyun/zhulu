@@ -387,21 +387,25 @@ namespace Zhulu.Presentation
             if(_realm.WorkerResource(1)!=0 || _realm.WorkerResource(2)!=1)
             { Debug.LogError("MAP_FAIL field or timber "+_notice); yield break; }
             SelectWorldPawn(0);
+            string motionFailure=null;
             for(int step=0;step<2;step++)
             {
                 string clip=step==0?"Walk":"Build";
                 string bone=step==0?"Foot_L":"Blade";
                 if(step==1 && farmer.Arrives>_realm.Time) _realm.Advance(farmer.Arrives-_realm.Time);
                 float change=0;
-                Vector3 first=Vector3.zero;
+                // The first observed foot position may be mid-stride. Measure the
+                // span across real rendered poses without changing the threshold.
+                var poses=new System.Collections.Generic.List<Vector3>(32);
                 int frames=0;
-                until=Time.realtimeSinceStartup+10;
-                while(Time.realtimeSinceStartup<until && change<.18f)
+                until=Time.realtimeSinceStartup+20;
+                while(Time.realtimeSinceStartup<until && change<.18f && frames<240)
                 {
                     yield return new WaitForEndOfFrame();
                     if(!_worldView.ProbeBone(0,clip,bone,out var pos)) continue;
-                    if(frames==0) first=pos;
-                    change=Mathf.Max(change,Vector3.Distance(first,pos));
+                    foreach(var prior in poses)
+                        change=Mathf.Max(change,Vector3.Distance(prior,pos));
+                    poses.Add(pos);
                     if(frames==0 || change>=.18f)
                     {
                         int shot=step*2+(frames==0?0:1);
@@ -410,7 +414,11 @@ namespace Zhulu.Presentation
                     frames++;
                 }
                 Debug.Log($"MAP_MOTION {clip} {bone} displacement={change} frames={frames}");
-                if(change<.18f) { Debug.LogError("MAP_FAIL frozen "+clip); yield break; }
+                if(change<.18f)
+                {
+                    motionFailure+=$" {clip} span={change} frames={frames}";
+                    Debug.LogWarning("MAP_MOTION pending failure"+motionFailure);
+                }
             }
             long due=_realm.Local.Gathering[0].Due;
             if(_realm.Time<due && _realm.Local.Coins==iron) _realm.Advance(due-_realm.Time);
@@ -622,6 +630,9 @@ namespace Zhulu.Presentation
             CaptureMapFrame("pause-menu");
             _page=_resume;
             yield return new WaitForEndOfFrame();
+            // Preserve the map evidence even if a motion check failed. The
+            // Android job still fails and cannot emit MAP_PASS in this case.
+            if(motionFailure!=null) { Debug.LogError("MAP_FAIL frozen"+motionFailure); yield break; }
             Debug.Log($"MAP_PASS {map} {_worldView.ProbeState}");
             yield return TestSpectator();
         }
