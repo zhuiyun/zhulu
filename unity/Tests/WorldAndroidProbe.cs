@@ -57,6 +57,18 @@ namespace Zhulu.Presentation
         internal bool ProbeBarracks => ProbeRendered && !_placing && _instances.Exists(slot=>
             slot.gameObject.activeSelf && slot.sharedMesh?.name=="Barracks" &&
             slot.sharedMesh.GetIndexCount(0)>30000 && Mathf.Abs(slot.transform.localScale.x-RealmState.SiteScale("camp"))<.001f);
+        internal bool ProbeBuiltSite(WorldBuilding site)
+        {
+            if(!ProbeRendered || _placing || !site.Ready || !BuildingVisible(site.Id)) return false;
+            foreach(var slot in _instances)
+            {
+                if(!slot.gameObject.activeSelf || slot.sharedMesh?.name!=BuildingModel(site.Kind)) continue;
+                var point=slot.transform.localPosition;
+                if(Mathf.Abs(point.x-site.X)>.01f || Mathf.Abs(point.z+site.Y)>.01f) continue;
+                if(Mathf.Abs(slot.transform.localScale.x-RealmState.SiteScale(site.Kind))<.001f) return true;
+            }
+            return false;
+        }
         internal bool ProbeRendered => _ready && _art!=null && _drawn==_requested && _drawnBearing.Degrees==Bearing.Degrees &&
             _target!=null && _target.IsCreated() && _realm.Cells.TrueForAll(c=>c.Visible && c.Known);
         internal bool ProbeOverview => ProbeRendered && !_art.Detailed && _art.ProbeResident==0;
@@ -297,7 +309,7 @@ namespace Zhulu.Presentation
                 image.ReadPixels(new Rect(0,0,Screen.width,Screen.height),0,0,false);
                 image.Apply(false,false);
                 File.WriteAllBytes(Path.Combine(Application.persistentDataPath,name+".png"),image.EncodeToPNG());
-                if(name=="camp-close" || name=="camp-orbit" || name=="march-plan" || name=="command-wheel" || name=="army-filter" || name=="barracks" || name=="training" || name=="build-grid" || name=="home" || name=="capital-menu" || name=="stone-arch" || name=="wheat" || name=="city-close" || name=="city-orbit" || name=="city-framed" || name=="home-return" || name=="overview" || name=="crossing")
+                if(name.StartsWith("site-") || name=="camp-close" || name=="camp-orbit" || name=="march-plan" || name=="command-wheel" || name=="army-filter" || name=="barracks" || name=="training" || name=="build-grid" || name=="home" || name=="capital-menu" || name=="stone-arch" || name=="wheat" || name=="city-close" || name=="city-orbit" || name=="city-framed" || name=="home-return" || name=="overview" || name=="crossing")
                     File.WriteAllBytes(Path.Combine(Application.persistentDataPath,name+".jpg"),image.EncodeToJPG(92));
                 return !checkBattle || CheckWatchPixels(image,name);
             }
@@ -324,6 +336,20 @@ namespace Zhulu.Presentation
             }
             Debug.LogError($"MAP_FAIL {name} focus={WorldFocus} {_worldView.ProbeState}");
             return false;
+        }
+
+        WorldBuilding PlaceReviewSite(string kind)
+        {
+            var town=_realm.Local;
+            for(int r=12;r<=27;r++)
+            for(int delta=-r;delta<=r;delta++)
+            for(int edge=0;edge<4;edge++)
+            {
+                int x=town.HomeX+(edge==0?r:edge==1?-r:delta);
+                int y=town.HomeY+(edge==2?r:edge==3?-r:delta);
+                if(_realm.PlaceWorldBuilding(kind,x,y)=="") return _realm.Buildings[_realm.Buildings.Count-1];
+            }
+            return null;
         }
 
         IEnumerator TestCampaign()
@@ -683,6 +709,30 @@ namespace Zhulu.Presentation
                _realm.Pawns.FindAll(v=>v.CommandGroup==2).Count!=3)
             { Debug.LogError("MAP_FAIL duplicate or missing recruits");yield break; }
             Debug.Log("MAP_DISPATCH save=2 restored=3");
+            // Same save, normal upgrade and placement rules. Site shots only
+            // count when the correct rendered mesh is at the paid-for plot.
+            ClearWorldSelection();
+            var savedFocus=WorldFocus;
+            int price=home.Tier<2?250:0;
+            foreach(string kind in RealmState.Sites)
+                if(kind!="base" && kind!="camp") price+=RealmState.Price(kind);
+            for(int i=0;i<24 && home.Coins<price;i++) _realm.Advance(15);
+            if(home.Coins<price || (home.Tier<2 && _realm.UpgradeTown(_realm.Player)!=""))
+            { Debug.LogError("MAP_FAIL site funds or upgrade"); yield break; }
+            foreach(string kind in RealmState.Sites)
+            {
+                if(kind=="base" || kind=="camp") continue;
+                var site=PlaceReviewSite(kind);
+                if(site==null) { Debug.LogError("MAP_FAIL no site "+kind); yield break; }
+                _realm.Advance(System.Math.Max(1,site.Due-_realm.Time));
+                WorldFocus=_worldView.PreviewFoot(new Vector2(site.X,site.Y))-Vector2.up*1.6f;
+                ClampAtlas();
+                yield return WaitForMapFrame(()=>_worldView.ProbeBuiltSite(site));
+                if(!CheckMapShot("site-"+kind,_worldView.ProbeBuiltSite(site))) yield break;
+            }
+            WorldFocus=savedFocus;
+            ClampAtlas();
+            yield return WaitForMapFrame(()=>_worldView.ProbeBarracks);
             var wheelPoint=_worldFrame.center;
             if(!AtlasAccepts(_worldViewport,wheelPoint))
             { Debug.LogError("MAP_FAIL map center blocked");yield break; }
