@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Collections.Generic;
 using System.IO.Compression;
 using System.Text;
 using UnityEditor.AssetImporters;
@@ -12,7 +13,7 @@ namespace Zhulu.Editor
     // A .han3d source is one gzip-wrapped GLB produced by pack_han.py.
     // Read only the exporter’s rigid, single-skin subset. All conversion happens
     // at import time, including baking surface parameters into a single draw.
-    [ScriptedImporter(4, "han3d")]
+    [ScriptedImporter(5, "han3d")]
     public sealed class HanModelImporter : ScriptedImporter
     {
 #pragma warning disable 0649
@@ -106,6 +107,8 @@ namespace Zhulu.Editor
             {
                 model.Crowd = HanCrowdBake.Bake(model.Geometry);
                 ctx.AddObjectToAsset("crowd", model.Crowd);
+                RefinePortrait(model,buffer.Doc);
+                BakeSoles(model);
             }
             model.Upgrade2 = HanBuildingUpgrades.Bake(model.name, false);
             model.Upgrade3 = HanBuildingUpgrades.Bake(model.name, true);
@@ -203,6 +206,29 @@ namespace Zhulu.Editor
                     triangles[write++] = first+ic;
                     triangles[write++] = first+ib;
                 }
+                // Smooth only small surface seams within one rigid part. Armour
+                // edges, facial features and different joints stay independent.
+                if (label is "Woven silk" or "Porcelain skin" or "Face | velvet skin" or "Brows and hair")
+                {
+                    var groups = new System.Collections.Generic.Dictionary<(Vector3,int),int>();
+                    var links = new int[n];
+                    var original = new Vector3[n];
+                    Array.Copy(normals, first, original, 0, n);
+                    for (int i=0; i<n; i++)
+                    {
+                        var key=(positions[first+i],weights[first+i].boneIndex0);
+                        groups.TryGetValue(key,out links[i]);
+                        groups[key]=i+1;
+                    }
+                    for (int i=0; i<n; i++)
+                    {
+                        var key=(positions[first+i],weights[first+i].boneIndex0);
+                        Vector3 sum=Vector3.zero;
+                        for(int j=groups[key]-1;j>=0;j=links[j]-1)
+                            if(Vector3.Dot(original[i],original[j])>.8f) sum+=original[j];
+                        if(sum.sqrMagnitude>.001f) normals[first+i]=sum.normalized;
+                    }
+                }
                 first += n;
             }
 
@@ -226,6 +252,117 @@ namespace Zhulu.Editor
             mesh.triangles = triangles;
             mesh.RecalculateBounds();
             return mesh;
+        }
+
+        // Split paired, curved interior edges only. The opposite winding
+        // must exist and neither neighbour may already have been split.
+        // Keep open seams, rigid attachments and the distant mesh untouched.
+        private static void RefinePortrait(HanModelAsset model,Document doc)
+        {
+            var mesh=model.Geometry;
+            var p=new List<Vector3>(mesh.vertices);
+            var n=new List<Vector3>(mesh.normals);
+            var c=new List<Color32>(mesh.colors32);
+            var w=new List<BoneWeight>(mesh.boneWeights);
+            var uv=new List<Vector2>(mesh.uv);
+            var faces=new List<int>(mesh.triangles);
+            var used=new bool[faces.Count/3];
+            int first=0, added=0;
+            foreach(var part in doc.meshes[0].primitives)
+            {
+                int start=first;
+                first+=doc.accessors[part.indices].count;
+                var label=doc.materials[part.material].name.Replace("Operator / ","");
+                if(label!="Face | velvet skin" && label!="Porcelain skin" &&
+                    label!="Woven silk" && label!="Brows and hair") continue;
+                int limit=added+(label=="Woven silk"?450:label=="Porcelain skin"?250:
+                    label=="Brows and hair"?200:500);
+                var edges=new Dictionary<(int,int),int>();
+                for(int i=start;i<first;i++)
+                {
+                    int a=faces[i], b=faces[Next(i)];
+                    var key=(a,b);
+                    edges[key]=edges.ContainsKey(key)?-1:i;
+                }
+                for(int i=start;i<first && added<limit && added<1400;i++)
+                {
+                    if(used[i/3]) continue;
+                    int a=faces[i], b=faces[Next(i)];
+                    if(a==b || edges[(a,b)]!=i || !edges.TryGetValue((b,a),out int j) ||
+                        j<=i || used[j/3] || i/3==j/3 || w[a].boneIndex0!=w[b].boneIndex0) continue;
+                    Vector3 edge=p[b]-p[a];
+                    float dot=Vector3.Dot(n[a],n[b]);
+                    if(edge.sqrMagnitude<.0004f || dot<.68f || dot>.998f) continue;
+                    // Midpoint of the endpoint tangent projections, bounded
+                    // to keep the clothing close to its authored silhouette.
+                    var offset=(n[b]*Vector3.Dot(edge,n[b])-n[a]*Vector3.Dot(edge,n[a]))*.125f;
+                    if(offset.sqrMagnitude<1e-8f || offset.sqrMagnitude>.000036f) continue;
+                    Vector3 middle=(p[a]+p[b])*.5f+offset;
+                    if(!Safe(i,middle) || !Safe(j,middle)) continue;
+                    int m=p.Count;
+                    p.Add(middle); n.Add((n[a]+n[b]).normalized);
+                    c.Add(new Color32((byte)((c[a].r+c[b].r)/2),(byte)((c[a].g+c[b].g)/2),
+                        (byte)((c[a].b+c[b].b)/2),c[a].a));
+                    w.Add(w[a]); uv.Add(uv[a]);
+                    Split(i,m); Split(j,m); added++;
+                }
+            }
+            if(added==0) return;
+            var bind=mesh.bindposes;
+            mesh.indexFormat=p.Count>65535?IndexFormat.UInt32:IndexFormat.UInt16;
+            mesh.vertices=p.ToArray(); mesh.normals=n.ToArray(); mesh.colors32=c.ToArray();
+            mesh.uv=uv.ToArray(); mesh.boneWeights=w.ToArray(); mesh.bindposes=bind;
+            mesh.triangles=faces.ToArray(); mesh.RecalculateBounds();
+
+            int Next(int i)=>i%3==2?i-2:i+1;
+            bool Safe(int i,Vector3 mid)
+            {
+                var a=p[faces[i]]; var b=p[faces[Next(i)]]; var tip=p[faces[Next(Next(i))]];
+                var normal=Vector3.Cross(b-a,tip-a);
+                float area=normal.sqrMagnitude;
+                return area>1e-14f && Vector3.Dot(normal,Vector3.Cross(mid-a,tip-a))>.25f*area &&
+                    Vector3.Dot(normal,Vector3.Cross(b-mid,tip-mid))>.25f*area;
+            }
+            void Split(int i,int m)
+            {
+                used[i/3]=true;
+                faces.Add(m); faces.Add(faces[Next(i)]); faces.Add(faces[Next(Next(i))]);
+                faces[Next(i)]=m;
+            }
+        }
+
+        // Store the vertices supporting each sole at different heel/toe and
+        // lateral angles once per asset. No runtime mesh readback or BakeMesh.
+        private static void BakeSoles(HanModelAsset model)
+        {
+            var joints=model.Joints;
+            bool mounted=Array.Exists(joints,j=>j.Name=="HoofFront_L");
+            var soles=new System.Collections.Generic.List<HanModelAsset.Sole>();
+            var mesh=model.Geometry;
+            var points=mesh.vertices;
+            var weights=mesh.boneWeights;
+            var bind=mesh.bindposes;
+            for(int i=0;i<joints.Length;i++)
+            {
+                string name=joints[i].Name;
+                if(mounted ? !name.StartsWith("Hoof") : name!="Foot_L" && name!="Foot_R") continue;
+                var local=new System.Collections.Generic.List<Vector3>();
+                for(int j=0;j<points.Length;j++)
+                    if(weights[j].boneIndex0==i) local.Add(bind[i].MultiplyPoint3x4(points[j]));
+                if(local.Count==0) continue;
+                var hull=new System.Collections.Generic.List<Vector3>();
+                for(int x=-2;x<=2;x++)
+                for(int z=-4;z<=4;z++)
+                {
+                    Vector3 axis=new Vector3(.35f*x,1,.35f*z);
+                    Vector3 best=local[0];
+                    foreach(var point in local)
+                        if(Vector3.Dot(point,axis)<Vector3.Dot(best,axis)) best=point;
+                    if(!hull.Contains(best)) hull.Add(best);
+                }
+                soles.Add(new HanModelAsset.Sole{Bone=i,Points=hull.ToArray()});
+            }
+            model.Soles=soles.ToArray();
         }
 
         private static HanModelAsset.Clip[] ReadClips(Buffer data, int bones)

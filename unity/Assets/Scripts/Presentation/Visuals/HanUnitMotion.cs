@@ -18,7 +18,13 @@ namespace Zhulu.Presentation
         private int _cargo;
         private bool _running, _awaitingRelease;
 
-        internal void SetCrowd(bool reduced) => _model.SetCrowd(reduced);
+        bool _crowd;
+        internal void SetCrowd(bool reduced)
+        {
+            _crowd=reduced;
+            _model.SetCrowd(reduced);
+            if(reduced && !Vehicle) _root.localPosition=Vector3.zero;
+        }
 
         internal string WorkTarget { get; set; }
         internal bool Mounted { get; }
@@ -122,15 +128,34 @@ namespace Zhulu.Presentation
             _stride=Mathf.Repeat(_stride+travel/stride,1f);
         }
 
+        float _lastSample, _interval;
+        private void Pose(string name,float phase,int job=-1)
+        {
+            // Keep siege projectile release and hit timing exact.
+            if(Vehicle) _model.Sample(name,phase);
+            else
+            {
+                _model.Animate(name,phase,_interval,job);
+                if(!_crowd)
+                {
+                    float lift=_model.SoleHeight()-_model.RestBounds.min.y;
+                    float limit=name=="Run" || name=="Gallop" || name=="Charge" ? .035f : .16f;
+                    _root.localPosition=Vector3.down*Mathf.Clamp(lift,-.12f,limit);
+                }
+            }
+        }
+
         internal void Sample(SimUnit state, bool walking, float clock, float swing,
             long attackTick, float hurt, float aid, long tick)
         {
+            _interval=Mathf.Max(0,clock-_lastSample);
+            _lastSample=clock;
             bool attack=!walking && swing<_attackSeconds;
             if (Vehicle) SetHull(clock,hurt);
             if (attack)
             {
                 float phase=swing/_attackSeconds;
-                _model.Sample(Vehicle ? "Action" : Mounted ? "RideAttack" : "Attack",phase);
+                Pose(Vehicle ? "Action" : Mounted ? "RideAttack" : "Attack",phase);
                 // Suppress only the flying round. Keep the loaded and reloading
                 // poses, and the full short action if no world flight was queued.
                 if (_round!=null && _externalShot==attackTick && swing>=_release*_attackSeconds && phase<.8f)
@@ -139,7 +164,7 @@ namespace Zhulu.Presentation
             }
             if (!Vehicle && hurt<.26f)
             {
-                _model.Sample("Hit",hurt/.26f);
+                Pose("Hit",hurt/.26f);
                 return;
             }
             if (walking)
@@ -147,7 +172,7 @@ namespace Zhulu.Presentation
                 string gait=Vehicle ? "Move" : Mounted ?
                     (state!=null && state.RunUp>=2 && state.Pursuing ? "Charge" :
                         _running ? "Gallop" : "Trot") : _running ? "Run" : "Walk";
-                _model.Sample(gait,_stride);
+                Pose(gait,_stride);
                 return;
             }
             if (Vehicle)
@@ -173,21 +198,20 @@ namespace Zhulu.Presentation
                     {
                         bool mining=WorkTarget=="ore";
                         string clip=mining ? "Build" : "Attack";
-                        Loop(_model.Has(clip) ? clip : "Gather",clock);
-                        _model.WorkProps(mining ? 2 : 1);
+                        Loop(_model.Has(clip) ? clip : "Gather",clock,mining ? 2 : 1);
                     }
-                    else Loop("Gather",clock);
+                    else Loop(_model.Has("HoeHarvest")?"HoeHarvest":"Gather",clock,0);
                     return;
                 }
                 if (tick>0 && state.HelpingTick==tick && _model.Has("Repair")) { Loop("Repair",clock); return; }
                 if (_kind=="medic" && aid<.94f)
                 {
-                    _model.Sample(_model.Has("OfferAid") ? "OfferAid" : "WrapBandage",aid/.94f);
+                    Pose(_model.Has("OfferAid") ? "OfferAid" : "WrapBandage",aid/.94f);
                     return;
                 }
                 if ((_kind is "drum" or "music") && Mathf.Repeat(clock,3.6f)<1.8f)
                 {
-                    _model.Sample(_model.Has("Rally") ? "Rally" : "Recall",Mathf.Repeat(clock,3.6f)/1.8f);
+                    Pose(_model.Has("Rally") ? "Rally" : "Recall",Mathf.Repeat(clock,3.6f)/1.8f);
                     return;
                 }
                 // Only a genuinely idle unit may rest. The authored Rest clip
@@ -207,9 +231,9 @@ namespace Zhulu.Presentation
             Loop(state?.Engaged==true && _model.Has("Combat") ? "Combat" : "Idle",clock);
         }
 
-        private void Loop(string name, float seconds)
+        private void Loop(string name, float seconds,int job=-1)
         {
-            _model.Sample(name,Mathf.Repeat(seconds/Mathf.Max(_model.Duration(name),.001f),1f));
+            Pose(name,Mathf.Repeat(seconds/Mathf.Max(_model.Duration(name),.001f),1f),job);
         }
 
         private void SetHull(float clock,float hurt)

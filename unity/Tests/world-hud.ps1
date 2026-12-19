@@ -16,7 +16,10 @@ $controls+=Members 'Bootstrap/WorldMenu' @('MapBearing','WorldFit','FrameHome','
 $controls+=Members 'Bootstrap/RealmMenu' @('ClampAtlas','SetPreviewCell','ZoomAtlas','TurnAtlas','TwistAtlas','SelectAtlasPosition','BeginAtlasDrag','ContinueAtlasDrag','CancelAtlasInput','AtlasTouch','AtlasInput')
 $atlasTree=[CSharpSyntaxTree]::ParseText([IO.File]::ReadAllText("$scripts/Presentation/Visuals/WorldAtlasView.cs"))
 $bearing=($atlasTree.GetRoot().DescendantNodes() | Where-Object { $_ -is [StructDeclarationSyntax] -and $_.Identifier.ValueText -eq 'AtlasBearing' }).ToString()
-$project=Members 'Visuals/WorldAtlasView' @('Project','PreviewFoot')
+$project=@($atlasTree.GetRoot().DescendantNodes() | Where-Object {
+    $_ -is [FieldDeclarationSyntax] -and $_.Declaration.Variables[0].Identifier.ValueText -in @('ProjectionSlope','Slope')
+} | ForEach-Object { $_.ToString() })
+$project+=Members 'Visuals/WorldAtlasView' @('Project','PreviewFoot')
 $project+=Members 'Visuals/WorldPawnView' @('GroundPoint')
 $pick=Members 'Visuals/WorldPawnView' @('Pick','PickPawn')
 $source=@'
@@ -97,7 +100,6 @@ namespace Zhulu.Presentation {
         RealmState _realm,_viewingRealm;
         bool _watchClean;
         class WorldAtlasView {
-            const float Slope=.82f;
             public const float OverviewScale=1.25f;
             public AtlasBearing Bearing;
             public RealmState _realm;

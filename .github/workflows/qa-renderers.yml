@@ -1,0 +1,45 @@
+name: Android renderer comparison
+on:
+  push:
+    branches: [ 'qa/zhulu-motion-renderer-50226925940' ]
+permissions:
+  actions: read
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [gles, vulkan]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 6d4647fd60ba4d169b97b2101c02f0a22dfbb03d
+          sparse-checkout: |
+            unity/Tests
+      - uses: actions/download-artifact@v4
+        with:
+          name: zhulu-unity-android-apk
+          path: apk
+          github-token: ${{ github.token }}
+          run-id: 50226925940
+      - name: Prepare comparison
+        run: |
+          sudo chmod 666 /dev/kvm
+          sed -i 's/1088x1536/800x1280/;s/^    exit 1$/    sleep 35; exit 1/' unity/Tests/android-world.sh
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 33
+          arch: x86_64
+          profile: pixel_5
+          ram-size: 4096M
+          cores: 4
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot ${{ matrix.mode == 'gles' && '-feature -Vulkan' || '' }}
+          script: bash unity/Tests/android-world.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: compare-${{ matrix.mode }}
+          path: evidence/

@@ -62,6 +62,37 @@ namespace Zhulu.Presentation {
         var m=new MemoryStream();using var zip=new GZipStream(new MemoryStream(b),CompressionMode.Decompress);
         zip.CopyTo(m);m.Position=4;return new BinaryReader(m);
     }
+    static readonly Dictionary<(int,int),(Vector3,Vector3,Color32)> seams=new();
+    static int stones;
+    void CheckLand(Relief r,int id) {
+        if(r.Patches.Length!=16 || r.Ground!=null) throw new Exception("ground staging");
+        int relief=0;
+        foreach(var patch in r.Patches) {
+            if(patch.Vertices.Length>65535 || patch.Faces.Length<6*PatchX*PatchY) throw new Exception("patch size");
+            foreach(int index in patch.Faces) if((uint)index>=patch.Vertices.Length) throw new Exception("terrain index");
+            for(int i=0;i<PatchRow*(PatchY+1);i++) {
+                var p=patch.Vertices[i];
+                var n=patch.Normals[i];
+                int x=(int)(p.x/LandPitch),y=(int)(-p.z/LandPitch);
+                if(!float.IsFinite(p.y+n.y) || Math.Abs(n.x*n.x+n.y*n.y+n.z*n.z-1)>.0001f)
+                    throw new Exception("bad terrain normal");
+                float localX=p.x-id%4*600,localY=-p.z-id/4*400;
+                float h=FloorAt(_tiles[id],localX,localY);
+                if(Math.Abs(p.y-h)>.00001f)throw new Exception("foot height");
+                float old=SampleBed(r.Bed,localX/Pitch,localY/Pitch);
+                if(((x|y)&1)==0 && old!=h)throw new Exception("moved anchor");
+                if((old<0)!=(h<0))throw new Exception("coast sign");
+                if(Math.Abs(h-old)>.001f) relief++;
+                if(x%PatchX!=0 && y%PatchY!=0)continue;
+                var key=(x,y);var value=(p,n,patch.Colors[i]);
+                if(seams.TryGetValue(key,out var prior) && prior!=value)
+                    throw new Exception($"terrain seam {x},{y}: {prior} {value}");
+                seams[key]=value;
+            }
+        }
+        if(relief<1000)throw new Exception("no new relief");
+        r.Patches=null;
+    }
     void Check(int x,int y,int width,string dest) {
         _view=(x-width/2,x+width/2,y-width/3,y+width/3,width,width*.65f,new Vector2(x,y));
         _scale=1120f/width;
@@ -86,6 +117,12 @@ namespace Zhulu.Presentation {
             var art=new WorldArt();
             var r=DecodeRelief(File.ReadAllBytes(Path.Combine(path,$"Relief4_{i}.bytes")),4,i,2);
             art._tiles[i]=new Tile{Relief=r};art._desired=1<<i;
+            r.Ground=File.ReadAllBytes(Path.Combine(path,$"CampaignGround4_{i}.bytes"));
+            SculptLand(r,i);
+            art.CheckLand(r,i);
+            art._garden.Clear();
+            art.PaveRoads(i%4*600+300,i/4*400+200,44,32);
+            stones+=art._garden.Points.Count/8;
             int roadParts=0,roadFaces=0;
             foreach(var part in r.Parts) {
                 if(part.Normals!=null) {
@@ -104,6 +141,8 @@ namespace Zhulu.Presentation {
             art._scale=1;art.UpdateMeadow();
             if(art._grassObject.activeSelf)throw new Exception("visible in overview");
         }
+        if(stones==0 || seams.Count<40000) throw new Exception("empty ground details");
+        Console.WriteLine($"PASS 256 patches, {seams.Count} edge samples, {stones} bevelled pavers");
     }
  }
  public static class TerrainProbe { public static void Run(string path,string dest)=>WorldArt.Run(path,dest); }

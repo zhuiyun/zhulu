@@ -47,7 +47,11 @@ namespace Zhulu.Presentation
         private const int AtlasLayer = 30;
         public const float OverviewScale = 1.25f;
         private bool Overview => _scale < OverviewScale;
-        private const float Slope = .82f;
+        // Keep enough side elevation at inspection zoom to read gates, terraces
+        // and bridge arches instead of flattening every authored mesh into its roof.
+        // Every HUD projection and ground pick uses the same value below.
+        internal const float ProjectionSlope = 1.05f;
+        private const float Slope = ProjectionSlope;
         private const float CameraHeight = 1550;
         private static readonly float Cosine = 1f / Mathf.Sqrt(1f + Slope * Slope);
         private static readonly Color Gold = new Color32(255,212,117,255);
@@ -303,6 +307,7 @@ namespace Zhulu.Presentation
                 }
             }
             UpdatePreview();
+            _neutralSites.Clear();
             _used=0; _contactCount=0;
             _pawnHits.Clear(); _buildingHits.Clear(); _siteHits.Clear(); _resourceHits.Clear();
             Array.Clear(_workersDrawn,0,_workersDrawn.Length);
@@ -366,6 +371,8 @@ namespace Zhulu.Presentation
                 Instance(model,pos,size,yaw);
                 _detail[c.Id]=_used>before;
                 if (_used>before) _siteHits.Add(ModelHit(c.Id,_instances[_used-1]));
+                if(_used>before && c.Owner<0 && _realm.Sandbox && !founding && _scale*LocalScale>=3)
+                    _neutralSites[c.Id]=_instances[_used-1];
                 if (_scale*size>5f && c.Owner>=0 && _used<144 && !c.Capital)
                 {
                     float x=pos.x-4.6f*size, y=-pos.z+3.8f*size;
@@ -375,15 +382,40 @@ namespace Zhulu.Presentation
             }
             DirectModels();
             if (_realm.WatchWorld && _art.Detailed && !Overview) WatchModels();
+            NeutralModels();
             EndActors();
             for(int i=_used;i<_instances.Count;i++)
             {
                 _instances[i].gameObject.SetActive(false);
                 _instances[i].sharedMesh=null;
             }
-            for(int i=_contactCount;i<_contacts.Count;i++) _contacts[i].SetActive(false);
+
             _art.PrepareGardens(_realm.Buildings,ShowCamp);
             _art.EndView();
+            if(_realm.HasCampaignPlots && _scale>=12f)
+            {
+                // Ground the nearest visible canopies with the existing pooled
+                // soft contact material. Never project a disk across a bridge.
+                int left=48;
+                for(int i=0;i<_art.VisibleScenery && left>0;i++)
+                {
+                    var prop=_art.VisibleProp(i);
+                    var t=prop.transform;
+                    var b=prop.sharedMesh.bounds;
+                    var size=Vector3.Scale(b.size,t.localScale);
+                    if(size.y<1.6f || size.y<Mathf.Max(size.x,size.z)*.87f || size.y>10) continue;
+                    var pos=t.localPosition;
+                    if(!OnScreen(ScreenPoint(Project(new Vector2(pos.x,-pos.z),pos.y)),size.x*_scale)) continue;
+                    float floor=Height(pos.x,-pos.z,pos.y);
+                    if(floor<.2f || Mathf.Abs(floor-pos.y)>.45f) continue;
+                    Contact(b,t);
+                    if(_contactCount==0 || _contactMesh==null) break;
+                    _contacts[_contactCount-1].transform.localPosition=
+                        new Vector3(pos.x+size.x*.11f,floor+.035f,pos.z+size.z*.09f);
+                    left--;
+                }
+            }
+            for(int i=_contactCount;i<_contacts.Count;i++) _contacts[i].SetActive(false);
         }
 
         // Render the actual city footprint on the sampled relief. Grid feedback uses
@@ -518,9 +550,10 @@ namespace Zhulu.Presentation
             var request=new Rect(_center-size*.5f,size);
             // A moving viewport invalidates stale work before another upload.
             // Labels and gestures remain live even on the low-detail backdrop.
-            bool animate=!Overview && _realm.DirectControl && Math.Abs(_clock-_paintClock)>.032 &&
-                (_actors.Count>0 || _realm.Pawns.Exists(p=>p.Arrives>_realm.Time) || _realm.Buildings.Exists(b=>!b.Ready));
-            if (_realm.WatchWorld && !Overview && Math.Abs(_clock-_paintClock)>.05) animate=true;
+            bool closeActors=_scale*LocalScale>=16 && _actorsSeen.Count>0;
+            bool animate=!Overview && _realm.DirectControl && Math.Abs(_clock-_paintClock)>(closeActors?.015:.032) &&
+                (_locals.Count>0 || _actors.Count>0 || _realm.Pawns.Exists(p=>p.Arrives>_realm.Time) || _realm.Buildings.Exists(b=>!b.Ready));
+            if (_realm.WatchWorld && !Overview && Math.Abs(_clock-_paintClock)>(closeActors?.015:.05)) animate=true;
             if (!Overview) sig=unchecked(sig*31+_realm.Pawns.Count*13+_realm.Buildings.Count*7+(int)_realm.Time);
             if (changed || _signature!=sig || request!=_requested || _requestedBearing.Degrees!=Bearing.Degrees || _streamChanged || animate)
             {
@@ -542,6 +575,16 @@ namespace Zhulu.Presentation
                 float nearOffset=Cosine*((along-radius)*Slope-reliefAllowance);
                 float farOffset=Cosine*((along+radius)*Slope+reliefAllowance);
                 float depth=Mathf.Max(CameraHeight/Cosine,64-nearOffset);
+                // A close orthographic view only needs the span occupied by
+                // this window and its relief. Keep depth precision at the gate
+                // instead of spanning the entire 2400-unit map.
+                if (_scale>=9f)
+                {
+                    float reach=halfHeight*Slope+reliefAllowance/Cosine;
+                    depth=reach+64f;
+                    nearOffset=-reach;
+                    farOffset=reach;
+                }
                 float height=depth*Cosine;
                 _camera.nearClipPlane=Mathf.Max(1,depth+nearOffset-32);
                 _camera.farClipPlane=depth+farOffset+32;
@@ -551,6 +594,14 @@ namespace Zhulu.Presentation
                 var direction=new Vector3(-Bearing.Sin*Slope,-1,Bearing.Cos*Slope);
                 _camera.transform.localRotation=Quaternion.LookRotation(direction,Vector3.up);
                 _camera.transform.localPosition=new Vector3(center.x,0,-center.y)-direction*height;
+                // Include entire overhanging models in the cull when the view
+                // fits inside a single building. The raster projection and hit
+                // testing still use the exact viewport.
+                if(_scale>=9f)
+                    _camera.cullingMatrix=Matrix4x4.Ortho(-halfWidth-12,halfWidth+12,
+                        -halfHeight-12,halfHeight+12,_camera.nearClipPlane,_camera.farClipPlane)
+                        *_camera.worldToCameraMatrix;
+                else _camera.ResetCullingMatrix();
                 Rebuild();
                 _camera.enabled=true;
             }
@@ -869,7 +920,7 @@ namespace Zhulu.Presentation
             _selected=selected;
             _origin=origin;
             _worker=-1; _pawnSelection=worker;
-            if(_realm.WatchWorld && clock>_clock) _watchMotion+=Time.unscaledDeltaTime;
+            if(clock>_clock) _watchMotion+=Time.unscaledDeltaTime;
             _clock=clock; _blueprint=blueprint;
             _placing=placing;
             _candidate=candidate;
@@ -914,6 +965,8 @@ namespace Zhulu.Presentation
             if (_root!=null) { _root.SetActive(false); Object.Destroy(_root); _root=null; }
             _camera=null;
             _instances.Clear();_renderers.Clear();
+            foreach(var local in _locals.Values) local.Rig.Release();
+            _locals.Clear(); _neutralSites.Clear();
             _actors.Clear();_routes.Clear();
             if(_actorMaterial!=null) Object.Destroy(_actorMaterial);
             _actorMaterial=null;

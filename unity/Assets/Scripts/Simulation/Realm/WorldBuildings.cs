@@ -174,7 +174,9 @@ namespace Zhulu.Simulation
                     {
                         var farmer=Pawn(b.Worker);
                         if(farmer?.Order==WorldPawnOrder.Build) StopPawnMotion(farmer);
-                        Buildings.RemoveAt(i);continue;
+                        Buildings.RemoveAt(i);
+                        AutoGather(farmer);
+                        continue;
                     }
                 }
                 if (b.Ready || b.Due>Time) continue;

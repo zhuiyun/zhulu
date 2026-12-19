@@ -66,6 +66,13 @@ namespace Zhulu.Simulation
             _ => .355
         };
 
+        static double BodyRadius(SimUnit u) => u.Neutral switch
+        {
+            NeutralRole.None => BodyRadius(u.Role),
+            NeutralRole.TigerChief or NeutralRole.Commander => .55,
+            _ => .48
+        };
+
         // A swept circle handles head-on traffic and grazing contacts. Newly spawned
         // neighbours and old saves may overlap; allow separating motion in that case.
         static bool Intersects(Vec2 a, Vec2 b, Vec2 center, double r)
@@ -85,7 +92,7 @@ namespace Zhulu.Simulation
             blocker = null;
             wall = null;
             if (!Map.WalkSegment(u.Pos, next, u.Role, State.Tick)) return false;
-            double radius = BodyRadius(u.Role);
+            double radius = BodyRadius(u);
             foreach (var b in _barriers)
             {
                 if (!Intersects(u.Pos, next, b.Pos, radius + FordEconomySim.BuildRadius(b.Kind))) continue;
@@ -95,7 +102,7 @@ namespace Zhulu.Simulation
             foreach (var other in _neighbors)
             {
                 if (u == other || (u.Role == UnitRole.Boat) != (other.Role == UnitRole.Boat) ||
-                    !Intersects(u.Pos, next, other.Pos, radius + BodyRadius(other.Role))) continue;
+                    !Intersects(u.Pos, next, other.Pos, radius + BodyRadius(other))) continue;
                 blocker = other;
                 return false;
             }
@@ -150,7 +157,7 @@ namespace Zhulu.Simulation
             if (!Map.WalkSegment(from, to, u.Role, State.Tick)) return false;
             foreach (var b in State.Buildings)
                 if (KnownBlock(u, b) && Intersects(from, to, b.Pos,
-                    BodyRadius(u.Role) + FordEconomySim.BuildRadius(b.Kind))) return false;
+                    BodyRadius(u) + FordEconomySim.BuildRadius(b.Kind))) return false;
             return true;
         }
 
@@ -163,7 +170,7 @@ namespace Zhulu.Simulation
                 // A hostile panel can itself be the attack destination. Omit
                 // only that footprint from A*, never from physical collision.
                 if (attackGoal.HasValue && b.Side != u.Side && b.Pos.Equals(attackGoal.Value)) continue;
-                double clearance = BodyRadius(u.Role) + FordEconomySim.BuildRadius(b.Kind);
+                double clearance = BodyRadius(u) + FordEconomySim.BuildRadius(b.Kind);
                 for (int dy = -1; dy <= 1; dy++)
                 for (int dx = -1; dx <= 1; dx++)
                     if (dx * dx + dy * dy < clearance * clearance)
@@ -258,7 +265,7 @@ namespace Zhulu.Simulation
             // it, wait for an opening without switching to idle auto-attacks.
             if (other != null && u.Route.Count == 1 && !u.Pursuing)
             {
-                double separation = BodyRadius(u.Role) + BodyRadius(other.Role);
+                double separation = BodyRadius(u) + BodyRadius(other);
                 if (distance <= separation + .15)
                 {
                     if (intercepted && avoid && Vec2.Distance(other.Pos, goal) < separation) return false;

@@ -24,6 +24,65 @@ public static class EnvironmentProbe {
             Require(a[t[i]].Equals(a[t[i+1]]) && a[t[i]].Equals(a[t[i+2]]) &&
                 b[t[i]].Equals(b[t[i+1]]) && b[t[i]].Equals(b[t[i+2]]),"Split fracture triangle "+mesh.name);
     }
+    static void CheckMotion(HanModelAsset model){
+        bool horse=model.Find("Trot")!=null;
+        bool vehicle=model.Find("Move")!=null;
+        if(vehicle){
+            Require(model.Find("Action")!=null,"Missing siege action "+model.name);
+            return;
+        }
+        var soles=model.Soles;
+        Require(soles.Length==(horse?4:2),"Incorrect sole count "+model.name);
+        var mesh=model.Geometry;
+        var support=soles.Select(s=>Enumerable.Range(0,mesh.vertexCount)
+            .Where(i=>mesh.boneWeights[i].boneIndex0==s.Bone)
+            .Select(i=>mesh.bindposes[s.Bone].MultiplyPoint3x4(mesh.vertices[i])).ToArray()).ToArray();
+        var clips=new List<string>{"Idle","Rest",horse?"Trot":"Walk",horse?"Gallop":"Run",horse?"RideAttack":"Attack"};
+        if(model.name=="C_farmer")clips.AddRange(new[]{"HoeHarvest","Build","Gather"});
+        if(model.name=="K_bow")clips.Add("DrawAndLoose");
+        if(model.name=="K_pike")clips.Add("LungeThrust");
+        float error=0;
+        foreach(string name in clips){
+            var clip=model.Find(name);
+            Require(clip!=null && clip.Duration>0,model.name+" missing "+name);
+            var pose=new System.Numerics.Matrix4x4[model.Joints.Length];
+            for(int frame=0;frame<=120;frame++){
+                for(int i=0;i<pose.Length;i++){
+                    var offset=model.Joints[i].Offset;
+                    var pos=new System.Numerics.Vector3(offset.x,offset.y,offset.z);
+                    var rot=System.Numerics.Quaternion.Identity;
+                    var scale=System.Numerics.Vector3.One;
+                    foreach(var track in clip.Tracks){
+                        if(track.Bone!=i)continue;
+                        float f=frame*(track.Keys.Length-1)/120f;
+                        int k=(int)f;
+                        var a=track.Keys[k];var b=track.Keys[Math.Min(k+1,track.Keys.Length-1)];
+                        if(track.Kind==HanModelAsset.Channel.Rotation)
+                            rot=System.Numerics.Quaternion.Slerp(new(a.x,a.y,a.z,a.w),new(b.x,b.y,b.z,b.w),f-k);
+                        else{
+                            var v=System.Numerics.Vector3.Lerp(new(a.x,a.y,a.z),new(b.x,b.y,b.z),f-k);
+                            if(track.Kind==HanModelAsset.Channel.Position)pos=v;else scale=v;
+                        }
+                    }
+                    pose[i]=System.Numerics.Matrix4x4.CreateScale(scale)*System.Numerics.Matrix4x4.CreateFromQuaternion(rot)*
+                        System.Numerics.Matrix4x4.CreateTranslation(pos);
+                    int parent=model.Joints[i].Parent;
+                    if(parent>=0)pose[i]*=pose[parent];
+                    Require(float.IsFinite(pose[i].M42),model.name+" invalid pose "+name);
+                }
+                float min=float.MaxValue, estimate=float.MaxValue;
+                for(int j=0;j<soles.Length;j++){
+                    var m=pose[soles[j].Bone];
+                    float Y(Vector3 p)=>p.x*m.M12+p.y*m.M22+p.z*m.M32+m.M42;
+                    foreach(var point in support[j])min=Math.Min(min,Y(point));
+                    foreach(var point in soles[j].Points)estimate=Math.Min(estimate,Y(point));
+                }
+                error=Math.Max(error,Math.Abs(estimate-min));
+            }
+        }
+        Console.WriteLine($"{model.name} frames={clips.Count*121} max sole error={error:F6} faces={mesh.triangles.Length/3}");
+        Require(error<.005f,"Foot contact error "+model.name);
+    }
     public static void Run(string resources){
         int count=0,plants=0,upgrades=0,crowds=0;
         var plantCosts=new Dictionary<string,long>();
@@ -34,6 +93,8 @@ public static class EnvironmentProbe {
             new HanModelImporter().OnImportAsset(ctx);
             var model=(HanModelAsset)ctx.Main;
             Geometry(model.Geometry);
+            if(model.name is "C_farmer" or "K_guard" or "K_scout" or "K_pike" or "K_bow" or "K_cavalry" or "K_medic" or "K_ram" or "K_breaker")
+                CheckMotion(model);
             Require(model.Joints.Length==model.Geometry.bindposes.Length,"Bind pose mismatch "+model.name);
             if(path.Contains("HanVegetation")){
                 plants++;

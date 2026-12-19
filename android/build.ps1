@@ -80,7 +80,11 @@ try {
         $aligned = "$work\aligned.apk"
         $signed = "$work\signed.apk"
         Write-Output 'Packaging resources and offline battle...'
-        Invoke-ZhuluTool $aapt @('compile','--dir',"$PSScriptRoot\res",'-o',"$work\res.zip")
+        # Share the launcher artwork with the Unity player.
+        Copy-Item -LiteralPath "$PSScriptRoot\res" -Destination "$work\res" -Recurse
+        $null = New-Item -ItemType Directory -Path "$work\res\drawable-nodpi" -Force
+        Copy-Item -LiteralPath "$PSScriptRoot\..\unity\Assets\Art\Brand\ZhuluIcon.png" -Destination "$work\res\drawable-nodpi\zhulu_icon.png" -ErrorAction Stop
+        Invoke-ZhuluTool $aapt @('compile','--dir',"$work\res",'-o',"$work\res.zip")
         Invoke-ZhuluTool $aapt @('link','-o',$unsigned,'-I',$platform,'--manifest',
             "$PSScriptRoot\AndroidManifest.xml",'-A',"$work\assets",'--java',"$work\generated","$work\res.zip")
         $sources = @(Get-ChildItem -LiteralPath "$PSScriptRoot\src","$work\generated" -Filter '*.java' -Recurse |

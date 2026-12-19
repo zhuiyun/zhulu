@@ -71,6 +71,57 @@ namespace Zhulu.Simulation
             x=bx; y=by;
         }
 
+        // Only dispatch on lifecycle events. A manual stop or move must stay in force.
+        public bool OpeningWorkAssigned;
+
+        void StartOpeningWork()
+        {
+            if(!Empire || !DirectControl || !Sandbox || AllAI || WatchWorld || OpeningWorkAssigned ||
+               Paused || InBattle || Pawns==null || !Pawns.Exists(p=>p.Kind==WorldPawnKind.Farmer)) return;
+            OpeningWorkAssigned=true;
+            foreach(var pawn in Pawns) AutoGather(pawn);
+        }
+
+        void AutoGather(WorldPawn pawn)
+        {
+            if(!Empire || !DirectControl || AllAI || WatchWorld || pawn==null ||
+               pawn.Kind!=WorldPawnKind.Farmer || pawn.Order!=WorldPawnOrder.Idle ||
+               WorkerResource(pawn.Worker)>=0 || !Local.Active) return;
+            // The two trading sites both yield coins. Split labour by output, then by site.
+            int[] busy=new int[3];
+            if(Local.Gathering!=null)
+                foreach(var task in Local.Gathering)
+                    if(task!=null && (uint)task.Resource<3) busy[task.Resource]++;
+            PawnPosition(pawn,Time,out float sx,out float sy);
+            int best=-1;
+            float score=float.MaxValue;
+            float[] route=null;
+            for(int k=0;k<3;k++)
+            {
+                if(GatherCheck(k)!="") continue;
+                GatherTarget(pawn.Worker,k,out float gx,out float gy);
+                float rank=(k==0?busy[0]:busy[1]+busy[2])*1000+busy[k]*10;
+                float dx=gx-sx,dy=gy-sy;
+                float weight=rank+Math.Min(9f,(float)Math.Sqrt(dx*dx+dy*dy)*.1f);
+                if(weight>=score) continue;
+                bool Clear(float x,float y)
+                {
+                    if(InCapitalFootprint(x,y) || ObstacleAt(x,y)) return false;
+                    foreach(var b in Buildings)
+                    {
+                        if(IsClearing(b.Kind) || b.Kind=="base" || b.Kind=="trap" || (b.Kind=="gate"&&!b.Shut)) continue;
+                        float r=BuildingRadius(b.Kind);
+                        if(Math.Abs(x-b.X)<r && Math.Abs(y-b.Y)<r) return false;
+                    }
+                    return true;
+                }
+                var path=WorldRouting.Find(sx,sy,gx,gy,Clear,.5f,Width,WorldHeight);
+                if(path==null) continue;
+                best=k; score=weight; route=path;
+            }
+            if(best>=0 && AssignWorker(pawn.Worker,best)=="") SetPawnRoute(pawn.Id,route);
+        }
+
         public string AssignWorker(int worker,int resource) => AssignWorkerFor(Player,worker,resource);
 
         string AssignWorkerFor(int side,int worker,int resource)
@@ -150,7 +201,7 @@ namespace Zhulu.Simulation
                         else if (DirectControl && side == Player)
                         {
                             var pawn = Pawns.Find(p => p.Kind == WorldPawnKind.Farmer && p.Worker == i);
-                            if (pawn != null) StopPawnMotion(pawn);
+                            if (pawn != null) { StopPawnMotion(pawn); AutoGather(pawn); }
                         }
                     }
                     else task.Due=Time+WorkerSeconds;

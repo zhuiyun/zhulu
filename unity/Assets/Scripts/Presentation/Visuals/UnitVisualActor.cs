@@ -12,6 +12,10 @@ namespace Zhulu.Presentation
 
         private GameObject _modelRoot;
         private HanUnitMotion _han;
+        private NeutralRig _neutral;
+        private bool _running;
+        private float _gaitDistance;
+        private void OnDestroy() => _neutral?.Release();
         private HanSpriteActor _sprite;
         private LineRenderer _ring, _counter;
         private ParticleSystem _dust;
@@ -72,6 +76,12 @@ namespace Zhulu.Presentation
 
         private void CreateRig(SimUnit unit, Era era, ArtCatalog catalog, string faction)
         {
+            if(unit.Neutral!=NeutralRole.None)
+            {
+                _neutral=new NeutralRig(unit.Neutral,transform,.56f);
+                _modelRoot=_neutral.Root;
+                return;
+            }
             // A mounted rig includes its horse. Crewed vehicles include their
             // operator. Never layer the old sprite, wardrobe or rider on either.
             var model = catalog != null && catalog.HanModelMaterial != null
@@ -195,6 +205,15 @@ namespace Zhulu.Presentation
             else if (_sprite == null) Debug.LogWarning("[Zhulu] Missing unit art: " + unit.Kind);
         }
 
+        internal void GroundNeutral(FordMapSim map,long tick)
+        {
+            if(_neutral==null || _strategic) return;
+            var pos=transform.position;
+            pos.y=TerrainMeshBuilder.Surface(map,TerrainMeshBuilder.WorldToSim(pos),tick);
+            float support=_neutral.Support(pos,transform.rotation,null,map,tick);
+            _modelRoot.transform.localPosition=Vector3.up*(pos.y+support-transform.position.y);
+        }
+
         internal void CancelFlight() => _han?.CancelFlight();
 
         internal float PrepareMissile(SimUnit unit, ref Vector3 start)
@@ -266,6 +285,14 @@ namespace Zhulu.Presentation
             if(_han!=null) _han.WorkTarget=workTarget?.Kind;
             _distance += travel;
             if (elapsed>0) _lastWalking=walking;
+            if(_neutral!=null && elapsed>0)
+            {
+                // Pick the gait at departure. Don't flip between walk and run
+                // as the render interpolator eases between simulation ticks.
+                if(walking && gaitChanged) _running=moving && travel/elapsed>1.05f;
+                if(walking) _gaitDistance+=travel;
+                else _gaitDistance=0;
+            }
             _han?.Advance(state,walking,travel,elapsed,tick);
             _swingTime+=elapsed;
             _aidTime+=elapsed;
@@ -285,6 +312,14 @@ namespace Zhulu.Presentation
             {
                 if (elapsed>0) _missedPose=true;
                 if (_dust != null && _dust.isPlaying) _dust.Stop();
+                return;
+            }
+            if(_neutral!=null)
+            {
+                int clip=walking ? (_running ? NeutralRig.Run : NeutralRig.Walk) :
+                    _hitTime<.26f ? NeutralRig.Hit :
+                    _swingTime<_neutral.Duration(NeutralRig.Action) ? NeutralRig.Action : NeutralRig.Idle;
+                _neutral.Sample(clip,clip==NeutralRig.Hit ? _hitTime : clip==NeutralRig.Action ? _swingTime : _elapsed,_gaitDistance);
                 return;
             }
             _han?.SetCrowd(crowd);
@@ -361,10 +396,16 @@ namespace Zhulu.Presentation
         internal bool Fall(float seconds)
         {
             if ((_modelRoot==null && _sprite==null) || _strategic || !InView(transform.position)) return true;
-            _fallProgress+=seconds/.84f;
+            _fallProgress+=seconds/(_neutral?.Duration(NeutralRig.Fall) ?? .84f);
             if(_ring!=null) _ring.enabled=false;
             if(_counter!=null) _counter.enabled=false;
             if(_dust!=null && _dust.isPlaying) _dust.Stop();
+            if(_neutral!=null)
+            {
+                _modelRoot.transform.localPosition=Vector3.zero;
+                _neutral.Sample(NeutralRig.Fall,_fallProgress*_neutral.Duration(NeutralRig.Fall),0);
+                return _fallProgress>=1;
+            }
             if (_han != null)
             {
                 _han.Fall(Mathf.Clamp01(_fallProgress));

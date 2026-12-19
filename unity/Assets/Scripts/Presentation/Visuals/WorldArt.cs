@@ -358,7 +358,7 @@ namespace Zhulu.Presentation
             {
                 // Keep the fitted high-detail roof, wall, stair and gate meshes at close range.
                 // While a zoom requests another bundle, keep the current silhouette on screen.
-                bool near=_scale>=9f;
+                bool near=_scale>=5f;
                 var keep=near ? CampaignMesh("base","base") : CampaignMesh("Village","baseFar");
                 if (keep!=null) return keep;
                 _campaignMeshes.TryGetValue(near ? "baseFar" : "base",out var previous);
@@ -401,7 +401,7 @@ namespace Zhulu.Presentation
                     bool bridge=prop.Id=="Bridge" || prop.Id=="ArchBridge";
                     if (!bridge && span*_scale<11) continue;
                     var point=_bearing.Forward(new Vector2(prop.Position.x,-prop.Position.z));
-                    point.y-=.82f*prop.Position.y;
+                    point.y-=WorldAtlasView.ProjectionSlope*prop.Position.y;
                     if (!_projectedView.Overlaps(new Rect(point.x-span,point.y-span,span*2,span*2))) continue;
                     var mesh=MeshFor(prop.Id);
                     if (mesh==null) continue;
@@ -622,7 +622,7 @@ namespace Zhulu.Presentation
             owner?.Add(mesh);
             mesh.vertices=positions;
             mesh.normals=normals;
-            mesh.uv=uv;
+            if(uv!=null) mesh.uv=uv;
             if(depth!=null) mesh.uv2=depth;
             if(colors!=null) mesh.colors32=colors;
             mesh.triangles=faces;
@@ -860,17 +860,7 @@ namespace Zhulu.Presentation
                 indices[k++]=a;indices[k++]=b;indices[k++]=c;
                 indices[k++]=c;indices[k++]=b;indices[k++]=d;
             }
-            Color32[] colors=null;
-            if (fine && Campaign)
-            {
-                colors=new Color32[pts.Length];
-                var rgb=tile.Relief.Ground;
-                for(int j=0;j<total;j++)
-                    colors[j]=new Color32(rgb[j*3],rgb[j*3+1],rgb[j*3+2],255);
-                for(int j=0;j<perimeter;j++) colors[total+j]=colors[Edge(j)];
-                tile.Relief.Ground=null;
-            }
-            return Build((fine?"地形 ":"略图 ")+id,pts,normals,uv,indices,assets,null,colors);
+            return Build((fine?"地形 ":"略图 ")+id,pts,normals,uv,indices,assets);
         }
 
         public void Dispose()

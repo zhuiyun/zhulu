@@ -45,7 +45,7 @@ namespace Zhulu.Simulation
                 var site=new Vec2(home.X+direction*dx,home.Y+flank*dy);
                 if(!Map.CanWalk(site.X,site.Y,UnitRole.Builder,0) ||
                     State.Buildings.Exists(b=>Overlap(site,"tower",b)) ||
-                    State.Units.Exists(u=>Vec2.Distance(site,u.Pos)<radius+BodyRadius(u.Role))) continue;
+                    State.Units.Exists(u=>Vec2.Distance(site,u.Pos)<radius+BodyRadius(u))) continue;
                 CreateStronghold(side,"tower",site);
                 return;
             }

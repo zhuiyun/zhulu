@@ -120,7 +120,7 @@ namespace Zhulu.Simulation
             if (!Map.CanWalk(pos.X,pos.Y,u.Role,State.Tick)) return false;
             if (u.Role == UnitRole.Boat) return Map.SailSlot(u.Pos,pos).Equals(pos);
             foreach (var b in State.Buildings)
-                if (KnownBlock(u,b) && Vec2.Distance(pos,b.Pos) < BodyRadius(u.Role)+FordEconomySim.BuildRadius(b.Kind))
+                if (KnownBlock(u,b) && Vec2.Distance(pos,b.Pos) < BodyRadius(u)+FordEconomySim.BuildRadius(b.Kind))
                     return false;
             return true;
         }
@@ -255,7 +255,7 @@ namespace Zhulu.Simulation
 
         static bool InPassage(SimUnit ram,Vec2 goal,SimUnit u) =>
             u!=ram && u.Role!=UnitRole.Boat &&
-            Intersects(ram.Pos,goal,u.Pos,BodyRadius(ram.Role)+BodyRadius(u.Role)+.13);
+            Intersects(ram.Pos,goal,u.Pos,BodyRadius(ram)+BodyRadius(u)+.13);
 
         string RamPassage(int side,SimCommand cmd,bool commit,List<SimUnit> units,out Vec2[] slots)
         {
@@ -270,7 +270,7 @@ namespace Zhulu.Simulation
             if(!Map.WalkSegment(ram.Pos,end,ram.Role,State.Tick))return "通道穿过不可通行地形";
             foreach(var b in State.Buildings)
                 if(b!=gate && KnownBlock(ram,b) && Intersects(ram.Pos,end,b.Pos,
-                    BodyRadius(ram.Role)+FordEconomySim.BuildRadius(b.Kind))) return "前方有阻挡";
+                    BodyRadius(ram)+FordEconomySim.BuildRadius(b.Kind))) return "前方有阻挡";
             double nx=-(end.Y-ram.Pos.Y)/length,ny=(end.X-ram.Pos.X)/length;
             var helpers=new List<SimUnit>();
             var places=new List<Vec2>();
@@ -296,7 +296,7 @@ namespace Zhulu.Simulation
                         places.Exists(q=>Vec2.Distance(spot,q)<1.05) ||
                         State.Units.Exists(v=>v!=u && v.Hp>0 && v.Role!=UnitRole.Boat &&
                             (v.Side==side || IsVisible(side,v.Pos)) &&
-                            Vec2.Distance(spot,v.Pos)<BodyRadius(u.Role)+BodyRadius(v.Role)+.05))continue;
+                            Vec2.Distance(spot,v.Pos)<BodyRadius(u)+BodyRadius(v)+.05))continue;
                     places.Add(spot);
                     helpers.Add(u);
                     found=true;
@@ -449,7 +449,7 @@ namespace Zhulu.Simulation
                 if(!string.IsNullOrEmpty(t.Gate) && gate==null)cancel=true;
                 foreach(var b in State.Buildings)
                     if(b!=gate && KnownBlock(ram,b) && Intersects(ram.Pos,t.Goal,b.Pos,
-                        BodyRadius(ram.Role)+FordEconomySim.BuildRadius(b.Kind)))cancel=true;
+                        BodyRadius(ram)+FordEconomySim.BuildRadius(b.Kind)))cancel=true;
                 if(!cancel)
                 {
                     if(gate!=null)
@@ -475,7 +475,7 @@ namespace Zhulu.Simulation
                     done=false;
                     continue;
                 }
-                if(CanStand(u,back) && (ram==null || Vec2.Distance(ram.Pos,back)>BodyRadius(ram.Role)+BodyRadius(u.Role)))
+                if(CanStand(u,back) && (ram==null || Vec2.Distance(ram.Pos,back)>BodyRadius(ram)+BodyRadius(u)))
                     MoveExactly(u,back,0,true);
                 else ResetOrder(u);
             }

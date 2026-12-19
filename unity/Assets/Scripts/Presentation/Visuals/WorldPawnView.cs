@@ -188,7 +188,7 @@ namespace Zhulu.Presentation
                         return start>=limit || d<start;
                     }
                     foreach (var b in _realm.Buildings)
-                        {
+                    {
                         if(RealmState.IsClearing(b.Kind) || b.Kind=="trap" || (b.Kind=="gate" && !b.Shut)) continue;
                         float clearance=_realm.Empire && _realm.HasCampaignPlots ? RealmState.BuildingRadius(b.Kind) : radius;
                         if(Blocked(b.X,b.Y,clearance*clearance)) return false;
@@ -245,7 +245,7 @@ namespace Zhulu.Presentation
             {
                 _realm.PawnPosition(p,_clock,out float x,out float y);
                 float ground=_art.WalkingHeight(x,y,0);
-                if (!OnScreen(ScreenPoint(Project(new Vector2(x,y),ground)),80)) continue;
+                if (!OnScreen(ScreenPoint(Project(new Vector2(x,y),ground)),Mathf.Max(80,LocalScale*_scale*9f))) continue;
                 DrawActor(p,x,y,ground);
             }
         }

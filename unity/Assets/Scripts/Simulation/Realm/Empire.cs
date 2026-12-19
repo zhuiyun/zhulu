@@ -68,7 +68,7 @@ namespace Zhulu.Simulation
         public void EnableEmpire()
         {
             Orders??=new List<Production>();
-            if(Empire)return;
+            if(Empire) { StartOpeningWork(); return; }
             Empire=true;
             foreach(var f in Powers)
             {
@@ -80,6 +80,7 @@ namespace Zhulu.Simulation
                 if(b.Kind=="stable")b.Kind="house";
                 if(b.Kind=="lumber"||b.Kind=="ore")b.Kind="market";
             }
+            StartOpeningWork();
         }
         static void Normalize(RealmPower f)
         {
@@ -174,6 +175,7 @@ namespace Zhulu.Simulation
         bool AdvanceEmpire()
         {
             if(!Empire)return false;
+            if(!OpeningWorkAssigned) StartOpeningWork();
             bool changed=false;
             for(int i=0;i<Orders.Count;)
             {
@@ -186,7 +188,12 @@ namespace Zhulu.Simulation
                 if(o.Unit==7)
                 {
                     int worker=f.Workers++;
-                    if(human) DeployAtDoor(WorldPawnKind.Farmer,home.Id,null,worker).Worker=worker;
+                    if(human)
+                    {
+                        var farmer=DeployAtDoor(WorldPawnKind.Farmer,home.Id,null,worker);
+                        farmer.Worker=worker;
+                        AutoGather(farmer);
+                    }
                     else AssignWorkerFor(o.Side,worker,worker%2);
                 }
                 else
