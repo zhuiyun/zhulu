@@ -60,7 +60,7 @@ class Buildings(unittest.TestCase):
                 sizes[key] = [(min(axis),max(axis)) for axis in list(zip(*verts))[:3]]
                 self.assertTrue(all(a < b for a,b in sizes[key]))
         self.assertEqual(sizes['baseFar'], sizes['base'])
-        self.assertLess(triangles['baseFar'], triangles['base'])
+        self.assertLess(triangles['baseFar'] * 4, triangles['base'])
         self.assertEqual(sizes['Rampart'][0], (-3,3))
         self.assertEqual(sizes['Village'], sizes['Hamlet'])
         for key, bounds in sizes.items():
