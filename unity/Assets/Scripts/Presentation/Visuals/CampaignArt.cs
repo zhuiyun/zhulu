@@ -125,7 +125,7 @@ namespace Zhulu.Presentation
             try
             {
                 var tex=new Texture2D(2,2,TextureFormat.RGB24,true,false)
-                    {name="万里山河全图",filterMode=FilterMode.Trilinear,wrapMode=TextureWrapMode.Clamp};
+                    {name="万里山河全图",anisoLevel=4,mipMapBias=-.35f,filterMode=FilterMode.Trilinear,wrapMode=TextureWrapMode.Clamp};
                 _permanent.Add(tex);
                 if(!ImageConversion.LoadImage(tex,data.bytes,true)) throw new InvalidDataException(tex.name);
                 _land.SetTexture("_BaseMap",tex);
@@ -145,7 +145,7 @@ namespace Zhulu.Presentation
             _groundPaint.SetFloat("_QSurface",2);
             const int side=512;
             var meadow=new Texture2D(side,side,TextureFormat.RGBA32,true,true)
-                {name="城郊草叶与卵石",filterMode=FilterMode.Trilinear,anisoLevel=4,wrapMode=TextureWrapMode.Repeat};
+                {name="平原与河滩",filterMode=FilterMode.Trilinear,anisoLevel=8,mipMapBias=-.25f,wrapMode=TextureWrapMode.Repeat};
             _permanent.Add(meadow);
             meadow.SetPixels32(MeadowPixels(side));
             meadow.Apply(true,true);
@@ -409,7 +409,7 @@ namespace Zhulu.Presentation
             _avenue.gameObject.SetActive(true);
         }
 
-        const int InstanceLimit=512;
+        const int InstanceLimit=640;
         readonly bool[] _canopySlots=new bool[InstanceLimit];
         internal bool IsCanopy(int index)=>_canopySlots[index];
 
@@ -459,6 +459,8 @@ namespace Zhulu.Presentation
                 if(projected<y0 || projected>y1) continue;
                 float pixels=_scale*Mathf.Max(d.Scale.x,d.Scale.z);
                 if(pass==4 && pixels<3.6f) continue;
+                if(pass==4 && (group.Key is "Shingle" or "Foreshore" or "ShoalA" or "ShoalB")
+                    && Zhulu.Simulation.RealmState.SparseStone(x,y)) continue;
                 if((pass==2 || pass==4 || pass==1 && !ridge) && LandState?.RemovedAt(x,y)==true) continue;
                 if(pass>0 && CapitalBuilt)
                 {
@@ -471,8 +473,8 @@ namespace Zhulu.Presentation
                     break;
                 }
                 Mesh mesh=full;
-                if(far!=null && pixels<(ridge?1.6f:pass==3?3f:4.3f)) mesh=far;
-                else if(middle!=null && pixels<(ridge?5.4f:pass==2?12f:16f)) mesh=middle;
+                if(far!=null && pixels<(ridge?1.6f:pass==3?2.2f:3.2f)) mesh=far;
+                else if(middle!=null && pixels<(ridge?4.6f:pass==2?9f:12f)) mesh=middle;
                 if(_used==_props.Count)
                     _props.Add(Place(_root,mesh,_stonePaint).GetComponent<MeshFilter>());
                 _canopySlots[_used]=pass==2;

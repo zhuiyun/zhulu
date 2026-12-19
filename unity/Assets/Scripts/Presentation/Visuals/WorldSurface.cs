@@ -178,7 +178,7 @@ namespace Zhulu.Presentation
                     float bank=Math.Clamp(1-Math.Abs(h-.24f)*2,0,1);
                     // Keep the waterline and low-clearance roads stable. Steep
                     // slopes receive deeper cuts than level construction land.
-                    float relief=.026f+.046f*bank+.29f*cliff;
+                    float relief=.012f+.022f*bank+.14f*cliff;
                     float offset=(grit+.53f*fold)*relief;
                     h+=Math.Clamp(offset,-Math.Abs(h)*.28f,Math.Min(.009f,Math.Abs(h)*.28f));
                 }
@@ -261,6 +261,13 @@ namespace Zhulu.Presentation
                     if(!water) continue;
                     uv[j]=new Vector2((16+x*1.28f)/416,1-(16+y*1.28f)/288);
                     depth[j]=new Vector2(-SampleBed(result.Bed,x/1.25f,y/1.25f),0);
+                }
+                // The old layer duplicates boulders and loose rubble. Keep the
+                // underlying sculpted ridge and its new rounded prototypes.
+                if(layer==3 && scale==2)
+                {
+                    if(r.ReadBytes(faces*9).Length!=faces*9) throw new EndOfStreamException();
+                    continue;
                 }
                 if(layer==2) result.Road=new RoadSurface(vertices,faces,x0,y0,6.25f*scale);
                 // Share campaign road vertices so the rut and shoulder tones
@@ -563,12 +570,12 @@ namespace Zhulu.Presentation
                 uint seed=LandscapeDetail.Hash(i,j);
                 if(wet)
                 {
-                    if((seed&7)<3 || (LandscapeDetail.Hash(i>>3,j>>3)&3)==0) continue;
+                    if((seed&7)<6 || (LandscapeDetail.Hash(i>>3,j>>3)&3)==0) continue;
                     if(east) x+=(line-h)/dx*LandPitch;
                     else y+=(line-h)/dy*LandPitch;
                     h=line;
                 }
-                else if(h<2 || Math.Max(Math.Abs(dx),Math.Abs(dy))<.42f || (seed&7)>1) continue;
+                else if(h<2 || Math.Max(Math.Abs(dx),Math.Abs(dy))<.42f || (seed&15)>0) continue;
                 float len=(float)Math.Sqrt(dx*dx+dy*dy);
                 if(len<.001f || r.Road.Sample(x,-y,-100)>-99 ||
                     (r.Decks!=null && r.Decks.Sample(x,-y,-100)>-99)) continue;
@@ -656,7 +663,7 @@ namespace Zhulu.Presentation
             // Bound both sampling work and the 16-bit mesh, even on wide tablets.
             int step=compact ? 2 : 1;
             int cells=window.width*window.height/(step*step);
-            int threshold=Math.Min(580,(compact?2500:1440)*1024/Math.Max(cells,1));
+            int threshold=Math.Min(380,(compact?1580:1050)*1024/Math.Max(cells,1));
             for(int j=window.yMin;j<window.yMax;j+=step)
             for(int i=window.xMin;i<window.xMax;i+=step)
             {

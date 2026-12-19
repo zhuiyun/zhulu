@@ -100,12 +100,12 @@ namespace Zhulu.Presentation
         {
             int spin=(int)(seed&31);
             float scale=.21f+((seed>>21)&127)*.0021f;
-            bool gravel=slope || (seed>>28)<(shore?8u:2u);
+            bool gravel=(seed>>28)<(slope?3u:shore?2u:0u);
             if(gravel)
             {
                 float r=scale*(slope?.98f:.50f);
                 Stone(foot,spin,r,shore);
-                if(!compact) Stone(foot+D(spin)*r*1.15f,spin+6,r*.55f,shore);
+                
                 return;
             }
             float height=shore?scale*2.25f:scale;

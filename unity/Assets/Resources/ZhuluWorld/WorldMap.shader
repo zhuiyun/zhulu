@@ -132,20 +132,20 @@ Shader "Zhulu/URP/WorldMap"
                         // Apply the same palette to both sides of each shared tile edge.
                         half grass=smoothstep(.62h,.94h,n.y)*(1-smoothstep(4,9,profile));
                         half snow=smoothstep(.50h,.82h,pigment.b);
-                        half3 lime=half3(.33h,.445h,.079h);
-                        half3 granite=half3(.34h,.26h,.25h);
+                        half3 lime=half3(.238h,.465h,.085h);
+                        half3 granite=half3(.295h,.326h,.18h);
                         #if defined(UNITY_COLORSPACE_GAMMA)
                             lime=sqrt(lime); granite=sqrt(granite);
                         #endif
-                        pigment=lerp(pigment,lerp(granite,lime,grass),.64h*(1-snow));
+                        pigment=lerp(pigment,lerp(granite,lime,grass),.78h*(1-snow));
                     }
                     if (_QSurface>2.5h && _QSurface<3.5h)
                     {
-                        half3 sand=half3(.95h,.60h,.32h);
+                        half3 sand=half3(.854h,.49h,.202h);
                         #if defined(UNITY_COLORSPACE_GAMMA)
                             sand=sqrt(sand);
                         #endif
-                        pigment=lerp(pigment,sand,.52h);
+                        pigment=lerp(pigment,sand,.76h);
                     }
                     if (_QSurface>3.5h)
                     {
@@ -224,7 +224,7 @@ Shader "Zhulu/URP/WorldMap"
                         half seam=abs(frac(p.surface.x*.83+mottling*.24+grit*.08)-.5);
                         half strata=(1-smoothstep(.025h,.13h,seam))*cliff*nearWeight;
                         rgb*=lerp(half3(1,1,1),half3(.74h,.86h,.90h),bank);
-                        rgb*=1-.16h*strata;
+                        rgb*=1-.075h*strata;
                         // Feather the pilot around the actual founded city. Use explicit
                         // gradients so pixels on the branch boundary select stable mips.
                         float2 offset=ground-_KeepFootprint.xy;
@@ -233,7 +233,7 @@ Shader "Zhulu/URP/WorldMap"
                         half bankWeight=1-smoothstep(16.0*16.0,24.0*24.0,dot(bridge,bridge));
                         half townWeight=_KeepFootprint.z*
                             (1-smoothstep(28.0*28.0,40.0*40.0,dot(offset,offset)));
-                        half localWeight=nearWeight*max(townWeight,bankWeight);
+                        half localWeight=nearWeight*(.64h+.36h*max(townWeight,bankWeight));
                         float2 fieldUV=ground*.125;
                         float2 dx=ddx(fieldUV),dy=ddy(fieldUV);
                         UNITY_BRANCH if(localWeight>.001h)
@@ -243,7 +243,7 @@ Shader "Zhulu/URP/WorldMap"
                             half apron=1-smoothstep(.0,1.35,abs(offset.x)-1.36+.38*mottling);
                             apron*=townWeight*smoothstep(4.76,5.88,offset.y)*(1-smoothstep(_KeepFootprint.w,_KeepFootprint.w+2,offset.y));
                             half earth=saturate(apron+smoothstep(.07h,.34h,mottling+.44h*grit)*.42h);
-                            half gravel=saturate(bank+earth+.18h);
+                            half gravel=.28h*saturate(bank+earth);
                             half relief=(cover.r-.502h)*turf*(1-earth)*.83h+(cover.g-.502h)*gravel;
                             half3 tint=lerp(half3(1,1,1),half3(1.26h,.86h,.66h),earth*turf);
                             tint=lerp(tint,half3(1.22h,1.06h,.96h),cover.b*gravel);
@@ -305,8 +305,8 @@ Shader "Zhulu/URP/WorldMap"
                     {
                         // Match the overview's lit Blender riverbed and silt gradient.
                         // Depth is interpolated on the welded water vertices.
-                        deep=half3(.009h,.244h,.293h);
-                        shoal=half3(.115h,.724h,.535h);
+                        deep=half3(.014h,.258h,.414h);
+                        shoal=half3(.106h,.674h,.624h);
                         shallow=1-smoothstep(.02,1.65,depth+.12*(ripple-.5h));
                     }
                     #if defined(UNITY_COLORSPACE_GAMMA)
@@ -337,8 +337,8 @@ Shader "Zhulu/URP/WorldMap"
                         float aa=max(.012,fwidth(front)*.55);
                         half silver=(1-smoothstep(.012,.033+aa,abs(front)))
                             *smoothstep(.38h,.77h,ripple)*(1-smoothstep(.065,.20,aa));
-                        rgb*=1+resolved*(.18h*(wave-.5h)+.071h*bed);
-                        rgb+=resolved*silver*half3(.19h,.27h,.22h);
+                        rgb*=1+resolved*(.12h*(wave-.5h)+.052h*bed);
+                        rgb+=resolved*silver*half3(.14h,.22h,.19h);
                         // Sparse glints anchored in map space, filtered before
                         // the short rays become smaller than one screen pixel.
                         float2 cells=ground*.62;
@@ -374,8 +374,8 @@ Shader "Zhulu/URP/WorldMap"
                     // Preserve roads, snow and baked occlusion at strategic zoom.
                     half sea=smoothstep(.002h,.05h,rgb.b-rgb.r);
                     half land=saturate((rgb.g-rgb.b)*8.0h);
-                    rgb*=lerp(half3(1,1,1),half3(1.09h,1.26h,.94h),land);
-                    rgb*=lerp(half3(1,1,1),half3(.85h,1.78h,1.69h),sea);
+                    rgb*=lerp(half3(1,1,1),half3(1.01h,1.02h,.995h),land);
+                    rgb*=lerp(half3(1,1,1),half3(.98h,1.02h,1.02h),sea);
                 }
                 half3 result=rgb*p.shade;
                 if (_QSurface>3.5h && _Meadow>.5h)

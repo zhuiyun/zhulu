@@ -15,7 +15,54 @@ namespace Zhulu.Simulation
         public bool CanOpenLand => FreePlacement && land!=null;
         static int Bucket(int x,int y)=>(y>>3)*512+(x>>3);
         static int PropKey(float x,float y)=>(int)Math.Round(y*4)*KeyWidth+(int)Math.Round(x*4);
-        public bool RemovedAt(float x,float y)=>removed!=null && removed.Contains(PropKey(x,y));
+        // Use the entire survey, including neighbours across stream seams. Never
+        // serialize art omissions as player-cleared objects or award salvage for them.
+        [NonSerialized] HashSet<int> omitted;
+        public bool RemovedAt(float x,float y)
+        {
+            int k=PropKey(x,y);
+            return removed!=null && (removed.Contains(k) || omitted.Contains(k));
+        }
+
+        public static bool SparseStone(float x,float y) =>
+            (unchecked((uint)PropKey(x,y)*2654435761u)>>30)!=0;
+
+        static HashSet<int> GroveMask(byte[] data,int first)
+        {
+            var hide=new HashSet<int>();
+            var cells=new Dictionary<int,List<int>>();
+            for(int i=first;i<data.Length;i+=8)
+            {
+                int k=BitConverter.ToInt32(data,i);
+                float size=BitConverter.ToSingle(data,i+4);
+                if(size<0 && SparseStone(PropX(k),PropY(k))) hide.Add(k);
+                if(size<=0) continue;
+                int cell=Bucket(k%KeyWidth/4,k/KeyWidth/4);
+                if(!cells.TryGetValue(cell,out var list)) cells.Add(cell,list=new List<int>());
+                list.Add(k);
+                hide.Add(k);
+            }
+            // Retain the centre and all its neighbours when a six-unit circle
+            // includes three or more trees. A pair in open ground stays absent.
+            var group=new List<int>(16);
+            foreach(var pair in cells) foreach(int k in pair.Value)
+            {
+                group.Clear();
+                for(int y=-1;y<=1;y++) for(int x=-1;x<=1;x++)
+                {
+                    if(!cells.TryGetValue(pair.Key+512*y+x,out var local)) continue;
+                    foreach(int p in local)
+                    {
+                        int dx=k%KeyWidth-p%KeyWidth,dy=k/KeyWidth-p/KeyWidth;
+                        if(dx*dx+dy*dy<=24*24) group.Add(p);
+                    }
+                }
+                if(group.Count>=3) foreach(int p in group) hide.Remove(p);
+            }
+            return hide;
+        }
+
+        static readonly System.Runtime.CompilerServices.ConditionalWeakTable<byte[],HashSet<int>> groves=new();
 
         public void AttachClearance(byte[] data)
         {
@@ -39,6 +86,7 @@ namespace Zhulu.Simulation
                 if(!index.TryGetValue(bucket,out var list)) index.Add(bucket,list=new List<int>());
                 list.Add(i);
             }
+            omitted=groves.GetValue(data,bytes=>GroveMask(bytes,first));
             removed=new HashSet<int>(ClearedProps);
             if(seen.Count!=0 || removed.Count!=ClearedProps.Count) throw new InvalidDataException("开垦记录无效");
             land=data; buckets=index;
@@ -76,7 +124,7 @@ namespace Zhulu.Simulation
                 foreach(int offset in objects)
                 {
                     int key=BitConverter.ToInt32(land,offset);
-                    if(removed.Contains(key)) continue;
+                    if(removed.Contains(key) || omitted.Contains(key)) continue;
                     float dx=key%KeyWidth*.25f-x,dy=key/KeyWidth*.25f-y;
                     float size=BitConverter.ToSingle(land,offset+4),r=Math.Abs(size);
                     float distance=dx*dx+dy*dy;
@@ -119,7 +167,7 @@ namespace Zhulu.Simulation
                     float size=BitConverter.ToSingle(land,i+4);
                     if(size==0) continue;
                     float r=size>0?.42f:Math.Min(1.7f,.3f-size*.55f);
-                    if(dx*dx+dy*dy<r*r && !removed.Contains(key)) return true;
+                    if(dx*dx+dy*dy<r*r && !removed.Contains(key) && !omitted.Contains(key)) return true;
                 }
             }
             return false;
@@ -143,7 +191,7 @@ namespace Zhulu.Simulation
                     float dx=PropX(key)-x,dy=PropY(key)-y;
                     float r=Math.Clamp(Math.Abs(BitConverter.ToSingle(land,offset+4)),.55f,1.7f);
                     float d=(dx*dx+dy*dy)/(r*r);
-                    if(d<=1 && d<limit && !removed.Contains(key)) {limit=d;best=key;}
+                    if(d<=1 && d<limit && !removed.Contains(key) && !omitted.Contains(key)) {limit=d;best=key;}
                 }
             }
             return best;
