@@ -67,11 +67,14 @@ namespace Zhulu.Presentation
         private static readonly Color Jade = new Color32(116,246,203,255);
         private static readonly Color Hostile = new Color32(255,136,96,255);
         private static readonly Color Neutral = new Color32(242,231,199,255);
+        // 盟友与第三种资源是地图语义色，不是界面用色。
+        private static readonly Color AlliedBlue = new Color32(150,212,250,255);
+        private static readonly Color ResourceBlue = new Color32(196,216,250,255);
         private static readonly Color OldReport = new Color32(173,187,182,250);
         private static readonly Color Ink = new Color32(19,38,36,225);
         private static readonly string[] Resources3D = {"Food","Market","Market"};
         private static readonly string[] ResourceNames = {"粮","钱","钱"};
-        private static readonly Color[] ResourceColors = {Gold, Jade, new Color32(196,216,250,255)};
+        private static readonly Color[] ResourceColors = {Gold, Jade, ResourceBlue};
         private static readonly float[] CapitalSize = {1.82f,1.25f,.97f,.67f,.57f};
 
         private RealmState _realm;
@@ -784,8 +787,11 @@ namespace Zhulu.Presentation
         private void Label(Vector2 center,string name,Color color,bool necessary=false)
         {
             if (string.IsNullOrEmpty(name) || !OnScreen(center,0)) return;
-            int fontSize=necessary?14:13;
-            float width=fontSize*name.Length+13;
+            int fontSize=14;
+            // 奶白胶囊（70% 不透明）配深褐文字，不再用深色底压住地图。
+            // 阵营色只留在左侧的小色块上。
+            Color labelCloth = new Color32(255,251,229,179), labelInk = new Color32(81,36,18,255);
+            float width=fontSize*name.Length+31;
             var rect=new Rect(center.x-width*.5f,center.y-10,width,20);
             if (!necessary)
             {
@@ -793,16 +799,17 @@ namespace Zhulu.Presentation
                 foreach (var other in _captions) if (other.Overlaps(rect)) return;
             }
             _captions.Add(rect);
-            Paint(rect,Ink,5);
+            Paint(rect,labelCloth,5);
+            Paint(new Rect(rect.x+6,rect.y+5,10,10),color,3);
             _style??=new GUIStyle(GUI.skin.label)
             {
                 alignment=TextAnchor.MiddleCenter, font=GameSkin.Font,
                 clipping=TextClipping.Clip, wordWrap=false, richText=false,
                 padding=new RectOffset(0,0,0,0)
             };
-            _style.fontSize=fontSize;
-            _style.normal.textColor=color;
-            GUI.Label(rect,name,_style);
+            ChibiTheme.SetFace(_style,fontSize,small:GameSkin.Body);
+            _style.normal.textColor=labelInk;
+            GUI.Label(new Rect(rect.x+18,rect.y,rect.width-20,rect.height),name,_style);
         }
 
         private void Connections()
@@ -841,7 +848,7 @@ namespace Zhulu.Presentation
                 kind==WorldSite.Pirates;
             Color color=_realm.WatchWorld ? WatchColor(owner) : own ? Jade : (outlaws || owner>=0) ? Hostile : Neutral;
             if (!_realm.WatchWorld && owner>=0 && !own && _realm.Allied(_realm.Player,owner))
-                color=new Color32(150,212,250,255);
+                color=AlliedBlue;
             if (c.Id==_realm.FrontTo) color=Hostile;
             if (!_realm.DirectControl && c.Id==_realm.Topic) Circle(p,8,Gold,1.25f);
             if ((focus || c.Id==_origin) && !_realm.DirectControl)
@@ -895,7 +902,7 @@ namespace Zhulu.Presentation
             _style??=new GUIStyle(GUI.skin.label) {font=GameSkin.Font,richText=false,wordWrap=false,
                 clipping=TextClipping.Clip,padding=new RectOffset(0,0,0,0)};
             _style.alignment=TextAnchor.MiddleCenter;
-            _style.fontSize=12;
+            ChibiTheme.SetFace(_style,12,small:GameSkin.Body);
             _style.normal.textColor=color;
             GUI.Label(cloth,name,_style);
             _captions.Add(cloth);

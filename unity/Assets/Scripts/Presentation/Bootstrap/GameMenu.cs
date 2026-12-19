@@ -17,6 +17,17 @@ namespace Zhulu.Presentation
                 return _font;
             }
         }
+
+        // 辅助字号及以下使用开源黑体（思源黑体，SIL OFL 1.1）。楷体只留给标题和按钮主文案。
+        private static Font _body;
+        public static Font Body
+        {
+            get
+            {
+                if(_body==null) _body=Resources.Load<Font>("Fonts/NotoSansCJKsc-Regular");
+                return _body!=null ? _body : Font;
+            }
+        }
     }
 
     public sealed partial class BattleBootstrap
@@ -53,7 +64,7 @@ namespace Zhulu.Presentation
         private void Label(Rect rect,string label,int size,Color color,TextAnchor align,bool literal=false,bool bold=false)
         {
             _label??=new GUIStyle(GUI.skin.label){font=GameSkin.Font,richText=false,wordWrap=false,clipping=TextClipping.Clip};
-            _label.fontSize=size;
+            ChibiTheme.SetFace(_label,size,true);
             _label.normal.textColor=color;
             _label.alignment=align;
             _label.fontStyle=bold ? FontStyle.Bold : FontStyle.Normal;
@@ -83,7 +94,7 @@ namespace Zhulu.Presentation
 
         private string Field(float x,float y,float width,string value,int max)
         {
-            _field??=new GUIStyle(GUI.skin.textField) {font=GameSkin.Font,fontSize=19,alignment=TextAnchor.MiddleCenter,
+            _field??=new GUIStyle(GUI.skin.textField) {font=GameSkin.Font,fontSize=20,alignment=TextAnchor.MiddleCenter,
                 padding=new RectOffset(12,12,7,7),border=new RectOffset(),richText=false};
             _field.normal.background=_field.focused.background=_field.hover.background=_field.active.background=null;
             _field.normal.textColor=_field.focused.textColor=_field.hover.textColor=_field.active.textColor=ChibiTheme.Ink;
@@ -188,7 +199,7 @@ namespace Zhulu.Presentation
             _homeCaption??=new GUIStyle(GUI.skin.label) {
                 font=GameSkin.Font,fontStyle=FontStyle.Bold,alignment=TextAnchor.MiddleCenter,wordWrap=false
             };
-            _homeCaption.fontSize=size;
+            ChibiTheme.SetFace(_homeCaption,size,true);
             _homeCaption.normal.textColor=Ink;
             for(int dx=-1;dx<=1;dx++)
                 for(int dy=-1;dy<=1;dy++)

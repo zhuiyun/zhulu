@@ -67,7 +67,7 @@ namespace Zhulu.Presentation
         private void Text(Rect r, string text, int size, Color color, TextAnchor anchor = TextAnchor.MiddleCenter)
         {
             _textStyle.alignment = anchor;
-            _textStyle.fontSize = size;
+            ChibiTheme.SetFace(_textStyle, size, small: GameSkin.Body);
             _textStyle.normal.textColor = color;
             GUI.Label(r, HanStyle.Text(text), _textStyle);
         }
@@ -80,26 +80,29 @@ namespace Zhulu.Presentation
 
         // Keep the hit area fixed, even while its content moves. Muted actions still
         // receive input so the player can ask why, or hold a recruit to view tactics.
+        // padX, padTop and padBottom only grow the hit area, never the face. Callers size them from
+        // the gap to the neighbouring control so two hit areas never overlap.
         private Rect ButtonFace(Rect r, string key, bool active = false, bool muted = false,
-            bool warm = false, bool selected = false)
+            bool warm = false, bool selected = false, float padX = 0, float padTop = 0, float padBottom = 0)
         {
-            _buttons.Add((r, key));
+            _buttons.Add((new Rect(r.x - padX, r.y - padTop, r.width + 2 * padX, r.height + padTop + padBottom), key));
             bool down = _motion == Motion.Hud && _pressed == key && r.Contains(_at);
             float offset = ChibiTheme.Control(r, active, down, muted, warm, selected);
             return new Rect(r.x, r.y + offset, r.width, r.height - 2);
         }
 
         private Rect Button(Rect r, string key, string title, bool active = false, string hint = null,
-            bool muted = false, bool warm = false, bool selected = false)
+            bool muted = false, bool warm = false, bool selected = false,
+            float padX = 0, float padTop = 0, float padBottom = 0)
         {
             active |= selected || warm;
-            r = ButtonFace(r, key, active, muted, warm, selected);
+            r = ButtonFace(r, key, active, muted, warm, selected, padX, padTop, padBottom);
             var primary = warm && !muted ? ChibiTheme.Porcelain : ChibiTheme.Caption(active, muted);
             if (hint == null) Text(r, title, 14, primary);
             else
             {
                 Text(new Rect(r.x, r.y + 1, r.width, r.height * .54f), title, title.Length >= 9 ? 12 : 14, primary);
-                Text(new Rect(r.x, r.y + r.height * .51f, r.width, r.height * .43f), hint, 11, active || muted ? primary : Muted);
+                Text(new Rect(r.x, r.y + r.height * .51f, r.width, r.height * .43f), hint, 12, active || muted ? primary : Muted);
             }
             return r;
         }
@@ -145,9 +148,10 @@ namespace Zhulu.Presentation
         private void HeaderButton(float x, float width, string key, string title, int icon,
             bool active = false, bool selected = false)
         {
-            var face = ButtonFace(new Rect(x, 8, width, 42), key, active || selected, selected: selected);
-            ChibiTheme.Icon(new Rect(face.center.x - 11, face.y + 2, 22, 22), icon);
-            Text(new Rect(x, face.y + 23, width, 15), title, 11, ChibiTheme.Caption(active || selected));
+            var face = ButtonFace(new Rect(x, 8, width, 42), key, active || selected, selected: selected,
+                padX: 2, padTop: 8, padBottom: 4);
+            ChibiTheme.Icon(new Rect(face.center.x - 14, face.y - 1, 28, 28), icon);
+            Text(new Rect(x, face.y + 25, width, 17), title, 12, ChibiTheme.Caption(active || selected));
         }
 
         private void DrawHeader()
@@ -200,7 +204,7 @@ namespace Zhulu.Presentation
                 x += 66;
                 RefreshBudget();
                 int balance = _income - _upkeep;
-                var ledger = ButtonFace(new Rect(x, 8, end - x, 42), "supplies");
+                var ledger = ButtonFace(new Rect(x, 8, end - x, 42), "supplies", padTop: 8, padBottom: 12);
                 float unit = (ledger.width - 32) / 5;
                 Text(new Rect(ledger.xMax - 32, ledger.y, 30, ledger.height), "账簿", 12, Jade);
                 Stat(x, unit, "物资", Math.Floor(Local.Food).ToString(), Ink, ledger.y);
@@ -216,10 +220,10 @@ namespace Zhulu.Presentation
 
         private void Stat(float x, float width, string title, string value, Color color, float y = 8)
         {
-            Text(new Rect(x, y, width, 17), title, 11, Muted);
-            int size = value.Length > 8 ? 11 : value.Length > 5 ? 12 : 16;
+            Text(new Rect(x, y, width, 17), title, 12, Muted);
+            int size = value.Length > 8 ? 12 : value.Length > 5 ? 12 : 16;
             if (width < 84 && value.Length > 0)
-                size = Mathf.Clamp((int)((width - 2) / (.6f * value.Length)), 10, size);
+                size = Mathf.Clamp((int)((width - 2) / (.6f * value.Length)), 12, size);
             Text(new Rect(x, y + 14, width, 26), value, size, color);
         }
 
@@ -250,22 +254,23 @@ namespace Zhulu.Presentation
         private void DrawDock()
         {
             if (_selected.Count == 0 && _plan == Plan.Direct && _panel == Panel.None && !ShowDeck) { DrawDeckFlag(); return; }
-            float y = _height - 54;
+            // Visual height 56. The cells add 16/20 more of hit area, about 84x80 virtual units.
+            float y = _height - 62;
             float left = Bootstrap.LeftHanded ? 7 : 164;
             float right = _width - (Bootstrap.LeftHanded ? 164 : 7);
             if (_plan == Plan.Build) { DrawBuildDock(left, right, y); return; }
             if (_plan != Plan.Direct)
             {
-                Plate(new Rect(left, y - 3, right - left, 51));
-                Button(new Rect(right - 66, y, 63, 45), "close", "取消");
+                Plate(new Rect(left, y - 3, right - left, 59));
+                Button(new Rect(right - 66, y, 63, 53), "close", "取消", padX: 1.5f, padTop: 14, padBottom: 9);
                 right -= 69;
                 if (_plan == Plan.Patrol || _plan == Plan.Path)
                 {
-                    Button(new Rect(right - 72, y, 68, 45), "done", "出发", true);
-                    Button(new Rect(right - 144, y, 68, 45), "back", "退一步");
+                    Button(new Rect(right - 72, y, 68, 53), "done", "出发", true, padX: 1.5f, padTop: 14, padBottom: 9);
+                    Button(new Rect(right - 144, y, 68, 53), "back", "退一步", padX: 1.5f, padTop: 14, padBottom: 9);
                     right -= 148;
                 }
-                Text(new Rect(left, y, right - left, 45), PlanHint(), 14, Accent);
+                Text(new Rect(left, y, right - left, 56), PlanHint(), 14, Accent);
                 return;
             }
             DrawCommandDeck(left, right, y);
@@ -417,7 +422,7 @@ namespace Zhulu.Presentation
             if (Bootstrap.Paused)
                 foreach (var order in State.PendingOrders) if (order.Side == PlayerSide) waiting++;
             if (_panel == Panel.None && _plan != Plan.Build && (waiting != 0 || State.Tick <= _undoThrough))
-                Button(new Rect(Bootstrap.LeftHanded ? 7 : _width - 73, 59, 66, 43), "undo", "撤销");
+                Button(new Rect(Bootstrap.LeftHanded ? 7 : _width - 73, 59, 66, 43), "undo", "撤销", padX: 7, padTop: 4, padBottom: 20);
             string msg = t < _noticeUntil ? _notice : null;
             if (string.IsNullOrEmpty(msg) && Bootstrap.Paused && (waiting>0 || t>=_reportUntil)) msg = $"已暂停 · {waiting} 条待执行";
             if (_motion == Motion.Pending && BoxArmed)
@@ -426,14 +431,14 @@ namespace Zhulu.Presentation
                     _origin >= 0 || _selected.Count > 0 ? "拖动框选 · 松手查看军令" : "已就绪 · 拖动框选";
             if (string.IsNullOrEmpty(msg) && _panel == Panel.None && t < _reportUntil && !string.IsNullOrEmpty(_report))
             {
-                int limit = (int)((_width - 190) / 13);
+                int limit = (int)((_width - 190) / 14);
                 int first = Math.Min(limit, _report.Length);
                 int second = Math.Min(limit, _report.Length - first);
-                float wReport = Math.Min(_width - 165, 26 + first * 13);
+                float wReport = Math.Min(_width - 165, 28 + first * 14);
                 var notice = new Rect((_width - wReport) / 2, 58, wReport, second > 0 ? 52 : 31);
                 Fill(notice, ChibiTheme.SeaGlass, 12);
-                Text(new Rect(notice.x, 60, notice.width, 26), _report.Substring(0, first), 13, Ink);
-                if (second > 0) Text(new Rect(notice.x, 83, notice.width, 23), _report.Substring(first, second), 13, Accent);
+                Text(new Rect(notice.x, 60, notice.width, 26), _report.Substring(0, first), 14, Ink);
+                if (second > 0) Text(new Rect(notice.x, 83, notice.width, 23), _report.Substring(first, second), 14, Accent);
                 return;
             }
             if (string.IsNullOrEmpty(msg) && _panel == Panel.None && State.Events.Count > 0)
@@ -465,14 +470,14 @@ namespace Zhulu.Presentation
                 var lesson = new Rect(_width / 2 - 202, 58, 404, 48);
                 Plate(lesson);
                 Text(new Rect(lesson.x + 6, 58, 322, 48), "演练 · " + task, 13, Ink);
-                Button(new Rect(lesson.xMax - 67, 61, 61, 42), "skipTutorial", "跳过");
+                Button(new Rect(lesson.xMax - 67, 61, 61, 42), "skipTutorial", "跳过", padX: 2, padTop: 21, padBottom: 21);
                 return;
             }
             if (string.IsNullOrEmpty(msg)) return;
-            float w = Mathf.Clamp(msg.Length * 14f + 25, 96, _width - 165);
+            float w = Mathf.Clamp(msg.Length * 14f + 25, 112, _width - 165);
             var rect = new Rect((_width - w) / 2, 58, w, 31);
             Fill(rect, ChibiTheme.SeaGlass, 12);
-            Text(rect, msg, 13, Ink);
+            Text(rect, msg, 14, Ink);
         }
     }
 }

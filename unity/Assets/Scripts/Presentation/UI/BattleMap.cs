@@ -16,11 +16,11 @@ namespace Zhulu.Presentation
         private Color Team(int side)
         {
             // Unlike text on cream controls, the team marks sit on dark bars and terrain.
-            if (side < 0 || side > 1) return new Color32(255, 199, 99, 255);
+            if (side < 0 || side > 1) return MapTint.Neutral;
             if (Bootstrap.IsSpectating && !Bootstrap.ColorAssist)
                 return HanStyle.FactionColor(State.Players[side].Faction, side);
-            if (!Bootstrap.ColorAssist) return side == PlayerSide ? new Color32(66, 218, 172, 255) : new Color32(255, 113, 84, 255);
-            return side == PlayerSide ? new Color32(94, 202, 255, 255) : new Color32(255, 171, 32, 255);
+            if (!Bootstrap.ColorAssist) return side == PlayerSide ? MapTint.Ally : MapTint.Foe;
+            return side == PlayerSide ? MapTint.AllyAssist : MapTint.FoeAssist;
         }
 
         private struct UnitCluster
@@ -63,15 +63,15 @@ namespace Zhulu.Presentation
 
         private static Color GroundTint(TerrainType t) => t switch
         {
-            TerrainType.Water => new Color32(50, 130, 167, 255),
-            TerrainType.Ford => new Color32(111, 185, 188, 255),
-            TerrainType.Forest => new Color32(39, 103, 77, 255),
-            TerrainType.Cliff => new Color32(100, 80, 75, 255),
-            TerrainType.Mud => new Color32(136, 95, 69, 255),
-            TerrainType.Slope => new Color32(160, 139, 95, 255),
-            TerrainType.Bridge => new Color32(238, 206, 148, 255),
-            TerrainType.Road => new Color32(205, 164, 104, 255),
-            _ => new Color32(130, 147, 83, 255)
+            TerrainType.Water => MapTint.Water,
+            TerrainType.Ford => MapTint.Ford,
+            TerrainType.Forest => MapTint.Forest,
+            TerrainType.Cliff => MapTint.Cliff,
+            TerrainType.Mud => MapTint.Mud,
+            TerrainType.Slope => MapTint.Slope,
+            TerrainType.Bridge => MapTint.Bridge,
+            TerrainType.Road => MapTint.Road,
+            _ => MapTint.Field
         };
 
         private void PaintMap()
@@ -85,7 +85,7 @@ namespace Zhulu.Presentation
             {
                 int x = i % FordMapSim.Width, y = i / FordMapSim.Width;
                 var pos = new Vec2(x, y);
-                Color tint = new Color32(32, 102, 108, 255);
+                Color tint = MapTint.Unexplored;
                 if (Bootstrap.SpectatorOmniscient || Host.IsExplored(PlayerSide, pos))
                 {
                     var terrain = GroundTint(Host.Map.TerrainAt(x, y, State.Tick));
@@ -405,5 +405,25 @@ namespace Zhulu.Presentation
             if (_motion == Motion.Pending && BoxArmed)
                 Border(new Rect(_start.x - 17, _start.y - 17, 34, 34), Jade, 2);
         }
+    }
+
+    // 小地图上的阵营色与地形色属于战场语义，不并入界面色板。集中命名，绘制时不再写内联颜色。
+    internal static class MapTint
+    {
+        internal static readonly Color Neutral = new Color32(255, 199, 99, 255);
+        internal static readonly Color Ally = new Color32(66, 218, 172, 255);
+        internal static readonly Color Foe = new Color32(255, 113, 84, 255);
+        internal static readonly Color AllyAssist = new Color32(94, 202, 255, 255);
+        internal static readonly Color FoeAssist = new Color32(255, 171, 32, 255);
+        internal static readonly Color Unexplored = new Color32(32, 102, 108, 255);
+        internal static readonly Color Water = new Color32(50, 130, 167, 255);
+        internal static readonly Color Ford = new Color32(111, 185, 188, 255);
+        internal static readonly Color Forest = new Color32(39, 103, 77, 255);
+        internal static readonly Color Cliff = new Color32(100, 80, 75, 255);
+        internal static readonly Color Mud = new Color32(136, 95, 69, 255);
+        internal static readonly Color Slope = new Color32(160, 139, 95, 255);
+        internal static readonly Color Bridge = new Color32(238, 206, 148, 255);
+        internal static readonly Color Road = new Color32(205, 164, 104, 255);
+        internal static readonly Color Field = new Color32(130, 147, 83, 255);
     }
 }

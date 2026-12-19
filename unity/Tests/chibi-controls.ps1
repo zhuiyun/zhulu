@@ -60,6 +60,8 @@ namespace UnityEngine
         public static Color white=>new Color{rgb=0xffffff};
         public static implicit operator Color(Color32 c)=>new Color{rgb=(c.r<<16)|(c.g<<8)|c.b};
     }
+    public class Font {}
+    public class GUIStyle { public int fontSize; public Font font; }
     public enum ScaleMode { StretchToFill }
     public enum TextureFormat { RGBA32 }
     public enum TextureWrapMode { Clamp }

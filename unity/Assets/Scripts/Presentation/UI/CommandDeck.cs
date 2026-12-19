@@ -10,7 +10,7 @@ namespace Zhulu.Presentation
         private bool _deckRam;
         private void DrawDeckFlag()
         {
-            Button(new Rect(Mini.x,_height-56,72,48),"deck/expand","编队",hint:"管理队伍");
+            Button(new Rect(Mini.x,_height-56,72,48),"deck/expand","编队",hint:"管理队伍",padX:6,padTop:6,padBottom:6);
         }
 
         // Keep team recall and the order wheel at fixed positions for all selections.
@@ -23,7 +23,7 @@ namespace Zhulu.Presentation
             Rect Cell(int i)
             {
                 float offset=i*step+(i>=4?space:0);
-                return new Rect(mirrored? right-offset-step+2:left+offset+2,y,step-4,48);
+                return new Rect(mirrored? right-offset-step+2:left+offset+2,y,step-4,56);
             }
             bool selected=_selected.Count>0;
             IndexSelection();
@@ -37,9 +37,9 @@ namespace Zhulu.Presentation
                     if (_overlaySelection.Contains(id)) chosen++;
                 }
                 string hint=away>0?$"{live}·派{away}":live>0?live+" 人":HasRoster(k)?"待补":"长按存队";
-                Button(Cell(k),"g"+(k+1),_groupNames[k],hint:hint,selected:chosen>0 && chosen==live);
+                Button(Cell(k),"g"+(k+1),_groupNames[k],hint:hint,selected:chosen>0 && chosen==live,padX:1,padTop:6,padBottom:6);
             }
-            Button(Cell(3),"deck/merge",_deckMerge?"完成":"合选",selected:_deckMerge);
+            Button(Cell(3),"deck/merge",_deckMerge?"完成":"合选",selected:_deckMerge,padX:1,padTop:6,padBottom:6);
             _deckHurt=_deckBows=0; _deckRam=false;
             bool mobile=false, labor=false, woundOnDock=false;
             int ships=0;
@@ -55,13 +55,13 @@ namespace Zhulu.Presentation
                 if (Injured(u) && !_deckAway.Contains(id)) _deckHurt++;
             }
             void Act(int i,string key,string title,string hint=null,bool warm=false)
-                => Button(Cell(i+4),key,title,hint:hint,warm:warm);
+                => Button(Cell(i+4),key,title,hint:hint,warm:warm,padX:1,padTop:6,padBottom:6);
             if (!selected)
             {
                 Act(0,"deck/auto","分队"); Act(1,"troops","全选");
                 if (!State.Config.Front) Act(2,"home","主城","按住看");
                 else Act(2,"overview","全景");
-                Button(Cell(7),"deck/menu","指挥",true);
+                Button(Cell(7),"deck/menu","指挥",true,padX:1,padTop:6,padBottom:6);
             }
             else
             {
@@ -95,7 +95,7 @@ namespace Zhulu.Presentation
                     }
                     else { Act(1,"line","布阵"); Act(2,"deck/teams","编队"); }
                 }
-                Button(Cell(7),"orders","军令",true,"按住划选");
+                Button(Cell(7),"orders","军令",true,"按住划选",padX:1,padTop:6,padBottom:6);
                 void Wound(int index=2)
                 {
                     Act(index,"deck/wound","伤兵 "+_deckHurt,"拖到后方",true);
@@ -108,7 +108,7 @@ namespace Zhulu.Presentation
             if (extraWound)
             {
                 float edge=mirrored?left:right-76;
-                Button(new Rect(edge,y-52,76,46),"deck/wound","伤兵 "+_deckHurt,hint:"拖到后方",warm:true);
+                Button(new Rect(edge,y-52,76,46),"deck/wound","伤兵 "+_deckHurt,hint:"拖到后方",warm:true,padX:4,padTop:16);
             }
             if (_selected.Count>1)
                 DrawSelection(left+(extraWound && mirrored?80:0),right-(extraWound && !mirrored?80:0),y);
@@ -118,12 +118,12 @@ namespace Zhulu.Presentation
                 var r=new Rect(mirrored?right-boxWidth:left,y-51,boxWidth,46);
                 Plate(r);
                 Portrait(new Rect(r.x+4,r.y+3,38,38),one.Kind);
-                Text(new Rect(r.x+44,r.y+2,boxWidth-46,20),one.Name+" · "+Health(one)+"%",13,Jade);
+                Text(new Rect(r.x+44,r.y+2,boxWidth-46,20),one.Name+" · "+Health(one)+"%",14,Jade);
                 string info=labor?"点矿脉或林地采集":_deckAway.Contains(one.Id)?"暂离 · 编队中可召回":
                     $"生命 {Math.Ceiling(one.Hp)}/{Math.Ceiling(one.MaxHp)}";
-                Text(new Rect(r.x+44,r.y+23,boxWidth-46,19),info,11,Ink);
+                Text(new Rect(r.x+44,r.y+23,boxWidth-46,19),info,12,Ink);
             }
-            if(space>76) Text(new Rect(left+4*step,y,space,48),"选中 "+_selected.Count,14,Accent);
+            if(space>76) Text(new Rect(left+4*step,y,space,56),"选中 "+_selected.Count,14,Accent);
         }
 
         private int SelectedTeamCount()

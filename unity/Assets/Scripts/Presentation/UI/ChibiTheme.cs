@@ -207,5 +207,35 @@ namespace Zhulu.Presentation
                 new Rect((index % 4) * .25f, 1f-((index/4==0?120:index/4==1?460:830)+340)/1280f, .25f, 340f/1280),true);
             GUI.color=color;
         }
+    // ---- 字号阶梯（只调整字号，不改动上面的任何颜色取值）----
+    // 辅助档及以下换成调用方传入的开源黑体：楷体笔画细，小字和数字在手机上偏虚。
+    internal static int Type(int size)
+    {
+        if (size <= 12) return 12;
+        if (size < 15) return 14;
+        if (size < 17) return 16;
+        if (size < 19) return 18;
+        return 20;
+    }
+
+    // 菜单按 920×490 缩放，1 个单位约等于 0.8 个逻辑像素，下限要 15 才够 12 个逻辑像素。
+    // 26 号以上是结算与暂停页的展示标题，保持原值。
+    internal static int MenuType(int size)
+    {
+        if (size > 26) return size;
+        if (size <= 16) return 15;
+        if (size < 19) return 18;
+        if (size < 21) return 20;
+        if (size <= 24) return 22;
+        return 25;
+    }
+
+    // 字号只落在阶梯上。字体由调用方指定，主题不依赖菜单模块。
+    internal static void SetFace(GUIStyle style, int size, bool menu = false, Font small = null)
+    {
+        int snapped = menu ? MenuType(size) : Type(size);
+        style.fontSize = snapped;
+        if (small != null && snapped <= 12) style.font = small;
+    }
     }
 }

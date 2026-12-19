@@ -255,6 +255,20 @@ namespace Zhulu.Presentation
         }
         List<(Rect rect,string key)> _buttons = new List<(Rect,string)>();
         Rect Target(string key) => _buttons.First(b=>b.key==key).rect;
+        // A hit area may be larger than the face drawn inside it. Match a hit area
+        // to the theme face it contains or that contains it.
+        static bool HasFace(Rect hit)
+        {
+            foreach(var face in ChibiTheme.Faces)
+                if(hit.Contains(face.Key.center) || face.Key.Contains(hit.center)) return true;
+            return false;
+        }
+        static (bool active,bool down,bool disabled,bool warm,bool selected) Face(Rect hit)
+        {
+            foreach(var face in ChibiTheme.Faces)
+                if(hit.Contains(face.Key.center) || face.Key.Contains(hit.center)) return face.Value;
+            throw new Exception("button bypassed the theme");
+        }
         string Hint(string key) => labels.Last(l=>Target(key).Contains(l.rect.center)).text;
 
         void CheckPress(string key,string title)
@@ -264,7 +278,7 @@ namespace Zhulu.Presentation
             float before=Top();
             Begin(ScreenPoint(target.center),true);
             Draw();
-            Check(Target(key).Equals(target) && ChibiTheme.Faces[target].down &&
+            Check(Target(key).Equals(target) && Face(target).down &&
                 Top()==before+2,"pressed control moved its hit area or left its text behind: "+key);
             CancelPointer();
         }
@@ -300,7 +314,7 @@ namespace Zhulu.Presentation
             for(int i=0; i<_buttons.Count; i++)
             {
                 var (a,key)=_buttons[i];
-                Check(key=="mini" || ChibiTheme.Faces.ContainsKey(a),"button bypassed the theme: "+key);
+                Check(key=="mini" || HasFace(a),"button bypassed the theme: "+key);
                 Check(a.x>=0 && a.xMax<=_width && a.y>=0 && a.yMax<=_height &&
                     a.width>0 && a.height>0,"outside safe area " + key);
                 for(int j=0; j<i; j++)
@@ -347,7 +361,7 @@ namespace Zhulu.Presentation
             Check(_buttons.Count(x=>x.key.StartsWith("event/"))==2,"private event in watch feed");
             Press("watchStats");
             Draw();
-            Check(Target("menu").Contains(ChibiTheme.Icons[9].center) && ChibiTheme.Faces[Target("watchAuto")].selected,
+            Check(Target("menu").Contains(ChibiTheme.Icons[9].center) && Face(Target("watchAuto")).selected,
                 "spectator missing menu icon or director highlight");
             CheckPress("watchWest", BankName(0)+" 1");
             void Tap(Vector2 p, float hold=.08f)
@@ -450,7 +464,7 @@ namespace Zhulu.Presentation
             Bootstrap.CanControlSpectatorTime=false;
             Bootstrap.IsNetworked=true;
             Press("watchView");
-            Check(_watchView==0 && ChibiTheme.Faces[Target("watchView")].disabled,
+            Check(_watchView==0 && Face(Target("watchView")).disabled,
                 "locked perspective changed or looked enabled");
             OnButton("event/1",false);
             OnButton("orders",false);
@@ -577,7 +591,7 @@ namespace Zhulu.Presentation
             Press("demolish");
             var firstTap=_buttons.Find(b=>b.key=="demolish").rect.center;
             Draw();
-            Check(ChibiTheme.Faces[Target("confirmDemolish")].warm && !ChibiTheme.Faces[Target("facility")].warm,
+            Check(Face(Target("confirmDemolish")).warm && !Face(Target("facility")).warm,
                 "destructive confirmation needs a distinct face");
             Check(HudHit(firstTap)!="confirmDemolish" && State.PendingOrders.Count==0,
                 "double tap could demolish a building");
@@ -775,7 +789,7 @@ namespace Zhulu.Presentation
             float oldTop=PortraitTop();
             Begin(ScreenPoint(portrait.center),true);
             Draw();
-            Check(ChibiTheme.Faces[portrait].down && PortraitTop()==oldTop+2,"pressed portrait detached from its button");
+            Check(Face(portrait).down && PortraitTop()==oldTop+2,"pressed portrait detached from its button");
             CancelPointer();
             Press("unit/"+g.Id,true);
             Check(_selected.Count==1 && _selected[0]==h.Id,"individual removal");
@@ -785,14 +799,14 @@ namespace Zhulu.Presentation
                 Check(_buttons.Exists(b=>b.key==item),"missing quick command "+item);
             Press("formation");
             Draw();
-            Check(ChibiTheme.Faces[Target("form/0")].selected && !ChibiTheme.Faces[Target("form/7")].selected,
+            Check(Face(Target("form/0")).selected && !Face(Target("form/7")).selected,
                 "initial formation not distinguished");
             Press("form/7");
             Check(_formation==FormationKind.Ring,"formation picker");
             Press("orders");
             Press("formation");
             Draw();
-            Check(!ChibiTheme.Faces[Target("form/0")].selected && ChibiTheme.Faces[Target("form/7")].selected &&
+            Check(!Face(Target("form/0")).selected && Face(Target("form/7")).selected &&
                 labels.Any(l=>l.text=="当前 · 圆阵" && l.color.Tag==ChibiTheme.Porcelain.Tag),"ring highlight did not follow selection");
             EndPlan();
             for(int i=0;i<11;i++) Pin(new Vec2(28+i*2,25));
@@ -928,7 +942,7 @@ namespace Zhulu.Presentation
             Check(Target("realm").Contains(ChibiTheme.Icons[12].center),"missing return-to-map icon");
             Press("pause");
             Draw();
-            Check(Target("pause").Contains(ChibiTheme.Icons[14].center) && ChibiTheme.Faces[Target("pause")].selected,
+            Check(Target("pause").Contains(ChibiTheme.Icons[14].center) && Face(Target("pause")).selected,
                 "missing resume icon or pause highlight");
             Press("pause");
             Bootstrap.InRealm=false;
@@ -1119,20 +1133,20 @@ namespace Zhulu.Presentation
             Draw();
             var card=Target("build/camp");
             var cost=labels.Single(l=>card.Contains(l.rect.center) && l.text.StartsWith("物") && l.text.Contains("金"));
-            Check(cost.color.Tag==ChibiTheme.Caption(disabled:ChibiTheme.Faces[card].disabled).Tag,
+            Check(cost.color.Tag==ChibiTheme.Caption(disabled:Face(card).disabled).Tag,
                 "building cost must use readable caption color");
             CheckPress("build/camp",cost.text);
             Press("build/camp");
             Check(HasBuildPreview && !PreviewValid,"occupied starting site");
             Press("done");
-            Check(State.PendingOrders.Count==0 && ChibiTheme.Faces[Target("done")].disabled,"invalid confirmation");
+            Check(State.PendingOrders.Count==0 && Face(Target("done")).disabled,"invalid confirmation");
             for(int i=-10; i<=10 && !PreviewValid; i++)
                 for(int j=-10; j<=10 && !PreviewValid; j++)
                     PositionSite(new Vec2(home.Pos.X+i,home.Pos.Y+j));
             var p=PreviewPosition;
             Check(PreviewValid,"no free site");
             Draw();
-            var confirm=ChibiTheme.Faces[Target("done")];
+            var confirm=Face(Target("done"));
             Check(confirm.active && !confirm.warm && !confirm.disabled,"valid construction needs primary action");
             CheckPress("done","长按继续建");
             Press("reselect");
@@ -1163,7 +1177,7 @@ namespace Zhulu.Presentation
                 "upgrade branches lost their economic or military effects");
             Press("five");
             Draw();
-            Check(ChibiTheme.Faces[Target("five")].selected && !ChibiTheme.Faces[Target("once")].selected,
+            Check(Face(Target("five")).selected && !Face(Target("once")).selected,
                 "batch highlight missing");
             CheckPress("train/builder",_options.First(o=>o.Key=="train/builder").Title);
             Press("train/builder");
@@ -1213,7 +1227,7 @@ namespace Zhulu.Presentation
             Check(_batch==BatchSize,"batch size limit");
             Local.Food=1;
             Press("train/guard",true);
-            Check(ChibiTheme.Faces[Target("train/guard")].disabled && _notice.Contains("正面") &&
+            Check(Face(Target("train/guard")).disabled && _notice.Contains("正面") &&
                 State.PendingOrders.Count==0,"muted recruits lost long-press tactics");
             Press("train/guard");
             Check(State.PendingOrders.Count==0,"insufficient budget accepted");
