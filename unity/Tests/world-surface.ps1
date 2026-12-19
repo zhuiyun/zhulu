@@ -63,7 +63,7 @@ namespace Zhulu.Presentation {
         zip.CopyTo(m);m.Position=4;return new BinaryReader(m);
     }
     static readonly Dictionary<(int,int),(Vector3,Vector3,Color32)> seams=new();
-    static int stones;
+    static int stones,wet,dry;
     void CheckLand(Relief r,int id) {
         if(r.Patches.Length!=16 || r.Ground!=null) throw new Exception("ground staging");
         int relief=0;
@@ -121,6 +121,29 @@ namespace Zhulu.Presentation {
             SculptLand(r,i);
             art.CheckLand(r,i);
             art._garden.Clear();
+            int before=wet+dry;
+            for(int row=0;row<400;row+=80)
+            for(int col=0;col<600;col+=100)
+            {
+                var d=art._garden;
+                d.Clear();
+                art.Contours(new RectInt(i%4*600+col,i/4*400+row,100,80),1<<i);
+                if(d.Points.Count%41!=0 || d.Faces.Count!=d.Points.Count/41*210 ||
+                    d.Points.Count>14000 || d.Colors.Count!=d.Points.Count) throw new Exception("shelf buffer");
+                foreach(int v in d.Faces) if((uint)v>=d.Points.Count) throw new Exception("shelf index");
+                for(int v=40;v<d.Points.Count;v+=41)
+                {
+                    var p=d.Points[v];
+                    float h=art.FloorAt(art._tiles[i],p.x-i%4*600,-p.z-i/4*400);
+                    if(!float.IsFinite(p.y) || p.y<=h || d.Points[v-40].y>=h) throw new Exception("floating ledge");
+                    if(h<1) {
+                        if(Math.Abs(h-.055f)>.002f) throw new Exception("shore drift");
+                        wet++;
+                    } else dry++;
+                }
+            }
+            if(wet+dry==before)throw new Exception("missing landscape "+i);
+            art._garden.Clear();
             art.PaveRoads(i%4*600+300,i/4*400+200,44,32);
             stones+=art._garden.Points.Count/8;
             int roadParts=0,roadFaces=0;
@@ -141,7 +164,8 @@ namespace Zhulu.Presentation {
             art._scale=1;art.UpdateMeadow();
             if(art._grassObject.activeSelf)throw new Exception("visible in overview");
         }
-        if(stones==0 || seams.Count<40000) throw new Exception("empty ground details");
+        Console.WriteLine($"PASS {wet} shoreline rocks, {dry} hillside ledges");
+        if(wet==0 || dry==0 || stones==0 || seams.Count<40000) throw new Exception("empty ground details");
         Console.WriteLine($"PASS 256 patches, {seams.Count} edge samples, {stones} bevelled pavers");
     }
  }

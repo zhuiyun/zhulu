@@ -63,6 +63,39 @@ namespace Zhulu.Presentation
                 Tri(a,a+1,b); Tri(b,a+1,b+1); Tri(a+1,n+12,b+1);
             }
         }
+        // Broad, softened rock ledges oriented along the local height contour.
+        // The lower ring is buried on the downhill side to keep each shelf rooted.
+        internal void Shelf(Vector3 foot,Vector3 tangent,float span,float rise,uint seed,bool wet)
+        {
+            int n=Points.Count;
+            var side=new Vector3(-tangent.z,0,tangent.x);
+            bool moss=(seed&3)!=0;
+            var baseTint=wet?new Color32(62,91,93,255):new Color32(76,63,78,255);
+            var face=wet?new Color32(117,139,132,255):new Color32(155,123,107,255);
+            var rim=wet?new Color32(191,189,155,255):new Color32(207,172,130,255);
+            var cap=moss?(wet?new Color32(147,174,83,255):new Color32(158,163,76,255)):rim;
+            for(int k=0;k<10;k++)
+            {
+                var d=D(k*32/10);
+                float r=span*(.87f+((seed>>(k*3))&7)*.026f);
+                var radial=(tangent*d.x+side*(d.z*.61f))*r;
+                var up=Vector3.up*(rise*(1+.12f*d.x-.08f*d.z));
+                Vertex(foot+radial*.86f-Vector3.up*span,baseTint);
+                Vertex(foot+radial,face);
+                Vertex(foot+radial*.91f+up*.72f,rim);
+                Vertex(foot+radial*.68f+up,cap);
+            }
+            Vertex(foot+Vector3.up*(rise*1.06f),cap);
+            for(int k=0;k<10;k++)
+            {
+                int a=n+k*4,b=n+(k+1)%10*4;
+                for(int t=0;t<3;t++)
+                {
+                    Tri(a+t,a+t+1,b+t); Tri(b+t,a+t+1,b+t+1);
+                }
+                Tri(a+3,n+40,b+3);
+            }
+        }
         internal void Cluster(Vector3 foot,uint seed,bool shore,bool slope,bool compact)
         {
             int spin=(int)(seed&31);

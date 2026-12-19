@@ -460,6 +460,70 @@ namespace Zhulu.Presentation
             }
         }
 
+        // Sample the actual land triangles, including the shared tile halo.
+        // Intersect each east/south edge just above the water. Each edge has
+        // one owner even when the neighbouring sector hasn't streamed in yet.
+        void Contours(RectInt window,int ready)
+        {
+            int stop=Math.Min(_garden.Points.Count+14000,49500);
+            int x1=Math.Min(4*LandX,Mathf.CeilToInt(window.xMax/LandPitch));
+            int y1=Math.Min(4*LandY,Mathf.CeilToInt(window.yMax/LandPitch));
+            int x0=Math.Max(0,Mathf.FloorToInt(window.xMin/LandPitch));
+            int y0=Math.Max(0,Mathf.FloorToInt(window.yMin/LandPitch));
+            int cx=(x0+x1)/2,cy=(y0+y1)/2;
+            // Visit concentric square rings so the closest ledges survive
+            // the vertex budget even at the rim of a large mountain range.
+            for(int ring=0;ring<=Math.Max(x1-x0,y1-y0)/2;ring++)
+            for(int s=0;s<Math.Max(1,ring*8);s++)
+            {
+                int i=cx,j=cy;
+                if(ring>0)
+                {
+                    int offset=s%(ring*2)-ring;
+                    switch(s/(ring*2))
+                    {
+                        case 0: i+=offset; j-=ring; break;
+                        case 1: i+=ring; j+=offset; break;
+                        case 2: i-=offset; j+=ring; break;
+                        default: i-=ring; j-=offset; break;
+                    }
+                }
+                if(i<x0 || j<y0 || i>=x1 || j>=y1) continue;
+                if(_garden.Points.Count+41>stop) return;
+                int id=i/LandX+4*(j/LandY);
+                if((ready&(1<<id))==0) continue;
+                var r=_tiles[id].Relief;
+                var a=r.Land;
+                if(a==null) continue;
+                int k=(j%LandY+1)*LandRow+i%LandX+1;
+                float h=a[k],x=i*LandPitch,y=j*LandPitch;
+                float dx=a[k+1]-a[k],dy=a[k+LandRow]-a[k];
+                const float line=.055f;
+                bool east=(h<line)!=(a[k+1]<line), south=(h<line)!=(a[k+LandRow]<line);
+                bool wet=east || south;
+                uint seed=LandscapeDetail.Hash(i,j);
+                if(wet)
+                {
+                    if((seed&7)<3 || (LandscapeDetail.Hash(i>>3,j>>3)&3)==0) continue;
+                    if(east) x+=(line-h)/dx*LandPitch;
+                    else y+=(line-h)/dy*LandPitch;
+                    h=line;
+                }
+                else if(h<2 || Math.Max(Math.Abs(dx),Math.Abs(dy))<.42f || (seed&7)>1) continue;
+                float len=(float)Math.Sqrt(dx*dx+dy*dy);
+                if(len<.001f || r.Road.Sample(x,-y,-100)>-99 ||
+                    (r.Decks!=null && r.Decks.Sample(x,-y,-100)>-99)) continue;
+                if(CapitalBuilt && Math.Abs(x-_capitalX)<11 && Math.Abs(y-_capitalY)<12) continue;
+                bool occupied=false;
+                foreach(var plot in _plots)
+                    if(Math.Abs(x-plot.x)<2.4f && Math.Abs(y-plot.y)<2.6f) { occupied=true; break; }
+                if(occupied) continue;
+                float span=(wet?.32f:.68f)+((seed>>7)&31)*(wet?.013f:.023f);
+                float rise=span*(wet?.44f:.58f);
+                _garden.Shelf(new Vector3(x,h-.035f,-y),new Vector3(dy/len,0,dx/len),span,rise,seed,wet);
+            }
+        }
+
         void UpdateMeadow()
         {
             if(_scale<7 || !Detailed)
@@ -520,6 +584,7 @@ namespace Zhulu.Presentation
                 }
             }
             if(!compact) PaveRoads(cx,cy,rx,ry);
+            if(Campaign) Contours(window,ready);
             // Bound both sampling work and the 16-bit mesh, even on wide tablets.
             int step=compact ? 2 : 1;
             int cells=window.width*window.height/(step*step);
