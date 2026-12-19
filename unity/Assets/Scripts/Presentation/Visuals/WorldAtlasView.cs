@@ -673,7 +673,9 @@ namespace Zhulu.Presentation
             if (_ready)
             {
                 var anchor=ScreenPoint(Bearing.Forward(_drawnBearing.Inverse(_drawn.center)));
-                var extent=_drawn.size*_scale;
+                // Submit the actual on-screen rectangle. Scaling the GUI group by
+                // VerticalScale/zoom clips its top and bottom on Android IMGUI.
+                var extent=AtlasBearing.Pixels(_drawn.size,_scale);
                 var view=new Rect(anchor-extent*.5f,extent);
                 // A long jump can move the old camera frame fully off screen.
                 // Retain it for the one repaint before the destination is rendered.
@@ -686,7 +688,17 @@ namespace Zhulu.Presentation
                 var matrix=GUI.matrix;
                 try
                 {
-                    ApplyGroundTransform(anchor,Bearing.Degrees-_drawnBearing.Degrees);
+                    // The camera already rendered the current aspect. Only a stale
+                    // texture during a turn needs S * R * inverse(S) around its pivot.
+                    float turn=Bearing.Degrees-_drawnBearing.Degrees;
+                    if(turn!=0f)
+                    {
+                        ApplyGroundTransform(anchor,turn);
+                        var pivot=new Vector3(anchor.x,anchor.y,0);
+                        GUI.matrix=GUI.matrix*Matrix4x4.Translate(pivot)*
+                            Matrix4x4.Scale(new Vector3(1,_scale/AtlasBearing.VerticalScale(_scale),1))*
+                            Matrix4x4.Translate(-pivot);
+                    }
                     GUI.DrawTexture(view,_target,ScaleMode.StretchToFill,false);
                 }
                 finally { GUI.matrix=matrix; }

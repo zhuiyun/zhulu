@@ -388,9 +388,27 @@ namespace Zhulu.Presentation
         RectInt _grassWindow;
         int _grassTiles, _gardenSignature;
         Vector3 _grassCapital;
-        readonly List<Vector2> _plots=new List<Vector2>(64);
+        readonly List<(float x,float y,float depth,int facing)> _plots=new List<(float,float,float,int)>(64);
         int _plotSignature;
         bool _campVisible;
+        internal float FootHeight(float x,float y,float fallback)
+        {
+            float h=WalkingHeight(x,y,fallback);
+            return _grassObject!=null && _grassObject.activeSelf && _scale>=7 && Detailed
+                ? _garden.PavingHeight(x,-y,h) : h;
+        }
+
+        void LaySlab(float x,float y,float height,float size,uint seed,float angle=0)
+        {
+            float r=size*.5f;
+            if(x<r || y<r || x+r>=4*Width || y+r>=4*Depth ||
+                !ReadyAt(x-r,y) || !ReadyAt(x+r,y) || !ReadyAt(x,y-r) || !ReadyAt(x,y+r))return;
+            float dx=Height(x+r,y,height)-Height(x-r,y,height);
+            float dz=Height(x,y-r,height)-Height(x,y+r,height);
+            if(Math.Abs(dx)+Math.Abs(dz)>.095f)return;
+            _garden.Paver(new Vector3(x,height,-y),size,seed,dx/size,dz/size,angle);
+        }
+
         void CampWalk()
         {
             if(!_campVisible || _home==null || !ReadyAt(_home.X,_home.Y)) return;
@@ -413,7 +431,9 @@ namespace Zhulu.Presentation
                 float a=x+(tx-x)*j/steps,b=y+(ty-y)*j/steps;
                 float h=Height(a,b,0);
                 if(h<.2f || Math.Abs(h-Height(x,y,0))>.15f || WalkingHeight(a,b,h)>h+.015f) break;
-                _garden.Paver(new Vector3(a,h,-b),.46f,LandscapeDetail.Hash(j,0));
+                if(StoneHeight(a,b)<0)
+                    LaySlab(a,b,h,(float)Math.Sqrt(best)/steps*.96f,LandscapeDetail.Hash(j,0),
+                        (float)Math.Atan2(x-tx,ty-y));
             }
         }
 
@@ -423,15 +443,25 @@ namespace Zhulu.Presentation
             _plots.Clear();
             _campVisible=camp;
             _plotSignature=camp?19:17;
-            void Include(int x,int y)
+            void Include(int x,int y,float depth=.825f,int facing=0)
             {
                 if(x<_view.xMin-16 || x>_view.xMax+16 || y<_view.yMin-16 || y>_view.yMax+32) return;
-                _plots.Add(new Vector2(x,y));
-                _plotSignature=unchecked(_plotSignature*31+x+y*2400);
+                _plots.Add((x,y,depth,facing));
+                _plotSignature=unchecked((_plotSignature*31+x+y*2400)*397+(int)(depth*1000)*8+facing);
             }
             if(camp && _home!=null) Include(_home.X,_home.Y);
             if(buildings!=null)
-                foreach(var b in buildings) if(b.Kind!="base" && b.ClearDue==0) Include(b.X,b.Y);
+                foreach(var b in buildings)
+                {
+                    if(b.Kind=="base" || b.ClearDue!=0)continue;
+                    // Local front edge (-Z) in the source mesh. Apply the same scale
+                    // and 45 degree rotation as WorldPawnView.DirectModels.
+                    float extent=b.Kind switch {
+                        "camp"=>3.35f, "workshop" or "clinic"=>2.715f, "market"=>3.12f,
+                        "house"=>3.23f, "gate"=>3.65f, "tower"=>2.91f, "farm"=>3.845f,
+                        _=>0f };
+                    Include(b.X,b.Y,b.Ready?extent*Zhulu.Simulation.RealmState.SiteScale(b.Kind):0,b.Facing);
+                }
         }
 
         // Staggered close-range courses aligned to the road material. Height
@@ -605,15 +635,20 @@ namespace Zhulu.Presentation
                             _garden.Cluster(new Vector3(gx,bed-.012f,-gy),LandscapeDetail.Hash(k,781),false,false,false);
                     }
                 }
+                if(p.depth<=0)continue;
+                float angle=(p.facing&7)*(float)(Math.PI/4);
+                float sn=(float)Math.Sin(angle),cs=(float)Math.Cos(angle);
                 for(int j=0;j<3;j++)
                 for(int i=-1;i<=1;i++)
                 {
-                    float x=p.x+i*.47f,y=p.y+1.06f+j*.47f;
+                    float distance=p.depth+.235f+j*.47f;
+                    float x=p.x+i*.47f*cs-distance*sn,y=p.y+i*.47f*sn+distance*cs;
                     if(!ReadyAt(x,y) || x<0 || y<0 || x>=4*Width || y>=4*Depth) continue;
                     float h=Height(x,y,0);
                     if(h<.14f || Math.Abs(Height(x+.35f,y,h)-h)>.06f ||
                         Math.Abs(Height(x,y+.35f,h)-h)>.06f || WalkingHeight(x,y,h)>h+.01f) continue;
-                    _garden.Paver(new Vector3(x,h,-y),.47f,LandscapeDetail.Hash(i,j));
+                    if(StoneHeight(x,y)>=0)continue;
+                    LaySlab(x,y,h,.47f,LandscapeDetail.Hash(i,j),angle);
                 }
             }
             if(!compact) PaveRoads(cx,cy,rx,ry);

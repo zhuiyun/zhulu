@@ -450,6 +450,11 @@ namespace Zhulu.Presentation {
             {
                 float zoom=i*.1f;
                 var pixels=AtlasBearing.Pixels(d,zoom);
+                foreach(var viewport in new[]{new Vector2(1536,1088),new Vector2(960,680),new Vector2(2400,1080)})
+                {
+                    var extent=AtlasBearing.Pixels(AtlasBearing.Units(viewport,zoom),zoom);
+                    Check((viewport-extent).sqrMagnitude<.00001f,"clipped map frame");
+                }
                 float sy=AtlasBearing.VerticalScale(zoom);
                 Check(sy>previous && sy<=zoom && (zoom>8 || sy==zoom),"non-monotonic zoom");
                 previous=sy;

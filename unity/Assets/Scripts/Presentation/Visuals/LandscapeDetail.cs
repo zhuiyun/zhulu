@@ -11,7 +11,7 @@ namespace Zhulu.Presentation
         internal readonly List<Vector3> Points=new List<Vector3>();
         internal readonly List<Color32> Colors=new List<Color32>();
         internal readonly List<int> Faces=new List<int>();
-        internal void Clear() { Points.Clear(); Colors.Clear(); Faces.Clear(); }
+        internal void Clear() { Points.Clear(); Colors.Clear(); Faces.Clear(); _cells.Clear(); _slabs.Clear(); }
         static readonly Vector3[] Directions=BuildDirections();
         static Vector3[] BuildDirections()
         {
@@ -162,11 +162,51 @@ namespace Zhulu.Presentation
             }
         }
 
+        // Shared spatial index for the exact visible stone triangles. Reuse the
+        // buffers across camera shifts. A lookup never loads a tile or changes AI.
+        struct Slab { public int Start,End,Next; }
+        readonly Dictionary<(int,int),int> _cells=new Dictionary<(int,int),int>();
+        readonly List<Slab> _slabs=new List<Slab>();
+        void Register(int start,float x,float z,float rx,float rz)
+        {
+            for(int i=(int)Math.Floor(x-rx);i<=(int)Math.Floor(x+rx);i++)
+            for(int j=(int)Math.Floor(z-rz);j<=(int)Math.Floor(z+rz);j++)
+            {
+                _cells.TryGetValue((i,j),out int next);
+                _slabs.Add(new Slab{Start=start,End=Faces.Count,Next=next});
+                _cells[(i,j)]=_slabs.Count;
+            }
+        }
+        internal float PavingHeight(float x,float z,float floor)
+        {
+            _cells.TryGetValue(((int)Math.Floor(x),(int)Math.Floor(z)),out int link);
+            while(link>0)
+            {
+                var slab=_slabs[link-1];
+                link=slab.Next;
+                for(int i=slab.Start;i<slab.End;i+=3)
+                {
+                    var a=Points[Faces[i]];
+                    var b=Points[Faces[i+1]]-a;
+                    var c=Points[Faces[i+2]]-a;
+                    float det=b.z*c.x-b.x*c.z;
+                    if(det<1e-8f)continue;
+                    float u=(z-a.z)*c.x-(x-a.x)*c.z;
+                    float v=(x-a.x)*b.z-(z-a.z)*b.x;
+                    if(u<0 || v<0 || u+v>det)continue;
+                    floor=Math.Max(floor,a.y+(u*b.y+v*c.y)/det);
+                    break;
+                }
+            }
+            return floor;
+        }
+
         internal const int RoadVertices=17;
         internal void RoadStone(float x,float y,float center,float a,float b,float c,float d,uint seed,
             float halfX,float halfZ)
         {
             int n=Points.Count;
+            int start=Faces.Count;
             byte value=(byte)(seed%16);
             var cap=new Color32((byte)(216+value),(byte)(183+value),(byte)(153+value),255);
             var edge=new Color32(148,112,89,255);
@@ -194,26 +234,51 @@ namespace Zhulu.Presentation
                 Tri(top,u+1,v+1);
                 Tri(u,v,u+1);Tri(v,v+1,u+1);
             }
+            Register(start,x,-y,halfX+.004f,halfZ+.004f);
         }
 
-        // Use the actual slab elevation. Keep the paving below doors and above soil.
-        internal void Paver(Vector3 p,float size,uint seed)
+        // Recessed plinth, warm edge, narrow chamfer and a cut-stone crown.
+        // The slope is sampled by the caller at both sides of the actual slab.
+        internal void Paver(Vector3 p,float size,uint seed,float tiltX,float tiltZ,float angle=0)
         {
-            float rx=size*(.41f+.025f*(seed&3)),rz=size*.43f;
-            int n=Points.Count;
-            var top=(seed&8)==0?new Color32(201,179,139,255):new Color32(179,156,120,255);
-            for(int i=0;i<4;i++)
+            int n=Points.Count,start=Faces.Count;
+            float r=size*.474f,sn=(float)Math.Sin(angle),cs=(float)Math.Cos(angle);
+            byte tone=(byte)(seed%19);
+            var foot=new Color32(98,76,59,255);
+            var lip=new Color32(166,135,103,255);
+            var light=new Color32((byte)(213+tone),(byte)(188+tone),(byte)(151+tone),255);
+            var face=new Color32((byte)(189+tone),(byte)(164+tone),(byte)(134+tone),255);
+            for(int i=0;i<8;i++)
             {
-                var a=p+new Vector3(i<2?-rx:rx,0,i==0||i==3?-rz:rz);
-                Vertex(a-Vector3.up*.08f,new Color32(103,78,50,255));
-                Vertex(a+Vector3.up*.032f,top);
+                int k=i/2;
+                float sx=k<2?-1:1,sz=k==0||k==3?-1:1;
+                float cut=size*(.061f+.013f*((seed>>(k*3))&3));
+                bool alongX=((i+k)&1)==0;
+                float x=sx*(r-(alongX?cut:0)),z=sz*(r-(alongX?0:cut));
+                for(int layer=0;layer<4;layer++)
+                {
+                    float inset=layer==0?0:layer==1?.003f:layer==2?.018f:.029f;
+                    float u=x-sx*inset,v=z-sz*inset;
+                    float dx=u*cs+v*sn,dz=v*cs-u*sn;
+                    float h=layer==0?-.057f:layer==1?.009f:layer==2?.024f:.026f;
+                    Vertex(p+new Vector3(dx,h+tiltX*dx+tiltZ*dz,dz),
+                        layer==0?foot:layer==1?lip:layer==2?light:face);
+                }
             }
-            Tri(n+1,n+3,n+5); Tri(n+1,n+5,n+7);
-            for(int i=0;i<4;i++)
+            int center=Points.Count;
+            Vertex(p+Vector3.up*.027f,face);
+            for(int i=0;i<8;i++)
             {
-                int a=n+2*i,b=n+2*((i+1)&3);
-                Tri(a,b,a+1); Tri(b,b+1,a+1);
+                int a=n+i*4,b=n+((i+1)&7)*4;
+                for(int k=0;k<3;k++)
+                {
+                    Tri(a+k,b+k,a+k+1);
+                    Tri(b+k,b+k+1,a+k+1);
+                }
+                Tri(center,a+3,b+3);
             }
+            float span=r*(Math.Abs(sn)+Math.Abs(cs));
+            Register(start,p.x,p.z,span,span);
         }
     }
 }
