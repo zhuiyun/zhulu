@@ -326,6 +326,63 @@ try {
     $lockFrame = Receive-Frame $server
     $lockCmd = [SimCommand](ConvertFrom-Json $lockFrame.Substring(1) -AsHashtable)
     Assert-Lan ($game.SubmitGuest($lockCmd) -eq '' -and !$ownedGate.GateLocked) 'lock should execute on next tick'
+    # The new campaign runs on the real socket. Only the host applies incoming orders.
+    $dir=Join-Path $scripts '../Resources/ZhuluWorld'
+    function Blob($n){return ,([IO.File]::ReadAllBytes("$dir/$n.bytes"))}
+    $atlas=[RealmState]::CreateWorld(2718,4,0,0,1,(Blob Map4))
+    $atlas.InstallCampaignPlots((Blob CampaignPlots));$atlas.AttachOpenPlots((Blob OpenPlots))
+    $atlas.AttachClearance((Blob Clearance));$atlas.AttachLandscape([Plains]::new((Blob LivingPlains)))
+    $atlas.StartLivingWorld();$atlas.StartLink()
+    $opts=[Text.Json.JsonSerializerOptions]::new()
+    $opts.IncludeFields=$true;$opts.IgnoreReadOnlyProperties=$true
+    function Sync-Campaign {
+        $wire=[Text.Json.JsonSerializer]::Serialize($atlas,[RealmState],$opts)
+        $server.Publish('Z99'+$wire)
+        $payload=Receive-Frame $guest -Snapshot
+        Assert-Lan ($payload.StartsWith('Z99')) 'wrong atlas packet'
+        $copy=[Text.Json.JsonSerializer]::Deserialize($payload.Substring(3),[RealmState],$opts)
+        $copy.CopyTerrain($atlas)
+        Assert-Lan ($copy.ValidWorld() -and $copy.Time -eq $atlas.Time) 'host snapshot invalid'
+        $copy.SwapSeat()
+        Assert-Lan ($copy.ValidWorld() -and $copy.Player -eq 1 -and $copy.Local.Capital -ne $atlas.Local.Capital) 'invalid guest view'
+        return $copy
+    }
+    function Issue-Campaign($cmd){
+        $req=[RealmState+AtlasOrder]$cmd
+        Assert-Lan ($guest.Send('O'+[Text.Json.JsonSerializer]::Serialize($req,[RealmState+AtlasOrder],$opts))) 'guest order send'
+        $recv=Receive-Frame $server
+        $err=$atlas.SubmitPeer([Text.Json.JsonSerializer]::Deserialize($recv.Substring(1),[RealmState+AtlasOrder],$opts))
+        return $err
+    }
+    $remote=Sync-Campaign
+    $guard=$remote.Pawns.Where({$_.Kind -eq [WorldPawnKind]::Army})[0]
+    Assert-Lan ((Issue-Campaign @{Op='stop';Id=$atlas.Pawns[0].Id}) -ne '') 'guest moved host worker'
+    Assert-Lan ((Issue-Campaign @{Op='gather';Id=0;A=0}) -eq '') 'guest harvest'
+    Assert-Lan ((Issue-Campaign @{Op='train';Id=-1;A=7;B=1}) -eq '') 'guest training'
+    $farms=$remote.Local.Workers
+    $done=$false
+    for($dx=-24;$dx -le 24 -and !$done;$dx++){
+        for($dy=-24;$dy -le 24 -and !$done;$dy++){
+            $x=$remote.Local.HomeX+$dx;$y=$remote.Local.HomeY+$dy
+            if($remote.CanBuildWorld('house',$x,$y) -ne ''){continue}
+            Assert-Lan ((Issue-Campaign @{Op='build';Kind='house';A=$x;B=$y}) -eq '') 'guest construction'
+            $done=$true
+        }
+    }
+    Assert-Lan $done 'no guest plot'
+    $atlas.Advance(90)
+    $remote=Sync-Campaign
+    Assert-Lan ($remote.Local.Workers -eq $farms+1 -and $remote.Buildings.Exists({param($b)$b.Kind -eq 'house' -and $b.Ready})) 'missing guest town'
+    $dest=$remote.Cells.Where({$_.Owner -lt 0 -and !$_.Capital -and $_.Site -ne [WorldSite]::Clearing})[0]
+    $atlas.Cells[$dest.Id].Garrison=1
+    foreach($army in $remote.Pawns.Where({$_.Kind -eq [WorldPawnKind]::Army})[0..2]){
+        Assert-Lan ((Issue-Campaign @{Op='move';Id=$army.Id;A=$dest.Id;X=$dest.X;Y=$dest.Y}) -eq '') 'guest march'
+    }
+    $eta=($atlas.PeerPawns | Measure-Object -Property Arrives -Maximum).Maximum
+    $atlas.Advance($eta-$atlas.Time+2)
+    $remote=Sync-Campaign
+    Assert-Lan (!$remote.InBattle -and $remote.Cells[$dest.Id].Owner -eq 1 -and $atlas.Player -eq 0) 'peer capture did not replicate'
+    Write-Host 'PASS TCP shared world, guest orders, ownership isolation, training, construction, combat'
     $guest.Suspend($true)
     Wait-Lan { -not $server.Online -and -not $guest.Online } 'disconnect'
     Assert-Lan (-not $guest.Send('R') -and -not $server.Send('R')) 'no queued input while offline'

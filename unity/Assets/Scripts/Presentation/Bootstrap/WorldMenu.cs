@@ -381,6 +381,7 @@ namespace Zhulu.Presentation
                     return;
                 }
                 _worldHalf.Clear();
+                if(site==home.Id && _realm.Local.Founded) WorldHome();
                 InspectLand(site); _worldSelectedPawns.Clear(); _worldSelectedBuildings.Clear();
                 _worldPawn=_worldWorker=_worldBuilding=-1; _worldSiteSelected=true; _worldBuildOpen=false;
                 SelectCue(); return;

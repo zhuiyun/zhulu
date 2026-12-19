@@ -32,7 +32,7 @@ namespace Zhulu.Presentation
             GUI.DrawTextureWithTexCoords(new Rect(r.center.x-size/2,r.center.y-size/2,size,size),_empireAtlas,
                 new Rect((id%6)/6f,(3-id/6)/4f,1f/6,.25f));
         }
-        float FitEmpire=>Mathf.Min((W-8)/1000,(H-8)/470,1.4f);
+        float FitEmpire=>Mathf.Min((W-32)/1000,(H-32)/470,_page==Page.World?1f:1.12f);
         Rect ER(float x,float y,float w,float h)
         {
             float z=FitEmpire;

@@ -108,7 +108,7 @@ namespace Zhulu.Simulation
             bool changed=false;
             for(int a=0;a<Powers.Count;a++)
             {
-                var f=Powers[a];if(!f.Active||f.Town==null)continue;
+                var f=Powers[a];if(!f.Active||f.Town==null||IsPeer(a))continue;
                 foreach(var b in f.Town)
                 {
                     if(b.Ready)continue;

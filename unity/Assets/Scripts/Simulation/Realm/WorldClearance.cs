@@ -171,6 +171,7 @@ namespace Zhulu.Simulation
             int seconds=size==0?2:size>0?(size>=1?8:4):(size<=-1?15:3);
             CancelWorldConstruction(id);
             AssignWorker(p.Worker,-1);
+            Forward?.Invoke(new AtlasOrder{Op="clear",Id=id,A=key,Route=route});
             SendPawn(p,tx,ty,WorldPawnOrder.Build);
             ApplyWorldRoute(p,route,length);
             Buildings.Add(new WorldBuilding{Id=NextBuildingId++,Kind="single",Worker=id,X=x,Y=y,

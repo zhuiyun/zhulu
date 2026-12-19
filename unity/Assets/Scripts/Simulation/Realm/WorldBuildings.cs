@@ -137,6 +137,7 @@ namespace Zhulu.Simulation
             Buildings.Add(new WorldBuilding { Id=NextBuildingId++, Worker=-1, Automatic=true,Kind=kind, X=x, Y=y,
                 ClearDue=plan.Count==0?0:Time+plan.Seconds, Objects=plan.Count==0?null:keys, Salvage=plan.Wood,
                 Due=Time+plan.Seconds+(IsClearing(kind)?0:kind=="base"?30:Empire?20:FordEconomySim.Cost[kind].TrainSeconds) });
+            Forward?.Invoke(new AtlasOrder{Op="build",A=x,B=y,Kind=kind});
             if(kind=="base") ReserveCapital(x,y);
             return "";
         }
@@ -154,6 +155,7 @@ namespace Zhulu.Simulation
             var b=Buildings.Find(q=>q.Id==id);
             if(b==null || b.Ready) return "请选择未完成的建筑";
             if(Paused || InBattle || WatchWorld) return "请先继续游戏";
+            Forward?.Invoke(new AtlasOrder{Op="cancel",Id=id});
             RefundWorldBuilding(b); Buildings.Remove(b);
             var p=Pawn(b.Worker); if(p!=null && p.Order==WorldPawnOrder.Build) StopPawnMotion(p);
             return "";

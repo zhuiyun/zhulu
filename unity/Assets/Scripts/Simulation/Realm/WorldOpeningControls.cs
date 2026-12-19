@@ -139,7 +139,11 @@ namespace Zhulu.Simulation
             if(best>=0 && AssignWorker(pawn.Worker,best)=="") SetPawnRoute(pawn.Id,route);
         }
 
-        public string AssignWorker(int worker,int resource) => AssignWorkerFor(Player,worker,resource);
+        public string AssignWorker(int worker,int resource) {
+            var error=AssignWorkerFor(Player,worker,resource);
+            if(error=="")Forward?.Invoke(new AtlasOrder{Op="gather",Id=worker,A=resource});
+            return error;
+        }
 
         string AssignWorkerFor(int side,int worker,int resource)
         {
@@ -198,6 +202,9 @@ namespace Zhulu.Simulation
             {
                 var f=Powers[side];
                 if(f.Gathering==null) continue;
+                bool swap=IsPeer(side);
+                if(swap)SwapSeat();
+                try {
                 for(int i=0;i<f.Gathering.Length;i++)
                 {
                     var task=f.Gathering[i];
@@ -230,6 +237,7 @@ namespace Zhulu.Simulation
                     }
                     else task.Due=Time+WorkerSeconds;
                 }
+                } finally {if(swap)SwapSeat();}
             }
             return changed;
         }

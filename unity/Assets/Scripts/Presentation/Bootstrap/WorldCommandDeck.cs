@@ -16,9 +16,8 @@ namespace Zhulu.Presentation
         private int _worldStoreSlot;
         private int[] _worldSplit;
         private Vector2[] _worldTargets;
-        private readonly List<int> _worldBackIds=new List<int>();
-        private float _peekScale, _worldBackScale;
-        private Vector2 _peekFocus, _worldBackFocus;
+        private float _peekScale;
+        private Vector2 _peekFocus;
         private double _peekSince=-1;
         private bool _homeInterrupted;
         private int _lastWorldCount=-1, _lastWorldNext=-1;
@@ -58,8 +57,7 @@ namespace Zhulu.Presentation
         {
             LeavePlan();
             CollapseWorldOrders();
-            _worldBackIds.Clear();
-            _peekScale=_worldBackScale=0;
+            _peekScale=0;
             _peekSince=-1;
             _homeInterrupted=false;
             _lastWorldCount=_lastWorldNext=-1;
@@ -73,7 +71,7 @@ namespace Zhulu.Presentation
             if(pressed && down)
             {
                 _homeInterrupted=false;
-                if(!_worldBuildOpen && !_placingCapital && _worldAction==WorldAction.Normal && _worldBackScale==0)
+                if(!_worldBuildOpen && !_placingCapital && _worldAction==WorldAction.Normal)
                     _peekSince=now;
             }
             // Sliding off, extra touches and system cancellation own the whole
@@ -100,7 +98,7 @@ namespace Zhulu.Presentation
                 FrameHome(_realm.Cells[_realm.Local.Capital]);
             }
             if(!click) return false;
-            CloseWorldOrders();
+            CollapseWorldOrders();
             return true;
         }
 

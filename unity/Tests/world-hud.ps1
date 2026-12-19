@@ -553,13 +553,13 @@ namespace Zhulu.Presentation {
             Time.realtimeSinceStartupAsDouble+=.4;
             HandleWorldHome(false,true,false,false);
             HandleWorldHome(false,true,false,true);
-            Check(!HandleWorldHome(true,false,false,false) && _worldBackScale==0 && _peekScale==0 &&
+            Check(!HandleWorldHome(true,false,false,false) && _peekScale==0 &&
                 (WorldFocus-new Vector2(250,250)).sqrMagnitude<.01f,"canceled hold became a visit");
             HandleWorldHome(false,true,true,false);
             Check(HandleWorldHome(true,false,false,false),"short tap did not open city");
             FrameHome(c);
             HandleWorldHome(false,true,true,false);
-            Check(HandleWorldHome(true,false,false,false) && _worldBackScale==0,"repeat tap must always return home");
+            Check(HandleWorldHome(true,false,false,false),"repeat tap must always return home");
             Press("编队"); Press("平移"); PreviewWorldShift(new Vector2(c.X+18,c.Y+14),false);
             Press("返回"); Check(c.Garrison==5,"preview changed garrison");
             Press("平移"); PreviewWorldShift(new Vector2(c.X+18,c.Y+14),false); Press("移动");

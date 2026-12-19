@@ -181,7 +181,7 @@ namespace Zhulu.Simulation
         {
             for(int side=0;side<Powers.Count;side++)
             {
-                if((side==Player && !AllAI) || !Powers[side].Active) continue;
+                if(((side==Player || IsPeer(side)) && !AllAI) || !Powers[side].Active) continue;
                 var f=Powers[side];
                 var c=Cells[f.Capital];
                 if(c.Site!=WorldSite.Clearing) continue;

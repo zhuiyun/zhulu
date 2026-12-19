@@ -881,6 +881,39 @@ namespace Zhulu.Presentation
             if(field!=_realm || _page!=Page.World || Host!=null || field.InBattle || destination.Owner!=field.Player)
             {Debug.LogError("MAP_FAIL field capture");yield break;}
             Debug.Log("MAP_FIELD capture=world host=none");
+            Leave();
+            Seed=2718;_watchOpening=false;_worldName="房主";_difficulty=1;
+            if(!StartWorld()){Debug.LogError("MAP_FAIL linked start");yield break;}
+            _realm.StartLink();
+            _page=Page.World;
+            _atlasId=System.Guid.NewGuid().ToString("N");
+            _pin="391275";
+            _link=new LanLink(true,"127.0.0.1",_pin);
+            _room=Config(0);
+            _ready=true;
+            using(var guest=new LanLink(false,"127.0.0.1",_pin))
+            {
+                float deadline=Time.realtimeSinceStartup+30;
+                while(!(_link.Online && guest.Online) && Time.realtimeSinceStartup<deadline)yield return null;
+                if(!guest.Online){Debug.LogError("MAP_FAIL linked socket");yield break;}
+                _started=true;
+                SendSnapshot();
+                string packet=null;
+                while((packet=guest.Latest())==null && Time.realtimeSinceStartup<deadline)yield return null;
+                if(packet==null || !packet.StartsWith("Z99")){Debug.LogError("MAP_FAIL linked frame");yield break;}
+                var remote=JsonUtility.FromJson<AtlasFrame>(packet.Substring(3)).State;
+                remote.CopyTerrain(_realm);remote.SwapSeat();
+                if(!remote.ValidWorld()||remote.Player==_realm.Player || !guest.Send("O"+JsonUtility.ToJson(
+                    new RealmState.AtlasOrder{Op="train",A=7,B=1,Id=-1})))
+                {Debug.LogError("MAP_FAIL linked role");yield break;}
+                int workers=remote.Local.Workers;
+                while(_realm.Powers[1].Workers==workers && Time.realtimeSinceStartup<deadline)yield return null;
+                if(_realm.Powers[1].Workers!=workers+1||Host!=null||_page!=Page.World)
+                {Debug.LogError("MAP_FAIL linked production");yield break;}
+                yield return new WaitForEndOfFrame();
+                CaptureMapFrame("linked-world");
+                Debug.Log("MAP_LINK authority=host players=2 training=guest");
+            }
             Debug.Log($"MAP_PASS {map} {_worldView.ProbeState}");
             yield return TestSpectator();
         }

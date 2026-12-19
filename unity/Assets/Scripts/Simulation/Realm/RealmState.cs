@@ -91,6 +91,108 @@ namespace Zhulu.Simulation
         public uint Seed;
         public long Time;
         public int Width, Player, Topic, Difficulty;
+        // The server owns a single clock, resource map, territory graph and order queue.
+        // The two human seats have separate controllable pawn lists and town inventories.
+        public bool LinkedWorld;
+        public int Peer;
+        public List<WorldPawn> PeerPawns;
+        [NonSerialized] public Action<AtlasOrder> Forward;
+        public bool IsPeer(int side)=>LinkedWorld && side==Peer;
+        public void StartLink()
+        {
+            if(!LivingWorld || AllAI || LinkedWorld || Time!=0 || !DirectControl)throw new InvalidOperationException();
+            Peer=Player==0?1:0;
+            PeerPawns=new List<WorldPawn>();
+            LinkedWorld=true;
+            SwapSeat();
+            try
+            {
+                Local.Gathering=null;
+                OpeningWorkAssigned=false;
+                EnableDirectControl();
+            }
+            finally {SwapSeat();}
+        }
+        public void SwapSeat()
+        {
+            if(!LinkedWorld)throw new InvalidOperationException();
+            Local.Town=Buildings;
+            (Player,Peer)=(Peer,Player);
+            (Pawns,PeerPawns)=(PeerPawns,Pawns);
+            Buildings=Local.Town;
+            Local.Town=new List<WorldBuilding>();
+            (FoodShare,PeerShare)=(PeerShare,FoodShare);
+            (TrainingReserve,PeerReserve)=(PeerReserve,TrainingReserve);
+            (AlertUntil,PeerAlert)=(PeerAlert,AlertUntil);
+            (AlertCount,PeerCount)=(PeerCount,AlertCount);
+        }
+        public int PeerShare=50,PeerReserve=100,PeerCount;
+        public long PeerAlert;
+        public void CopyTerrain(RealmState other)
+        {
+            _openPlots=other._openPlots;
+            land=other.land;buckets=other.buckets;removed=new HashSet<int>(ClearedProps);
+            AttachLandscape(other.Landscape);
+        }
+        [Serializable]
+        public sealed class AtlasOrder
+        {
+            public string Op,Kind;
+            public int Id,A,B;
+            public long Serial;
+            public float X,Y;
+            public float[] Route;
+        }
+        public string SubmitPeer(AtlasOrder order)
+        {
+            if(!LinkedWorld || Forward!=null || WatchWorld || Paused || order==null || !Powers[Peer].Active)
+                return "当前不可操作";
+            if(!Finite(order.X)||!Finite(order.Y)||order.Route?.Length>2048)return "无效路线";
+            SwapSeat();
+            try
+            {
+                int id=order.Id,a=order.A,b=order.B;
+                switch(order.Op)
+                {
+                    case "move":
+                        var pawn=Pawn(id);
+                        if(pawn==null || a < -1 || a>=Cells.Count)return "目标不存在";
+                        if(a>=0)
+                        {
+                            FieldPoint(a,out var tx,out var ty);
+                            if(Math.Abs(tx-order.X)>18||Math.Abs(ty-order.Y)>18)return "请在目标附近交战";
+                        }
+                        if(order.Route!=null && order.Route.Length>0)
+                        {
+                            PawnPosition(pawn,Time,out float x,out float y);
+                            string why=ValidateWorldRoute(order.Route,x,y,order.X,order.Y,out _);
+                            if(why!="")return why;
+                        }
+                        string error=MovePawn(id,order.X,order.Y,a);
+                        if(error=="" && order.Route!=null && order.Route.Length>0)error=SetPawnRoute(id,order.Route);
+                        return error;
+                    case "stop":return StopPawn(id);
+                    case "gather":return AssignWorker(id,a);
+                    case "clear":return SendFarmerToClear(id,a,order.Route);
+                    case "build":
+                        if((uint)a>=Width || (uint)b>=WorldHeight || string.IsNullOrEmpty(order.Kind))return "无效地块";
+                        return PlaceWorldBuilding(order.Kind,a,b);
+                    case "cancel":return CancelWorldBuilding(id);
+                    case "upgrade":return UpgradeTown(Player);
+                    case "train":return Enlist(Player,id,a,b);
+                    case "group":
+                        var member=Pawn(id);
+                        if(member==null || member.Kind!=WorldPawnKind.Army || (uint)a>3)return "编队无效";
+                        member.CommandGroup=a;member.Detached=a>0&&b!=0;return "";
+                    case "untrain":
+                        var item=Orders.Find(o=>o.Side==Player&&o.Facility==id&&o.Unit==a&&o.End==order.Serial);
+                        if(item==null)return "该订单已结束";
+                        CancelProduction(item);return "";
+                    default:return "不支持的军令";
+                }
+            }
+            finally { SwapSeat(); }
+        }
         public Era Era;
         public List<Province> Cells = new List<Province>();
         public List<RealmPower> Powers = new List<RealmPower>();

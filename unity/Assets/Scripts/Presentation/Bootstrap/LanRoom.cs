@@ -11,9 +11,19 @@ namespace Zhulu.Presentation
         {
             public MatchConfig Room;
             public int Audience;
+            public string Session;
         }
 
-        private string ReadyMessage => "R" + _watchRule;
+        private string _atlasId;
+        private string ReadyMessage => "R099" + _watchRule;
+        private readonly System.Collections.Generic.List<RealmState.AtlasOrder> _outbox=new System.Collections.Generic.List<RealmState.AtlasOrder>();
+        [Serializable] sealed class AtlasFrame
+        {
+            public string Session;
+            public RealmState State;
+            public int Viewers;
+            public bool Hold;
+        }
         private LanLink _link;
         private int _epoch;
         private bool _started,_ready,_otherReady;
@@ -32,9 +42,7 @@ namespace Zhulu.Presentation
                     _pin=UnityEngine.Random.Range(100000,1000000).ToString();
                     _addresses=LanLink.Addresses();
                     _room=Config(0);
-                    _room.LayoutVersion=FordGameHost.CurrentLayoutVersion;
-                    if(!FordGameHost.ValidRoom(_room) || _plannedWatch<WatchClosed || _plannedWatch>1)
-                        throw new ArgumentException("请重新选择对战方案");
+                    _atlasId=Guid.NewGuid().ToString("N");
                 }
                 _link=new LanLink(server,server ? "" : _ip.Trim(),_pin);
                 if(server && _plannedWatch!=WatchClosed) OpenAudience(_plannedWatch,_room);
@@ -50,95 +58,130 @@ namespace Zhulu.Presentation
             _link=null;
             _epoch=0;
             _started=_ready=_otherReady=false;
-            _room=null;
+            _room=null;_atlasId=null;_outbox.Clear();
             _lastPublished=-1;
             _nextSnapshot=0;
         }
 
         private void SendSnapshot()
         {
-            if(!_link.Server || Host==null) return;
-            _link.Publish(JsonUtility.ToJson(Host.GuestView()));
-            _lastPublished=Host.State.Tick;
-            _nextSnapshot=Time.unscaledTime+0.15f;
+            if(!_link.Server || !_started || _realm==null)return;
+            var data="Z99"+JsonUtility.ToJson(new AtlasFrame{Session=_atlasId,State=_realm,
+                Viewers=_watchLink?.Count??0,Hold=Paused||!_link.Online});
+            _link.Publish(data);
+            if(Broadcasting && _watchLink.Count>0)_watchLink.Publish(data);
+            _lastPublished=_realm.Time;_nextSnapshot=Time.unscaledTime+.45f;
         }
 
-        private void PumpNetwork()
+        partial void ReadAtlas(string data,ref bool accepted)
         {
-            if(!_link.Online) return;
+            if(!data.StartsWith("Z99",StringComparison.Ordinal))return;
+            accepted=true;
+            if(RemoteViewer)ApplyAtlas(data,true);
+        }
+
+        void ApplyAtlas(string data,bool observer)
+        {
+            try
+            {
+                if(data==null || !data.StartsWith("Z99",StringComparison.Ordinal))return;
+                var packet=JsonUtility.FromJson<AtlasFrame>(data.Substring(3));
+                var world=packet?.State;
+                if(world==null || !world.LinkedWorld || !world.LivingWorld || world.InBattle ||
+                    world.WorldIndex!=RealmState.CampaignWorld || world.Player!=0 || world.Peer!=1 ||
+                    world.PeerPawns==null || !Guid.TryParseExact(packet.Session,"N",out _) ||
+                    (_atlasId!=null && _atlasId!=packet.Session) ||
+                    (_realm!=null && (_realm.Seed!=world.Seed || world.Time<_realm.Time)))return;
+                if(_realm==null)LoadOpenPlots(world);
+                else world.CopyTerrain(_realm);
+                if(!world.ValidWorld())throw new ArgumentException();
+                if(!observer)
+                {
+                    world.SwapSeat();
+                    if(!world.ValidWorld())throw new ArgumentException();
+                    world.Forward=_outbox.Add;
+                }
+                world.WatchWorld=observer;
+                bool first=_realm==null;
+                if(!first && world.Time!=_realm.Time)_accumulator=0;
+                _atlasId=packet.Session;
+                _realm=world;
+                _paused=packet.Hold;
+                if(first)
+                {
+                    _page=Page.World;_notice="";_accumulator=0;TimeScale=1;
+                    _watchSideIndex=world.Player;
+                    _started=!observer;
+                }
+                else
+                {
+                    if(_following!=null)_following=world.Jobs.Find(j=>j.Side==_following.Side&&j.To==_following.To&&j.Kind=="move");
+                    if(_worldView!=null){_worldView.RefreshLinkedWorld(world);_viewingRealm=world;}
+                }
+                if(observer){_watchCount=packet.Viewers;_remotePlaying=!packet.Hold;}
+            }
+            catch(Exception){_notice="地图同步失败，等待下一帧";}
+        }
+
+        void PumpNetwork()
+        {
+            if(!_link.Online){_outbox.Clear();return;}
             if(_link.Epoch!=_epoch)
             {
-                _epoch=_link.Epoch;
-                _otherReady=false;
-                if(_link.Server) _link.Send("M"+JsonUtility.ToJson(new RoomSetup { Room=_room, Audience=_watchRule }));
-                if(_ready) _link.Send(ReadyMessage);
+                _epoch=_link.Epoch;_otherReady=false;
+                if(_link.Server)_link.Send("M"+JsonUtility.ToJson(new RoomSetup{Room=_room,Audience=_watchRule,Session=_atlasId}));
+                if(_ready)_link.Send(ReadyMessage);
                 if(_started && _link.Server) SendSnapshot();
             }
             for(int i=0;i<16 && _link.Read(out var raw);i++)
             {
-                // Readiness explicitly accepts this room's spectator rule.
-                if(_room!=null && raw==ReadyMessage) { _otherReady=true; continue; }
-                if(raw=="V" && !_link.Server && _started) { _watchRule=WatchClosed; continue; }
-                if(string.IsNullOrEmpty(raw) || raw.Length<2) continue;
+                if(_room!=null && raw==ReadyMessage){_otherReady=true;continue;}
+                if(string.IsNullOrEmpty(raw)||raw.Length<2)continue;
                 try
                 {
-                    if(_link.Server && _started && raw[0]=='C' && Host.State.Winner==-2)
+                    if(_link.Server && _started && raw[0]=='O')
                     {
-                        string error=Host.SubmitGuest(JsonUtility.FromJson<SimCommand>(raw.Substring(1)));
-                        if(!string.IsNullOrEmpty(error)) _link.Send("E"+error);
+                        var order=JsonUtility.FromJson<RealmState.AtlasOrder>(raw.Substring(1));
+                        string error=_realm.SubmitPeer(order);
+                        if(!string.IsNullOrEmpty(error))_link.Send("E"+error);
+                        _lastPublished=-1;
                     }
                     if(!_link.Server && raw[0]=='M')
                     {
                         var setup=JsonUtility.FromJson<RoomSetup>(raw.Substring(1));
-                        var config=setup?.Room;
-                        if(!FordGameHost.ValidRoom(config) || setup.Audience<WatchClosed || setup.Audience>1 ||
-                            _room!=null && (!FordGameHost.SameRoom(_room,config) ||
-                                _watchRule!=setup.Audience && setup.Audience!=WatchClosed))
-                        {
-                            _notice="房间设置不一致，请重新加入";
-                            continue;
-                        }
-                        _room=config;
-                        _watchRule=setup.Audience;
+                        if(setup?.Room==null || !Guid.TryParseExact(setup.Session,"N",out _) ||
+                           (_atlasId!=null && _atlasId!=setup.Session) ||
+                           (setup.Audience!=WatchAll && setup.Audience!=WatchClosed))
+                        { _notice="请使用同版本房间";continue; }
+                        _room=setup.Room;_watchRule=setup.Audience;_atlasId=setup.Session;
                     }
-                    if(!_link.Server && raw[0]=='E' && Host!=null && raw.Length<=256)
-                        Host.Emit(1,"rejected",raw.Substring(1),Host.Home(1));
+                    if(!_link.Server && raw[0]=='E' && raw.Length<=256)_notice=raw.Substring(1);
                 }
-                catch(ArgumentException) { _notice="忽略无效消息"; }
+                catch(Exception){_notice="忽略无效房间消息";}
             }
             if(_link.Server)
             {
                 if(!_started && _ready && _otherReady)
                 {
-                    _started=true;
-                    StartMatch(_room,0);
+                    Seed=_room.Seed;Era=Era.Kingdom;_difficulty=1;
+                    _watchOpening=false;_worldName="房主";
+                    if(!StartWorld()){_ready=false;return;}
+                    _realm.StartLink();
+                    _realm.Powers[_realm.Peer].Name="访客";
+                    _started=true;_page=Page.World;_accumulator=0;
                 }
-                if(_started && Host.State.Tick!=_lastPublished && Time.unscaledTime>=_nextSnapshot) SendSnapshot();
+                if(_started && Time.unscaledTime>=_nextSnapshot)SendSnapshot();
             }
             else
             {
-                string packet=_link.Latest();
-                if(packet==null || !_ready || _room==null) return;
-                try
+                foreach(var item in _outbox)
                 {
-                    var state=JsonUtility.FromJson<SimState>(packet);
-                    if(!FordGameHost.ValidGuestView(state,_room,_started ? Host.State.Tick : 0))
-                    {
-                        _notice="同步数据不匹配，等待下一次同步";
-                        return;
-                    }
-                    _notice="";
-                    if(!_started)
-                    {
-                        var host=new FordGameHost();
-                        host.Restore(state);
-                        OpenBattle(host,1);
-                        _started=true;
-                    }
-                    else Host.Restore(state);
-                    if(state.Winner!=-2) _page=Page.Result;
+                    if(item.Op=="move")item.Route=_realm.Pawn(item.Id)?.Route;
+                    if(!_link.Send("O"+JsonUtility.ToJson(item)))_notice="网络繁忙，请重新下令";
                 }
-                catch(ArgumentException) { _notice="等待下一次同步"; }
+                _outbox.Clear();
+                string packet=_link.Latest();
+                if(packet!=null && _ready && _room!=null) ApplyAtlas(packet,false);
             }
         }
 
@@ -149,12 +192,12 @@ namespace Zhulu.Presentation
             Txt(x,55,630,52,"局域网对战   /   同一可信 Wi-Fi",28);
             if(_page==Page.Network)
             {
-                if(Btn(x,134,600,56,"在本机开房    ·    选择战场",true))
+                if(Btn(x,134,600,56,"万里山河 · 在本机开房",true))
                 {
                     _hosting=true;
                     _aiSetup=false;
                     _plannedWatch=WatchClosed;
-                    Reroll();
+                    RerollWorld();
                     _page=Page.Setup;
                     _notice="";
                     return;
@@ -164,7 +207,7 @@ namespace Zhulu.Presentation
                 _ip=Field(x,252,357,_ip,15);
                 _pin=Field(x+375,252,225,_pin,6);
                 if(Btn(x,323,292,48,"加入参战")) Connect(false);
-                if(Btn(x+308,323,292,48,"仅观战",true)) { EnterWatchMenu(); return; }
+                if(Btn(x+308,323,292,48,"仅观战",true)) { _watchOpening=true; _page=Page.Watch;return; }
                 Txt(x,376,650,32,"双方使用同版本。对局不加密，玩家断线时暂停并重连。",15);
             }
             else
@@ -177,14 +220,9 @@ namespace Zhulu.Presentation
                 if(_room!=null) Txt(x,390,650,42,"观战权限  ·  "+audience,17);
                 if(_room!=null)
                 {
-                    bool assault=_room.Mode==MatchMode.Siege || _room.Mode==MatchMode.Survival;
-                    string flank(int side) => !assault ? "" : _room.Defender==side ? " · 守方" : " · 攻方";
-                    string troops=_room.Mode==MatchMode.Lords ? "各 4 名农民" : $"每方 {_room.InitialArmy} 人";
-                    if(_room.Mode==MatchMode.Siege) troops+="  ·  攻方增援 2 人";
-                    else if(_room.Mode==MatchMode.Survival) troops+="  ·  攻方每 90 秒增援";
-                    Txt(x,218,640,36,$"{Modes[(int)_room.Mode]}  ·  {Maps[(int)_room.Map]}  ·  {Eras[(int)_room.Era]}");
-                    Txt(x,255,640,36,$"西岸房主  {_room.Factions[0]}{flank(0)}      东岸访客  {_room.Factions[1]}{flank(1)}",17);
-                    Txt(x,292,640,36,$"{troops}    种子 {_room.Seed}",16);
+                    Txt(x,218,640,36,"万里山河  ·  2400 × 1600  ·  72 家势力");
+                    Txt(x,255,640,36,"两名玩家独立发展，共用地图、天气和战况",17);
+                    Txt(x,292,640,36,$"地图种子 {_room.Seed}",16);
                     string status=_ready ? "已准备，等待对手" : _otherReady ? "对方已准备  ·  准备开局" : "准备开局";
                     if(!_ready && _watchRule!=WatchClosed) status="同意"+WatchRuleName(_watchRule)+"观战，准备开局";
                     if(_link.Online && Btn(x,334,600,50,status,true))

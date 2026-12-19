@@ -127,6 +127,7 @@ namespace Zhulu.Simulation
             if(f.Tier>=3)return "主城已满级";
             int price=f.Tier==1?250:500;
             if(f.Coins<price)return "需要 "+price+" 铜钱";
+            Forward?.Invoke(new AtlasOrder{Op="upgrade"});
             f.Coins-=price;f.Tier++;return "";
         }
         public string Enlist(int a,int facility,int u,int count)
@@ -150,6 +151,7 @@ namespace Zhulu.Simulation
             if(f.Food<Grain[u]*count||f.Coins<Cash[u]*count)return "粮食或铜钱不足";
             long start=Time;
             foreach(var o in Orders)if(o.Side==a&&o.Facility==facility) start=Math.Max(start,o.End);
+            Forward?.Invoke(new AtlasOrder{Op="train",Id=facility,A=u,B=count});
             Orders.Add(new Production{Side=a,Facility=facility,Unit=u,Count=count,End=start+Seconds[u]*count});
             f.Food-=Grain[u]*count;f.Coins-=Cash[u]*count;return "";
         }
@@ -240,6 +242,7 @@ namespace Zhulu.Simulation
             for(int i=Orders.Count-1;i>=0;i--){
                 var o=Orders[i];
                 if(o.Side!=Player||!batch.Contains(o))continue;
+                Forward?.Invoke(new AtlasOrder{Op="untrain",Id=o.Facility,A=o.Unit,Serial=o.End});
                 Orders.RemoveAt(i);
                 Local.Food+=Grain[o.Unit]*o.Count;
                 Local.Coins+=Cash[o.Unit]*o.Count;
@@ -355,6 +358,9 @@ namespace Zhulu.Simulation
                 if(--o.Count==0)Orders.RemoveAt(i);
                 changed=true;
                 var f=Powers[o.Side];if(!f.Active)continue;
+                bool swap=IsPeer(o.Side);
+                if(swap)SwapSeat();
+                try {
                 bool human=o.Side==Player&&!AllAI;
                 var home=Cells[f.Capital];
                 if(o.Unit==7)
@@ -391,6 +397,7 @@ namespace Zhulu.Simulation
                     else home.Garrison++;
                 }
                 if(human)Note(UnitLabels[o.Unit]+" 已集结"+(o.Count>0?" · 剩余 "+o.Count+" 名":""));
+                } finally {if(swap)SwapSeat();}
             }
             if((Time%5==0||changed)&&AutoTrain())changed=true;
             if(Time%2==0&&Jobs.Count>0){if(LivingWorld)DefendTowns();else TowerWatch();}
@@ -403,7 +410,7 @@ namespace Zhulu.Simulation
                 var f=Powers[a];if(!f.Active||!f.Founded)continue;
                 f.Food+=30*Built(a,2);f.Coins+=15*Built(a,3);
                 if(Time%86400==0)f.Coins+=40*f.Tier;
-                if(a!=Player||AllAI)PlanTown(a,f);
+                if(!IsPeer(a)&&(a!=Player||AllAI))PlanTown(a,f);
             }
             return true;
         }

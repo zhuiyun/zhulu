@@ -37,7 +37,7 @@ namespace Zhulu.Simulation
         }
         void ShelterWorkers(int side,RealmPower f)
         {
-            if(f.Gathering==null||side==Player&&!AllAI)return;
+            if(f.Gathering==null||IsPeer(side)||side==Player&&!AllAI)return;
             bool danger=false;
             foreach(var j in Jobs)
             {

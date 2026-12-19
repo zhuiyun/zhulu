@@ -333,6 +333,9 @@ namespace Zhulu.Simulation
                 if(Sandbox) OnWorldCaptured(cell,previous,a);
             }
             else cell.Garrison-=job.Number;
+            bool guestWon=IsPeer(a) && cell.Owner==a && job.FieldGroups!=null;
+            if(guestWon)SwapSeat();
+            try {
             if(cell.Owner==Player && a==Player && job.FieldGroups!=null && DirectControl)
             {
                 int first=NextPawnId;
@@ -348,7 +351,8 @@ namespace Zhulu.Simulation
                     pawn.Detached=group<0;
                 }
             }
-            if((WatchWorld || DirectControl) && enemy!=a && defense>0)
+            } finally {if(guestWon)SwapSeat();}
+            if((WatchWorld || DirectControl && (a==Player || enemy==Player)) && enemy!=a && defense>0)
             {
                 if(Clashes.Count>=64) Clashes.RemoveAt(0);
                 Clashes.Add(new WorldClash { Site=cell.Id, Side=a, Enemy=enemy, Sent=job.ContactTime>0?job.InitialForce:job.Number,

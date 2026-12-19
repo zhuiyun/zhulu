@@ -60,3 +60,27 @@ Check ($copy.CalendarSeconds -eq $t) 'paused calendar'
 $fronts=0..200 | ForEach-Object { $r.WeatherAt(240*$_) } | Sort-Object -Unique
 Check ($fronts.Count -eq 8) 'weather coverage'
 Write-Host "PASS living world replay, military routes, $($r.Clashes.Count) engagements, weather"
+# A direct player order must never enter a separate match. Save between exchanges.
+$r=[RealmState]::CreateWorld(2718,4,0,0,1,$map)
+$r.InstallCampaignPlots($plots)
+$r.AttachOpenPlots($open);$r.AttachClearance($land);$r.AttachLandscape($plains)
+$r.StartLivingWorld()
+$site=$r.Cells.Where({$_.Owner -lt 0 -and !$_.Capital -and $_.Site -ne [WorldSite]::Clearing})[0]
+$site.Garrison=2
+$count=$r.Population
+$arrival=0
+foreach($p in $r.Pawns.Where({$_.Kind -eq [WorldPawnKind]::Army})[0..3]){
+    $p.CommandGroup=2
+    Check ($r.MovePawn($p.Id,$site.X+4,$site.Y,$site.Id) -eq '') 'order failed'
+    $arrival=[Math]::Max([long]$arrival,$p.Arrives)
+}
+$r.Advance($arrival)
+Check (!$r.InBattle -and $r.Population -eq $count -and $r.ValidWorld()) 'front or duplicate units on arrival'
+$r.Advance(1)
+Check ($site.Garrison -eq 1 -and $r.Population -eq $count-1 -and !$r.InBattle) 'first exchange'
+$copy=Restore $r
+$r.Advance(2);$copy.Advance(1);$copy.Advance(1)
+Check ($site.Owner -eq $r.Player -and $site.Garrison -eq 2 -and $r.Population -eq $count-2) 'wrong occupation'
+Check ($copy.ValidWorld() -and !$copy.InBattle -and (Snapshot $copy) -ceq (Snapshot $r)) 'combat restore diverged'
+Check ($copy.Pawns.Exists({param($p) $p.Site -eq $site.Id -and $p.CommandGroup -eq 2})) 'lost group'
+Write-Host 'PASS direct field capture and restore'

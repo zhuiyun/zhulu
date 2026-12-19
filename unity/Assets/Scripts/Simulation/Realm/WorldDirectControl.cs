@@ -182,6 +182,7 @@ namespace Zhulu.Simulation
                 }
             }
             bool attack = p.Kind == WorldPawnKind.Army && target >= 0 && Cells[target].Owner != Player;
+            Forward?.Invoke(new AtlasOrder{Op="move",Id=id,A=target,X=x,Y=y});
             SendPawn(p, x, y, attack ? WorldPawnOrder.Attack : WorldPawnOrder.Move, target);
             Observe();
             return "";
@@ -192,6 +193,7 @@ namespace Zhulu.Simulation
             var p = Pawn(id);
             if (p == null) return "请选择单位";
             if (p.Kind == WorldPawnKind.Farmer) { CancelWorldConstruction(p.Id); AssignWorker(p.Worker, -1); }
+            Forward?.Invoke(new AtlasOrder{Op="stop",Id=id});
             StopPawnMotion(p);
             return "";
         }
@@ -252,9 +254,8 @@ namespace Zhulu.Simulation
                     Pawns.Remove(q);
                 }
                 Jobs.Add(new RealmJob{Side=Player,From=from,At=from,Next=to,To=to,Kind="move",
-                    Track=new[]{lead.FromX,lead.FromY,lead.ToX,lead.ToY},
-                    Distance=(float)Math.Sqrt(Math.Pow(lead.ToX-lead.FromX,2)+Math.Pow(lead.ToY-lead.FromY,2)),
-                    LegStart=Math.Max(0,Time-1),Due=Time+1,Number=kinds.Count,Units=kinds.ToArray(),FieldGroups=groups.ToArray()});
+                    Track=new[]{lead.ToX,lead.ToY,lead.ToX,lead.ToY},
+                    Distance=0,LegStart=Time,Due=Time+1,Number=kinds.Count,Units=kinds.ToArray(),FieldGroups=groups.ToArray()});
                 Note("抵达"+Cells[to].Name+" · "+kinds.Count+" 人");
             }
         }

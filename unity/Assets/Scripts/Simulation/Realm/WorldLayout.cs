@@ -207,7 +207,11 @@ namespace Zhulu.Simulation
                 if(Local.Founded)
                 {
                     var c=Cells[Local.Capital];
-                    if(!PalacePlot(c,Local.HomeX,Local.HomeY) && !RetiredPlot(Local.HomeX,Local.HomeY,true)) return false;
+                    // The guest inherits a seat founded by WorldOpening on its own graded mask.
+                    int u=Local.HomeX-c.X+FoundRadius,v=Local.HomeY-c.Y+FoundRadius;
+                    bool inherited=LinkedWorld && Player==1 && c.BuildRows!=null &&
+                        (uint)v<c.BuildRows.Length && (uint)u<=2*FoundRadius && (c.BuildRows[v]&(1<<u))!=0;
+                    if(!inherited && !PalacePlot(c,Local.HomeX,Local.HomeY) && !RetiredPlot(Local.HomeX,Local.HomeY,true)) return false;
                 }
             }
             if(LivingWorld)
@@ -220,7 +224,7 @@ namespace Zhulu.Simulation
                     if(f.Town==null||f.Town.Count>2048)return false;
                     foreach(var b in f.Town)
                         if(b==null||(uint)b.X>=Width||(uint)b.Y>=WorldHeight||b.Id<0||b.Id>=NextBuildingId||
-                            !ids.Add(b.Id)||Array.IndexOf(Sites,b.Kind)<=0||b.Health<0||b.Health>100||
+                            !ids.Add(b.Id)||(Array.IndexOf(Sites,b.Kind)<=0 && !(LinkedWorld && f==Powers[Peer] && IsClearing(b.Kind)))||b.Health<0||b.Health>100||
                             (f.Active&&!b.Ready&&(b.Due<Time||b.ClearDue>b.Due)))return false;
                     if(f.Gathering!=null)foreach(var t in f.Gathering)
                         if(!SoundPath(t.Path)||t.Arrive<t.Depart)return false;

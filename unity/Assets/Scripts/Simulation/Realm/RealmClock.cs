@@ -12,7 +12,7 @@ namespace Zhulu.Simulation
             long end=Time+seconds;
             while (Time<end)
             {
-                long next=Math.Min(end,Time-Time%300+300);
+                long next=LinkedWorld?Time+1:Math.Min(end,Time-Time%300+300);
                 if(Sandbox && Time<180) next=Math.Min(next,Time-Time%15+15);
                 foreach(var job in Jobs) next=Math.Min(next,job.Due);
                 next=NextGathering(next);
@@ -35,6 +35,17 @@ namespace Zhulu.Simulation
                 changed=AdvancePawns() || changed;
                 if(Empire && DirectControl) JoinFieldBattles();
                 changed=AdvanceBuildings() || changed;
+                if(LinkedWorld)
+                {
+                    SwapSeat();
+                    try
+                    {
+                        changed=AdvancePawns()||changed;
+                        JoinFieldBattles();
+                        changed=AdvanceBuildings()||changed;
+                    }
+                    finally {SwapSeat();}
+                }
                 for(int i=0;i<Jobs.Count;)
                 {
                     var job=Jobs[i];
@@ -58,6 +69,12 @@ namespace Zhulu.Simulation
                 changed=FinishTowns()||changed;
                 changed=AdvanceEmpire()||changed;
                 SyncWorldArmies();
+                if(LinkedWorld)
+                {
+                    SwapSeat();
+                    try {SyncWorldArmies();if(Time%5==0)AutoTrain();}
+                    finally {SwapSeat();}
+                }
                 if(changed) Observe();
                 if(CalendarSeconds%86400==0) saveday?.Invoke(this);
             }
@@ -71,6 +88,7 @@ namespace Zhulu.Simulation
             if(InBattle && side==Player) weight+=AttackWeight;
             if(InBattle && side==Defender) weight+=DefenseWeight;
             if (DirectControl && side == Player) foreach (var p in Pawns) weight += 4 * p.Soldiers;
+            if(IsPeer(side))foreach(var p in PeerPawns)weight+=4*p.Soldiers;
             return weight;
         }
 
@@ -92,6 +110,7 @@ namespace Zhulu.Simulation
             }
             foreach(var job in Jobs)
                 if(job.Kind=="move" || job.Kind=="aid") Powers[job.Side].RationCarry+=job.Number*4;
+            if(LinkedWorld)foreach(var p in PeerPawns)Powers[Peer].RationCarry+=p.Soldiers*4;
             if (DirectControl) foreach (var p in Pawns) Local.RationCarry += p.Soldiers * 4;
             if(InBattle)
             {
@@ -143,7 +162,7 @@ namespace Zhulu.Simulation
             {
                 var f=Powers[a];
                 if(!f.Active || Sandbox && !f.Founded) continue;
-                if(a==Player && !AllAI)
+                if((a==Player || IsPeer(a)) && !AllAI)
                 {
                     if(f.DelegateUntil<=Time) { f.Policy=0; continue; }
                     string kind=f.Policy==1 ? (Cells[f.Capital].Level<2 ? "mine":"road") : f.Policy==2 ? "project" : "raise";

@@ -74,7 +74,12 @@ namespace Zhulu.Presentation
         private static readonly Color[] ResourceColors = {Gold, Jade, new Color32(196,216,250,255)};
         private static readonly float[] CapitalSize = {1.82f,1.25f,.97f,.67f,.57f};
 
-        private readonly RealmState _realm;
+        private RealmState _realm;
+        internal void RefreshLinkedWorld(RealmState next)
+        {
+            _realm=next;
+            _observed=-1;
+        }
         private readonly bool[] _detail;
         private readonly List<MeshFilter> _instances = new List<MeshFilter>(64);
         private readonly List<MeshRenderer> _renderers = new List<MeshRenderer>(64);
@@ -133,7 +138,7 @@ namespace Zhulu.Presentation
                 _camera.orthographic = true;
                 _camera.cullingMask = 1 << AtlasLayer;
                 _camera.clearFlags = CameraClearFlags.SolidColor;
-                _camera.backgroundColor = Ink;
+                _camera.backgroundColor = new Color32(169,209,178,255);
                 _camera.allowHDR = _camera.useOcclusionCulling = false;
                 // RenderGraph must match the actual sample count even on GPUs without 2x MSAA.
                 _camera.allowDynamicResolution = false;
@@ -473,7 +478,7 @@ namespace Zhulu.Presentation
                 }
             }
             DirectModels();
-            if ((_realm.WatchWorld || _realm.LivingWorld) && _art.Detailed && !Overview)
+            if ((_realm.WatchWorld || _realm.LivingWorld || _realm.DirectControl) && _art.Detailed && !Overview)
             {
                 if(_realm.LivingWorld)DrawTowns();
                 WatchModels();

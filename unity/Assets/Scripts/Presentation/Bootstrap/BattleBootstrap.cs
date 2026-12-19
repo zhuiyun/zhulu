@@ -189,7 +189,7 @@ namespace Zhulu.Presentation
 
         private bool Active => _page==Page.Battle || _page==Page.World;
         private bool Running => !RemoteViewer && (IsNetworked
-            ? _link.Server && _link.Online && _started && Host!=null && Host.State.Winner==-2
+            ? _link.Server && _link.Online && _started && (InRealm ? !Paused : Host!=null && Host.State.Winner==-2)
             : (Active || IsLocalSpectator && Broadcasting && Host?.State.Winner == -2) && !Paused && !_suspendCatchUp);
 
         private void Update()
@@ -257,13 +257,15 @@ namespace Zhulu.Presentation
                 {
                     long seconds=(long)(_accumulator+1e-9);
                     _accumulator=Math.Max(0,_accumulator-seconds);
-                    _realm.Advance(seconds,StageSave);
+                    if(IsNetworked)_realm.Advance(seconds);else _realm.Advance(seconds,StageSave);
                     if(!_realm.Empire && _realm.DirectControl) _realm.JoinFieldBattles();
                 }
                 if(_catchingUp && _debt<=0) EndRecovery();
                 if(!_commandDrill && !IsNetworked && !IsSpectating && Active && Time.realtimeSinceStartup>=_autoAt) AutoSave();
             }
             if(Broadcasting) PublishWatch();
+            if((RemoteViewer || IsNetworked && !_link.Server) && InRealm && !Paused)
+                _accumulator=Math.Min(.99,_accumulator+Time.unscaledDeltaTime);
             _skipResumeDelta=false;
             // The last strike ends the simulation immediately. Keep only the visible
             // playfield alive briefly so destroying a main hall still has an impact.

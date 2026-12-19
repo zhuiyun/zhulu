@@ -301,7 +301,7 @@ namespace Zhulu.Presentation
             {
                 ReleaseWorldView(); _viewingRealm=_realm; _returnScale=0;
                 _realm.EnableEmpire();
-                if(!_realm.AllAI) _realm.EnableDirectControl();
+                if(!_realm.AllAI && !_realm.LinkedWorld) _realm.EnableDirectControl();
                 ResetWorldCommands(); ClearWorldSelection();
                 _following=null;_watchFollow=false;_overlayBlock=default;_panelId=-99;_dismissedAlert=0;
                 _watchClean=false; _marchIndex=0; _watchSideIndex=_realm.Player;
@@ -337,7 +337,7 @@ namespace Zhulu.Presentation
             }
             if(_realm.WatchWorld) { WatchPanel();return; }
             if(!_realm.EndSeen&&(!_realm.Local.Active||_realm.WonEmpire)){WorldOutcome();return;}
-            if(Paused&&!_realm.InBattle)
+            if(Paused&&!_realm.InBattle&&!IsNetworked)
             {
                 if(_planning){DrawMarchPlan();return;}
                 HomeCaption(new Rect(W/2-180,H*.33f,360,62),"战局已暂停",32);
@@ -382,7 +382,8 @@ namespace Zhulu.Presentation
             }
             if (WorldIconButton(x+59,10,"建造",active:true,selected:_worldBuildOpen))
             { OpenWorldBuild(); }
-            if (WorldIconButton(x+118,Paused?14:7,Paused?"继续":"暂停",selected:Paused)) Paused=!Paused;
+            if(IsNetworked&&!_link.Server) HomeCaption(new Rect(x+118,8,55,52),Paused?"暂停":"联机",15);
+            else if (WorldIconButton(x+118,Paused?14:7,Paused?"继续":"暂停",selected:Paused)) Paused=!Paused;
             if (WorldIconButton(x+177,9,"菜单")) { ShowMenu(); return; }
             if (_worldBuildOpen) EmpireGrid();
             else if (!StrategicView)

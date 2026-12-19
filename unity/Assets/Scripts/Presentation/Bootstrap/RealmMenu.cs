@@ -129,7 +129,6 @@ namespace Zhulu.Presentation
             bool outside=flat.x<0 || flat.x>_realm.Width || flat.y<0 || flat.y>_realm.WorldHeight;
             if(!fit) _atlasCenter=(outside ? next.Forward(flat) : Reproject(projected))-finger;
             if(_returnScale>0) _returnFocus=Reproject(_returnFocus);
-            if(_worldBackScale>0) _worldBackFocus=Reproject(_worldBackFocus);
             if(_peekScale>0) _peekFocus=Reproject(_peekFocus);
             _worldView.Bearing=next;
             if(fit) FitWorld();

@@ -173,6 +173,23 @@ namespace Zhulu.Presentation
         private void WatchModels()
         {
             int used=0;
+            if(_realm.LinkedWorld && _realm.PeerPawns!=null)
+            {
+                foreach(var peer in _realm.PeerPawns)
+                {
+                    _realm.PawnPosition(peer,_clock,out float x,out float y);
+                    _realm.PawnPosition(peer,_clock+.1,out float nx,out float ny);
+                    var facing=new Vector3(nx-x,0,y-ny);
+                    bool walk=facing.sqrMagnitude>.000001f;
+                    bool farmer=peer.Kind==WorldPawnKind.Farmer;
+                    string clip=walk?"Walk":peer.Order==WorldPawnOrder.Gather?"Gather":peer.Order==WorldPawnOrder.Build?"Build":"Idle";
+                    int resource=clip=="Gather"?_realm.Powers[_realm.Peer].Gathering[peer.Worker].Resource:-1;
+                    WatchActor(farmer?-9000000-peer.Id:9000000+peer.Id,_realm.Peer,new Vector3(x,0,-y),
+                        walk?facing:Vector3.forward,clip,ref used,Vector2.Distance(new Vector2(x,y),
+                        new Vector2(peer.FromX,peer.FromY)),resource,peer.Kind==WorldPawnKind.Scout?"scout":peer.Troop??"guard");
+                    if(used>=24)break;
+                }
+            }
             foreach(var job in _realm.Jobs)
             {
                 if(used>=36)break;
@@ -214,18 +231,32 @@ namespace Zhulu.Presentation
                     pos=new Vector3(px,0,-py);distance=job.Distance;advance=t;
                 }
                 bool contact=clash && t>=(job.Track!=null&&job.Track.Length>=4 ? .95f : .8f);
+                if(job.FieldGroups!=null && clash)
+                {
+                    contact=true;
+                    var facing=to-pos;
+                    facing.y=0;
+                    if(facing.sqrMagnitude>.01f) dir=facing.normalized;
+                    across=new Vector3(-dir.z,0,dir.x);
+                }
                 if(contact&&job.Track!=null&&job.Track.Length>=4)to=pos+dir*4.1f;
                 if(!OnScreen(ScreenPoint(Project(new Vector2(pos.x,-pos.z),pos.y)),Mathf.Max(120,LocalScale*_scale*9f)) && !clash) continue;
                 int key=-100000-(job.Side*2048+job.At)*8;
-                for(int i=0;i<Math.Min(3,job.Number);i++)
-                    WatchActor(key-i,job.Side,pos+across*((i-1)*1.1f),dir,contact?"Attack":"Walk",ref used,distance*advance,-1,RealmState.MarchKind(job,i));
+                int visible=Math.Min(contact?12:3,job.Number);
+                for(int i=0;i<visible;i++)
+                {
+                    int row=i/4;
+                    float offset=(i%4-(Math.Min(4,visible-row*4)-1)*.5f)*1.35f;
+                    int id=i<3?key-i:10000000-key*16+i;
+                    WatchActor(id,job.Side,pos+across*offset-dir*(row*1.65f),dir,contact?"Attack":"Walk",ref used,distance*advance,-1,RealmState.MarchKind(job,i));
+                }
                 if(clash && t>.6f && !_neutralSites.ContainsKey(target.Id))
                     for(int i=0;i<Math.Min(3,target.Garrison);i++)
-                        WatchActor(key-4-i,target.Owner,to-dir*3+across*((i-1)*2.6f),-dir,contact?"Attack":"Idle",ref used);
+                        WatchActor(key-4-i,target.Owner,to-dir*3+across*((i-1)*1.5f),-dir,contact?"Attack":"Idle",ref used);
             }
             foreach(var c in _window)
             {
-                if(used>=40 || c.Owner<0 || c.Owner==_realm.Player && _realm.DirectControl) continue;
+                if(used>=40 || c.Owner<0 || _realm.IsPeer(c.Owner) || c.Owner==_realm.Player && _realm.DirectControl) continue;
                 var f=Founder(c);
                 if(f?.Gathering==null) continue;
                 for(int i=0;i<f.Gathering.Length;i++)

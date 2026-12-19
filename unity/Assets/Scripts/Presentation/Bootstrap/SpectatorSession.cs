@@ -110,9 +110,10 @@ namespace Zhulu.Presentation
             _aiSetup = false;
         }
 
+        partial void ReadAtlas(string data,ref bool accepted);
         private void PublishWatch()
         {
-            if (!Broadcasting) return;
+            if (!Broadcasting || _realm?.LinkedWorld==true) return;
             int count = _watchLink.Count;
             long tick = Host?.State.Tick ?? -1;
             bool live = Running && Host?.State.Winner == -2;
@@ -180,6 +181,9 @@ namespace Zhulu.Presentation
             if (data == null) return;
             try
             {
+                bool accepted=false;
+                ReadAtlas(data,ref accepted);
+                if(accepted)return;
                 var frame = JsonUtility.FromJson<WatchFrame>(data);
                 // An empty room can retain a stale idle frame. Publishing a
                 // positive seat count forces a fresh one on the next host update.
