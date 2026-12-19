@@ -66,6 +66,7 @@ namespace Zhulu.Presentation
         private Vector2 _previewAnchor;
         private void BeginAtlasDrag(Rect viewport,Vector2 p)
         {
+            BeginTrace(p);
             _pointerStart=p;
             _initialCenter=_atlasCenter;
             _moving=false;
@@ -78,6 +79,7 @@ namespace Zhulu.Presentation
 
         private void ContinueAtlasDrag(Rect viewport,Vector2 p)
         {
+            if(TraceDrag(p))return;
             if ((p-_pointerStart).sqrMagnitude>36) _moving=true;
             if (!_moving) return;
             if (!_dragPreview)
@@ -151,6 +153,7 @@ namespace Zhulu.Presentation
 
         private void CancelAtlasInput()
         {
+            DropGesture();
             _rightDrag = _twisting = _dragPreview = _grabbed = _moving = _atlasPinch = _atlasUiGesture = false;
             _atlasFinger = -1;
             _atlasDistance = 0;
@@ -244,6 +247,7 @@ namespace Zhulu.Presentation
             Vector2 p = At(0);
             if (phase == WorldPhase.Began && !AtlasAccepts(viewport,p)) _atlasUiGesture = true;
             if (count >= 2 && (!AtlasAccepts(viewport,p) || !AtlasAccepts(viewport,At(1)))) _atlasUiGesture = true;
+            if(count>=2||phase==WorldPhase.Canceled||_atlasUiGesture)DropGesture();
             if (_atlasUiGesture) return true;
             if (count >= 2 || _atlasPinch)
             {
@@ -279,6 +283,7 @@ namespace Zhulu.Presentation
                 ContinueAtlasDrag(viewport,p);
                 if (phase==WorldPhase.Ended)
                 {
+                    FinishTrace(viewport);
                     if (!_moving && !_dragPreview && AtlasAccepts(viewport,p)) SelectAtlasPosition(viewport,p);
                     _dragPreview=false;
                     _atlasFinger=-1;
@@ -352,6 +357,7 @@ namespace Zhulu.Presentation
             {
                 _grabbed = false;
                 ContinueAtlasDrag(viewport,p);
+                FinishTrace(viewport);
                 bool grabbedPreview=_dragPreview;
                 _dragPreview=false;
                 if (!_moving && !grabbedPreview && AtlasAccepts(viewport,p))
@@ -384,6 +390,7 @@ namespace Zhulu.Presentation
                 _worldView.PreviewFacing=_detailStep==DetailStep.Facing&&_panelId==_worldBuilding?_facingPreview:-1;
                 _worldView.SetSelections(_worldSelectedPawns,_worldSelectedBuildings);
                 _worldView.Draw(viewport, _atlasCenter, _cellSize, _land, _originLand, _placingCapital && !StrategicView, _candidate, _worldPawn, _realm.Time+_accumulator, _worldBlueprint);
+                if(!_realm.WatchWorld)PaintTrace(viewport);
                 return;
             }
             GUI.BeginGroup(viewport);

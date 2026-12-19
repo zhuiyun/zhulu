@@ -4,7 +4,7 @@ namespace Zhulu.Simulation
 {
     [Serializable] public sealed class Production
     {
-        public int Side, Facility, Unit, Count;
+        public int Side, Facility, Unit, Count, Reinforce;
         // End remains the final deadline for compatibility with existing saves.
         // Count is the number still reserved, including the unit in training.
         public long End;
@@ -219,9 +219,68 @@ namespace Zhulu.Simulation
             foreach(var p in Orders)if(p.Side==Player&&p.Facility==o.Facility)
             {p.End=Math.Min(p.End,t+Seconds[p.Unit]*p.Count);t=p.End;}
         }
+        public int[] Muster=new int[21];
+        public int TrainingReserve=100;
+        public bool Replenishing(int group)
+        {
+            if(Muster==null||Muster.Length!=21||group<1||group>3)return false;
+            for(int u=0;u<7;u++)if(Muster[(group-1)*7+u]>0)return true;
+            return false;
+        }
+        public void ToggleMuster(int group)
+        {
+            if(WatchWorld||AllAI||InBattle||group<1||group>3)return;
+            if(Muster==null||Muster.Length!=21)Muster=new int[21];
+            int offset=(group-1)*7;
+            if(Replenishing(group)){Array.Clear(Muster,offset,7);return;}
+            foreach(var p in Pawns){
+                if(p.Kind!=WorldPawnKind.Army||p.CommandGroup!=group)continue;
+                int u=Array.IndexOf(Units,p.Troop??"guard");
+                if((uint)u<7)Muster[offset+u]++;
+            }
+        }
+
+        bool AutoTrain()
+        {
+            if(!DirectControl||WatchWorld||AllAI||Paused||InBattle||!Local.Active||!Local.Founded)return false;
+            bool changed=false;
+            int reserve=Math.Max(0,TrainingReserve);
+            bool Allowed(int u)=>Local.Food-Grain[u]>=reserve&&Local.Coins-Cash[u]>=reserve;
+            int[] need=null;
+            if(Replenishing(1)||Replenishing(2)||Replenishing(3)){
+                need=(int[])Muster.Clone();
+                foreach(var p in Pawns){
+                    if(p.Kind!=WorldPawnKind.Army||p.CommandGroup<1||p.CommandGroup>3)continue;
+                    int u=Array.IndexOf(Units,p.Troop??"guard");
+                    if((uint)u<7)need[(p.CommandGroup-1)*7+u]--;
+                }
+                foreach(var o in Orders)if(o.Side==Player&&o.Unit<7){
+                    int group=o.Reinforce;
+                    if(group==0)group=Buildings.Find(b=>b.Id==o.Facility)?.RallyGroup??0;
+                    if(group>0&&group<=3)need[(group-1)*7+o.Unit]-=o.Count;
+                }
+            }
+            foreach(var b in Buildings){
+                if(!b.Ready||b.Health<=0||(need==null&&b.RepeatUnitPlusOne==0))continue;
+                if(Orders.Exists(o=>o.Side==Player&&o.Facility==b.Id))continue;
+                int unit=b.RepeatUnitPlusOne-1,group=0;
+                if(need!=null)for(int i=0;i<21;i++){
+                    if(need[i]<=0||Sites[Facility[i%7]]!=b.Kind||!Allowed(i%7))continue;
+                    unit=i%7;group=i/7+1;break;
+                }
+                if((uint)unit>=7||!Allowed(unit)||Enlist(Player,b.Id,unit,1)!="")continue;
+                Orders[Orders.Count-1].Reinforce=group;
+                if(group>0)need[7*(group-1)+unit]--;
+                changed=true;
+            }
+            return changed;
+        }
+
         long NextEmpire(long end)
         {
             if(!Empire)return end;
+            if(DirectControl&&!AllAI&&!WatchWorld&&(Replenishing(1)||Replenishing(2)||Replenishing(3)||Buildings.Exists(b=>b.RepeatUnitPlusOne>0)))
+                end=Math.Min(end,Time-Time%5+5);
             foreach(var o in Orders)end=Math.Min(end,Math.Max(Time+1,o.Next));
             if(DirectControl&&Jobs.Exists(j=>j.Kind=="move"&&j.Side!=Player&&j.To==Local.Capital)&&Buildings.Exists(b=>b.Ready&&b.Kind=="tower"))
                 end=Math.Min(end,Time-Time%2+2);
@@ -280,11 +339,20 @@ namespace Zhulu.Simulation
                         var p=DeployAtDoor(WorldPawnKind.Army,home.Id,b,f.Drilled[o.Unit]);
                         p.Soldiers=1;p.Troop=Units[o.Unit];
                         DispatchRecruit(p,b);
+                        if(o.Reinforce>=1&&o.Reinforce<=3){
+                            p.CommandGroup=o.Reinforce;
+                            var lead=Pawns.Find(v=>v!=p&&v.Kind==WorldPawnKind.Army&&v.CommandGroup==p.CommandGroup&&!v.Detached);
+                            if(lead!=null){
+                                PawnPosition(lead,Time,out float tx,out float ty);
+                                DispatchRecruit(p,new WorldBuilding{RallyEnabled=true,RallyX=tx,RallyY=ty});
+                            }
+                        }
                     }
                     else home.Garrison++;
                 }
                 if(human)Note(UnitLabels[o.Unit]+" 已集结"+(o.Count>0?" · 剩余 "+o.Count+" 名":""));
             }
+            if((Time%5==0||changed)&&AutoTrain())changed=true;
             if(Time%2==0&&Jobs.Count>0)TowerWatch();
             if(Time%60!=0)return changed;
             foreach(var f in Powers){Normalize(f);f.FieldCount=0;}

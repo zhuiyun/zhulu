@@ -56,6 +56,7 @@ namespace Zhulu.Presentation
 
         private void ResetWorldCommands()
         {
+            DropGesture();
             CollapseWorldOrders();
             _worldBackIds.Clear();
             _peekScale=_worldBackScale=0;
@@ -279,6 +280,136 @@ namespace Zhulu.Presentation
                 foreach(int id in _worldSelectedPawns) MarkWorldAssignment(_realm.Pawn(id));
             _notice=error==""?"已派出 "+count+" 人":error+" · 全队保留原令";
             if(error=="" || _worldAction==WorldAction.Rally) CloseWorldOrders();
+        }
+
+        enum MapTool { Pan, Box, Rope, Path, Patrol }
+        MapTool _mapTool;
+        bool _wheel;
+        double _pressAt;
+        Vector2 _tip;
+        readonly List<Vector2> _stroke=new List<Vector2>();
+        void DropGesture()
+        {
+            _wheel=false;_mapTool=MapTool.Pan;_stroke.Clear();_pressAt=double.PositiveInfinity;
+        }
+        bool CanTrace()=>_realm.Sandbox&&_realm.Empire&&!_realm.WatchWorld&&!_realm.InBattle&&!StrategicView&&
+            !_placingCapital&&!_worldBuildOpen&&_worldBuilding<0&&!_worldSiteSelected&&_worldView!=null&&
+            _rallyFacilities==null&&!_ordersOpen&&_worldAction==WorldAction.Normal;
+        void BeginTrace(Vector2 point)
+        {
+            _wheel=false;_tip=point;_stroke.Clear();
+            if(!CanTrace()){DropGesture();return;}
+            _pressAt=Time.realtimeSinceStartupAsDouble;
+            if(_mapTool!=MapTool.Pan)_stroke.Add(point);
+        }
+        bool TraceDrag(Vector2 point)
+        {
+            if(_moving&&!_wheel&&_mapTool==MapTool.Pan)return false;
+            if(!CanTrace()){DropGesture();return false;}
+            _tip=point;
+            if(_mapTool==MapTool.Pan&&!_wheel){
+                if(Time.realtimeSinceStartupAsDouble-_pressAt<.38)return false;
+                _wheel=true;
+            }
+            if(!_wheel&&_stroke.Count>0&&_stroke.Count<160&&(point-_stroke[_stroke.Count-1]).sqrMagnitude>=100)
+                _stroke.Add(point);
+            _moving=true;
+            return true;
+        }
+        int WheelSector()
+        {
+            Vector2 d=_tip-_pointerStart;
+            if(d.sqrMagnitude<32*32)return -1;
+            if(d.x>0&&-d.y>d.x*.42f&&-d.y<d.x*2.4f)return 4;
+            return Math.Abs(d.x)>Math.Abs(d.y)?(d.x>0?1:3):(d.y>0?2:0);
+        }
+        void PaintTrace(Rect view)
+        {
+            if(_wheel){
+                string[] names={"框选","画路","全军","套索","巡逻"};
+                for(int i=0;i<names.Length;i++){
+                    float x=_pointerStart.x+(i==1||i==4?96:i==3?-96:0);
+                    float y=_pointerStart.y+(i==2?68:i==0||i==4?-68:0);
+                    x=Mathf.Clamp(x,view.x+42,view.xMax-42);
+                    y=Mathf.Clamp(y,view.y+24,view.y+view.height-24);
+                    bool hot=WheelSector()==i;
+                    ChibiTheme.Fill(new Rect(x-41,y-21,82,46),new Color32(141,74,31,255),17);
+                    ChibiTheme.Fill(new Rect(x-40,y-22,80,43),new Color32(255,203,91,255),16);
+                    var r=new Rect(x-37,y-19,74,37);
+                    ChibiTheme.Fill(r,hot?new Color32(41,147,121,255):new Color32(255,237,189,255),14);
+                    Label(r,names[i],17,hot?ChibiTheme.Porcelain:ChibiTheme.Ink,TextAnchor.MiddleCenter);
+                }
+                return;
+            }
+            if(_stroke.Count==0)return;
+            if(_mapTool==MapTool.Box){
+                var a=Vector2.Min(_pointerStart,_tip);var b=Vector2.Max(_pointerStart,_tip);
+                ChibiTheme.Fill(new Rect(a.x,a.y,b.x-a.x,b.y-a.y),new Color32(44,204,161,72),3);
+                return;
+            }
+            foreach(var v in _stroke)ChibiTheme.Fill(new Rect(v.x-4,v.y-4,8,8),new Color32(255,205,78,255),4);
+        }
+        bool InsideTrace(Vector2 v)
+        {
+            if(_mapTool==MapTool.Box){
+                var a=Vector2.Min(_pointerStart,_tip);var b=Vector2.Max(_pointerStart,_tip);
+                return v.x>=a.x&&v.y>=a.y&&v.x<=b.x&&v.y<=b.y;
+            }
+            bool inside=false;
+            for(int i=0,j=_stroke.Count-1;i<_stroke.Count;j=i++){
+                var a=_stroke[i];var b=_stroke[j];
+                if((a.y>v.y)!=(b.y>v.y)&&v.x<(b.x-a.x)*(v.y-a.y)/(b.y-a.y)+a.x)inside=!inside;
+            }
+            return inside;
+        }
+        void FinishTrace(Rect view)
+        {
+            if(!_wheel&&_mapTool==MapTool.Pan)return;
+            if(!CanTrace()||!AtlasAccepts(view,_tip)){DropGesture();return;}
+            bool all=false;
+            if(_wheel){
+                int sector=WheelSector();DropGesture();
+                if(sector<0)return;
+                all=sector==2;
+                if(!all){
+                    if((sector==1||sector==4)&&_realm.Pawn(_worldPawn)?.Kind!=WorldPawnKind.Army){_notice="先选择军队";return;}
+                    _mapTool=sector==0?MapTool.Box:sector==4?MapTool.Patrol:sector==1?MapTool.Path:MapTool.Rope;
+                    _notice=sector==0?"拖动框选军队":sector==4?"绘制往返巡逻路线":sector==1?"拖动绘制路线":"圈选军队";
+                    return;
+                }
+            }
+            if(!all&&_stroke.Count<2){DropGesture();return;}
+            if(_mapTool==MapTool.Path||_mapTool==MapTool.Patrol){
+                var marks=new List<Vector2>();
+                int stride=Math.Max(1,(_stroke.Count+6)/7);
+                for(int i=stride;i<_stroke.Count-1;i+=stride)marks.Add(_stroke[i]);
+                marks.Add(_tip);
+                var points=new float[_worldSelectedPawns.Count][];
+                for(int i=0;i<points.Length;i++){
+                    var route=new List<float>();
+                    foreach(var mark in marks){
+                        var cell=_worldView.GroundPoint(_atlasCenter+(mark-view.center)/_cellSize);
+                        var to=WorldMoveTarget(cell,i,points.Length);
+                        route.Add(to.x);route.Add(to.y);
+                    }
+                    points[i]=route.ToArray();
+                }
+                string error=_realm.MarchWaypoints(_worldSelectedPawns,points);
+                if(error==""&&_mapTool==MapTool.Patrol)
+                    foreach(int id in _worldSelectedPawns)_realm.Pawn(id).Patrol=true;
+                _notice=error==""?(_mapTool==MapTool.Patrol?"往返巡逻":"沿路线行军"):error;
+            }else{
+                var ids=new List<int>();
+                foreach(var p in _realm.Pawns){
+                    if(p.Kind!=WorldPawnKind.Army||_realm.PawnSoldiers(p)<=0)continue;
+                    _realm.PawnPosition(p,_realm.Time,out float x,out float y);
+                    var screen=view.center+(_worldView.PreviewFoot(new Vector2(x,y))-_atlasCenter)*_cellSize;
+                    if(all||InsideTrace(screen))ids.Add(p.Id);
+                }
+                if(ids.Count>0){ClearWorldSelection();_worldSelectedPawns.AddRange(ids);SyncWorldLeader();}
+                _notice=ids.Count==0?"未圈中军队":"已选 "+ids.Count+" 人";
+            }
+            DropGesture();
         }
 
         private void DrawWorldOrders()

@@ -14,7 +14,7 @@ namespace Zhulu.Simulation
         public bool Ready, Automatic, Silent, Shut, Spent;
         public bool RallyEnabled;
         public float RallyX, RallyY;
-        public int RallyGroup;
+        public int RallyGroup, RepeatUnitPlusOne;
         public int Health=100, Facing, Priority;
     }
 

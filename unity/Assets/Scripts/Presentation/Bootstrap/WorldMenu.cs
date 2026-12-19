@@ -559,12 +559,13 @@ namespace Zhulu.Presentation
             }
         }
 
+        bool _repeatBuild;
         private void ConfirmSettlement()
         {
             if (!_placingCapital) return;
             string error=_realm.PlaceWorldBuilding(_worldBlueprint,(int)_candidate.x,(int)_candidate.y);
             if (error!="") { _notice=error; return; }
-            _placingCapital=false;
+            _placingCapital=_repeatBuild&&_worldBlueprint!="base";
             CancelAtlasInput();
             _notice=RealmState.IsClearing(_worldBlueprint)?"已开始开垦":RealmState.WorldBuildName(_worldBlueprint)+"已开始自动建设";
             AutoSave();

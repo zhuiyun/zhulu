@@ -137,7 +137,7 @@ namespace Zhulu.Presentation
             _worldPawn=_worldWorker=_worldBuilding=-1;
             _worldSelectedPawns.Clear(); _worldSelectedBuildings.Clear(); _worldSiteSelected=false;
             _groups=_wallChain=false;_panelId=-99;_detailStep=DetailStep.Summary;
-            _worldBlueprint=kind; _worldBuildOpen=false; _placingCapital=true;
+            _repeatBuild=false;_worldBlueprint=kind; _worldBuildOpen=false; _placingCapital=true;
             var c=_realm.Cells[_realm.Local.Capital];
             if(_realm.FreePlacement)
             {

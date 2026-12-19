@@ -154,7 +154,13 @@ namespace Zhulu.Presentation
                 var err=_realm.TrainTogether(_worldSelectedBuildings,_worldBuilding,u,q);
                 if(err==""){_queueOffset=0;_queueOpen=true;AutoSave();}else _notice=err;
             }
-            if(EB(654,380,268,40,"生产队列")){_queueOffset=0;_queueOpen=true;}
+            if(k!=0&&source!=null&&EB(654,380,131,44,source.RepeatUnitPlusOne>0?"停连训":"连续训练")){
+                int repeat=source.RepeatUnitPlusOne>0?0:u+1;
+                foreach(var b in _realm.Buildings)
+                    if(b.Kind==source.Kind&&(b==source||_worldSelectedBuildings.Contains(b.Id)))b.RepeatUnitPlusOne=repeat;
+                AutoSave();
+            }
+            if(EB(k==0?654:790,380,k==0?268:132,44,"生产队列")){_queueOffset=0;_queueOpen=true;}
         }
         void EmpireQueue()
         {
