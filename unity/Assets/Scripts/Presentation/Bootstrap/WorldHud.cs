@@ -152,7 +152,7 @@ namespace Zhulu.Presentation
                 for(int x=cx-12;x<=cx+12;x++)
                 {
                     int d=(x-cx)*(x-cx)+(y-cy)*(y-cy);
-                    if(d>=best || !_realm.IsFreePlot(c.Id,x,y)) continue;
+                    if(d>=best || !_realm.IsFreePlot(c.Id,x,y,kind)) continue;
                     best=d;
                     _candidate=new Vector2(x,y);
                 }

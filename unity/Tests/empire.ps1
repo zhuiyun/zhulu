@@ -8,6 +8,18 @@ $map=[IO.File]::ReadAllBytes("$assets/Resources/ZhuluWorld/Map4.bytes")
 $r=[RealmState]::CreateWorld(1,4,0,0,1,$map)
 $r.EnableDirectControl()
 $r.EnableEmpire()
+Check (($r.Pawns | Where-Object Order -eq Gather).Count -eq 4) 'opening idle'
+Check (($r.Local.Gathering | Where-Object Resource -eq 0).Count -eq 2) 'opening balance'
+$pace=[RealmState].GetMethod('PawnSpeed',[Reflection.BindingFlags]'NonPublic,Instance')
+foreach($troop in @('guard','cavalry','ram','breaker')){
+  $actor=[WorldPawn]::new()
+  $actor.Kind=[WorldPawnKind]::Army
+  $actor.Troop=$troop
+  $old=@{guard=2.5;cavalry=4.5;ram=1.65;breaker=1.65}[$troop]*1.5*$r.WorldUnit*1.5
+  Check ([math]::Abs($pace.Invoke($r,@($actor))-2*$old) -lt .0001) "double speed $troop"
+}
+Check (([RealmState]::Sites | ForEach-Object {[RealmState]::WorldBuildModel($_)} | Sort-Object -Unique).Count -eq 12) 'duplicate building models'
+Check ([RealmState]::WorldBuildModel('camp') -eq 'Barracks') 'wrong barracks'
 $c=$r.Cells[$r.Local.Capital]
 Check ($r.Found($c.X,$c.Y) -eq '') 'found'
 Check ($r.Local.Wood -eq 0 -and $r.Local.Metal -eq 0 -and $r.Local.Coins -eq 860) 'legacy resources'
@@ -40,9 +52,38 @@ $opts=[JsonSerializerOptions]::new(); $opts.IncludeFields=$true; $opts.IgnoreRea
 $r=[JsonSerializer]::Deserialize([JsonSerializer]::Serialize($r,[RealmState],$opts),[RealmState],$opts)
 Check ($r.ValidWorld() -and $r.Orders.Count -ge 8) 'pending save'
 $r.Advance(100)
+Check ($r.WorkerResource(4) -ge 0) 'new farmer idle'
 Check ($r.AssignWorker(4,0) -eq '') 'fifth worker'
 Check ($r.ValidWorld()) 'invalid worker save'
 foreach($kind in [RealmState]::Units[0..6]) {Check (($r.Pawns|Where-Object Troop -eq $kind).Count -gt 0) "missing $kind"}
+# The same facility queues serially. A different facility progresses concurrently.
+$camp=($r.Buildings|Where-Object Kind -eq camp).Id
+$shop=($r.Buildings|Where-Object Kind -eq workshop).Id
+$r.Local.Coins=$r.Local.Food=4000
+$guards=$r.Local.Drilled[0]
+$ram=$r.Local.Drilled[4]
+Check ($r.Enlist(0,$camp,0,5) -eq '') 'five shields'
+Check ($r.Enlist(0,$camp,1,2) -eq '') 'two spears'
+Check ($r.Enlist(0,$shop,4,1) -eq '') 'workshop parallel'
+$r.Advance(7)
+Check ($r.Local.Drilled[0] -eq $guards) 'early release'
+$r.Advance(1)
+Check ($r.Local.Drilled[0] -eq $guards+1 -and $r.Reserved(0) -eq 7) 'first at 8s'
+$r.Advance(8)
+Check ($r.Local.Drilled[0] -eq $guards+2) 'second at 16s'
+$r=[JsonSerializer]::Deserialize([JsonSerializer]::Serialize($r,[RealmState],$opts),[RealmState],$opts)
+$r.Advance(9)
+Check ($r.Local.Drilled[0] -eq $guards+3 -and $r.Local.Drilled[4] -eq $ram+1) 'parallel after load'
+$order=$r.Orders|Where-Object { $_.Side -eq 0 -and $_.Unit -eq 0 }
+$food=$r.Local.Food
+$cash=$r.Local.Coins
+$r.CancelProduction($order)
+Check ($r.Local.Food -eq $food+60 -and $r.Local.Coins -eq $cash+20 -and $r.Reserved(0) -eq 2) 'refund only two'
+$spears=$r.Local.Drilled[1]
+$r.Advance(8)
+Check ($r.Local.Drilled[1] -eq $spears+1) 'next queue begins immediately'
+$r.Advance(8)
+Check ($r.Local.Drilled[1] -eq $spears+2 -and $r.Reserved(0) -eq 0) 'queue done'
 $ai=[RealmState]::CreateWorld(9,4,0,0,1,$map)
 $ai.AllAI=$ai.WatchWorld=$true
 $ai.EnableEmpire();$ai.Advance(1800)
@@ -50,3 +91,33 @@ Check ($ai.ValidWorld() -and $ai.Local.Founded -and $ai.Local.Infrastructure[4] 
 $ai.Advance(21600)
 Check ($ai.ValidWorld() -and $ai.Time -eq 23400) 'late AI faction initialization'
 'PASS 12 buildings, 7 military units, 2 resources, farmer, queue persistence, AI'
+# Exercise real campaign navigation and manual priorities.
+$plots=[IO.File]::ReadAllBytes("$assets/Resources/ZhuluWorld/CampaignPlots.bytes")
+$open=[IO.File]::ReadAllBytes("$assets/Resources/ZhuluWorld/OpenPlots.bytes")
+$land=[IO.File]::ReadAllBytes("$assets/Resources/ZhuluWorld/Clearance.bytes")
+foreach($seed in @(2718)+(0..11)){
+  $r=[RealmState]::CreateWorld($seed,4,0,0,1,$map)
+  $r.InstallCampaignPlots($plots)
+  $r.AttachOpenPlots($open)
+  $r.AttachClearance($land)
+  $r.EnableDirectControl()
+  $r.EnableEmpire()
+  Check (($r.Pawns|Where-Object Order -eq Gather).Count -eq 4) "idle worker seed $seed"
+  Check (($r.Local.Gathering|Where-Object Resource -eq 0).Count -eq 2) "imbalance seed $seed"
+  foreach($p in ($r.Pawns|Where-Object Order -eq Gather)){
+    Check ($r.Local.Gathering[$p.Worker].Due -eq $p.Arrives+12 -and $p.Arrives -gt 0) 'no journey'
+  }
+  if($seed -eq 2718){Write-Host "opening jobs $($r.Local.Gathering.Resource)"}
+  Check ($r.StopPawn(3) -eq '') 'manual stop'
+  Check ($r.AssignWorker(1,2) -eq '') 'manual trade'
+  Check ($r.AssignWorker(0,0) -eq '') 'manual field'
+  $r.Cells[$r.Local.Capital].OpeningHarvest=[int[]]@(59,0,0)
+  $r.Advance(60)
+  Check ($r.WorkerResource(3) -eq -1 -and $r.WorkerResource(1) -eq 2) 'manual job overridden'
+  Check ($r.GatherLeft(0) -eq 0 -and $r.WorkerResource(0) -gt 0 -and $r.WorkerResource(2) -gt 0) 'depleted field'
+  $copy=[JsonSerializer]::Deserialize([JsonSerializer]::Serialize($r,[RealmState],$opts),[RealmState],$opts)
+  $copy.EnableDirectControl()
+  $copy.EnableEmpire()
+  Check ($copy.WorkerResource(3) -eq -1 -and $copy.Local.Gathering[1].Due -eq $r.Local.Gathering[1].Due) 'load restarted work'
+}
+Write-Host 'PASS automatic gathering, travel, manual assignment, stop, depletion and reload'

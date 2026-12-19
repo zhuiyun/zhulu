@@ -613,6 +613,14 @@ namespace Zhulu.Presentation
                 var anchor=ScreenPoint(Bearing.Forward(_drawnBearing.Inverse(_drawn.center)));
                 var extent=_drawn.size*_scale;
                 var view=new Rect(anchor-extent*.5f,extent);
+                // A long jump can move the old camera frame fully off screen.
+                // Retain it for the one repaint before the destination is rendered.
+                var screen=new Rect(Vector2.zero,viewport.size);
+                if(!screen.Overlaps(view))
+                {
+                    GUI.DrawTexture(screen,_target,ScaleMode.ScaleAndCrop,false);
+                    return;
+                }
                 var matrix=GUI.matrix;
                 try
                 {
@@ -928,7 +936,7 @@ namespace Zhulu.Presentation
             GUI.BeginGroup(viewport);
             try
             {
-                Paint(new Rect(Vector2.zero,viewport.size),Ink);
+                Paint(new Rect(Vector2.zero,viewport.size),new Color32(188,201,126,255));
                 if (_art!=null)
                 {
                     try { UpdateView(viewport); }

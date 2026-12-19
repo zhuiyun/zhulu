@@ -73,6 +73,7 @@ namespace Zhulu.Simulation
             if (Local.Scouts > 0 && !Pawns.Exists(p => p.Kind == WorldPawnKind.Scout))
                 AddPawn(WorldPawnKind.Scout, home.Id, Local.HomeX + 8 * s, Local.HomeY+(HasCampaignPlots?11.75f:0));
             SyncWorldArmies();
+            StartOpeningWork();
             // Migrate old fogged saves without retiming a current save on load.
             if (Cells.Exists(c => !c.Known || !c.Visible)) Observe();
         }
@@ -155,7 +156,7 @@ namespace Zhulu.Simulation
             double pace = p.Kind == WorldPawnKind.Scout ? 5 : p.Kind == WorldPawnKind.Farmer ? 3 : 2.5;
             if(Empire&&p.Troop=="cavalry")pace=4.5;
             if(Empire&&(p.Troop=="breaker"||p.Troop=="ram"))pace=1.65;
-            return pace * 1.5 * WorldUnit * (Width == CampaignWidth ? 1.5 : 1.0);
+            return pace * (Empire ? 3 : 1.5) * WorldUnit * (Width == CampaignWidth ? 1.5 : 1.0);
         }
 
         public string MovePawn(int id, float x, float y, int target = -1)

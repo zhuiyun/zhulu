@@ -49,6 +49,11 @@ namespace Zhulu.Presentation
                            mesh.name=="baseFar" && mesh.GetIndexCount(0)<105000);
         internal bool ProbePreview => _placing && _valid && _cityPreview!=null && _cityPreview.activeSelf &&
             _cityPreview.GetComponent<MeshFilter>().sharedMesh is Mesh preview && ProbeKeep(preview);
+        internal bool ProbeCampPlan => _placing && _valid && _cityPreview!=null && _cityPreview.activeSelf &&
+            _cityPreview.GetComponent<MeshFilter>().sharedMesh?.name=="Barracks";
+        internal bool ProbeBarracks => ProbeRendered && !_placing && _instances.Exists(slot=>
+            slot.gameObject.activeSelf && slot.sharedMesh?.name=="Barracks" &&
+            slot.sharedMesh.GetIndexCount(0)>30000 && slot.transform.localScale.x>=.48f);
         internal bool ProbeRendered => _ready && _art!=null && _drawn==_requested && _drawnBearing.Degrees==Bearing.Degrees &&
             _target!=null && _target.IsCreated() && _realm.Cells.TrueForAll(c=>c.Visible && c.Known);
         internal bool ProbeOverview => ProbeRendered && !_art.Detailed && _art.ProbeResident==0;
@@ -289,7 +294,7 @@ namespace Zhulu.Presentation
                 image.ReadPixels(new Rect(0,0,Screen.width,Screen.height),0,0,false);
                 image.Apply(false,false);
                 File.WriteAllBytes(Path.Combine(Application.persistentDataPath,name+".png"),image.EncodeToPNG());
-                if(name=="stone-arch" || name=="wheat" || name=="city-close" || name=="city-orbit" || name=="city-framed" || name=="home-return" || name=="overview" || name=="crossing")
+                if(name=="barracks" || name=="training" || name=="build-grid" || name=="home" || name=="capital-menu" || name=="stone-arch" || name=="wheat" || name=="city-close" || name=="city-orbit" || name=="city-framed" || name=="home-return" || name=="overview" || name=="crossing")
                     File.WriteAllBytes(Path.Combine(Application.persistentDataPath,name+".jpg"),image.EncodeToJPG(92));
                 return !checkBattle || CheckWatchPixels(image,name);
             }
@@ -356,8 +361,12 @@ namespace Zhulu.Presentation
             Debug.Log($"MAP_ENTRY {map} name={RealmState.WorldNames[map]} powers={_realm.Powers.Count} limit={_realm.PowerLimit}");
             // SwiftShader may compile the first Vulkan pipeline synchronously.
             float until=started+(SystemInfo.graphicsDeviceType==UnityEngine.Rendering.GraphicsDeviceType.Vulkan ? 420 : 90);
+            // Do not consume the limited deposits while the emulator compiles shaders.
             while ((_worldView==null || !_worldView.ProbeReady) && Time.realtimeSinceStartup<until)
+            {
+                _skipResumeDelta=true;
                 yield return null;
+            }
             Debug.Log($"MAP_LOAD {map} api={SystemInfo.graphicsDeviceType} elapsed={Time.realtimeSinceStartup-started:F2}s");
             if(_worldView==null || !_worldView.ProbeReady)
             { Debug.LogError($"MAP_FAIL {map} {_worldView?.ProbeState}"); yield break; }
@@ -374,6 +383,9 @@ namespace Zhulu.Presentation
                 var pixel=_worldViewport.center+(point-_atlasCenter)*_cellSize;
                 if(AtlasAccepts(_worldViewport,pixel)) SelectAtlasPosition(_worldViewport,pixel);
             }
+            for(int worker=0;worker<4;worker++)
+                if(_realm.WorkerResource(worker)<0) { Debug.LogError("MAP_FAIL idle opening farmer "+worker);yield break; }
+            Debug.Log("MAP_AUTOWORK opening=4");
             Tap(_worldView.ProbeFarmer);
             if(_worldPawn!=0) { Debug.LogError("MAP_FAIL farmer "+map); yield break; }
             Tap(GatherPoint(_realm.Cells[_realm.Local.Capital],2));
@@ -395,9 +407,10 @@ namespace Zhulu.Presentation
                 float change=0;
                 Vector3 first=Vector3.zero;
                 int frames=0;
-                until=Time.realtimeSinceStartup+10;
-                while(Time.realtimeSinceStartup<until && change<.18f)
+                for(int sample=0;sample<24 && change<.18f;sample++)
                 {
+                    _skipResumeDelta=true;
+                    _accumulator+=.075;
                     yield return new WaitForEndOfFrame();
                     if(!_worldView.ProbeBone(0,clip,bone,out var pos)) continue;
                     if(frames==0) first=pos;
@@ -421,17 +434,22 @@ namespace Zhulu.Presentation
             float foodMotion=0,woodMotion=0;
             Vector3 firstFood=Vector3.zero,firstWood=Vector3.zero;
             bool sampled=false;
-            until=Time.realtimeSinceStartup+9;
-            while(Time.realtimeSinceStartup<until && (foodMotion<.14f || woodMotion<.14f))
+            // SwiftShader may present less than a frame per second. Sample
+            // actual gameplay at 100 ms intervals to avoid aliasing the sickle cycle.
+            int workFrames=0;
+            for(int sample=0;sample<24 && (foodMotion<.14f || woodMotion<.14f);sample++)
             {
+                _skipResumeDelta=true;
+                _accumulator+=.1;
                 yield return new WaitForEndOfFrame();
                 if(!_worldView.ProbeBone(1,"HoeHarvest","Blade",out var f) ||
                    !_worldView.ProbeBone(2,"Attack","Blade",out var w)) continue;
+                workFrames++;
                 if(!sampled) {firstFood=f;firstWood=w;sampled=true;}
                 foodMotion=Mathf.Max(foodMotion,Vector3.Distance(firstFood,f));
                 woodMotion=Mathf.Max(woodMotion,Vector3.Distance(firstWood,w));
             }
-            Debug.Log($"MAP_WORK food={food}->{_realm.Local.Food} coins={wood}->{_realm.Local.Coins} motion={foodMotion},{woodMotion}");
+            Debug.Log($"MAP_WORK food={food}->{_realm.Local.Food} coins={wood}->{_realm.Local.Coins} motion={foodMotion},{woodMotion} frames={workFrames}");
             if(foodMotion<.14f || woodMotion<.14f || food>=_realm.Local.Food || wood>=_realm.Local.Coins)
             { Debug.LogError("MAP_FAIL harvesting"); yield break; }
             _realm.StopPawn(0);
@@ -579,6 +597,8 @@ namespace Zhulu.Presentation
                 if(arch) TurnAtlas(63,anchor);
             }
             WorldHome();
+            yield return WaitForMapFrame(()=>_worldView.ProbeCity);
+            if(!_worldView.ProbeCity){Debug.LogError("MAP_FAIL build backdrop");yield break;}
             OpenWorldBuild();
             yield return new WaitForEndOfFrame();
             CaptureMapFrame("build-grid");
@@ -595,6 +615,34 @@ namespace Zhulu.Presentation
             CaptureMapFrame("pause-menu");
             _page=_resume;
             yield return new WaitForEndOfFrame();
+            ChooseWorldBlueprint("camp");
+            var home=_realm.Local;
+            int bestCamp=int.MaxValue;
+            for(int dx=-18;dx<=18;dx++)
+            for(int dy=-18;dy<=18;dy++)
+            {
+                int score=(dx-10)*(dx-10)+(dy-5)*(dy-5);
+                if(score>=bestCamp || _realm.CanBuildWorld("camp",home.HomeX+dx,home.HomeY+dy)!="") continue;
+                bestCamp=score;
+                _candidate=new Vector2(home.HomeX+dx,home.HomeY+dy);
+            }
+            if(bestCamp==int.MaxValue){Debug.LogError("MAP_FAIL no camp plot");yield break;}
+            _cellSize=MaxWorldScale;
+            WorldFocus=_worldView.PreviewFoot(_candidate)-Vector2.up;
+            ClampAtlas();
+            yield return WaitForMapFrame(()=>_worldView.ProbeCampPlan);
+            if(!CheckMapShot("barracks-preview",_worldView.ProbeCampPlan)) yield break;
+            ConfirmSettlement();
+            var barracks=_realm.Buildings.Find(b=>b.Kind=="camp");
+            if(barracks==null){Debug.LogError("MAP_FAIL camp placement "+_notice);yield break;}
+            _realm.Advance(System.Math.Max(1,barracks.Due-_realm.Time));
+            yield return WaitForMapFrame(()=>_worldView.ProbeBarracks);
+            if(!CheckMapShot("barracks",barracks.Ready && _worldView.ProbeBarracks)) yield break;
+            _worldBuilding=barracks.Id;
+            yield return new WaitForEndOfFrame();
+            CaptureMapFrame("training");
+            if(_panelId!=barracks.Id){Debug.LogError("MAP_FAIL training panel");yield break;}
+            EmpireClose();
             Debug.Log($"MAP_PASS {map} {_worldView.ProbeState}");
             yield return TestSpectator();
         }

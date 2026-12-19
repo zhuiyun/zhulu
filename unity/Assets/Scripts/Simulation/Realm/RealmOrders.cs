@@ -98,7 +98,8 @@ namespace Zhulu.Simulation
             if (c.Crisis==2 && c.CrisisUntil>Time) travel=travel*3/2;
             if(c.Road) travel=travel*(Era==Era.Industry ? 45 : 68)/100;
             if(Relation(side,c.Owner)?.Transit>Time) travel=travel*7/10;
-            return Sandbox ? (travel*2+2)/3 : travel;
+            if(!Sandbox)return travel;
+            return Empire ? (travel+2)/3 : (travel*2+2)/3;
         }
 
         // Use public geography only when plotting a route into the fog.

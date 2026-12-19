@@ -319,7 +319,7 @@ def check_models():
         src.finish()
         names.add(key)
         triangles += faces
-    if len(names) != 62:
+    if len(names) != 68 or not {"Barracks", "Arsenal", "Infirmary", "Rampart", "Chevaux", "Pitfall"} <= names:
         raise ValueError("Missing or unexpected model packets")
     print(f"Verified {len(names)} independent models, {triangles} triangles.")
     return names

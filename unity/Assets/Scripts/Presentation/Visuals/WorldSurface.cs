@@ -100,7 +100,7 @@ namespace Zhulu.Presentation
             float ground=Height(x,z,fallback);
             if (!ReadyAt(x,z)) return ground;
             float road=_tiles[Cell(x,z)].Relief.Road.Sample(x,-z,ground);
-            if (AvenueVisible && Math.Abs(x-_capitalX)<2.42f && z-_capitalY>=9.45f && z-_capitalY<=_avenueLength)
+            if (AvenueVisible && Math.Abs(x-_capitalX)<1.36f && z-_capitalY>=5.29f && z-_capitalY<=_avenueLength)
                 road=Math.Max(road,ground+.116f);
             return road;
         }
@@ -533,8 +533,8 @@ namespace Zhulu.Presentation
                 if(x<0 || y<0 || x>=4*Width || y>=4*Depth) continue;
                 int id=Cell(x,y);
                 if((ready&(1<<id))==0) continue;
-                if(CapitalBuilt && Math.Abs(x-_capitalX)<10 && y>_capitalY-9 &&
-                    y<_capitalY+Math.Max(11f,_avenueLength) && (y<_capitalY+11 || Math.Abs(x-_capitalX)<4)) continue;
+                if(CapitalBuilt && Math.Abs(x-_capitalX)<5.6f && y>_capitalY-5 &&
+                    y<_capitalY+Math.Max(11f,_avenueLength) && (y<_capitalY+6.2f || Math.Abs(x-_capitalX)<2.1f)) continue;
                 bool clear=true;
                 foreach(var plot in _plots)
                     if(Math.Abs(x-plot.x)<1.15f && y>plot.y-1.1f && y<plot.y+2.28f) { clear=false;break; }

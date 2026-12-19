@@ -93,3 +93,26 @@ Check ($copy.Buildings[0].Ready -and $copy.ValidWorld()) 'construction phase'
 $copy.WatchWorld=$true
 Check ($copy.PlaceWorldBuilding('clear',$x,$y) -ne '') 'observer issued order'
 Write-Host 'PASS linked clear-then-build across save and read-only watch'
+
+# A manual job takes priority over automatic gathering until the job is done.
+$r=NewCampaign 0
+Attach $r
+$r.EnableEmpire()
+$farmer=$r.Pawns[0]
+Check ($farmer.Order -eq 'Gather') 'opening work'
+$sent=$false
+for($i=480004;$i -lt $land.Length;$i+=8) {
+    $k=[BitConverter]::ToInt32($land,$i)
+    $x=[RealmState]::PropX($k); $y=[RealmState]::PropY($k)
+    if([math]::Abs($x-$farmer.X)+[math]::Abs($y-$farmer.Y) -gt 65){continue}
+    $route=[single[]]@($farmer.X,$farmer.Y,($x+2),$y)
+    if($r.SendFarmerToClear($farmer.Id,$k,$route) -ne ''){continue}
+    $sent=$true
+    $r.Advance($r.Buildings[0].Due-$r.Time-1)
+    Check ($farmer.Order -eq 'Build' -and $r.WorkerResource(0) -eq -1) 'auto replaced manual job'
+    $r.Advance(1)
+    Check ($farmer.Order -eq 'Gather' -and $r.WorkerResource(0) -ge 0) 'idle after clearance'
+    break
+}
+Check $sent 'no manual job exercised'
+Write-Host 'PASS automatic work after manual clearance'
