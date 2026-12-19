@@ -2,7 +2,8 @@
 set -euo pipefail
 mkdir -p evidence
 pkg=com.zhuiyun.zhulu
-mapShots=(city-4 overview city-return northwest crossing home-return city-framed city-orbit city-close camp-close camp-orbit wheat stone-arch)
+sites=(site-{house,farm,market,workshop,clinic,wall,gate,tower,stakes,trap})
+mapShots=("${sites[@]}" city-4 overview city-return northwest crossing home-return city-framed city-orbit city-close camp-close camp-orbit wheat stone-arch)
 watchShots=(watch-lobby watch-world-march watch-world-overview watch-all watch-west watch-east watch-crowd watch-fight watch-grand-{opening,battle,close})
 shots=(home command-wheel army-filter march-plan settings guide slots setup barracks-preview barracks training build-grid capital-menu pause-menu world-4 motion-{0..3} preview-4 "${mapShots[@]}" "${watchShots[@]}")
 adb install -r apk/*.apk
@@ -12,7 +13,7 @@ size=1088x1536
 budget=1850
 if [[ ${PROBE_RENDERER:-} == vulkan ]]; then
   size=680x960
-  budget=2020
+  budget=2180
 fi
 adb shell wm size "$size"
 # Let activity rotation and the emulated surface settle before starting Unity.
@@ -31,7 +32,7 @@ collect() {
     adb pull "/sdcard/Android/data/$pkg/files/$shot.png" evidence/ || true
   done
   mkdir -p review
-  for shot in home command-wheel army-filter march-plan capital-menu build-grid barracks training overview crossing home-return city-framed city-orbit city-close camp-close camp-orbit wheat stone-arch; do
+  for shot in "${sites[@]}" home command-wheel army-filter march-plan capital-menu build-grid barracks training overview crossing home-return city-framed city-orbit city-close camp-close camp-orbit wheat stone-arch; do
     adb pull "/sdcard/Android/data/$pkg/files/$shot.jpg" review/ || true
   done
 }
