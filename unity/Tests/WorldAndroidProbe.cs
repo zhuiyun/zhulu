@@ -361,8 +361,12 @@ namespace Zhulu.Presentation
             Debug.Log($"MAP_ENTRY {map} name={RealmState.WorldNames[map]} powers={_realm.Powers.Count} limit={_realm.PowerLimit}");
             // SwiftShader may compile the first Vulkan pipeline synchronously.
             float until=started+(SystemInfo.graphicsDeviceType==UnityEngine.Rendering.GraphicsDeviceType.Vulkan ? 420 : 90);
+            // Do not consume the limited deposits while the emulator compiles shaders.
             while ((_worldView==null || !_worldView.ProbeReady) && Time.realtimeSinceStartup<until)
+            {
+                _skipResumeDelta=true;
                 yield return null;
+            }
             Debug.Log($"MAP_LOAD {map} api={SystemInfo.graphicsDeviceType} elapsed={Time.realtimeSinceStartup-started:F2}s");
             if(_worldView==null || !_worldView.ProbeReady)
             { Debug.LogError($"MAP_FAIL {map} {_worldView?.ProbeState}"); yield break; }
@@ -403,9 +407,10 @@ namespace Zhulu.Presentation
                 float change=0;
                 Vector3 first=Vector3.zero;
                 int frames=0;
-                until=Time.realtimeSinceStartup+10;
-                while(Time.realtimeSinceStartup<until && change<.18f)
+                for(int sample=0;sample<24 && change<.18f;sample++)
                 {
+                    _skipResumeDelta=true;
+                    _accumulator+=.075;
                     yield return new WaitForEndOfFrame();
                     if(!_worldView.ProbeBone(0,clip,bone,out var pos)) continue;
                     if(frames==0) first=pos;
@@ -429,17 +434,22 @@ namespace Zhulu.Presentation
             float foodMotion=0,woodMotion=0;
             Vector3 firstFood=Vector3.zero,firstWood=Vector3.zero;
             bool sampled=false;
-            until=Time.realtimeSinceStartup+9;
-            while(Time.realtimeSinceStartup<until && (foodMotion<.14f || woodMotion<.14f))
+            // SwiftShader may present less than a frame per second. Sample
+            // actual gameplay at 100 ms intervals to avoid aliasing the sickle cycle.
+            int workFrames=0;
+            for(int sample=0;sample<24 && (foodMotion<.14f || woodMotion<.14f);sample++)
             {
+                _skipResumeDelta=true;
+                _accumulator+=.1;
                 yield return new WaitForEndOfFrame();
                 if(!_worldView.ProbeBone(1,"HoeHarvest","Blade",out var f) ||
                    !_worldView.ProbeBone(2,"Attack","Blade",out var w)) continue;
+                workFrames++;
                 if(!sampled) {firstFood=f;firstWood=w;sampled=true;}
                 foodMotion=Mathf.Max(foodMotion,Vector3.Distance(firstFood,f));
                 woodMotion=Mathf.Max(woodMotion,Vector3.Distance(firstWood,w));
             }
-            Debug.Log($"MAP_WORK food={food}->{_realm.Local.Food} coins={wood}->{_realm.Local.Coins} motion={foodMotion},{woodMotion}");
+            Debug.Log($"MAP_WORK food={food}->{_realm.Local.Food} coins={wood}->{_realm.Local.Coins} motion={foodMotion},{woodMotion} frames={workFrames}");
             if(foodMotion<.14f || woodMotion<.14f || food>=_realm.Local.Food || wood>=_realm.Local.Coins)
             { Debug.LogError("MAP_FAIL harvesting"); yield break; }
             _realm.StopPawn(0);
@@ -587,6 +597,8 @@ namespace Zhulu.Presentation
                 if(arch) TurnAtlas(63,anchor);
             }
             WorldHome();
+            yield return WaitForMapFrame(()=>_worldView.ProbeCity);
+            if(!_worldView.ProbeCity){Debug.LogError("MAP_FAIL build backdrop");yield break;}
             OpenWorldBuild();
             yield return new WaitForEndOfFrame();
             CaptureMapFrame("build-grid");
