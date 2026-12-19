@@ -39,7 +39,7 @@ namespace UnityEngine {
     public void SetVertices(List<Vector3> v){} public void SetColors(List<Color32> c){} public void SetTriangles(List<int> f,int k){}
  }
 }
-namespace Zhulu.Simulation { public class WorldBuilding { public string Kind;public int X,Y; public long ClearDue; } }
+namespace Zhulu.Simulation { public class WorldBuilding { public string Kind;public int X,Y,Facing; public bool Ready; public long ClearDue; } public static class RealmState { public static float SiteScale(string kind)=>.72f; } }
 namespace Zhulu.Presentation {
  internal sealed partial class WorldArt {
     const int Columns=120,Rows=80,TileCount=16;
@@ -113,6 +113,37 @@ namespace Zhulu.Presentation {
         Console.WriteLine($"view {x},{y}: {count} vertices, {d.Faces.Count/3} faces");
     }
     public static void Run(string path,string dest) {
+        var slab=new LandscapeDetail();
+        for(uint seed=0;seed<96;seed++){
+            slab.Clear();
+            slab.Paver(new Vector3(48,1,-92),.47f,seed,.08f,-.03f,(seed%8)*(float)Math.PI/4);
+            if(slab.Points.Count!=33 || slab.Faces.Count!=168 ||
+               Math.Abs(slab.PavingHeight(48,-92,1)-1.027f)>.0001f ||
+               slab.PavingHeight(48.34f,-92,1)!=1)throw new Exception("slab crown or gap");
+            for(int f=0;f<slab.Faces.Count;f+=3){
+                var a=slab.Points[slab.Faces[f]];
+                var b=slab.Points[slab.Faces[f+1]]-a;
+                var c=slab.Points[slab.Faces[f+2]]-a;
+                if(b.z*c.x-b.x*c.z<=0)throw new Exception("slab winding");
+            }
+        }
+        slab.Clear();
+        if(slab.PavingHeight(48,-92,1)!=1)throw new Exception("stale floor");
+        Console.WriteLine("PASS 96 courtyard slabs, slope, joints and cache reset");
+        if(dest.Length>0){
+            // Reproducible geometry sample for Blender from the actual terrain generator.
+            for(int row=-4;row<=4;row++)
+            for(int col=-6;col<=6;col++){
+                uint seed=LandscapeDetail.Hash(col,row);
+                if(row<=0)slab.Paver(new Vector3(col*.47f,0,row*.47f),.47f,seed,0,0);
+                else slab.RoadStone((col+.5f*(row&1))*.8f,-(.49f+(row-1)*.5f),0,0,0,0,0,seed,.39f,.24f);
+            }
+            using var file=new BinaryWriter(File.Create(Path.Combine(dest,"paving.mesh")));
+            file.Write(slab.Points.Count);file.Write(slab.Faces.Count);
+            foreach(var p in slab.Points){file.Write(p.x);file.Write(p.z);file.Write(p.y);}
+            foreach(var c in slab.Colors){file.Write(c.r);file.Write(c.g);file.Write(c.b);}
+            foreach(int t in slab.Faces)file.Write(t);
+        }
         var cover=MeadowPixels(512);
         int bright=0,dark=0,stone=0;
         foreach(var c in cover) {

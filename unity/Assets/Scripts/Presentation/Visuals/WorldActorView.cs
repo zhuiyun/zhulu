@@ -218,7 +218,7 @@ namespace Zhulu.Presentation
             if(used>=40 || !OnScreen(ScreenPoint(Project(new Vector2(pos.x,-pos.z),pos.y)),Mathf.Max(48,LocalScale*_scale*9f)) ||
                 !_art.ReadyAt(pos.x,-pos.z)) return;
             used++;
-            pos.y=_art.WalkingHeight(pos.x,-pos.z,pos.y);
+            pos.y=_art.FootHeight(pos.x,-pos.z,pos.y);
             if(!_actors.TryGetValue(id,out var actor))
             {
                 string key=clip=="Gather" ? "C_farmer" : "K_guard";
@@ -269,7 +269,7 @@ namespace Zhulu.Presentation
             for(int i=_routeCount;i<_routes.Count;i++) _routes[i].gameObject.SetActive(false);
         }
 
-        void RoutePoint(float x,float y) => _routePoints.Add(new Vector3(x,_art.WalkingHeight(x,y,0)+.025f,-y));
+        void RoutePoint(float x,float y) => _routePoints.Add(new Vector3(x,_art.FootHeight(x,y,0)+.025f,-y));
 
         void RouteSegment(float x,float y,float nx,float ny,float spacing)
         {

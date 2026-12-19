@@ -49,14 +49,14 @@ namespace Zhulu.Presentation
                 float margin=radius/tr.localScale.x;
                 if(bounds.SqrDistance(d)<margin*margin) return false;
             }
-            float h=_art.WalkingHeight(x,y,0);
+            float h=_art.FootHeight(x,y,0);
             if(h<.12f) return false;
             for(int j=0;j<4;j++)
             {
                 float a=x+(j<2 ? (j==0 ? radius : -radius) : 0);
                 float b=y+(j>=2 ? (j==2 ? radius : -radius) : 0);
                 if(!_art.ReadyAt(a,b) || _realm.ObstacleAt(a,b)) return false;
-                float edge=_art.WalkingHeight(a,b,h);
+                float edge=_art.FootHeight(a,b,h);
                 if(edge<.12f || Mathf.Abs(edge-h)>.32f*radius) return false;
             }
             point.y=h;

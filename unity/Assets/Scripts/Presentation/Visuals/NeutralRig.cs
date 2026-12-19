@@ -143,7 +143,7 @@ namespace Zhulu.Presentation
             float Offset(Vector3 sole)
             {
                 var p=pos+rotation*(sole*Scale);
-                float h=world!=null ? world.WalkingHeight(p.x,-p.z,pos.y) :
+                float h=world!=null ? world.FootHeight(p.x,-p.z,pos.y) :
                     TerrainMeshBuilder.Surface(map,TerrainMeshBuilder.WorldToSim(p),tick);
                 return h-p.y;
             }
