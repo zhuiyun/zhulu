@@ -20,6 +20,10 @@ namespace Zhulu.Editor
         readonly List<int> triangles = new List<int>();
         static readonly Vector3 Up = Vector3.forward; // authoring space
 
+        // The three capital tiers are complete standalone meshes. Traps have no upgrades.
+        internal static bool NeedsOverlay(string id) =>
+            id != "base" && id != "base2" && id != "base3" && id != "trap";
+
         internal static Mesh Bake(string id, bool high)
         {
             var detail = new HanBuildingUpgrades();

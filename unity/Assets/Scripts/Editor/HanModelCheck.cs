@@ -35,7 +35,7 @@ namespace Zhulu.Editor
         }
 
         // Missing art is an import error, not a reason to ship a 2D-only unit.
-        [MenuItem("逐鹿 (Zhulu)/检查战场三维资源")]
+        [MenuItem("逐鹿 (Zhulu)/检查大地图三维资源")]
         public static void Validate()
         {
             var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -62,7 +62,7 @@ namespace Zhulu.Editor
                         throw new InvalidOperationException("Missing rubble for " + id);
                     CheckFracture(model.Geometry);
                     ++ruins;
-                    if (id!="trap" && id!="base")
+                    if (HanBuildingUpgrades.NeedsOverlay(id))
                     {
                         var second = model.Upgrade2;
                         var third = model.Upgrade3;

@@ -110,6 +110,9 @@ public static class EnvironmentProbe {
             bounds.Add(model.name,model.Geometry.bounds);
             if(model.Ruins!=null){
                 Require(model.Find("Build")!=null,"Lost construction clip "+model.name);
+                bool required=HanBuildingUpgrades.NeedsOverlay(model.name);
+                Require((model.Upgrade2!=null)==required && (model.Upgrade3!=null)==required,
+                    "Unexpected upgrade meshes for "+model.name);
                 Geometry(model.Ruins);Fracture(model.Geometry);
                 var basis=model.Geometry.bounds;
                 float radius=MathF.Max(basis.extents.x,basis.extents.z)+.001f;
