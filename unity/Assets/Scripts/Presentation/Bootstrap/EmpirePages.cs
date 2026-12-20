@@ -651,10 +651,10 @@ namespace Zhulu.Presentation
                 for(int j=0;j<9;j++)
                 {
                     var offset=FormationOffset(i+1,j,9);
-                    float unit=r.height*(i==1||i==2?.085f:i==3||i==4||i==6||i==7?.15f:.19f);
+                    float unit=r.height*(i==1||i==2 ? .085f : i==3||i==4||i==6||i==7 ? .15f : .19f);
                     var at=center+offset*unit;
-                    float d=r.height*.08f;
-                    ChibiTheme.Fill(new Rect(at.x-d*.5f,at.y-d*.5f,d,d),j==0?ChibiTheme.Gold:ChibiTheme.Porcelain,d*.5f);
+                    float d=r.height*(i==1||i==2 ? .067f : .092f);
+                    ChibiTheme.Fill(new Rect(at.x-d*.5f,at.y-d*.5f,d,d),j==0?ChibiTheme.PageGold:ChibiTheme.Porcelain,d*.5f);
                 }
                 HomeCaption(new Rect(r.x+r.width*.45f,r.y+shift,r.width*.51f,r.height),FormationNames[i],Mathf.RoundToInt(25*FitEmpire));
                 if(!click)continue;
@@ -675,8 +675,7 @@ namespace Zhulu.Presentation
                 int key=Dock(site.Name+" · 守军 "+site.Garrison+" 人","撤回",attack);
                 if(key==1)
                 {
-                    _realm.FieldPoint(site.Id,out float tx,out float ty);
-                    SendWorldParty(new Vector2(tx,ty),site.Id);
+                    AttackWorldSite(site.Id);
                 }
                 if(key>=0)_pendingSite=-1;
                 return;

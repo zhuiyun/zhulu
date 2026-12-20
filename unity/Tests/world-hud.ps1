@@ -12,7 +12,7 @@ $controls=Members 'Bootstrap/WorldHud' @('DrawMarchPlan','ShowNorth','NorthButto
 $deck=[CSharpSyntaxTree]::ParseText([IO.File]::ReadAllText("$scripts/Presentation/Bootstrap/WorldCommandDeck.cs"))
 $deckClass=$deck.GetRoot().DescendantNodes() | Where-Object { $_ -is [ClassDeclarationSyntax] -and $_.Identifier.ValueText -eq 'RealmBootstrap' }
 $controls+=@($deckClass.Members|ForEach-Object { $_.ToString() })
-$controls+=Members 'Bootstrap/WorldMenu' @('MapBearing','WorldFit','FrameHome','WorldFocus','FitWorld','ResizeAtlas','AtWorldOverview','StrategicView','ToggleWorldOverview','FocusWorldPoint','RememberWorldView','WorldPoint','GatherPoint','FormationOffset','WorldMoveTarget','MoveWorldPawn','SendWorldParty')
+$controls+=Members 'Bootstrap/WorldMenu' @('MapBearing','WorldFit','FrameHome','WorldFocus','FitWorld','ResizeAtlas','AtWorldOverview','StrategicView','ToggleWorldOverview','FocusWorldPoint','RememberWorldView','WorldPoint','GatherPoint','FormationOffset','WorldMoveTarget','MoveWorldPawn','AttackWorldSite','SendWorldParty')
 $controls+=Members 'Bootstrap/RealmMenu' @('ClampAtlas','SetPreviewCell','ZoomAtlas','TurnAtlas','TwistAtlas','SelectAtlasPosition','BeginAtlasDrag','ContinueAtlasDrag','CancelAtlasInput','AtlasTouch','AtlasInput')
 $atlasTree=[CSharpSyntaxTree]::ParseText([IO.File]::ReadAllText("$scripts/Presentation/Visuals/WorldAtlasView.cs"))
 $bearing=($atlasTree.GetRoot().DescendantNodes() | Where-Object { $_ -is [StructDeclarationSyntax] -and $_.Identifier.ValueText -eq 'AtlasBearing' }).ToString()
@@ -153,6 +153,8 @@ namespace Zhulu.Presentation {
             public float BlockedX=float.NaN;
             public bool TraversableGround(float x,float y)=>x!=BlockedX;
             public float[] Route(WorldPawn p,Vector2 v)=>v.x<0?null:new[]{p.X,p.Y,v.x,v.y};
+            public bool InSight(int id)=>id!=hidden;
+            public int hidden=-1;
             public bool PawnVisible(int id)=>id!=3;
             public Vector2 SitePoint(Province c)=>Project(new Vector2(c.X,c.Y),c.Elevation);
             public Vector2 ResourcePoint(Province c,int i)
@@ -548,7 +550,7 @@ namespace Zhulu.Presentation {
             Check(!AtlasAccepts(_worldViewport,_worldFrame.center),"modal leaked a tap");
             ReadWorldCards();
             BeginNewGroup();
-            Check(!_groups && _ordersOpen && _worldAction==WorldAction.Store && _worldStoreSlot==1 && _worldSelectedPawns.Count==6,"new group did not pick idle troops");
+            Check(!_groups && _ordersOpen && _worldAction==WorldAction.Store && _worldStoreSlot==1 && _worldSelectedPawns.Count==c.Garrison-1,"new group did not pick idle troops");
             ClearWorldSelection();
             Press("编队"); Press("收起");
             Check(AtlasAccepts(_worldViewport,WorldCommandArea.center),"collapsed deck blocks map");
@@ -667,6 +669,17 @@ namespace Zhulu.Presentation {
             ClearWorldSelection();
             SelectWorldPawn(0);
             Check(ContextWheel()[1]=="采集","farmer commands missing");
+            ClearWorldSelection();
+            var neutral=_realm.Cells.Find(cell=>cell.Owner<0 && cell.Site!=WorldSite.Clearing);
+            neutral.X=c.X+15; neutral.Y=c.Y+16;
+            var idle=army.Find(unit=>unit.Order==WorldPawnOrder.Idle);
+            SelectWorldPawn(idle.Id);
+            _worldView.hidden=neutral.Id;
+            AttackWorldSite(neutral.Id);
+            Check(idle.Order==WorldPawnOrder.Idle,"attacked a hidden site");
+            _worldView.hidden=-1;
+            AttackWorldSite(neutral.Id);
+            Check(idle.Order==WorldPawnOrder.Attack && idle.TargetSite==neutral.Id,"neutral tap did not target site");
             ClearWorldSelection();
             _realm.Empire=false;
         }

@@ -16,7 +16,7 @@ foreach($troop in @('guard','cavalry','ram','breaker')){
   $actor.Kind=[WorldPawnKind]::Army
   $actor.Troop=$troop
   $old=@{guard=2.5;cavalry=4.5;ram=1.65;breaker=1.65}[$troop]*1.5*$r.WorldUnit*1.5
-  Check ([math]::Abs($pace.Invoke($r,@($actor))-3*$old) -lt .0001) "triple speed $troop"
+  Check ([math]::Abs($pace.Invoke($r,@($actor))-3*0.75*$old) -lt .0001) "75% of previous speed $troop"
 }
 Check (([RealmState]::Sites | ForEach-Object {[RealmState]::WorldBuildModel($_)} | Sort-Object -Unique).Count -eq 12) 'duplicate building models'
 Check ([RealmState]::WorldBuildModel('camp') -eq 'Barracks') 'wrong barracks'
