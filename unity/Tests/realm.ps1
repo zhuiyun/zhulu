@@ -172,3 +172,21 @@ $b=[RealmState]::Create(188,36,0,0,7,1)
 $a.Advance(3600); $b.Advance(3600)
 Assert-Realm ((Export-Realm $a) -ceq (Export-Realm $b)) 'S2 upkeep broke deterministic replay'
 Write-Host "Realm diplomacy PASS: war, aid, joint defense, disaster relief, power growth, four nonterminal victories, 12 terrains; S2 arrears tier and replay"
+# Use the exact price displayed at order time, including the delegated spending limits.
+$t=[RealmState]::Create(999,144,0,0,12,1)
+$t.Local.RationCarry=10000
+$price=$t.BuildCostText($t.Player,'raise') -split ' / '
+$grain=[int]$price[0]
+$iron=[int]$price[1]
+Assert-Realm ($grain -gt 30 -and $iron -gt 5) 'base quote during arrears'
+$build=[RealmState].GetMethod('BuildFor',[Reflection.BindingFlags]'Instance,NonPublic')
+$argsForBuild=@([int]$t.Player,[int]$t.Local.Capital,'raise',-1,$true)
+$t.Local.Budget=$grain-1
+$t.Local.Food=$grain+80
+$metal=$t.Local.Metal
+Assert-Realm ($build.Invoke($t,$argsForBuild) -ne '' -and $t.Local.Food -eq ($grain+80)) 'delegation exceeded budget'
+$t.Local.Budget=$grain
+$t.Local.Food--
+Assert-Realm ($build.Invoke($t,$argsForBuild) -ne '' -and $t.Local.Budget -eq $grain) 'delegation consumed reserve'
+$t.Local.Food++
+Assert-Realm ($build.Invoke($t,$argsForBuild) -eq '' -and $t.Local.Food -eq 80 -and $t.Local.Budget -eq 0 -and $t.Local.Metal -eq ($metal-$iron)) 'delegation quote mismatch'

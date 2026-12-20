@@ -220,28 +220,10 @@ namespace Zhulu.Simulation
 
         public string BuildCostText(int side,string kind)
         {
-            if(!Sandbox || (uint)side>=Powers.Count) return "";
-            var f=Powers[side];
-            return kind switch
-            {
-                "relief" => Quote(f,kind,40,5).Text(),
-                "road" => Quote(f,kind,60,20).Text(),
-                "mine" => Quote(f,kind,80,30).Text(),
-                "raise" => Quote(f,kind,30,5).Text(),
-                "project" => Quote(f,kind,60,15).Text(),
-                _ => ""
-            };
-        }
-
-        string WorldSpend(RealmPower f,string kind,int food,int metal)
-        {
-            if(!f.Founded) return "请先采集资源并选址建城";
-            if(Empire){if(f.Food<food||f.Coins<metal)return "粮食或铜钱不足"; f.Food-=food;f.Coins-=metal;return "";}
-            var cost=Quote(f,kind,food,metal);
-            if(f.Food<cost.Food || f.Metal<cost.Iron) return "库存不足，需要 "+cost.Text();
-            f.Food-=cost.Food; f.Metal-=cost.Iron; f.Wood-=cost.Wood;
-            f.Horses-=cost.Horses; f.Coins-=cost.Coins; f.Plans-=cost.Plans;
-            return "";
+            if((uint)side>=Powers.Count)return "";
+            var cost=ProjectCost(side,kind,kind=="raise" ? SupplyEfficiency(side) : 1,out int seconds);
+            if(seconds==0)return "";
+            return Sandbox ? cost.Text() : cost.Food+" / "+cost.Iron;
         }
 
         static bool IsCamp(WorldSite site) => site==WorldSite.Bandits || site==WorldSite.Mountain || site==WorldSite.Stronghold;

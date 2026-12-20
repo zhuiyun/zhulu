@@ -388,7 +388,7 @@ namespace Zhulu.Presentation
                         }
                     }
                 }
-                if(!queued||gain<=.04f||o.Next-world.Time>RealmState.Seconds[o.Unit])continue;
+                if(!queued||gain<=.04f||o.Next-world.Time>o.Duration)continue;
                 if(o.Unit<4)Soundscape.Loop("drill",gain*.27f,side,"build");
                 else if(tick!=world.Time && world.Time%3==1)
                     Soundscape.Fx(o.Unit==6?"mortar":o.Unit==7?"haul":"forge",gain*.38f,side,"build");

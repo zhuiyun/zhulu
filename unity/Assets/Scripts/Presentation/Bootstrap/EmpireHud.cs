@@ -148,20 +148,21 @@ namespace Zhulu.Presentation
                     AutoSave();
                 }
             }
+            var price=_realm.TrainingCost(u);
             ET(641,109,295,40,RealmState.UnitLabels[u],29);
             JadeText(641,151,295,29,UnitRoles[u],17);
             EmpirePicture(ER(655,183,38,38),22);
-            ET(694,182,87,39,(RealmState.Grain[u]*q).ToString());
+            ET(694,182,87,39,(price.Food*q).ToString());
             ChibiTheme.Icon(ER(793,183,38,38),3);
-            ET(835,182,87,39,(RealmState.Cash[u]*q).ToString());
-            ET(641,286,295,31,RealmState.Seconds[u]+" 秒 / 名 · 人口 "+q,16);
+            ET(835,182,87,39,(price.Coins*q).ToString());
+            ET(641,286,295,31,price.Duration+" 秒 / 名 · 人口 "+q,16);
             if(EB(656,231,60,51,"−"))_trainCount=Math.Max(1,q-1);
             ET(716,229,142,55,q.ToString(),28);
             if(EB(858,231,60,51,"+"))_trainCount=Math.Min(99,q+1);
             bool locked=_realm.Local.Tier<RealmState.Unlock[u];
             string problem=locked?"主城 "+RealmState.Unlock[u]+" 级解锁":
                 _realm.Population+_realm.Reserved(_realm.Player)+q>_realm.Capacity(_realm.Player)?"人口不足，增建民居":
-                _realm.Local.Coins<RealmState.Cash[u]*q||_realm.Local.Food<RealmState.Grain[u]*q?"粮食或铜钱不足":"";
+                _realm.Local.Coins<price.Coins*q||_realm.Local.Food<price.Food*q?"粮食或铜钱不足":"";
             bool full=problem=="人口不足，增建民居";
             if(EB(654,320,268,54,problem!=""?problem:k==5?"确认制造":k==4?"确认训练":"确认招募",true,!full&&problem!=""))
             {
@@ -190,8 +191,8 @@ namespace Zhulu.Presentation
                 var o=orders[i];float y=110+(i-_queueOffset)*62;
                 EmpirePicture(ER(100,y,70,58),12+o.Unit);
                 ET(180,y,190,58,RealmState.UnitLabels[o.Unit]+" × "+o.Count);
-                bool waiting=o.End-RealmState.Seconds[o.Unit]*o.Count>_realm.Time;
-                JadeText(365,y,250,58,(waiting?"排队中":o.Unit==4||o.Unit==5?"制造中":"招募中")+" · "+(waiting?"等待 "+(o.Next-RealmState.Seconds[o.Unit]-_realm.Time):"下一名 "+Math.Max(0,o.Next-_realm.Time))+" 秒",16);
+                bool waiting=o.End-o.Duration*o.Count>_realm.Time;
+                JadeText(365,y,250,58,(waiting?"排队中":o.Unit==4||o.Unit==5?"制造中":"招募中")+" · "+(waiting?"等待 "+(o.Next-o.Duration-_realm.Time):"下一名 "+Math.Max(0,o.Next-_realm.Time))+" 秒",16);
                 if(_batchMode){
                     bool picked=_refundOrders.Contains(o);
                     if(EB(639,y+5,246,47,picked?"已选 · 取消选择":"选取",picked)){
@@ -210,8 +211,8 @@ namespace Zhulu.Presentation
             if(_batchMode){
                 int food=0,coins=0;
                 foreach(var o in _refundOrders){
-                    food+=RealmState.Grain[o.Unit]*o.Count;
-                    coins+=RealmState.Cash[o.Unit]*o.Count;
+                    food+=o.FoodPerUnit*o.Count;
+                    coins+=o.CoinsPerUnit*o.Count;
                 }
                 if(EB(260,375,118,48,"返回"))ResetBatch();
                 if(EB(386,375,340,48,"撤销 "+_refundOrders.Count+" 单 · 退粮 "+food+" 钱 "+coins,true,_refundOrders.Count==0)){

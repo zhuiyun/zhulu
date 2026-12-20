@@ -644,7 +644,7 @@ namespace Zhulu.Presentation
                 float col = (width - 5) / 2;
                 string title = i == 0 ? "收回委托" : i == 1 ? "优先建设" : i == 2 ? "议会共建" : "优先征募";
                 if (Btn(x + i % 2 * (col + 5), y + 151 + i / 2 * 49, col, 44, title, selected: f.Policy == i))
-                    Result(_realm.Delegate(i), i == 0 ? "已收回委托" : "已委托六小时，最多投入 180 物资，保留 80 物资");
+                    Result(_realm.Delegate(i), i == 0 ? "已收回委托" : "已委托六小时，粮食预算 180，保留 80 粮");
             }
         }
 

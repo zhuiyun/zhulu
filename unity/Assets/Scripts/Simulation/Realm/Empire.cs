@@ -2,13 +2,28 @@ using System;
 using System.Collections.Generic;
 namespace Zhulu.Simulation
 {
+    public readonly struct TrainingQuote
+    {
+        public readonly int Food, Coins, Duration;
+        internal TrainingQuote(int unit,double efficiency)
+        {
+            Food=(int)(RealmState.Grain[unit]/efficiency);
+            Coins=(int)(RealmState.Cash[unit]/efficiency);
+            Duration=(int)(RealmState.Seconds[unit]/efficiency);
+        }
+    }
     [Serializable] public sealed class Production
     {
         public int Side, Facility, Unit, Count, Reinforce;
         // End remains the final deadline for compatibility with existing saves.
         // Count is the number still reserved, including the unit in training.
         public long End;
-        public long Next => End-(Count-1L)*RealmState.Seconds[Unit];
+        // Zero duration identifies legacy orders, which always paid the base price.
+        public int PaidFood, PaidCoins, UnitSeconds;
+        public int FoodPerUnit => UnitSeconds>0 ? PaidFood : RealmState.Grain[Unit];
+        public int CoinsPerUnit => UnitSeconds>0 ? PaidCoins : RealmState.Cash[Unit];
+        public int Duration => UnitSeconds>0 ? UnitSeconds : RealmState.Seconds[Unit];
+        public long Next => End-(Count-1L)*Duration;
     }
     public sealed partial class RealmState
     {
@@ -130,7 +145,11 @@ namespace Zhulu.Simulation
             Forward?.Invoke(new AtlasOrder{Op="upgrade"});
             f.Coins-=price;f.Tier++;return "";
         }
-        public string Enlist(int a,int facility,int u,int count)
+        public TrainingQuote TrainingCost(int unit) => new TrainingQuote(unit,SupplyEfficiency(Player));
+
+        public string Enlist(int a,int facility,int u,int count) => EnlistAt(a,facility,u,count,null);
+
+        private string EnlistAt(int a,int facility,int u,int count,TrainingQuote? quoted)
         {
             if(!Empire||(uint)a>=Powers.Count||(uint)u>=8||count<1||count>99)return "无效订单";
             var f=Powers[a];
@@ -148,18 +167,21 @@ namespace Zhulu.Simulation
             }
             else if(Built(a,k)==0||facility!=-k-1)return "生产建筑不可用";
             if(Headcount(a)+Reserved(a)+count>Capacity(a))return "人口不足，请增建民居";
-            if(f.Food<Grain[u]*count||f.Coins<Cash[u]*count)return "粮食或铜钱不足";
+            var price=quoted??new TrainingQuote(u,SupplyEfficiency(a));
+            if(f.Food<price.Food*count||f.Coins<price.Coins*count)return "粮食或铜钱不足";
             long start=Time;
             foreach(var o in Orders)if(o.Side==a&&o.Facility==facility) start=Math.Max(start,o.End);
             Forward?.Invoke(new AtlasOrder{Op="train",Id=facility,A=u,B=count});
-            Orders.Add(new Production{Side=a,Facility=facility,Unit=u,Count=count,End=start+Seconds[u]*count});
-            f.Food-=Grain[u]*count;f.Coins-=Cash[u]*count;return "";
+            Orders.Add(new Production{Side=a,Facility=facility,Unit=u,Count=count,
+                PaidFood=price.Food,PaidCoins=price.Coins,UnitSeconds=price.Duration,End=start+price.Duration*count});
+            f.Food-=price.Food*count;f.Coins-=price.Coins*count;return "";
         }
-        public int Affordable(int unit)
+        public int Affordable(int unit) => AffordableAt(TrainingCost(unit));
+        private int AffordableAt(TrainingQuote price)
         {
             int n=Math.Min(99,Capacity(Player)-Headcount(Player)-Reserved(Player));
-            if(Grain[unit]>0)n=Math.Min(n,Local.Food/Grain[unit]);
-            if(Cash[unit]>0)n=Math.Min(n,Local.Coins/Cash[unit]);
+            if(price.Food>0)n=Math.Min(n,Local.Food/price.Food);
+            if(price.Coins>0)n=Math.Min(n,Local.Coins/price.Coins);
             return Math.Max(0,n);
         }
 
@@ -171,7 +193,8 @@ namespace Zhulu.Simulation
             if(ids==null||ids.Count<2||unit==7)return Enlist(Player,fallback,unit,count);
             var sites=Buildings.FindAll(b=>ids.Contains(b.Id)&&b.Ready&&b.Health>0&&b.Kind==Sites[Facility[unit]]);
             if(sites.Count==0)return "生产建筑不可用";
-            if(count>Affordable(unit))return "资源或人口不足";
+            var price=TrainingCost(unit);
+            if(count>AffordableAt(price))return "资源或人口不足";
             var ends=new long[sites.Count];
             var batch=new int[sites.Count];
             for(int i=0;i<sites.Count;i++){
@@ -181,12 +204,12 @@ namespace Zhulu.Simulation
             for(int j=0;j<count;j++){
                 int best=0;
                 for(int i=1;i<sites.Count;i++)if(ends[i]<ends[best])best=i;
-                batch[best]++;ends[best]+=Seconds[unit];
+                batch[best]++;ends[best]+=price.Duration;
             }
             int start=Orders.Count;
             for(int i=0;i<sites.Count;i++){
                 if(batch[i]==0)continue;
-                string err=Enlist(Player,sites[i].Id,unit,batch[i]);
+                string err=EnlistAt(Player,sites[i].Id,unit,batch[i],price);
                 if(err=="")continue;
                 while(Orders.Count>start)CancelProduction(Orders[Orders.Count-1]);
                 return err;
@@ -204,7 +227,7 @@ namespace Zhulu.Simulation
             long t=line[0].End;
             foreach(var o in Orders)
                 if(o.Side==Player&&o.Facility==order.Facility&&o!=line[0]){
-                    t+=Seconds[o.Unit]*o.Count;
+                    t+=o.Duration*o.Count;
                     o.End=t;
                 }
             return true;
@@ -244,8 +267,8 @@ namespace Zhulu.Simulation
                 if(o.Side!=Player||!batch.Contains(o))continue;
                 Forward?.Invoke(new AtlasOrder{Op="untrain",Id=o.Facility,A=o.Unit,Serial=o.End});
                 Orders.RemoveAt(i);
-                Local.Food+=Grain[o.Unit]*o.Count;
-                Local.Coins+=Cash[o.Unit]*o.Count;
+                Local.Food+=o.FoodPerUnit*o.Count;
+                Local.Coins+=o.CoinsPerUnit*o.Count;
                 count+=o.Count;
                 affected.Add(o.Facility);
             }
@@ -254,7 +277,7 @@ namespace Zhulu.Simulation
             foreach(var o in Orders){
                 if(o.Side!=Player||!affected.Contains(o.Facility))continue;
                 if(!ends.TryGetValue(o.Facility,out long t))t=Time;
-                o.End=Math.Min(o.End,t+Seconds[o.Unit]*o.Count);
+                o.End=Math.Min(o.End,t+o.Duration*o.Count);
                 ends[o.Facility]=o.End;
             }
             return count;
@@ -285,7 +308,13 @@ namespace Zhulu.Simulation
             if(!DirectControl||WatchWorld||AllAI||Paused||InBattle||!Local.Active||!Local.Founded)return false;
             bool changed=false;
             int reserve=Math.Max(0,TrainingReserve);
-            bool Allowed(int u)=>Local.Food-Grain[u]>=reserve&&Local.Coins-Cash[u]>=reserve;
+            double efficiency=0;
+            TrainingQuote PriceFor(int u)
+            {
+                if(efficiency==0)efficiency=SupplyEfficiency(Player);
+                return new TrainingQuote(u,efficiency);
+            }
+            bool Allowed(TrainingQuote p)=>Local.Food-p.Food>=reserve&&Local.Coins-p.Coins>=reserve;
             int[] need=null;
             if(Replenishing(1)||Replenishing(2)||Replenishing(3)){
                 need=(int[])Muster.Clone();
@@ -305,10 +334,12 @@ namespace Zhulu.Simulation
                 if(Orders.Exists(o=>o.Side==Player&&o.Facility==b.Id))continue;
                 int unit=b.RepeatUnitPlusOne-1,group=0;
                 if(need!=null)for(int i=0;i<21;i++){
-                    if(need[i]<=0||Sites[Facility[i%7]]!=b.Kind||!Allowed(i%7))continue;
+                    if(need[i]<=0||Sites[Facility[i%7]]!=b.Kind||!Allowed(PriceFor(i%7)))continue;
                     unit=i%7;group=i/7+1;break;
                 }
-                if((uint)unit>=7||!Allowed(unit)||Enlist(Player,b.Id,unit,1)!="")continue;
+                if((uint)unit>=7)continue;
+                var price=PriceFor(unit);
+                if(!Allowed(price)||EnlistAt(Player,b.Id,unit,1,price)!="")continue;
                 Orders[Orders.Count-1].Reinforce=group;
                 if(group>0)need[7*(group-1)+unit]--;
                 changed=true;
@@ -473,7 +504,13 @@ namespace Zhulu.Simulation
         {
             if(Orders==null)return false;
             foreach(var o in Orders)
+            {
                 if(o==null||(uint)o.Side>=Powers.Count||(uint)o.Unit>=8||o.Count<1||o.Count>99||o.End<Time)return false;
+                if(o.UnitSeconds<0||o.PaidFood<0||o.PaidCoins<0)return false;
+                if(o.UnitSeconds>0 && (o.UnitSeconds<Seconds[o.Unit] || o.UnitSeconds>4*Seconds[o.Unit] ||
+                    o.PaidFood<Grain[o.Unit] || o.PaidFood>4*Grain[o.Unit] ||
+                    o.PaidCoins<Cash[o.Unit] || o.PaidCoins>4*Cash[o.Unit]))return false;
+            }
             foreach(var f in Powers)
                 if(f.Workers<0||f.Workers>20480||f.Tier<1||f.Tier>3||f.Coins<0||f.Food<0)return false;
             return true;

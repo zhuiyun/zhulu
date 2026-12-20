@@ -62,6 +62,30 @@ $shop=($r.Buildings|Where-Object Kind -eq workshop).Id
 $r.Local.Coins=$r.Local.Food=4000
 $guards=$r.Local.Drilled[0]
 $ram=$r.Local.Drilled[4]
+# A separate snapshot keeps the existing normal-price queue scenario unchanged.
+$debt=[JsonSerializer]::Deserialize([JsonSerializer]::Serialize($r,[RealmState],$opts),[RealmState],$opts)
+$debt.Local.RationCarry=10000
+$quote=$debt.TrainingCost(0)
+Check ($quote.Food -gt 30 -and $quote.Coins -gt 10 -and $quote.Duration -gt 8) 'barracks ignored arrears'
+$debt.Local.Food=$quote.Food*2
+$debt.Local.Coins=$quote.Coins*2
+Check ($debt.Affordable(0) -eq 2 -and $debt.Enlist(0,$camp,0,3) -ne '') 'arrears affordability'
+Check ($debt.Enlist(0,$camp,0,2) -eq '' -and $debt.Local.Food -eq 0 -and $debt.Local.Coins -eq 0) 'arrears charge'
+$debt.Local.RationCarry=0
+$debt=[JsonSerializer]::Deserialize([JsonSerializer]::Serialize($debt,[RealmState],$opts),[RealmState],$opts)
+$ticket=$debt.Orders | Where-Object { $_.Side -eq 0 -and $_.Facility -eq $camp } | Select-Object -First 1
+Check ($ticket.Next -eq ($debt.Time+$quote.Duration) -and $debt.ValidWorld()) 'order changed after load'
+$debt.Advance($quote.Duration)
+Check ($ticket.Count -eq 1) 'per-unit training deadline'
+$beforeFood=$debt.Local.Food
+$beforeCoins=$debt.Local.Coins
+$debt.CancelProduction($ticket)
+Check ($debt.Local.Food -eq ($beforeFood+$quote.Food) -and $debt.Local.Coins -eq ($beforeCoins+$quote.Coins)) 'refund must use original cost'
+$legacy=[Production]::new()
+$legacy.Unit=0
+$legacy.End=16
+$legacy.Count=2
+Check ($legacy.Next -eq 8 -and $legacy.FoodPerUnit -eq 30 -and $legacy.CoinsPerUnit -eq 10) 'legacy production defaults'
 Check ($r.Enlist(0,$camp,0,5) -eq '') 'five shields'
 Check ($r.Enlist(0,$camp,1,2) -eq '') 'two spears'
 Check ($r.Enlist(0,$shop,4,1) -eq '') 'workshop parallel'

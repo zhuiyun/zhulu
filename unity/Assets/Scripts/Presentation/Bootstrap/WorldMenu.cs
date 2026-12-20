@@ -669,7 +669,7 @@ namespace Zhulu.Presentation
 
         private string ProjectLabel(string label, string kind, string legacy)
         {
-            if (!_realm.Sandbox) return label + "  ·  " + legacy;
+            if (!_realm.Sandbox) return label + "  ·  " + (kind=="raise" ? _realm.BuildCostText(_realm.Player,kind) : legacy);
             string cost = _realm.BuildCostText(_realm.Player, kind);
             return label + "  " + CompactStock(cost);
         }

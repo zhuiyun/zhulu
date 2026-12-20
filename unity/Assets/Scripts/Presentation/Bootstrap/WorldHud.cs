@@ -210,7 +210,10 @@ namespace Zhulu.Presentation
             if(!recruit)
                 Label(new Rect(pane.x+14,pane.y+33,width,24),detail,13,ChibiTheme.Porcelain,TextAnchor.MiddleLeft);
             else if(JewelButton(pane.xMax-122,pane.y+7,114,52,"招募 +2",active:true))
-                Result(_realm.Build(_realm.Local.Capital,"raise"),"开始训练 · "+_realm.BuildCostText(_realm.Player,"raise"));
+            {
+                string price=_realm.BuildCostText(_realm.Player,"raise");
+                Result(_realm.Build(_realm.Local.Capital,"raise"),"开始训练 · "+price);
+            }
         }
 
         private int _watchSideIndex, _marchIndex;

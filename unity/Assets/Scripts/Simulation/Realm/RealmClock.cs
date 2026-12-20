@@ -93,7 +93,15 @@ namespace Zhulu.Simulation
         }
 
         // S2: 现存驻军规模（不含农民/侦察兵/在途，区别于 Empire.cs 的 Headcount）。
-        // 单次 O(Cells)，只在玩家下令与每拍结算时调用，不进高频逐格循环。
+        // 无欠粮时跳过全图统计。策略阶段复用地区链表统计结果。
+        private double SupplyEfficiency(int side, int garrison=-1)
+        {
+            int debt=Powers[side].RationCarry;
+            if(debt<EconomyTuning.ArrearsOnset)return 1;
+            if(garrison<0)garrison=GarrisonTotal(side);
+            return EconomyTuning.Efficiency(EconomyTuning.ArrearsPenalty(debt,garrison));
+        }
+
         private int GarrisonTotal(int side)
         {
             int total=0;
@@ -161,10 +169,12 @@ namespace Zhulu.Simulation
             var head=new int[Powers.Count];
             Array.Fill(head,-1);
             var nextDistrict=new int[Cells.Count];
+            var stationed=new int[Powers.Count];
             for(int i=Cells.Count-1;i>=0;i--)
             {
                 int owner=Cells[i].Owner;
                 if(owner<0) continue;
+                if(Cells[i].Id!=FrontTo)stationed[owner]+=Cells[i].Garrison;
                 nextDistrict[i]=head[owner];
                 head[owner]=i;
             }
@@ -188,8 +198,7 @@ namespace Zhulu.Simulation
                 {
                     if(f.DelegateUntil<=Time) { f.Policy=0; continue; }
                     string kind=f.Policy==1 ? (Cells[f.Capital].Level<2 ? "mine":"road") : f.Policy==2 ? "project" : "raise";
-                    int cost=kind=="mine" ? 80 : kind=="raise" ? 30 : 60;
-                    if(f.Budget>=cost && f.Food>=cost+80 && BuildFor(a,f.Capital,kind)=="") f.Budget-=cost;
+                    BuildFor(a,f.Capital,kind,stationed[a],true);
                     continue;
                 }
                 int source=f.Capital, target=-1, best=int.MinValue, send=0;
@@ -243,20 +252,20 @@ namespace Zhulu.Simulation
                     }
                     if(donor>=0) Dispatch(a,donor,urgent,Math.Min(urgency+1,relief),false);
                     if(Empire){if(Built(a,4)>0)Enlist(a,-5,1,2);continue;}
-                    if(BuildFor(a,urgent,"raise")=="") continue;
+                    if(BuildFor(a,urgent,"raise",stationed[a])=="") continue;
                 }
                 else if(target>=0 && Roll(a,(int)(Time/900),4)<=Difficulty+1 &&
                         Dispatch(a,source,target,send,false)=="") threats[target]+=send;
                 if(Empire||f.Minor && Time%3600!=0) continue;
-                if(!f.Project && Time%Session>=10800 && f.Food>100) BuildFor(a,source,"project");
-                else if(Cells[source].Level<2 && f.Food>100) BuildFor(a,source,"mine");
-                else if(!Cells[source].Road && f.Food>140) BuildFor(a,source,"road");
+                if(!f.Project && Time%Session>=10800 && f.Food>100) BuildFor(a,source,"project",stationed[a]);
+                else if(Cells[source].Level<2 && f.Food>100) BuildFor(a,source,"mine",stationed[a]);
+                else if(!Cells[source].Road && f.Food>140) BuildFor(a,source,"road",stationed[a]);
                 else
                 {
                     var weak=Cells[source];
                     for(int i=head[a]; i>=0; i=nextDistrict[i])
                         if(i!=FrontTo && Cells[i].Garrison<weak.Garrison) weak=Cells[i];
-                    BuildFor(a,weak.Id,"raise");
+                    BuildFor(a,weak.Id,"raise",stationed[a]);
                 }
             }
         }

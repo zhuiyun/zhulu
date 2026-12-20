@@ -43,55 +43,44 @@ namespace Zhulu.Simulation
 
         public string Build(int at, string kind) => Paused ? Queue("build",kind,at) : BuildFor(Player, at, kind);
 
-        private string BuildFor(int side, int at, string kind)
+        private WorldStock ProjectCost(int side,string kind,double efficiency,out int seconds)
         {
-            if (at < 0 || at >= Cells.Count || Cells[at].Owner != side || at == FrontTo) return "请选择己方地区";
-            if (Jobs.Exists(j=>j.To==at && j.Kind!="move" && j.Kind!="aid")) return "本地正在施工";
-            int food, metal, seconds;
+            int food,metal;
+            switch(kind)
+            {
+                case "relief": food=40; metal=5; seconds=30; break;
+                case "road": food=60; metal=20; seconds=60; break;
+                case "mine": food=80; metal=30; seconds=90; break;
+                case "raise": food=(int)(30/efficiency); metal=(int)(5/efficiency); seconds=45; break;
+                case "project": food=60; metal=15; seconds=120; break;
+                default: seconds=0; return default;
+            }
+            seconds=(int)(seconds/efficiency);
+            if(!Sandbox)return new WorldStock(food,0,metal);
+            return Empire ? new WorldStock(food,0,0,0,metal) : Quote(Powers[side],kind,food,metal);
+        }
+
+        private string BuildFor(int side,int at,string kind,int garrison=-1,bool delegated=false)
+        {
+            if(at<0 || at>=Cells.Count || Cells[at].Owner!=side || at==FrontTo)return "请选择己方地区";
+            if(Jobs.Exists(j=>j.To==at && j.Kind!="move" && j.Kind!="aid"))return "本地正在施工";
             var f=Powers[side];
-            if(Sandbox && !f.Founded) return "请先采集资源，选择空地建城";
-            // S2 分级软惩罚：100 硬拒线改为连续惩罚起点。惩罚值与效率系数
-            // 复用战斗层锚点（EconomyTuning），等级阈值 [PLACEHOLDER] 待 S3 回填。
-            int arrearsHead=GarrisonTotal(side);
-            int arrearsPenalty=EconomyTuning.ArrearsPenalty(f.RationCarry,arrearsHead);
-            double arrearsEfficiency=EconomyTuning.Efficiency(arrearsPenalty);
-            int arrearsGrade=EconomyTuning.ArrearsGrade(f.RationCarry,arrearsHead);
-            switch (kind)
-            {
-                case "relief":
-                    if (Cells[at].CrisisUntil <= Time) return "该地区当前没有灾情";
-                    food=40; metal=5; seconds=30; break;
-                case "road":
-                    if (Cells[at].Road) return "已有道路";
-                    food=60; metal=20; seconds=60; break;
-                case "mine":
-                    if (Cells[at].Level>=2) return "矿场已升级";
-                    food=80; metal=30; seconds=90; break;
-                case "raise":
-                    if(Empire)return "请在军营选择兵种";
-                    // 旧行为：`if (f.RationCarry>=100) return "军粮尚未结清";`
-                    // S2: 欠粮仍可招，代价是征募价与训练时长按效率系数上浮（S1 §4.2 缺档作用面）。
-                    food=(int)(30/arrearsEfficiency); metal=(int)(5/arrearsEfficiency);
-                    seconds=(int)(45/arrearsEfficiency); break;
-                case "project":
-                    if (f.Project || Jobs.Exists(j=>j.Side==side && j.Kind==kind)) return "本时段已参与共建";
-                    food=60; metal=15; seconds=120; break;
-                default: return "未知项目";
-            }
-            // S2: 建造效率作用面（S1 §4.2 紧档）。raise 已在上面按同一系数上浮，不重复计。
-            if(arrearsGrade>0 && kind!="raise")
-                seconds=(int)(seconds/arrearsEfficiency);
-            if(Sandbox)
-            {
-                string issue=WorldSpend(f,kind,food,metal);
-                if(issue!="") return issue;
-            }
-            else
-            {
-                if (f.Food<food || f.Metal<metal) return "库存不足";
-                f.Food-=food;
-                f.Metal-=metal;
-            }
+            if(Sandbox && !f.Founded)return "请先采集资源，选择空地建城";
+            if(kind=="relief" && Cells[at].CrisisUntil<=Time)return "该地区当前没有灾情";
+            if(kind=="road" && Cells[at].Road)return "已有道路";
+            if(kind=="mine" && Cells[at].Level>=2)return "矿场已升级";
+            if(kind=="raise" && Empire)return "请在军营选择兵种";
+            if(kind=="project" && (f.Project || Jobs.Exists(j=>j.Side==side && j.Kind==kind)))return "本时段已参与共建";
+            var cost=ProjectCost(side,kind,SupplyEfficiency(side,garrison),out int seconds);
+            if(seconds==0)return "未知项目";
+            // 委托按实际消耗的粮食及代粮铜钱计费，保留至少 80 粮。
+            int charge=cost.Food+(Empire?0:cost.Coins);
+            if(delegated && (f.Budget<charge || f.Food-cost.Food<80))return "委托预算或预留粮食不足";
+            if(f.Food<cost.Food || f.Metal<cost.Iron || f.Coins<cost.Coins)
+                return Sandbox ? "库存不足，需要 "+cost.Text() : "库存不足";
+            f.Food-=cost.Food; f.Metal-=cost.Iron; f.Wood-=cost.Wood;
+            f.Horses-=cost.Horses; f.Coins-=cost.Coins; f.Plans-=cost.Plans;
+            if(delegated)f.Budget-=charge;
             Jobs.Add(new RealmJob{Side=side, To=at, Kind=kind, Due=Time+seconds});
             return "";
         }
