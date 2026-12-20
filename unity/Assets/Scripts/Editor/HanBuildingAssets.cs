@@ -34,7 +34,7 @@ namespace Zhulu.Editor
             }
 
             Check("base");
-            foreach (string kind in FordEconomySim.BuildableKinds) Check(kind);
+            foreach (string kind in RealmRules.BuildableKinds) Check(kind);
             return buildings;
         }
     }

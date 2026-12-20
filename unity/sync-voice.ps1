@@ -13,7 +13,7 @@ if (-not $match.Success -or $source -notmatch 'const\s+rate\s*=\s*22050\s*;') {
 $bank = ConvertFrom-Json -InputObject $match.Groups[1].Value
 $keys = @($bank.kingdom.PSObject.Properties.Name | Sort-Object)
 $count = 0
-foreach ($era in 'kingdom','industry') {
+foreach ($era in 'kingdom') {
     $folder = Join-Path $Destination $era
     $null = New-Item -Path $folder -ItemType Directory -Force
     if ($keys.Count -lt 24 -or (Compare-Object $keys @($bank.$era.PSObject.Properties.Name | Sort-Object))) {

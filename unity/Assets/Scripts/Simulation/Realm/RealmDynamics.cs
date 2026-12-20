@@ -66,16 +66,17 @@ namespace Zhulu.Simulation
             int seconds=90+distance*12;
             if(pact.Peace<=Time+seconds || pact.Transit<=Time+seconds) return "联合即将届满，请先续约";
             if(request) { Local.Metal-=15; Powers[other].Metal+=15; }
+            var relief=LivingWorld?Depart(origin,4):null;
             origin.Garrison-=4;
             pact.ReliefReady=Time+3600;
-            Jobs.Add(new RealmJob{Kind="aid", Side=from, From=origin.Id, To=dest.Id, Due=Time+seconds, Number=4});
+            Jobs.Add(new RealmJob{Kind="aid", Units=relief, Side=from, From=origin.Id, To=dest.Id, Due=Time+seconds, Number=4});
             Note(Powers[from].Name+"援军四队出发，约 "+((seconds+59)/60)+" 分钟抵达");
             return "";
         }
 
         // Only a signed defense pact permits withdrawing a neighbour's troops.
         // Reserve defenders leave at least two teams at home. The same rule
-        // applies before opening a tactical front and at an abstract battle.
+        // applies to all armies arriving at a contested site.
         Province BorderGuard(Province cell,int attacker)
         {
             if(cell.Owner<0 || cell.Owner==attacker) return null;
@@ -83,7 +84,7 @@ namespace Zhulu.Simulation
             {
                 var donor=Cells[id];
                 int side=donor.Owner;
-                if(side<0 || side==attacker || side==cell.Owner || donor.Garrison<=2 || id==FrontTo) continue;
+                if(side<0 || side==attacker || side==cell.Owner || donor.Garrison<=2) continue;
                 var pact=Relation(cell.Owner,side);
                 if(pact==null || pact.Defense<=Time || pact.GuardReady>Time ||
                     !Allied(cell.Owner,side) || Relation(side,attacker)?.Peace>Time) continue;
@@ -101,8 +102,9 @@ namespace Zhulu.Simulation
                 int side=donor.Owner;
                 var pact=Relation(cell.Owner,side);
                 int count=Math.Min(4,Math.Min(donor.Garrison-2,incoming-cell.Garrison+1));
+                if(LivingWorld)Receive(cell,new RealmJob{Units=Depart(donor,count)},count);
+                else cell.Garrison+=count;
                 donor.Garrison-=count;
-                cell.Garrison+=count;
                 pact.GuardReady=Time+900;
                 if(Player==cell.Owner || Player==side || Player==attacker)
                     Note(Powers[side].Name+"履行共防，支援"+cell.Name+" "+count+" 队");
@@ -117,7 +119,7 @@ namespace Zhulu.Simulation
             for(int i=0;i<Powers.Count;i++)
             {
                 var power=Powers[i];
-                if(!power.Active || (Sandbox && !power.Founded) || i==Player || i==Defender) continue;
+                if(!power.Active || (Sandbox && !power.Founded) || i==Player) continue;
                 power.IsolatedDays=districts[i]==1 ? power.IsolatedDays+1 : 0;
                 if(power.Minor && districts[i]>=4)
                 {
@@ -137,7 +139,7 @@ namespace Zhulu.Simulation
             for(int j=0;j<Cells.Count && remaining>0;j++)
             {
                 var c=Cells[(j+start)%Cells.Count];
-                if(c.Owner<0 || (Sandbox && !Powers[c.Owner].Founded) || c.Id==FrontTo || c.CrisisUntil>Time || Jobs.Exists(x=>x.To==c.Id && x.Kind=="relief"))
+                if(c.Owner<0 || (Sandbox && !Powers[c.Owner].Founded) || c.CrisisUntil>Time || Jobs.Exists(x=>x.To==c.Id && x.Kind=="relief"))
                     continue;
                 c.Crisis=1+Roll(c.Id,day+443,3);
                 c.CrisisUntil=Time+10800;
@@ -155,11 +157,11 @@ namespace Zhulu.Simulation
             {
                 var c=Cells[(j+start)%Cells.Count];
                 int a=c.Owner;
-                if(a<0 || (Sandbox && !Powers[a].Founded) || a==Player || a==Defender || Powers[a].Metal<10) continue;
+                if(a<0 || (Sandbox && !Powers[a].Founded) || a==Player || Powers[a].Metal<10) continue;
                 foreach(int id in Neighbors(c.Id))
                 {
                     int b=Cells[id].Owner;
-                    if(b<0 || (Sandbox && !Powers[b].Founded) || b==a || b==Player || b==Defender || Powers[b].Metal<10 || Relation(a,b)!=null) continue;
+                    if(b<0 || (Sandbox && !Powers[b].Founded) || b==a || b==Player || Powers[b].Metal<10 || Relation(a,b)!=null) continue;
                     long expiry=Time+86400;
                     Powers[a].Metal-=10;
                     Powers[b].Metal-=10;

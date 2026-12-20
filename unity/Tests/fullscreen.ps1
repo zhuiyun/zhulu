@@ -29,16 +29,8 @@ $menu = Get-ScriptMembers 'Bootstrap/GameMenu'
 $realm = Get-ScriptMembers 'Bootstrap/RealmMenu'
 $atlas = Get-ScriptMembers 'Visuals/WorldAtlasView'
 $world = Get-ScriptMembers 'Bootstrap/WorldMenu'
-$battle = Get-ScriptMembers 'UI/BattleHud'
-$gestures = Get-ScriptMembers 'Input/RtsGestures'
-$controller = Get-ScriptMembers 'Input/RtsInputController'
-$build = Get-ScriptMembers 'Input/Construction'
-$types = Get-ScriptMembers '../Simulation/Core/SimTypes'
 $handlers = @(
-    $atlas.AtlasBearing, $realm.AtlasPointer, $world.ResizeAtlas, $world.FitWorld, $world.WorldFit, $world.WorldFocus, $world.AtWorldOverview, $world.MaxWorldScale, $battle.HudHit,
-    $types.Vec2, $controller.Plan, $gestures.Motion, $controller.HasBuildPreview,
-    $build.LinearSite, $build.PreviewCount, $build.PreviewPoint,
-    $gestures.Ui, $gestures.ScreenPoint, $gestures.Begin, $gestures.CancelPointer, $gestures.Update
+    $atlas.AtlasBearing, $realm.AtlasPointer, $world.ResizeAtlas, $world.FitWorld, $world.WorldFit, $world.WorldFocus, $world.AtWorldOverview, $world.MaxWorldScale
 )
 $source = @'
 namespace UnityEngine
@@ -118,50 +110,7 @@ namespace Zhulu.Presentation
         float _cellSize=8, W,H,_returnScale;
         Vector2 _atlasCenter;
         AtlasBearing MapBearing=>default;
-        static class Camera { public static object main=>null; }
-        object MainCamera;
-        bool Active=>true;
-        bool IsSpectating=>false;
-        object Host=>null;
-        object _oldHost;
-        FullscreenProbe Bootstrap=>this;
-        void ResetBattle() {}
-        void RefreshSelection() {}
-        // The command deck itself runs in hud.ps1. Model an active drag here
-        // so a safe-area revision must cancel it before the new hit map is used.
-        bool _deckWheel;
-        readonly List<int> _dragMembers = new List<int>();
-        void DeckBegin(string key) { _dragMembers.Add(1); }
-        void CancelFrontPeek() {}
-        void UpdateDeckFronts() {}
-        void UpdateTactics() {}
-        int _cases,_screenRevision=-1,_finger;
-        bool _multi,_pinching;
-        Rect _safe;
-        float _scale,_width,_height;
-        enum Panel { None }
-        readonly List<(Rect Rect,string Key)> _buttons = new List<(Rect,string)>();
-        readonly List<int> _trace = new List<int>();
-        Motion _motion;
-        Panel _panel = Panel.None;
-        Plan _plan = Plan.Direct;
-        Vector2 _start,_at,_sample;
-        bool _touch,_right,_add;
-        float _pressedAt;
-        string _pressed;
-        int _origin;
-        // Flat ground isolates safe-area mapping from the camera projection.
-        bool _hasPlot,_draggingSite;
-        string _blueprint;
-        Vec2 _plot,_wallAnchor;
-        Vec2? _lineStart;
-        Vec2[] _previewSites;
-        bool Ground(Vector2 p,out Vec2 point) { point=new Vec2(p.x,p.y); return true; }
-        bool GrabSite(Vector2 p)=>false;
-        void EndPlan() {}
-        class Pick { public int Id=>0; public Pick Unit=>null; }
-        Pick Nearest(Vector2 p,bool flag)=>new Pick();
-        bool Friendly(Pick unit)=>false;
+        int _cases;
         /* handlers */
 
         static void Check(bool ok,string why)
@@ -209,71 +158,6 @@ namespace Zhulu.Presentation
             foreach (var p in new[]{view.center,new Vector2(view.x+1,view.y+1),new Vector2(view.xMax-1,view.yMax-1)})
                 Check(Near(AtlasPointer(ToScreen(p)),p),$"{name}: atlas tap shifted");
 
-            // Carry an active gesture and a hot button across each orientation/size change.
-            _motion=Motion.Hud;
-            _finger=4;
-            _pinching=_multi=true;
-            _buttons.Add((default,"stale"));
-            _deckWheel=true;
-            _dragMembers.Add(1);
-            Update();
-            Check(_motion==Motion.Idle && _finger<0 && !_multi && !_pinching && _buttons.Count==0 && !_deckWheel && _dragMembers.Count==0,
-                  $"{name}: stale input after resize");
-            Check(_safe==safe && _screenRevision==ScreenLayout.Revision,$"{name}: stale battle layout");
-            width=_width; height=_height;
-            Check(width>=689.99f && height>=389.99f && (Near(width,690) || Near(height,390)), "HUD scale");
-            /* battle transform */
-            CheckCorners(safe,width,height);
-            foreach (var r in new[]{new Rect(9,8,53,42),new Rect(width-64,8,55,42),new Rect(width-65,height-55,53,45)})
-            {
-                _buttons.Add((r,"tap"));
-                Vector2 pos=ToScreen(r.center);
-                Check(safe.Contains(pos) && Near(ScreenPoint(r.center),pos) && Near(Ui(pos),r.center),$"{name}: HUD hit shifted");
-                _motion=Motion.Idle;
-                Begin(pos,true);
-                Check(_motion==Motion.Hud && _pressed=="tap",$"{name}: HUD hit fell through");
-            }
-            _motion=Motion.Idle;
-            Begin(safe.center,true);
-            Check(_motion==Motion.Pending,$"{name}: center ground tap lost");
-            Time.frameCount++;
-            Update();
-            Check(_motion==Motion.Pending && _buttons.Count==3 && Screen.reads==reads,
-                $"{name}: unchanged frame reset gesture or re-queried cutouts");
-            _plan=Plan.Build;
-            foreach (string kind in new[]{"wall","palisade"})
-            {
-                _blueprint=kind;
-                _lineStart=null;
-                _hasPlot=false;
-                _draggingSite=true;
-                Begin(safe.center,true);
-                var anchor=new Vec2(width/2,height/2);
-                Check(_motion==Motion.Place && !_draggingSite && Vec2.Distance(_wallAnchor,anchor)<.01,
-                      $"{name}: {kind} start shifted");
-                _hasPlot=true;
-                _lineStart=_wallAnchor;
-                _plot=new Vec2(width/2+40,height/2);
-                _previewSites=new[]{new Vec2(width/2+36,height/2)};
-                Begin(ToScreen(new Vector2(width/2+36,height/2)),true);
-                Check(_motion==Motion.Place && _wallAnchor.Equals(_lineStart.Value),
-                      $"{name}: {kind} endpoint lost original anchor");
-                Begin(ToScreen(_buttons[0].Rect.center),true);
-                Check(_motion==Motion.Hud,$"{name}: {kind} swallowed HUD tap");
-            }
-            foreach (var p in new[]{new Vector2(safe.x-1,safe.center.y),new Vector2(safe.xMax+1,safe.center.y),
-                                    new Vector2(safe.center.x,safe.y-1),new Vector2(safe.center.x,safe.yMax+1)})
-            {
-                foreach (var plan in new[]{Plan.Build,Plan.Direct})
-                {
-                    _plan=plan;
-                    _motion=Motion.Idle;
-                    Begin(p,true);
-                    Check(_motion==Motion.Idle,$"{name}: unsafe {plan} tap issued an order");
-                }
-            }
-            _plan=Plan.Direct;
-            _hasPlot=false;
         }
 
         void CheckZoom(Rect closed,Rect open)
@@ -325,13 +209,12 @@ namespace Zhulu.Presentation
             t.RunCase("dual cutout",2560,1080,default,Rect.MinMaxRect(120,49,2460,1066),true,left,
                       new Rect(0,420,120,240),new Rect(2460,440,100,200));
             t.CheckZoom(new Rect(-95,-7,1120,530),new Rect(-640,-20,1580,866));
-            Console.WriteLine($"PASS {t._cases} fullscreen cases, orientation changes, atlas and battle touch mapping (Unity stand-ins)");
+            Console.WriteLine($"PASS {t._cases} fullscreen cases, orientation changes, atlas touch mapping (Unity stand-ins)");
         }
     }
 }
 '@
 $source = $source.Replace('/* handlers */',($handlers -join "`n")).
-    Replace('/* menu transform */',(Get-GuiTransform $menu.OnGUI)).
-    Replace('/* battle transform */',(Get-GuiTransform $battle.OnGUI))
+    Replace('/* menu transform */',(Get-GuiTransform $menu.OnGUI))
 Add-Type -TypeDefinition "$layout`n$source"
 [Zhulu.Presentation.FullscreenProbe]::Run()

@@ -83,6 +83,11 @@ namespace Zhulu.Simulation
             int unit=danger?1:b[5]>0&&f.Tier>=3&&turn%9==0?5:
                 b[5]>0&&turn%6==0?4:b[6]>0&&turn%11==0?6:
                 f.Tier>=2&&military&&turn%3==0?3:turn%4;
+            if(!danger && f.Tier>=2 && turn%5==0){
+                int choice=(turn/5)%15;
+                int specialist=choice<13?8+choice:21+2*(a%4)+choice-13;
+                if(b[Facility[specialist]]>0 && f.Tier>=Unlock[specialist])unit=specialist;
+            }
             if(f.Tier<Unlock[unit])unit=0;
             // Leave funds for the next market or upgrade unless the capital is threatened.
             int buffer=danger?0:b[3]<2?Prices[3]:Math.Min(180,40+10*f.Tier);
@@ -105,7 +110,7 @@ namespace Zhulu.Simulation
             for(int i=0;i<land.Count;i++)
             {
                 var c=land[(offset+i)%land.Count];
-                if(c.Capital || c.Id==FrontTo || c.Site!=WorldSite.City && c.Site!=WorldSite.Village)continue;
+                if(c.Capital || c.Site!=WorldSite.City && c.Site!=WorldSite.Village)continue;
                 if(Jobs.Exists(j=>j.To==c.Id&&(j.Kind=="borough"||j.Kind=="levy"||j.Kind=="move"&&j.Side!=a)))continue;
                 int cost=120*(1+c.Borough);
                 if(!opened && c.Borough<3 && (c.Borough==0 || c.Garrison>=4 && f.Tier>c.Borough+1)

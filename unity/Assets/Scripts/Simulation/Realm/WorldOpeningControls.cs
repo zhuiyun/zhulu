@@ -77,7 +77,7 @@ namespace Zhulu.Simulation
         void StartOpeningWork()
         {
             if(!Empire || !DirectControl || !Sandbox || AllAI || WatchWorld || OpeningWorkAssigned ||
-               Paused || InBattle || Pawns==null || !Pawns.Exists(p=>p.Kind==WorldPawnKind.Farmer)) return;
+               Paused || Pawns==null || !Pawns.Exists(p=>p.Kind==WorldPawnKind.Farmer)) return;
             OpeningWorkAssigned=true;
             foreach(var pawn in Pawns) AutoGather(pawn);
         }
@@ -97,7 +97,7 @@ namespace Zhulu.Simulation
         public int FoodShare=50;
         public int EmployIdle(int ratio)
         {
-            if(!Empire||Paused||InBattle||WatchWorld||AllAI||!DirectControl)return 0;
+            if(!Empire||Paused||WatchWorld||AllAI||!DirectControl)return 0;
             FoodShare=Math.Max(0,Math.Min(100,ratio));
             int n=0;
             foreach(var p in Pawns){

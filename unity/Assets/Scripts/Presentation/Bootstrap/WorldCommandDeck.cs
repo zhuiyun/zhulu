@@ -5,7 +5,7 @@ using Zhulu.Simulation;
 
 namespace Zhulu.Presentation
 {
-    public sealed partial class BattleBootstrap
+    public sealed partial class RealmBootstrap
     {
         private enum WorldAction { Normal, Merge, Orders, Store, Split, Recruit, Shift, ConfirmShift, Rally, Rejoin }
         private WorldAction _worldAction;
@@ -31,7 +31,7 @@ namespace Zhulu.Presentation
         private Rect WorldOrderToggle => new Rect(LeftHanded?12:W-100,H-66,88,52);
         private Rect WorldCommandArea => new Rect(LeftHanded?12:W-444,H-202,432,128);
         private bool WorldCardsVisible => !_worldBuildOpen && !_placingCapital && !_worldSiteSelected &&
-            _worldBuilding<0 && !_realm.InBattle && !StrategicView && _realm.Powers.Count>0 && _realm.Local.Founded &&
+            _worldBuilding<0 && !StrategicView && _realm.Powers.Count>0 && _realm.Local.Founded &&
             (_worldPawn<0 || _realm.Pawn(_worldPawn)?.Kind==WorldPawnKind.Army);
 
         private bool WorldControlsBlock(Vector2 point) =>
@@ -102,7 +102,7 @@ namespace Zhulu.Presentation
             return true;
         }
 
-        // Opening a real battle consumes the marching pawns. Preserve surviving
+        // A march replaces individual pawns on contact. Preserve surviving
         // members on return without ever reusing their departed leader's ID.
         private void RefreshWorldRoster()
         {
@@ -311,7 +311,7 @@ namespace Zhulu.Presentation
         }
         void BeginPlan()
         {
-            if(!_realm.Paused||_realm.WatchWorld||_realm.AllAI||_realm.InBattle||!_realm.Empire||!_realm.Local.Founded)return;
+            if(!_realm.Paused||_realm.WatchWorld||_realm.AllAI||!_realm.Empire||!_realm.Local.Founded)return;
             LeavePlan();
             if(_realm.Pawn(_worldPawn)?.Kind!=WorldPawnKind.Army)ClearWorldSelection();
             CollapseWorldOrders();
@@ -322,7 +322,7 @@ namespace Zhulu.Presentation
         }
         void PlanMark(Vector2 center)
         {
-            if(!_planning||!_realm.Paused||_realm.WatchWorld||_realm.InBattle)return;
+            if(!_planning||!_realm.Paused||_realm.WatchWorld)return;
             if(_marchPlan.Count>=8){_notice="最多八个路标";return;}
             int n=_worldSelectedPawns.Count;
             if(n==0){_notice="请先选兵";return;}
@@ -340,7 +340,7 @@ namespace Zhulu.Presentation
         }
         string CommitPlan()
         {
-            if(!_planning||!_realm.Paused||_realm.WatchWorld||_realm.AllAI||_realm.InBattle||
+            if(!_planning||!_realm.Paused||_realm.WatchWorld||_realm.AllAI||
                _realm.Pending.Count!=0||_marchPlan.Count==0)return "当前无法执行";
             var paths=new Dictionary<int,List<float>>();
             foreach(var mark in _marchPlan)for(int i=0;i<mark.Ids.Length;i++){
@@ -369,7 +369,7 @@ namespace Zhulu.Presentation
         {
             _wheel=false;_mapTool=MapTool.Pan;_stroke.Clear();_pressAt=double.PositiveInfinity;
         }
-        bool CanTrace()=>!_planning&&_realm.Sandbox&&_realm.Empire&&!_realm.WatchWorld&&!_realm.InBattle&&!StrategicView&&
+        bool CanTrace()=>!_planning&&_realm.Sandbox&&_realm.Empire&&!_realm.WatchWorld&&!StrategicView&&
             !_groups&&!_formation&&!_gatherPick&&!_placingCapital&&!_worldBuildOpen&&_worldBuilding<0&&!_worldSiteSelected&&_worldView!=null&&
             _rallyFacilities==null&&!_ordersOpen&&_worldAction==WorldAction.Normal;
         void BeginTrace(Vector2 point)
@@ -416,24 +416,24 @@ namespace Zhulu.Presentation
             return x>y?(d.x>0?1:3):(d.y>0?2:0);
         }
 
-        readonly int[] _typeCount=new int[8];
+        readonly int[] _typeCount=new int[RealmState.Units.Length];
         readonly HashSet<int> _scope=new HashSet<int>();
         void CountArmy(bool subset,int choose=-1,List<int> result=null)
         {
-            Array.Clear(_typeCount,0,8);
+            Array.Clear(_typeCount,0,_typeCount.Length);
             _scope.Clear();
             if(subset)foreach(int id in _worldSelectedPawns)_scope.Add(id);
             foreach(var p in _realm.Pawns){
                 if(p.Kind!=WorldPawnKind.Army||_realm.PawnSoldiers(p)<=0||(subset&&!_scope.Contains(p.Id)))continue;
                 int u=Array.IndexOf(RealmState.Units,p.Troop??"guard");
-                if((uint)u<7)_typeCount[u]++;
+                if(RealmState.Soldier(u))_typeCount[u]++;
                 _typeCount[7]++;
                 if(choose==7||choose==u)result?.Add(p.Id);
             }
         }
         void FilterArmy(int unit,bool subset)
         {
-            if(_realm.WatchWorld||_realm.InBattle||(uint)unit>7)return;
+            if(_realm.WatchWorld||(uint)unit>=RealmState.Units.Length)return;
             var chosen=new List<int>();
             CountArmy(subset,unit,chosen);
             if(chosen.Count==0){_notice="没有可选士兵";return;}

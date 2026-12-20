@@ -39,39 +39,3 @@ foreach($role in [NeutralRole].GetEnumValues()) {
     } finally { $reader.Dispose(); $stream.Dispose() }
 }
 "PASS 12 residents and defenders, 24 atlases, 72 tracks, 24 distance-driven cycles"
-foreach($name in 'Mountain','Bandits','City','Pass','Market') {
-    $site=[Province]@{Site=$name; Owner=-1}
-    $token=[WorldNeutrals]::Token($true,$site)
-    $site.Owner=0
-    Check ([WorldNeutrals]::Token($true,$site) -eq 0) "captured site kept neutral units"
-    $game=[FordGameHost]::new()
-    $game.CreateMatch([MatchConfig]@{Front=$true;FrontAttack=8;FrontDefense=7;NeutralSite=$token;AiMask=3;Seed=248})
-    $units=$game.State.Units
-    Check ($units.Count -eq 15) "extra troops"
-    $n=0
-    foreach($u in $units) {
-        if($u.Side -eq 0) { Check ($u.Neutral -eq 'None') "changed attacker"; continue }
-        $role=[WorldNeutrals]::Defender($site.Site,$n++)
-        Check ($u.Neutral -eq $role -and $u.Kind -eq [WorldNeutrals]::Card($role)) "wrong defender"
-    }
-    $moved=$false; $fired=$false; $closest=100
-    for($tick=0;$tick -lt 550 -and $game.State.Winner -eq -2;$tick++) {
-        $game.Step()
-        for($i=0;$i -lt $units.Count;$i++) {
-            $a=$units[$i]
-            if($a.Side -ne 1) { continue }
-            if($a.FiredAt -gt 0) { $fired=$true }
-            if($a.Route.Count -gt 0) { $moved=$true }
-            $ra=if($a.Neutral -in 'TigerChief','Commander'){.55}else{.48}
-            foreach($b in $units) {
-                if($a.Id -eq $b.Id) { continue }
-                $rb=if($b.Side -eq 0){[FordGameHost]::BodyRadius($b.Role)}elseif($b.Neutral -in 'TigerChief','Commander'){.55}else{.48}
-                $gap=[Vec2]::Distance($a.Pos,$b.Pos)-$ra-$rb
-                if($gap -lt $closest) { $closest=$gap }
-            }
-        }
-    }
-    Check ($moved -and $fired) "no neutral combat $name"
-    Check ($closest -ge -.00001) "body overlap on $name ($closest)"
-    "PASS $name AI, $tick ticks, minimum clearance $closest"
-}

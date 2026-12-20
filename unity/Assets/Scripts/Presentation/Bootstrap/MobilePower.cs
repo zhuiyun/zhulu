@@ -11,10 +11,10 @@ namespace Zhulu.Presentation
     {
         // Frame-rate targets, not estimates of power consumption. Simulations
         // advance from elapsed time even at the lowest rendering frequency.
-        internal static int Target(bool focused,bool liveBattle,bool dragging,bool saver)
+        internal static int Target(bool focused,bool liveWorld,bool dragging,bool saver)
         {
             if (!focused) return 10;
-            if (liveBattle || dragging) return saver ? 20 : 30;
+            if (liveWorld || dragging) return saver ? 20 : 30;
             return saver ? 10 : 15;
         }
 
@@ -23,29 +23,16 @@ namespace Zhulu.Presentation
     }
 
 #if (UNITY_ANDROID || UNITY_IOS) && !UNITY_EDITOR
-    public sealed partial class BattleBootstrap
+    public sealed partial class RealmBootstrap
     {
         private int _previousRate, _currentRate;
         private double _interactiveUntil, _lastWorldView;
-        private Camera _fieldCamera;
-        private int _fieldMask;
-        private bool _rigWasEnabled, _cameraHidden, _powerActive;
-        private CameraClearFlags _clearFlags;
+        private bool _powerActive;
 
         partial void BeginMobilePower()
         {
             _previousRate=_currentRate=Application.targetFrameRate;
             _powerActive=true;
-            if (CameraController!=null)
-            {
-                _fieldCamera=CameraController.GetComponent<Camera>();
-                _rigWasEnabled=CameraController.enabled;
-                if (_fieldCamera!=null)
-                {
-                    _fieldMask=_fieldCamera.cullingMask;
-                    _clearFlags=_fieldCamera.clearFlags;
-                }
-            }
             Application.lowMemory+=TrimAtlas;
             UpdateMobilePower(false);
         }
@@ -66,19 +53,7 @@ namespace Zhulu.Presentation
 #endif
         }
 
-        private void ShowFieldCamera(bool visible)
-        {
-            bool hide=!visible;
-            if (_fieldCamera==null || _cameraHidden==hide) return;
-            _cameraHidden=hide;
-            // Keep a display camera for IMGUI, but skip battlefield culling, sky
-            // and shadow casters. The atlas owns its separate render texture.
-            _fieldCamera.cullingMask=visible ? _fieldMask : 0;
-            _fieldCamera.clearFlags=visible ? _clearFlags : CameraClearFlags.SolidColor;
-            if (CameraController!=null) CameraController.enabled=visible && _rigWasEnabled;
-        }
-
-        partial void UpdateMobilePower(bool battleVisible)
+        partial void UpdateMobilePower(bool worldRunning)
         {
             if (!_powerActive) return;
             double now=Time.realtimeSinceStartupAsDouble;
@@ -89,9 +64,8 @@ namespace Zhulu.Presentation
             if (world || (focused && _page==Page.Pause && _realm?.AllAI==true)) _lastWorldView=now;
             else if (_worldView!=null && MobilePowerPolicy.ExpireAtlas(world,_lastWorldView,now))
                 TrimAtlas();
-            ShowFieldCamera(battleVisible && !_background);
             if (focused && TouchingScreen()) _interactiveUntil=now+1.25;
-            int target=MobilePowerPolicy.Target(focused,battleVisible && !Paused,
+            int target=MobilePowerPolicy.Target(focused,worldRunning && !Paused,
                 now<_interactiveUntil || (world && !Paused && _realm.Pawns.Exists(p=>p.Arrives>_realm.Time)),_detail==1);
             if (_currentRate==target) return;
             Application.targetFrameRate=_currentRate=target;
@@ -101,7 +75,6 @@ namespace Zhulu.Presentation
         {
             if (!_powerActive) return;
             Application.lowMemory-=TrimAtlas;
-            ShowFieldCamera(true);
             Application.targetFrameRate=_previousRate;
             _powerActive=false;
         }

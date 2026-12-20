@@ -66,6 +66,7 @@ namespace Zhulu.Simulation
         public long LegStart;
         public int Facility,Unit;
         public int Engaged,InitialForce,InitialDefense;
+        public int Formation,AttackWounds,DefenseWounds;
         public int[] Units;
         public int[] FieldGroups;
         public long ContactTime;
@@ -129,7 +130,7 @@ namespace Zhulu.Simulation
             (AlertUntil,PeerAlert)=(PeerAlert,AlertUntil);
             (AlertCount,PeerCount)=(PeerCount,AlertCount);
         }
-        public int[] PeerMuster=new int[21];
+        public int[] PeerMuster=new int[Units.Length*3];
         public int PeerShare=50,PeerReserve=100,PeerCount;
         public long PeerAlert;
         public void CopyTerrain(RealmState other)
@@ -164,7 +165,7 @@ namespace Zhulu.Simulation
             bool school=k>=4&&k<=6;
             switch(order.Op)
             {
-                case "repeat" when school && (n==0 || n>0&&n<=7&&Facility[n-1]==k&&Local.Tier>=Unlock[n-1]):
+                case "repeat" when school && (n==0 || n>0&&Soldier(n-1)&&InTradition(Player,n-1)&&Facility[n-1]==k&&Local.Tier>=Unlock[n-1]):
                     site.RepeatUnitPlusOne=n;break;
                 case "roster" when school && (uint)n<=3:site.RallyGroup=n;break;
                 case "rally" when school && order.X>=0 && order.X<Width && order.Y>=0 && order.Y<WorldHeight:
@@ -226,6 +227,10 @@ namespace Zhulu.Simulation
                         var scout=Pawn(id);
                         if(scout==null||scout.Kind!=WorldPawnKind.Army||scout.Order!=WorldPawnOrder.Move)return "巡逻路线不可用";
                         scout.Patrol=true;return "";
+                    case "formation" when (uint)a<=8:
+                        var rank=Pawn(id);
+                        if(rank==null||rank.Kind!=WorldPawnKind.Army)return "阵型无效";
+                        rank.Formation=a;return "";
                     case "group":
                         var member=Pawn(id);
                         if(member==null || member.Kind!=WorldPawnKind.Army || (uint)a>3)return "编队无效";
@@ -247,8 +252,7 @@ namespace Zhulu.Simulation
         public List<string> News = new List<string>();
         public List<string> History = new List<string>();
         public int FrontFrom = -1, FrontTo = -1, Defender = -1;
-        public int Attackers, Defenders, AttackWeight, DefenseWeight;
-        public bool InBattle => FrontTo >= 0;
+        public bool HasLegacyFront => FrontTo >= 0;
         public RealmPower Local => Powers[Player];
         public string Agenda => Topics[(int)(Time / 86400 % 7)];
 
@@ -375,7 +379,7 @@ namespace Zhulu.Simulation
                     }
                 foreach (var c in Cells)
                 {
-                    if (c.Owner != Player && c.Id != FrontTo) continue;
+                    if (c.Owner != Player) continue;
                     c.Visible = true;
                     foreach (int i in Neighbors(c.Id)) Cells[i].Visible = true;
                 }
@@ -404,7 +408,7 @@ namespace Zhulu.Simulation
         public string Sign(int other,string kind)
         {
             if(Paused) return Queue("pact",kind,other);
-            if (other<0 || other>=Powers.Count || other==Player || !Powers[other].Active || other==Defender)
+            if (other<0 || other>=Powers.Count || other==Player || !Powers[other].Active)
                 return "当前不能与该势力签约";
             if(Sandbox && (!Local.Founded || !Powers[other].Founded)) return "双方建城后才可签约";
             var p=Relation(Player,other) ?? new Treaty{A=Player,B=other};

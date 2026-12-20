@@ -4,7 +4,7 @@ mkdir -p evidence
 pkg=com.zhuiyun.zhulu
 sites=(site-{house,farm,market,workshop,clinic,wall,gate,tower,stakes,trap})
 mapShots=("${sites[@]}" city-4 overview city-return northwest crossing home-return city-framed city-orbit city-close camp-close camp-orbit wheat stone-arch)
-watchShots=(watch-lobby watch-world-march watch-world-overview watch-all watch-west watch-east watch-crowd watch-fight watch-grand-{opening,battle,close})
+watchShots=(watch-lobby watch-world-march watch-world-overview)
 shots=(linked-world field-contact actor-close home audio-levels audio-options command-wheel army-filter march-plan settings guide slots setup barracks-preview barracks training build-grid capital-menu pause-menu world-4 motion-{0..3} preview-4 "${mapShots[@]}" "${watchShots[@]}")
 adb install -r apk/*.apk
 # PR SwiftShader Vulkan spent ~4.5 min on the first map and ~10 min
@@ -99,17 +99,6 @@ while (( SECONDS < deadline )); do
     fi
     for shot in "${watchShots[@]}"; do
       [[ $shot == watch-lobby ]] || grep -q "WATCH_PIXELS $shot " evidence/logcat.txt
-    done
-    grep -q 'WATCH_SCALE tick 120 ' evidence/logcat.txt
-    grep -q 'WATCH_SCALE tick 240 ' evidence/logcat.txt
-    grep -q 'WATCH_SCALE tick 326 ' evidence/logcat.txt
-    # Short live windows on the emulator, with raw wall-clock frame intervals.
-    # Fail on missing evidence or a stalled simulation, never on a device FPS target.
-    grep 'WATCH_GRAND ' evidence/logcat.txt >evidence/watch-grand.txt
-    grep -q 'WATCH_GRAND STEP ' evidence/watch-grand.txt
-    for phase in opening battle close; do
-      grep -q "WATCH_GRAND SHOT $phase " evidence/watch-grand.txt
-      grep -q "WATCH_GRAND LIVE $phase .* requestedSpeed=1 .* simulationTicksPerSecond=.* fps=.* frameMs=" evidence/watch-grand.txt
     done
     for shot in "${mapShots[@]}"; do
       grep -q "MAP_PIXELS $shot " evidence/logcat.txt

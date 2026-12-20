@@ -162,7 +162,7 @@ namespace Zhulu.Simulation
                 Powers.Count<Starts[WorldIndex] || (uint)Player>=Powers.Count || Time<0) return false;
             bool Cell(int i)=>(uint)i<Cells.Count;
             bool Side(int i)=>(uint)i<Powers.Count;
-            if(FrontTo < -1 || (InBattle && (!Cell(FrontTo) || !Cell(FrontFrom) ||
+            if(FrontTo < -1 || (HasLegacyFront && (!Cell(FrontTo) || !Cell(FrontFrom) ||
                 (Defender!=-1&&!Side(Defender))))) return false;
             for(int i=0;i<Cells.Count;i++)
             {
@@ -231,9 +231,9 @@ namespace Zhulu.Simulation
                 }
                 foreach(var site in Cells)
                     if((uint)site.Borough>3 || site.Borough>0 && site.Capital ||
-                       site.Roster!=null&&site.Roster.Exists(unit=>(uint)unit>=7))return false;
-                foreach(var j in Jobs)if((j.Kind=="levy" && ((uint)j.Unit>=7||j.Number!=1)) || (j.Units!=null&&Array.Exists(j.Units,unit=>(uint)unit>=7))||
-                    !SoundPath(j.Track)||(j.Kind=="deploy"&&(uint)j.Unit>=7)||
+                       site.Roster!=null&&site.Roster.Exists(unit=>!Soldier(unit)))return false;
+                foreach(var j in Jobs)if((j.Kind=="levy" && (!Soldier(j.Unit)||j.Number!=1)) || (j.Units!=null&&Array.Exists(j.Units,unit=>!Soldier(unit)))||
+                    (uint)j.Formation>8||(uint)j.AttackWounds>=1000||(uint)j.DefenseWounds>=1000||!SoundPath(j.Track)||(j.Kind=="deploy"&&!Soldier(j.Unit))||
                     !Finite(j.Distance)||j.Distance<0)return false;
             }
             return ValidPawns() && ValidBuildings() && (!Empire || ValidEmpire());

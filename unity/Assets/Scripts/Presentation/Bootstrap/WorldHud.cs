@@ -5,7 +5,7 @@ using Zhulu.Simulation;
 
 namespace Zhulu.Presentation
 {
-    public sealed partial class BattleBootstrap
+    public sealed partial class RealmBootstrap
     {
         private readonly List<int> _worldSelectedPawns=new List<int>();
         private readonly List<int> _worldSelectedBuildings=new List<int>();
@@ -328,7 +328,7 @@ namespace Zhulu.Presentation
                 }
                 else WorldFocus=Vector2.Lerp(WorldPoint(_realm.Cells[_following.At]),WorldPoint(_realm.Cells[_following.Next]),_realm.MarchProgress(_following,_realm.Time));
             }
-            if(_planning&&(!Paused||_realm.WatchWorld||_realm.InBattle))LeavePlan();
+            if(_planning&&(!Paused||_realm.WatchWorld))LeavePlan();
             ClampAtlas();
             DrawAtlas(view);
             if(Event.current.type==EventType.Repaint)_overlayBlock=default;
@@ -341,7 +341,7 @@ namespace Zhulu.Presentation
             }
             if(_realm.WatchWorld) { WatchPanel();return; }
             if(!_realm.EndSeen&&(!_realm.Local.Active||_realm.WonEmpire)){WorldOutcome();return;}
-            if(Paused&&!_realm.InBattle&&!IsNetworked)
+            if(Paused&&!IsNetworked)
             {
                 if(_planning){DrawMarchPlan();return;}
                 HomeCaption(new Rect(W/2-180,H*.33f,360,62),"战局已暂停",32);

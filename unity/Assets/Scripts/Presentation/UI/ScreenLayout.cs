@@ -91,7 +91,6 @@ namespace Zhulu.Presentation
         }
 
         public static float MenuScale(Rect safe) => Mathf.Min(safe.width / 920f, safe.height / 490f);
-        public static float BattleScale(Rect safe) => Mathf.Min(safe.width / 690f, safe.height / 390f);
         public static float SidePanelWidth(float width) => Mathf.Clamp(width * .38f, 348, 454);
         public static Rect AtlasViewport(float width, float height) =>
             new Rect(10, 61, width - SidePanelWidth(width) - 41, height - 154);

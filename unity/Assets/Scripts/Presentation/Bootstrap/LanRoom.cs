@@ -4,18 +4,19 @@ using Zhulu.Simulation;
 
 namespace Zhulu.Presentation
 {
-    public sealed partial class BattleBootstrap
+    public sealed partial class RealmBootstrap
     {
+        [Serializable] private sealed class AtlasRoom { public uint Seed; }
         [Serializable]
         private sealed class RoomSetup
         {
-            public MatchConfig Room;
+            public AtlasRoom Room;
             public int Audience;
             public string Session;
         }
 
         private string _atlasId;
-        private string ReadyMessage => "R099" + _watchRule;
+        private string ReadyMessage => "R100" + _watchRule;
         private readonly System.Collections.Generic.List<RealmState.AtlasOrder> _outbox=new System.Collections.Generic.List<RealmState.AtlasOrder>();
         [Serializable] sealed class AtlasFrame
         {
@@ -28,7 +29,7 @@ namespace Zhulu.Presentation
         private int _epoch;
         private bool _started,_ready,_otherReady;
         private string _ip="", _pin="", _addresses="";
-        private MatchConfig _room;
+        private AtlasRoom _room;
         private long _lastPublished;
         private float _nextSnapshot;
 
@@ -41,7 +42,7 @@ namespace Zhulu.Presentation
                 {
                     _pin=UnityEngine.Random.Range(100000,1000000).ToString();
                     _addresses=LanLink.Addresses();
-                    _room=Config(0);
+                    _room=new AtlasRoom{Seed=Seed};
                     _atlasId=Guid.NewGuid().ToString("N");
                 }
                 _link=new LanLink(server,server ? "" : _ip.Trim(),_pin);
@@ -66,7 +67,7 @@ namespace Zhulu.Presentation
         private void SendSnapshot()
         {
             if(!_link.Server || !_started || _realm==null)return;
-            var data="Z99"+JsonUtility.ToJson(new AtlasFrame{Session=_atlasId,State=_realm,
+            var data="Z01"+JsonUtility.ToJson(new AtlasFrame{Session=_atlasId,State=_realm,
                 Viewers=_watchLink?.Count??0,Hold=Paused||!_link.Online});
             _link.Publish(data);
             if(Broadcasting && _watchLink.Count>0)_watchLink.Publish(data);
@@ -75,7 +76,7 @@ namespace Zhulu.Presentation
 
         partial void ReadAtlas(string data,ref bool accepted)
         {
-            if(!data.StartsWith("Z99",StringComparison.Ordinal))return;
+            if(!data.StartsWith("Z01",StringComparison.Ordinal))return;
             accepted=true;
             if(RemoteViewer)ApplyAtlas(data,true);
         }
@@ -84,10 +85,10 @@ namespace Zhulu.Presentation
         {
             try
             {
-                if(data==null || !data.StartsWith("Z99",StringComparison.Ordinal))return;
+                if(data==null || !data.StartsWith("Z01",StringComparison.Ordinal))return;
                 var packet=JsonUtility.FromJson<AtlasFrame>(data.Substring(3));
                 var world=packet?.State;
-                if(world==null || !world.LinkedWorld || !world.LivingWorld || world.InBattle ||
+                if(world==null || !world.LinkedWorld || !world.LivingWorld || world.HasLegacyFront ||
                     world.WorldIndex!=RealmState.CampaignWorld || world.Player!=0 || world.Peer!=1 ||
                     world.PeerPawns==null || !Guid.TryParseExact(packet.Session,"N",out _) ||
                     (_atlasId!=null && _atlasId!=packet.Session) ||
@@ -118,7 +119,7 @@ namespace Zhulu.Presentation
                     if(_following!=null)_following=world.Jobs.Find(j=>j.Side==_following.Side&&j.To==_following.To&&j.Kind=="move");
                     if(_worldView!=null){_worldView.RefreshLinkedWorld(world);_viewingRealm=world;}
                 }
-                if(observer){_watchRule=WatchAll;_watchCount=packet.Viewers;_remotePlaying=!packet.Hold;}
+                if(observer){_watchRule=WatchAll;_watchCount=packet.Viewers;}
             }
             catch(Exception){_notice="地图同步失败，等待下一帧";}
         }
@@ -163,7 +164,7 @@ namespace Zhulu.Presentation
             {
                 if(!_started && _ready && _otherReady)
                 {
-                    Seed=_room.Seed;Era=Era.Kingdom;_difficulty=1;
+                    Seed=_room.Seed;_difficulty=1;
                     _watchOpening=false;_worldName="房主";
                     if(!StartWorld()){_ready=false;return;}
                     _realm.StartLink();
@@ -194,8 +195,8 @@ namespace Zhulu.Presentation
             {
                 if(Btn(x,134,600,56,"万里山河 · 在本机开房",true))
                 {
-                    _hosting=true;
-                    _aiSetup=false;
+
+
                     _plannedWatch=WatchClosed;
                     RerollWorld();
                     _page=Page.Setup;

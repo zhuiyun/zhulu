@@ -75,10 +75,13 @@ namespace Zhulu.Simulation
         public static readonly string[] Sites={"base","house","farm","market","camp","workshop","clinic","wall","gate","tower","stakes","trap"};
         public static readonly string[] SiteLabels={"主城","民居","农田","市集","军营","攻城工坊","医馆","城墙","城门","警戒箭塔","拒马","陷阱"};
         public static readonly int[] Prices={0,60,50,90,120,180,100,15,65,100,25,30};
-        public static readonly string[] Units={"guard","pike","bow","cavalry","ram","breaker","medic","farmer"};
-        public static readonly string[] UnitLabels={"盾卫","长枪兵","弓手","骑兵","冲车","投石车","军医","农民"};
-        public static readonly int[] Grain={30,25,25,50,20,30,40,30}, Cash={10,15,20,40,100,150,30,0},
-            Seconds={8,8,10,15,25,35,12,8},Unlock={1,1,1,2,2,3,2,1},Facility={4,4,4,4,5,5,6,0};
+        public static readonly string[] Units={"guard","pike","bow","cavalry","ram","breaker","medic","farmer","scout","guide","courier","drum","banner","porter","builder","road","watch","wagon","crossbow","lightHorse","gunboat","palace","music","mason","ranger","tide","merchant","wind","relay"};
+        public static readonly string[] UnitLabels={"盾卫","长枪兵","弓手","骑兵","冲车","投石车","军医","农民","斥候","山径向导","游骑传令队","鼓乐队","守誓旗手","驮运队","营造队","筑路班","瞭望车","行营车队","强弩手","轻骑兵","艨艟","宫门卫","誓约乐师","石契营造队","岩阶向导","潮汐弓团","联运行商队","逐风骑卫","换乘驿骑"};
+        public static readonly int[] Grain={30,25,25,50,20,30,40,30,25,25,35,35,40,40,30,28,32,48,42,38,60,45,42,42,36,40,48,62,44}, Cash={10,15,20,40,100,150,30,0,8,12,20,24,25,16,20,22,35,32,28,28,70,24,30,34,22,32,28,48,27},
+            Seconds={8,8,10,15,25,35,12,8,7,9,11,13,14,12,12,12,15,16,14,12,24,15,15,16,12,14,16,19,14},Unlock={1,1,1,2,2,3,2,1,1,2,2,2,2,2,2,2,2,3,2,2,3,2,2,2,2,2,2,3,2},Facility={4,4,4,4,5,5,6,0,4,4,4,6,6,6,5,5,5,6,4,4,5,4,6,5,4,4,6,4,4};
+        public static bool Soldier(int u)=>(uint)u<Units.Length && u!=7;
+        public static bool InTradition(int side,int u)=>u<21 || (u-21)/2==side%4;
+        public static readonly int[] TroopIcon={0,1,2,3,4,5,6,7,3,1,3,6,0,6,4,4,5,6,2,3,5,0,6,4,1,2,6,3,3};
         public static int Price(string k)=>Prices[Array.IndexOf(Sites,k)];
         public void EnableEmpire()
         {
@@ -103,7 +106,7 @@ namespace Zhulu.Simulation
             f.Wood=f.Metal=f.Horses=f.Plans=0;
             if(f.Tier<1)f.Tier=1;
             if(f.Infrastructure==null||f.Infrastructure.Length!=12)f.Infrastructure=new int[12];
-            if(f.Drilled==null||f.Drilled.Length!=7)f.Drilled=new int[7];
+            if(f.Drilled==null||f.Drilled.Length!=Units.Length)Array.Resize(ref f.Drilled,Units.Length);
         }
         int Built(int a,int k)
         {
@@ -152,7 +155,7 @@ namespace Zhulu.Simulation
         public string UpgradeTown(int a)
         {
             var f=Powers[a];
-            if(Paused||!f.Founded||!f.Active||a==Player&&(WatchWorld&&!AllAI||InBattle))return "当前无法升级";
+            if(Paused||!f.Founded||!f.Active||a==Player&&(WatchWorld&&!AllAI))return "当前无法升级";
             if(f.Tier>=MaxTownTier)return "主城已满级";
             int price=UpgradePrice(f.Tier);
             if(f.Coins<price)return "需要 "+price+" 铜钱";
@@ -165,9 +168,9 @@ namespace Zhulu.Simulation
 
         private string EnlistAt(int a,int facility,int u,int count,TrainingQuote? quoted)
         {
-            if(!Empire||(uint)a>=Powers.Count||(uint)u>=8||count<1||count>99)return "无效订单";
+            if(!Empire||(uint)a>=Powers.Count||(uint)u>=Units.Length||!InTradition(a,u)||count<1||count>99)return "无效订单";
             var f=Powers[a];
-            if(!f.Active||!f.Founded||Paused||a==Player&&(WatchWorld&&!AllAI||InBattle))return "当前无法生产";
+            if(!f.Active||!f.Founded||Paused||a==Player&&(WatchWorld&&!AllAI))return "当前无法生产";
             if(f.Tier<Unlock[u])return $"主城 {Unlock[u]} 级解锁";
             int k=Facility[u];
             if(a==Player&&!AllAI)
@@ -203,7 +206,7 @@ namespace Zhulu.Simulation
         // existing work, so a busy camp does not delay an idle neighbour.
         public string TrainTogether(List<int> ids,int fallback,int unit,int count)
         {
-            if(WatchWorld||AllAI||(uint)unit>=8||count<1||count>99)return "无法训练";
+            if(WatchWorld||AllAI||(uint)unit>=Units.Length||!InTradition(Player,unit)||count<1||count>99)return "无法训练";
             if(ids==null||ids.Count<2||unit==7)return Enlist(Player,fallback,unit,count);
             var sites=Buildings.FindAll(b=>ids.Contains(b.Id)&&b.Ready&&b.Health>0&&b.Kind==Sites[Facility[unit]]);
             if(sites.Count==0)return "生产建筑不可用";
@@ -233,7 +236,7 @@ namespace Zhulu.Simulation
 
         public bool Prioritize(Production order)
         {
-            if(WatchWorld||Paused||InBattle||order==null||order.Side!=Player||!Orders.Contains(order))return false;
+            if(WatchWorld||Paused||order==null||order.Side!=Player||!Orders.Contains(order))return false;
             var line=Orders.FindAll(o=>o.Side==Player&&o.Facility==order.Facility);
             if(line.IndexOf(order)<2)return false;
             Orders.Remove(order);
@@ -272,7 +275,7 @@ namespace Zhulu.Simulation
         // A completed order may already have been replaced by auto-training.
         public int CancelSelected(IEnumerable<Production> selected)
         {
-            if(!Empire||WatchWorld||AllAI||Paused||InBattle||selected==null)return 0;
+            if(!Empire||WatchWorld||AllAI||Paused||selected==null)return 0;
             var batch=new HashSet<Production>(selected);
             var affected=new HashSet<int>();
             int count=0;
@@ -296,30 +299,39 @@ namespace Zhulu.Simulation
             }
             return count;
         }
-        public int[] Muster=new int[21];
+        public int[] Muster=new int[Units.Length*3];
+        void MigrateMuster()
+        {
+            if(Muster?.Length==Units.Length*3)return;
+            var old=Muster;
+            Muster=new int[Units.Length*3];
+            if(old?.Length==21)
+                for(int i=0;i<3;i++)Array.Copy(old,7*i,Muster,Units.Length*i,7);
+        }
         public int TrainingReserve=100;
         public bool Replenishing(int group)
         {
-            if(Muster==null||Muster.Length!=21||group<1||group>3)return false;
-            for(int u=0;u<7;u++)if(Muster[(group-1)*7+u]>0)return true;
+            MigrateMuster();
+            if(group<1||group>3)return false;
+            for(int u=0;u<Units.Length;u++)if(Muster[(group-1)*Units.Length+u]>0)return true;
             return false;
         }
         public void ToggleMuster(int group)
         {
-            if(WatchWorld||AllAI||InBattle||group<1||group>3)return;
-            if(Muster==null||Muster.Length!=21)Muster=new int[21];
-            int offset=(group-1)*7;
-            if(Replenishing(group)){Array.Clear(Muster,offset,7);return;}
+            if(WatchWorld||AllAI||group<1||group>3)return;
+            MigrateMuster();
+            int offset=(group-1)*Units.Length;
+            if(Replenishing(group)){Array.Clear(Muster,offset,Units.Length);return;}
             foreach(var p in Pawns){
                 if(p.Kind!=WorldPawnKind.Army||p.CommandGroup!=group)continue;
                 int u=Array.IndexOf(Units,p.Troop??"guard");
-                if((uint)u<7)Muster[offset+u]++;
+                if(Soldier(u))Muster[offset+u]++;
             }
         }
 
         bool AutoTrain()
         {
-            if(!DirectControl||WatchWorld||AllAI||Paused||InBattle||!Local.Active||!Local.Founded)return false;
+            if(!DirectControl||WatchWorld||AllAI||Paused||!Local.Active||!Local.Founded)return false;
             bool changed=false;
             int reserve=Math.Max(0,TrainingReserve);
             double efficiency=0;
@@ -335,27 +347,27 @@ namespace Zhulu.Simulation
                 foreach(var p in Pawns){
                     if(p.Kind!=WorldPawnKind.Army||p.CommandGroup<1||p.CommandGroup>3)continue;
                     int u=Array.IndexOf(Units,p.Troop??"guard");
-                    if((uint)u<7)need[(p.CommandGroup-1)*7+u]--;
+                    if(Soldier(u))need[(p.CommandGroup-1)*Units.Length+u]--;
                 }
-                foreach(var o in Orders)if(o.Side==Player&&o.Unit<7){
+                foreach(var o in Orders)if(o.Side==Player&&Soldier(o.Unit)){
                     int group=o.Reinforce;
                     if(group==0)group=Buildings.Find(b=>b.Id==o.Facility)?.RallyGroup??0;
-                    if(group>0&&group<=3)need[(group-1)*7+o.Unit]-=o.Count;
+                    if(group>0&&group<=3)need[(group-1)*Units.Length+o.Unit]-=o.Count;
                 }
             }
             foreach(var b in Buildings){
                 if(!b.Ready||b.Health<=0||(need==null&&b.RepeatUnitPlusOne==0))continue;
                 if(Orders.Exists(o=>o.Side==Player&&o.Facility==b.Id))continue;
                 int unit=b.RepeatUnitPlusOne-1,group=0;
-                if(need!=null)for(int i=0;i<21;i++){
-                    if(need[i]<=0||Sites[Facility[i%7]]!=b.Kind||!Allowed(PriceFor(i%7)))continue;
-                    unit=i%7;group=i/7+1;break;
+                if(need!=null)for(int i=0;i<need.Length;i++){
+                    if(need[i]<=0||Sites[Facility[i%Units.Length]]!=b.Kind||!Allowed(PriceFor(i%Units.Length)))continue;
+                    unit=i%Units.Length;group=i/Units.Length+1;break;
                 }
-                if((uint)unit>=7)continue;
+                if(!Soldier(unit))continue;
                 var price=PriceFor(unit);
                 if(!Allowed(price)||EnlistAt(Player,b.Id,unit,1,price)!="")continue;
                 Orders[Orders.Count-1].Reinforce=group;
-                if(group>0)need[7*(group-1)+unit]--;
+                if(group>0)need[Units.Length*(group-1)+unit]--;
                 changed=true;
             }
             return changed;
@@ -483,15 +495,6 @@ namespace Zhulu.Simulation
             if(f.Tier<Unlock[u])u=0;
             if(f.Coins>100||threat||Time%180==0)Enlist(a,-Facility[u]-1,u,1);
         }
-        public string[] ArmyKinds(int side,int count)
-        {
-            if(!Empire||side<0)return null;
-            var kinds=new string[count];int i=0;
-            var d=Powers[side].Drilled;
-            if(d!=null)for(int n=0;n<count&&i<count;n++)for(int j=0;j<7&&i<count;j++)if(d[j]>n)kinds[i++]=Units[j];
-            while(i<count){kinds[i]=Units[i%3];i++;}
-            return kinds;
-        }
     }
 }
 
@@ -508,7 +511,7 @@ namespace Zhulu.Simulation
             if(Orders==null)return false;
             foreach(var o in Orders)
             {
-                if(o==null||(uint)o.Side>=Powers.Count||(uint)o.Unit>=8||o.Count<1||o.Count>99||o.End<Time)return false;
+                if(o==null||(uint)o.Side>=Powers.Count||(uint)o.Unit>=Units.Length||o.Count<1||o.Count>99||o.End<Time)return false;
                 if(o.UnitSeconds<0||o.PaidFood<0||o.PaidCoins<0)return false;
                 if(o.UnitSeconds>0 && (o.UnitSeconds<Seconds[o.Unit] || o.UnitSeconds>4*Seconds[o.Unit] ||
                     o.PaidFood<Grain[o.Unit] || o.PaidFood>4*Grain[o.Unit] ||
@@ -543,16 +546,10 @@ namespace Zhulu.Simulation
             if(field?.Units!=null)
             {
                 for(int i=0;i<Math.Min(number,field.Units.Length);i++)
-                    power-=field.Units[i]==4?1:field.Units[i]==5?2:0;
+                    power-=field.Units[i] switch {4 or 14=>1,5 or 23=>2,_=>0};
             }
             else power-=f.Drilled[4]+2*f.Drilled[5];
             return Math.Max(0,number-Math.Max(0,power));
-        }
-        public string[] FieldKinds(List<WorldPawn> force)
-        {
-            var result=new List<string>();
-            foreach(var p in force)for(int i=0;i<p.Soldiers;i++)result.Add(p.Troop??"guard");
-            return result.ToArray();
         }
         public string WallLine(int x,int y,int dx,int dy,int count=6)
         {

@@ -10,7 +10,7 @@ function Members($file,$names) {
 }
 $controls=Members 'Bootstrap/WorldHud' @('DrawMarchPlan','ShowNorth','NorthButton','DrawWorldContext','WorldContext','WorldBuildPanel','AtlasAccepts','DoubleWorldTap','SelectWorldPawn','ClearWorldSelection')
 $deck=[CSharpSyntaxTree]::ParseText([IO.File]::ReadAllText("$scripts/Presentation/Bootstrap/WorldCommandDeck.cs"))
-$deckClass=$deck.GetRoot().DescendantNodes() | Where-Object { $_ -is [ClassDeclarationSyntax] -and $_.Identifier.ValueText -eq 'BattleBootstrap' }
+$deckClass=$deck.GetRoot().DescendantNodes() | Where-Object { $_ -is [ClassDeclarationSyntax] -and $_.Identifier.ValueText -eq 'RealmBootstrap' }
 $controls+=@($deckClass.Members|ForEach-Object { $_.ToString() })
 $controls+=Members 'Bootstrap/WorldMenu' @('MapBearing','WorldFit','FrameHome','WorldFocus','FitWorld','ResizeAtlas','AtWorldOverview','StrategicView','ToggleWorldOverview','FocusWorldPoint','RememberWorldView','WorldPoint','GatherPoint','WorldMoveTarget','MoveWorldPawn','SendWorldParty')
 $controls+=Members 'Bootstrap/RealmMenu' @('ClampAtlas','SetPreviewCell','ZoomAtlas','TurnAtlas','TwistAtlas','SelectAtlasPosition','BeginAtlasDrag','ContinueAtlasDrag','CancelAtlasInput','AtlasTouch','AtlasInput')

@@ -138,13 +138,12 @@ namespace Zhulu.Presentation
         // Sole samples come from the weighted mesh, including boot thickness.
         // Use the higher support requirement. Airborne frames retain their lift.
         Vector3 right,left;
-        public float Support(Vector3 pos,Quaternion rotation,WorldArt world,FordMapSim map,long tick)
+        public float Support(Vector3 pos,Quaternion rotation,WorldArt world)
         {
             float Offset(Vector3 sole)
             {
                 var p=pos+rotation*(sole*Scale);
-                float h=world!=null ? world.FootHeight(p.x,-p.z,pos.y) :
-                    TerrainMeshBuilder.Surface(map,TerrainMeshBuilder.WorldToSim(p),tick);
+                float h=world.FootHeight(p.x,-p.z,pos.y);
                 return h-p.y;
             }
             float delta=Mathf.Max(Offset(left),Offset(right))+Scale*Mathf.Min(left.y,right.y);

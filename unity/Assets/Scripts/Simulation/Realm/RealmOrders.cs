@@ -62,7 +62,7 @@ namespace Zhulu.Simulation
 
         private string BuildFor(int side,int at,string kind,int garrison=-1,bool delegated=false)
         {
-            if(at<0 || at>=Cells.Count || Cells[at].Owner!=side || at==FrontTo)return "请选择己方地区";
+            if(at<0 || at>=Cells.Count || Cells[at].Owner!=side)return "请选择己方地区";
             if(Jobs.Exists(j=>j.To==at && j.Kind!="move" && j.Kind!="aid"))return "本地正在施工";
             var f=Powers[side];
             if(Sandbox && !f.Founded)return "请先采集资源，选择空地建城";
@@ -86,7 +86,7 @@ namespace Zhulu.Simulation
         }
 
         private bool Protected(int side,Province c) =>
-            c.Id==FrontTo || (c.Owner!=side && ((!Empire&&c.Capital) || (Sandbox && c.Site==WorldSite.Clearing && !c.Capital)
+            (c.Owner!=side && ((!Empire&&c.Capital) || (Sandbox && c.Site==WorldSite.Clearing && !c.Capital)
                 || Relation(side,c.Owner)?.Peace>Time));
 
         static readonly int[] TravelSeconds = {128,164,115,174,152,142,159,133,130,126,110,188};
@@ -96,7 +96,7 @@ namespace Zhulu.Simulation
             if (side==Player && !c.Visible) return Sandbox ? 100 : 150;
             int travel=TravelSeconds[(int)c.Terrain];
             if (c.Crisis==2 && c.CrisisUntil>Time) travel=travel*3/2;
-            if(c.Road) travel=travel*(Era==Era.Industry ? 45 : 68)/100;
+            if(c.Road) travel=travel*68/100;
             if(Relation(side,c.Owner)?.Transit>Time) travel=travel*7/10;
             if(!Sandbox)return travel;
             return Empire ? Math.Max(1,(travel*2+8)/9) : (travel*2+2)/3;
@@ -123,7 +123,7 @@ namespace Zhulu.Simulation
                 if(at==to) return next[at];
                 foreach(int i in Neighbors(at))
                 {
-                    if (i==FrontTo || distance[i]<=first.Seconds) continue;
+                    if (distance[i]<=first.Seconds) continue;
                     var c=Cells[i];
                     if (Sandbox && i!=to && c.Owner!=side && !(Relation(side,c.Owner)?.Transit>Time)) continue;
                     if (i!=to && (side!=Player || c.Visible) && c.Owner!=-1 && c.Owner!=side
@@ -139,8 +139,8 @@ namespace Zhulu.Simulation
             return -1;
         }
 
-        public string March(int from,int to,int count) => Paused ? Queue("march","",from,to,count) : Dispatch(Player,from,to,count,false);
-        private string Dispatch(int side,int from,int to,int count,bool front)
+        public string March(int from,int to,int count) => Paused ? Queue("march","",from,to,count) : Dispatch(Player,from,to,count);
+        private string Dispatch(int side,int from,int to,int count)
         {
             if (from<0 || to<0 || from>=Cells.Count || to>=Cells.Count || from==to || Cells[from].Owner!=side)
                 return "请选择出发地和目的地";
@@ -149,60 +149,30 @@ namespace Zhulu.Simulation
             if(Sandbox && dest.Visible && dest.Site==WorldSite.Clearing && !dest.Capital && dest.Owner!=side)
                 return "空地没有驻军，不能作为进攻目标";
             if(count<1 || count>=Cells[from].Garrison) return "出发地至少留守一队";
-            if ((side!=Player || dest.Visible) && Protected(side,dest)) return "首府、停战区或接管区不可进军";
-            if (front && (InBattle || !Adjacent(from,to) || dest.Owner==Player || !dest.Visible
-                || Jobs.Exists(j=>j.To==to))) return "接管需要相邻且无在途任务的敌方或中立地区";
+            if ((side!=Player || dest.Visible) && Protected(side,dest)) return "该地区当前不可进军";
             int first=Next(side,from,to);
             if (first<0) return "道路不通，请先签署通行协定";
             var column=new RealmJob{Side=side, From=from, At=from, Next=first, To=to,
                 Number=count, Kind="move", LegStart=Time, Due=Time+Leg(Cells[first],side)};
-            if(!front&&!FieldRoute(column))return "目标暂时没有通路";
-            if(LivingWorld&&!front)column.Units=Depart(Cells[from],count);
+            if(!FieldRoute(column))return "目标暂时没有通路";
+            if(LivingWorld)column.Units=Depart(Cells[from],count);
             Cells[from].Garrison-=count;
-            if (front)
-            {
-                ReinforceBorder(dest,side,count);
-                FrontFrom=from; FrontTo=to; Defender=dest.Owner;
-                Attackers=count; Defenders=dest.Garrison;
-                AttackWeight=count*4; DefenseWeight=Defenders*4;
-                dest.Garrison=0;
-                Observe();
-            }
-            else Jobs.Add(column);
+            Jobs.Add(column);
             return "";
         }
 
-        public string TakeOver(int from,int to,int count,out MatchConfig config)
+        public void MigrateFront(LegacyFront state)
         {
-            config=null;
-            if(Paused) return "请先继续全境，再接管前线";
-            string issue=Dispatch(Player,from,to,count,true);
-            if(issue!="") return issue;
-            config=new MatchConfig {
-                Front=true, NeutralSite=WorldNeutrals.Token(Sandbox,Cells[to]), FrontAttack=Attackers, FrontDefense=Defenders, AiMask=2,
-                Factions=new[]{Local.Name,Defender<0 ? "地方守军" : Powers[Defender].Name},
-                Difficulty=Difficulty, Map=Cells[to].Terrain, Era=Era, Mode=MatchMode.Base,
-                Seed=unchecked(Seed ^ (uint)(Time+to*17))
-            };
-            return "";
-        }
-
-        public void UpdateFront(SimState state)
-        {
-            if (!InBattle || state?.Config.Front!=true) return;
-            Attackers=state.Units.FindAll(u=>u.Side==0 && u.Hp>0).Count;
-            Defenders=state.Units.FindAll(u=>u.Side==1 && u.Hp>0).Count;
-            AttackWeight=FordEconomySim.TotalUpkeepPerMinute(state,0);
-            DefenseWeight=FordEconomySim.TotalUpkeepPerMinute(state,1);
-        }
-
-        public void ResolveFront(SimState state,bool withdraw)
-        {
-            if (!InBattle || state?.Config.Front!=true || (!withdraw && state.Winner==-2)) return;
-            UpdateFront(state);
+            if(!HasLegacyFront)return;
+            if(state?.Config?.Front!=true || state.Units==null || state.Tick<0 ||
+               state.Units.Exists(u=>u==null || (uint)u.Side>1) || state.Winner< -2 || state.Winner>1 ||
+               (uint)FrontTo>=Cells.Count || (uint)FrontFrom>=Cells.Count ||
+               Defender< -1 || Defender>=Powers.Count)throw new ArgumentException("旧档前线数据无效");
+            int Attackers=state.Units.FindAll(u=>u.Side==0&&u.Hp>0).Count;
+            int Defenders=state.Units.FindAll(u=>u.Side==1&&u.Hp>0).Count;
             var c=Cells[FrontTo];
             int destination=FrontTo;
-            if(!withdraw && state.Winner==0 && Attackers>0)
+            if(state.Winner==0 && Attackers>0)
             {
                 if (Defender>=0) Return(Defender,FrontTo,Defenders,true);
                 c.Owner=Player;
@@ -220,7 +190,6 @@ namespace Zhulu.Simulation
             int firstNewPawn=NextPawnId;
             SyncWorldArmies();
             RestoreFrontGroups(state,destination,firstNewPawn);
-            Attackers=Defenders=AttackWeight=DefenseWeight=0;
             Observe();
             CheckMilestones();
         }
@@ -270,12 +239,14 @@ namespace Zhulu.Simulation
                 int receiver=cell.Owner;
                 if(receiver>=0 && receiver!=a && Powers[receiver].Active && Allied(a,receiver) && job.To!=FrontTo)
                 {
-                    cell.Garrison+=job.Number;
+                    if(LivingWorld)Receive(cell,job,job.Number);
+                    else cell.Garrison+=job.Number;
                     Note(Powers[receiver].Name+"收到盟军 "+job.Number+" 队");
                 }
                 else
                 {
-                    Return(a,job.From,job.Number,false);
+                    if(LivingWorld)Receive(Cells[Cells[job.From].Owner==a?job.From:Powers[a].Capital],job,job.Number);
+                    else Return(a,job.From,job.Number,false);
                     Note("联合已终止，援军返回首府");
                 }
                 return;
@@ -294,7 +265,7 @@ namespace Zhulu.Simulation
             var step=Cells[job.Next];
             if (step.Id!=job.To)
             {
-                if (step.Id!=FrontTo && ((!Sandbox && step.Owner<0) || step.Owner==a || Relation(a,step.Owner)?.Transit>Time))
+                if (((!Sandbox && step.Owner<0) || step.Owner==a || Relation(a,step.Owner)?.Transit>Time))
                 {
                     job.At=step.Id;
                     int n=Next(a,job.At,job.To);
@@ -319,6 +290,7 @@ namespace Zhulu.Simulation
                 if(job.ContactTime==0 || job.Engaged!=enemy)
                 {
                     job.InitialForce=job.Number;job.InitialDefense=defense;
+                    job.AttackWounds=job.DefenseWounds=0;
                     job.Engaged=enemy;job.ContactTime=Time;
                     if(enemy>=0 && cell.Id==Powers[enemy].Capital)job.Number=Repel(enemy,a,job.Number,job);
                 }
@@ -326,8 +298,7 @@ namespace Zhulu.Simulation
                 // troops and any relief arriving before the next volley still counts.
                 if(job.Number>0)
                 {
-                    int loss=Math.Min(Math.Min(job.Number,cell.Garrison),Math.Max(1,(job.Number+cell.Garrison)/12));
-                    job.Number-=loss;cell.Garrison-=loss;
+                    Exchange(job,cell);
                     if(job.Number>0 && cell.Garrison>0)
                     {
                         job.Due=Time+2;Jobs.Add(job);return;
@@ -364,6 +335,7 @@ namespace Zhulu.Simulation
                     if(pawn.Id<first || pawn.Site!=cell.Id || pawn.Kind!=WorldPawnKind.Army)continue;
                     if(index>=job.FieldGroups.Length)break;
                     int group=job.FieldGroups[index];
+                    pawn.Formation=job.Formation;
                     pawn.Troop=MarchKind(job,index++);
                     pawn.CommandGroup=Math.Abs(group);
                     pawn.Detached=group<0;

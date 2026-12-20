@@ -4,7 +4,7 @@ using Zhulu.Simulation;
 
 namespace Zhulu.Presentation
 {
-    public sealed partial class BattleBootstrap
+    public sealed partial class RealmBootstrap
     {
         private bool _placingCapital, _pickPower;
         private int _powerPage;
@@ -99,7 +99,7 @@ namespace Zhulu.Presentation
                     return false;
                 }
                 RealmState world;
-                try { world = RealmState.CreateWorld(Seed, RealmState.CampaignWorld, 0, Era, _difficulty, bytes.bytes); }
+                try { world = RealmState.CreateWorld(Seed, RealmState.CampaignWorld, 0, Era.Kingdom, _difficulty, bytes.bytes); }
                 finally { Resources.UnloadAsset(bytes); }
                 if (world == null || !world.ValidWorld())
                 {
@@ -449,7 +449,13 @@ namespace Zhulu.Presentation
             for(int i=0;i<count;i++)
             {
                 int id=_worldSelectedPawns[i];
-                if(MoveWorldPawn(id,site<0?WorldMoveTarget(point,i,count):point,site))_acceptedOrders.Add(id);
+                if(!MoveWorldPawn(id,site<0?WorldMoveTarget(point,i,count):point,site))continue;
+                _acceptedOrders.Add(id);
+                var soldier=_realm.Pawn(id);
+                if(soldier?.Kind==WorldPawnKind.Army && soldier.Formation!=_formationKind && count>1){
+                    soldier.Formation=_formationKind;
+                    _realm.ReportOrder("formation",id,_formationKind);
+                }
             }
             WorldAck(site<0?"move":"attack",_acceptedOrders);
         }

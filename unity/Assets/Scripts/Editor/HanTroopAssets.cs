@@ -62,33 +62,14 @@ namespace Zhulu.Editor
                     Bind("merchant","horse-cart",Rig.Cart,3.45f),
                     Bind("wind","friesian-horse",Rig.Horse,2.21f),
                     Bind("relay","draft-horse",Rig.Horse,2.13f)
-                },
-                Firearms=new[] {
-                    Bind("cavalry","cartoon-tank",Rig.Cart,3.6f),
-                    Bind("bow","FrontlineRifleman",Rig.Chibi,1.89f),
-                    Bind("drum","FieldRadioOperator",Rig.Chibi,1.98f),
-                    Bind("pike","ashigaru",Rig.Lamellar,2.06f),
-                    Bind("breaker","siege-catapult",Rig.Engine,3.9f,90),
-                    Bind("scout","ninja",Rig.Lamellar,1.86f),
-                    Bind("porter","bullock-cart-with-oxen",Rig.Cart,3.5f),
-                    Bind("road","wooden-bullock-cart",Rig.Cart,3.12f),
-                    Bind("crossbow","siege-ballista",Rig.Engine,2.94f,90),
-                    Bind("ram","siege-ram",Rig.Engine,3.65f,90),
-                    Bind("gunboat","FieldKit/chinese-junk-ship",Rig.Ship,3.94f,180),
-                    Bind("ranger","kunoichi",Rig.Lamellar,1.83f),
-                    Bind("merchant","donkey-cart",Rig.Cart,3.17f),
-                    Bind("palace","Imported/recruits/pikeman",Rig.Soldier,1.94f,180)
                 }
             };
-            foreach(Era era in Enum.GetValues(typeof(Era)))
+            var unique=new HashSet<GameObject>();
+            foreach(string key in RealmRules.Catalog.Keys)
             {
-                var unique=new HashSet<GameObject>();
-                foreach(string key in FordEconomySim.Catalog.Keys)
-                {
-                    var entry=roster.Find(era,key);
-                    if(entry?.Source==null || !unique.Add(entry.Source))
-                        throw new InvalidOperationException($"Missing or duplicate {era} model for {key}");
-                }
+                var entry=roster.Find(key);
+                if(entry?.Source==null || !unique.Add(entry.Source))
+                    throw new InvalidOperationException($"Missing or duplicate model for {key}");
             }
             return roster;
         }

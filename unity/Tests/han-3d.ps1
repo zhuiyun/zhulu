@@ -3,14 +3,13 @@ $ErrorActionPreference = 'Stop'
 $unity = Split-Path $PSScriptRoot
 $root = Join-Path $unity 'Assets/Resources/Han3D'
 $roster = Get-Content (Join-Path $unity '../preview/han2d/roster.json') -Raw -Encoding utf8 | ConvertFrom-Json
-$cards = Get-Content (Join-Path $unity 'Assets/Scripts/Simulation/Economy/FordEconomySim.cs') -Raw
+$cards = Get-Content (Join-Path $unity 'Assets/Scripts/Simulation/Realm/RealmRules.cs') -Raw
 $build = [regex]::Match($cards,'(?s)string\[\]\s+BuildableKinds\s*=\s*\{([^}]+)').Groups[1].Value
 $buildings = @('base','base2','base3') + @([regex]::Matches($build,'"([A-Za-z0-9_]+)"') | ForEach-Object { $_.Groups[1].Value })
-$industrial = 'I_cavalry','I_breaker','I_road','I_courier','I_relay','I_watch','I_wagon','I_porter','I_merchant'
-$crew = @($roster | Where-Object group -eq '操作手' | ForEach-Object id) + 'F_crossbow'
-$all = @($roster.id) + $industrial + $buildings
+$crew = @($roster | Where-Object group -eq '操作手' | ForEach-Object id)
+$all = @($roster.id) + $buildings
 $files = @(Get-ChildItem $root -Filter '*.han3d')
-if ($all.Count -ne 94 -or $crew.Count -ne 15 -or $files.Count -ne $all.Count -or
+if ($all.Count -ne 57 -or $crew.Count -ne 7 -or $files.Count -ne $all.Count -or
     (Compare-Object $all $files.BaseName -CaseSensitive)) { throw 'Han3D roster / buildings mismatch' }
 
 $clips = 0
@@ -36,13 +35,12 @@ foreach ($file in $files) {
     if ($json.skins.Count -ne 1 -or $json.meshes.Count -ne 1 -or !$json.meshes[0].primitives.Count -or
         ($id -cne $json.asset.extras.id -and $id -cne $json.asset.extras.unitId)) { throw "$id mesh / ID mismatch" }
     if ($id -cin $buildings) { $need = @('Build') }
-    elseif ($id -cin $industrial -or $id -cin $crew) { $need = @('Idle','Move','Action') }
+    elseif ($id -cin $crew) { $need = @('Idle','Move','Action') }
     else { $need = @('Idle','Walk','Run','Attack','Hit','Death','Rest') }
     if ($id -cin $crew -and (!$json.asset.extras.operatorIncluded -or !($json.nodes.name -clike 'Crew_*'))) {
         throw "$id missing operator"
     }
-    if ($id -cin 'K_breaker','F_breaker' -and 'Shot' -cnotin $json.nodes.name) { throw "$id missing shot" }
-    if ($id -ceq 'F_crossbow' -and 'Bolt' -cnotin $json.nodes.name) { throw "$id missing bolt" }
+    if ($id -ceq 'K_breaker' -and 'Shot' -cnotin $json.nodes.name) { throw "$id missing shot" }
     foreach ($name in $need) {
         if ($name -cnotin $json.animations.name) { throw "$id missing clip $name" }
     }

@@ -4,7 +4,7 @@ using Zhulu.Simulation;
 
 namespace Zhulu.Presentation
 {
-    public sealed partial class BattleBootstrap
+    public sealed partial class RealmBootstrap
     {
         int _guideTab, _overwrite=-1;
         bool _savePage, _exitPrompt;
@@ -98,7 +98,7 @@ namespace Zhulu.Presentation
                 if(JewelButton(x+i*(third+8),y+175,third,46,titles[i],selected:_difficulty==i))_difficulty=i;
             Tip(231,_watchOpening?"全势力自主发展 · 不覆盖存档":"初始粮食 1,200    铜钱 860",18);
             if(JewelButton(x,y+287,w,61,_watchOpening?"进入观战":"开始游戏",true))
-            { Era=Era.Kingdom; BeginCampaign(); }
+            { BeginCampaign(); }
         }
         void KingdomPause()
         {
@@ -128,7 +128,7 @@ namespace Zhulu.Presentation
             if(Key(1,1,"操作帮助")) OpenSub(Page.Help);
             if(Key(0,2,"保存并返回首页")&&AutoSave()){Leave();return;}
             if(Key(1,2,"继续游戏",true)){_page=_resume;Paused=false;_notice="";}
-            if(Host==null && JewelButton(x,y+272,w,52,"旁观当前世界"))
+            if(JewelButton(x,y+272,w,52,"旁观当前世界"))
             {
                 ClearWorldSelection(); CancelAtlasInput(); _realm.WatchWorld=true;
                 _page=Page.World; Paused=false; _realm.Clashes.Clear();
@@ -191,11 +191,11 @@ namespace Zhulu.Presentation
                 { Quality=i;PlayerPrefs.SetInt("zl.quality",i);PlayerPrefs.Save();ApplyDetail(); }
             LeftHanded=Toggle(0,"左手布局","zl.left",LeftHanded);
             _buildingNames=Toggle(1,"建筑名称","zl.buildingNames",_buildingNames);
-            _alertsEnabled=Toggle(2,"战场提醒","zl.alerts",_alertsEnabled);
+            _alertsEnabled=Toggle(2,"交战提醒","zl.alerts",_alertsEnabled);
             ColorAssist=Toggle(3,"色觉辅助","zl.colors",ColorAssist);
             Haptics=Toggle(4,"操作震动","zl.touch",Haptics);
             TutorialEnabled=Toggle(5,"新手指引","zl.learn",TutorialEnabled);
-            if(EB(504,295,422,49,DragToMarch?"前线单指拖动 · 行军":"前线单指拖动 · 框选"))
+            if(EB(504,295,422,49,DragToMarch?"地图单指拖动 · 行军":"地图单指拖动 · 框选"))
             { DragToMarch=!DragToMarch; PlayerPrefs.SetInt("zl.dragMarch",DragToMarch?1:0);PlayerPrefs.Save(); }
             if(EB(109,369,250,48,"声音设置")){_audioPage=1;_notice="";}
             if(EB(374,369,250,48,"角色试听")){_audioPage=3;_notice="";}
@@ -561,6 +561,7 @@ namespace Zhulu.Presentation
             if(key==2)_gatherPick=true;
         }
 
+        int _typePage;
         void GroupsPage()
         {
             if(_quickSelect){
@@ -568,15 +569,17 @@ namespace Zhulu.Presentation
                     _quickSelect=_subsetOnly=false;return;
                 }
                 CountArmy(_subsetOnly);
-                for(int i=0;i<8;i++){
+                if(EB(715,31,168,47,"兵种 "+(_typePage+1)+" / 4"))_typePage=(_typePage+1)%4;
+                for(int slot=0;slot<8;slot++){
+                    int i=slot==7?7:_typePage==0?slot:_typePage*7+1+slot;
                     string name=i==7?(_subsetOnly?"保留全部":"全军"):RealmState.UnitLabels[i];
-                    if(EB(77+i%4*214,116+i/4*71,202,60,name+" "+_typeCount[i],i==7,_typeCount[i]==0)){
+                    if(EB(77+slot%4*214,116+slot/4*71,202,60,name+" "+_typeCount[i],i==7,_typeCount[i]==0)){
                         FilterArmy(i,_subsetOnly);return;
                     }
                 }
                 if(_subsetOnly){
                     ET(70,270,860,49,"只筛选已选士兵，其他部队保留原有军令",19);
-                    if(EB(330,340,340,57,"返回战场"))_groups=_quickSelect=_subsetOnly=false;
+                    if(EB(330,340,340,57,"返回地图"))_groups=_quickSelect=_subsetOnly=false;
                     return;
                 }
                 if(EB(156,394,680,44,"自动训练预留粮、钱各 "+_realm.TrainingReserve+" · 点击调整")){
@@ -599,7 +602,7 @@ namespace Zhulu.Presentation
                 JadeText(77,y,139,56,i+" 队",24);
                 ET(219,y,208,56,"在队 "+_worldCounts[i]+" 人");
                 string summary="";
-                for(int u=0;u<7;u++)
+                for(int u=0;u<RealmState.Units.Length;u++)
                 {
                     int count=0;
                     foreach(var p in _realm.Pawns)

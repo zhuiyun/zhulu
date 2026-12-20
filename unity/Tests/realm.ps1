@@ -43,21 +43,8 @@ $r.Advance(45)
 Assert-Realm ($r.Cells[$capital].Garrison -eq $garrison+2) 'recruit completion'
 Assert-Realm ($r.Sign(1,'peace') -eq '' -and $r.Sign(1,'transit') -eq '' -and $r.Allied(0,1)) 'alliance'
 Assert-Realm ($r.Sign(1,'trade') -eq '') 'trade'
-$config=$null
-Assert-Realm ($r.TakeOver($capital,$near.Id,12,[ref]$config) -eq '') 'front not started'
-Assert-Realm ($r.March($capital,$near.Id,2) -ne '') 'concurrent front march'
-$game=[FordGameHost]::new()
-$game.CreateMatch($config)
-$game.State.Units.RemoveAt(0)
-$r.UpdateFront($game.State)
-Assert-Realm ($r.Attackers -eq 11 -and $r.AttackWeight -gt 0 -and $r.Cells[$near.Id].Garrison -eq 0) 'front accounting'
-$backup=Import-Realm (Export-Realm $r)
-$backup.ResolveFront($game.State,$true)
-$backup.ResolveFront($game.State,$true)
-Assert-Realm ($backup.Cells[$capital].Garrison -eq $garrison+1 -and -not $backup.InBattle) 'withdraw duplicated units'
-$game.State.Winner=0
-$r.ResolveFront($game.State,$false)
-Assert-Realm ($r.Cells[$near.Id].Owner -eq 0 -and $r.Cells[$near.Id].Garrison -eq 11) 'territory not awarded'
+$near.Owner=0
+$near.Garrison=11
 $weight=$r.Weight(0)
 Assert-Realm ($r.March($capital,$near.Id,4) -eq '' -and $r.Weight(0) -eq $weight) 'march supply'
 Assert-Realm ($r.Delegate(2) -eq '') 'delegation'

@@ -3,7 +3,7 @@ using UnityEngine;
 using Zhulu.Simulation;
 namespace Zhulu.Presentation
 {
-    public sealed partial class BattleBootstrap
+    public sealed partial class RealmBootstrap
     {
         Texture2D _empireAtlas,_empirePanel;
         int _unitChoice=-1,_trainCount=1,_queueOffset,_panelId=-99;
@@ -104,15 +104,26 @@ namespace Zhulu.Presentation
             EmpireClose();_notice=msg;AutoSave();
         }
         static readonly string[] UnitRoles={"持盾抵挡箭矢","克制骑兵冲锋","远程火力支援","快速突击","近距离撞击城门","远程攻城","随队治疗伤兵","采集与开垦"};
+        readonly int[] _trainOptions=new int[RealmState.Units.Length];
         void EmpireTrain(int k)
         {
-            int first=k==4?0:k==5?4:k==6?6:7, count=k==4?4:k==5?2:1;
-            if(_unitChoice<first||_unitChoice>=first+count)_unitChoice=first;
+            int selected=-1,total=0;
+            for(int i=0;i<RealmState.Units.Length;i++){
+                if(RealmState.Facility[i]!=k||!RealmState.InTradition(_realm.Player,i))continue;
+                if(i==_unitChoice)selected=total;
+                _trainOptions[total++]=i;
+            }
+            if(total==0)return;
+            if(selected<0){selected=0;_unitChoice=_trainOptions[0];}
+            int first=selected/4*4,count=Math.Min(4,total-first);
             if(_needHouse){PopulationPage(_unitChoice);return;}
             if(EmpireHeader(k==4&&_worldSelectedBuildings.Count>1?"联合训练 · "+_worldSelectedBuildings.Count+" 座":k==4?"军营训练":k==5?"攻城工坊":k==6?"医馆招募":"招募农民")){EmpireClose();return;}
+            if(total>4 && EB(57,410,562,42,"切换兵种   "+(first/4+1)+" / "+((total+3)/4))){
+                _unitChoice=_trainOptions[(first+count)%total];return;
+            }
             float width=574f/count;
             for(int j=0;j<count;j++){
-                int unit=first+j;
+                int unit=_trainOptions[first+j];
                 float x=57+j*width;
                 Rect r=ER(x,126,width-10,215);
                 if(ChibiTheme.Tap(r,true,out bool down)){
@@ -121,7 +132,7 @@ namespace Zhulu.Presentation
                     Soundscape.Say(RealmState.Units[unit],0,"select");
                 }
                 PaperCard(r,_unitChoice==unit||down);
-                EmpirePicture(ER(x+3,137,width-16,143),unit+12);
+                EmpirePicture(ER(x+3,137,width-16,143),RealmState.TroopIcon[unit]+12);
                 ChibiTheme.Fill(ER(x+5,280,width-20,53),new Color32(214,159,82,255),13);
                 ChibiTheme.Fill(ER(x+7,282,width-24,48),new Color32(255,231,183,255),12);
                 ET(x,277,width-10,56,RealmState.UnitLabels[unit],23);
@@ -150,7 +161,7 @@ namespace Zhulu.Presentation
             }
             var price=_realm.TrainingCost(u);
             ET(641,109,295,40,RealmState.UnitLabels[u],29);
-            JadeText(641,151,295,29,UnitRoles[u],17);
+            JadeText(641,151,295,29,u<8?UnitRoles[u]:"生命 "+RealmRules.Catalog[RealmState.Units[u]].MaxHp,17);
             EmpirePicture(ER(655,183,38,38),22);
             ET(694,182,87,39,(price.Food*q).ToString());
             ChibiTheme.Icon(ER(793,183,38,38),3);
@@ -189,7 +200,7 @@ namespace Zhulu.Presentation
             for(int i=_queueOffset;i<Math.Min(orders.Count,_queueOffset+4);i++)
             {
                 var o=orders[i];float y=110+(i-_queueOffset)*62;
-                EmpirePicture(ER(100,y,70,58),12+o.Unit);
+                EmpirePicture(ER(100,y,70,58),12+RealmState.TroopIcon[o.Unit]);
                 ET(180,y,190,58,RealmState.UnitLabels[o.Unit]+" × "+o.Count);
                 bool waiting=o.End-o.Duration*o.Count>_realm.Time;
                 JadeText(365,y,250,58,(waiting?"排队中":o.Unit==4||o.Unit==5?"制造中":"招募中")+" · "+(waiting?"等待 "+(o.Next-o.Duration-_realm.Time):"下一名 "+Math.Max(0,o.Next-_realm.Time))+" 秒",16);

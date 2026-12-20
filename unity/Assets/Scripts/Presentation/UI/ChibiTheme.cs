@@ -3,7 +3,7 @@ using UnityEngine;
 namespace Zhulu.Presentation
 {
     // Menu controls and the repaint-only battle HUD share a face and a content offset.
-    // Only menu controls participate in IMGUI input. Battle gestures keep their own hit boxes.
+    // Only menu controls participate in IMGUI input. Map gestures keep their own hit boxes.
     internal static class ChibiTheme
     {
         internal static readonly Color Ink = new Color32(26, 56, 57, 255);

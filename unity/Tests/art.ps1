@@ -16,7 +16,6 @@ $motion = @{
     pikeman = 'Idle','Run'
     worker = 'Idle','Gather','Run'
     bowman = 'Idle','Run'
-    industrial = 'Idle','Run','Idle_Gun_Shoot'
 }
 foreach ($relative in $models) {
     $path = Join-Path $root $relative

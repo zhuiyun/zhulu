@@ -9,20 +9,20 @@ namespace Zhulu.Presentation
     internal sealed class SaveGame
     {
         public int Version=2, Side;
-        public bool World, Front, ShowWorld, Halted, QuickPaused;
+        public bool World, Front, Halted;
         public long Background;
         public double Debt, Remainder, WorldFraction;
         public float Rate;
         public RealmState Realm;
-        public SimState Battle;
+        public LegacyFront Battle;
     }
 
-    public sealed partial class BattleBootstrap
+    public sealed partial class RealmBootstrap
     {
         // Keep pre-campaign files intact, including other worlds that shared
         // the old manual, daily and autosave rings.
         private const string CampaignPrefix="campaign", LatestKey="zl.campaign.latest";
-        private string Prefix => InRealm ? CampaignPrefix : "practice";
+        private string Prefix => CampaignPrefix;
         private int _slotTab;
         private readonly string[] _titles=new string[7];
         private readonly string[] _readKeys=new string[7];
@@ -33,24 +33,22 @@ namespace Zhulu.Presentation
 
         private bool WriteSlot(string key,int autoIndex=-1)
         {
-            if(_commandDrill || IsSpectating || IsNetworked || (InRealm ? !Campaign(_realm) : Host==null)) return false;
+            if(IsSpectating || IsNetworked || !Campaign(_realm)) return false;
             bool automatic=autoIndex>=0;
             try
             {
                 var data=new SaveGame {
-                    Side=PlayerSide, ShowWorld=_page==Page.World || (!Active && _resume==Page.World),
-                    World=InRealm, Front=InRealm && _realm.InBattle, Realm=_realm, Battle=Host?.State,
-                    Rate=TimeScale, Halted=Paused || _suspendCatchUp, QuickPaused=automatic && _quickSleeping,
+                    Side=0,
+                    World=true, Realm=_realm,
+                    Rate=TimeScale, Halted=Paused || _suspendCatchUp,
                     Debt=automatic ? _debt : 0, Remainder=DailySlot(key) ? 0 : Math.Max(0,_accumulator),
-                    WorldFraction=_worldFraction, Background=automatic ? _sleepStart : 0
+                    Background=automatic ? _sleepStart : 0
                 };
-                string context=InRealm
-                    ? $"{_realm.Local.Name} · {RealmState.WorldNames[RealmState.CampaignWorld]} · {_realm.Time/3600}时{_realm.Time/60%60}分"
-                    : $"{Host.State.Tick/600:00}:{Host.State.Tick/10%60:00}";
+                string context=$"{_realm.Local.Name} · {RealmState.WorldNames[RealmState.CampaignWorld]} · {_realm.Time/3600}时{_realm.Time/60%60}分";
                 _store.Write(key,DateTime.Now.ToString("MM-dd HH:mm")+"    "+context,JsonUtility.ToJson(data));
                 if(automatic)
                 {
-                    PlayerPrefs.SetString(InRealm ? LatestKey : "zl.practice.latest",key);
+                    PlayerPrefs.SetString(LatestKey,key);
                     PlayerPrefs.SetInt(Prefix+".next",(autoIndex+1)%3);
                     PlayerPrefs.Save();
                 }
@@ -61,7 +59,7 @@ namespace Zhulu.Presentation
 
         private bool AutoSave()
         {
-            if (_commandDrill || IsSpectating || IsNetworked) return false;
+            if (IsSpectating || IsNetworked) return false;
             _autoAt=Time.realtimeSinceStartup+90;
             int n=PlayerPrefs.GetInt(Prefix+".next",0)%3;
             return WriteSlot(Prefix+"A"+n,n);
@@ -106,7 +104,7 @@ namespace Zhulu.Presentation
             {
                 var data=JsonUtility.FromJson<SaveGame>(_store.Read(key));
                 // The title is only an index. Check the decoded snapshot before
-                // restoring a battle or leaving the player's current session.
+                // replacing the player's current session.
                 if(data==null || !data.World || !Campaign(data.Realm))
                     throw new InvalidDataException("仅支持万里山河存档，原存档已保留");
                 RestoreSnapshot(data,DailySlot(key),resume);
@@ -125,59 +123,32 @@ namespace Zhulu.Presentation
             RealmState realm=data.World ? data.Realm : null;
             if(realm!=null) LoadOpenPlots(realm);
             if(data.World && (realm?.Cells==null || realm.Powers==null || !realm.ValidWorld() ||
-                realm.InBattle!=data.Front || realm.Player<0 || realm.Player>=realm.Powers.Count))
+                realm.HasLegacyFront!=data.Front || realm.Player<0 || realm.Player>=realm.Powers.Count))
                 throw new InvalidDataException("缺少全境数据");
-            FordGameHost host=null;
-            if(!data.World || data.Front)
+            if(!Campaign(realm))throw new InvalidDataException("仅支持万里山河存档");
+            if(data.Front)
             {
-                if(data.Battle?.Config==null || data.Battle.Players?.Length!=2 || data.Battle.Units==null || data.Battle.Buildings==null || data.Battle.Config.Front!=data.Front || data.Battle.Version!=1 ||
-                    data.Battle.Config.AiMask==0) throw new InvalidDataException("无法读取战局");
-                if(!Enum.IsDefined(typeof(MatchMode),data.Battle.Config.Mode) ||
-                   !Enum.IsDefined(typeof(MapKind),data.Battle.Config.Map) ||
-                   !Enum.IsDefined(typeof(Era),data.Battle.Config.Era) || data.Battle.Config.LayoutVersion<0 || data.Battle.Config.LayoutVersion>FordGameHost.CurrentLayoutVersion) throw new InvalidDataException("不支持此地图版本");
-                if(data.Battle.Points?.Count!=3 || data.Battle.Players[0]==null || data.Battle.Players[1]==null)
-                    throw new InvalidDataException("缺少据点或阵营");
-                if(data.Version==1)
-                {
-                    data.Battle.Config.LayoutVersion=0;
-                    foreach(var p in data.Battle.Points) p.FlagSide=-1;
-                }
-                if(data.Front)
-                {
-                    // An older daily checkpoint may have already advanced the
-                    // realm clock for the last tick, but not applied its result.
-                    // Preserve actual survivors from unfinished legacy fronts without reopening the old map.
-                    realm.ResolveFront(data.Battle,data.Battle.Winner==-2);
-                    data.Remainder+=data.WorldFraction+(data.Battle.Tick%10)*FordGameHost.StepSeconds;
-                    data.Front=false;
-                }
-                else
-                {
-                    host=new FordGameHost();
-                    host.Restore(data.Battle);
-                }
+                realm.MigrateFront(data.Battle);
+                data.Remainder+=data.WorldFraction+(data.Battle.Tick%10)*.1;
+                data.Front=false;
+                data.Battle=null;
             }
             Leave();
             _realm=realm;
-            if (_realm != null) _realm.EnableDirectControl();
-            if(host!=null) OpenBattle(host,data.Side);
-            if(data.World && (host==null || data.ShowWorld)) _page=Page.World;
-            if(host?.State.Winner>=-1 && !data.World) _page=Page.Result;
+            _realm.EnableDirectControl();
+            _page=Page.World;
             Paused=data.Halted;
             TimeScale=1;
             _autoAt=Time.realtimeSinceStartup+90;
             // Older day snapshots could capture the remainder of an entire replay slice.
-            _debt=daily || QuickPauses || !Active ? 0 : data.Debt;
-            _worldFraction=data.Front ? data.WorldFraction : 0;
+            _debt=daily || !Active ? 0 : data.Debt;
             _accumulator=daily ? 0 : data.Remainder;
             _suspendCatchUp=Paused && _debt>0;
             if(_suspendCatchUp) Paused=false;
             bool returning=resume && Active && !daily && !data.Halted;
-            if(returning && QuickPauses && (data.QuickPaused || data.Background!=0 || data.Debt>0))
-                ReportRecovery(QuickPauseMessage);
-            else if(returning && data.Background!=0) AddAbsence(data.Background);
+            if(returning && data.Background!=0) AddAbsence(data.Background);
             if(_debt>0) OfferRecoveryChoice();
-            if(resume && (data.Background!=0 || data.QuickPaused || QuickPauses && data.Debt>0)) AutoSave();
+            if(resume && data.Background!=0) AutoSave();
         }
 
         private string SlotKey(int i,string prefix=CampaignPrefix) => prefix+"MAD"[_slotTab]+i;

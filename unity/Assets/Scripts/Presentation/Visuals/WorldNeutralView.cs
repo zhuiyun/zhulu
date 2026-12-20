@@ -74,7 +74,7 @@ namespace Zhulu.Presentation
             foreach(var pair in _neutralSites)
             {
                 var c=_realm.Cells[pair.Key];
-                if(!c.Visible || c.Id==_realm.FrontTo || !OnScreen(ScreenPoint(SitePoint(c)),60)) continue;
+                if(!c.Visible || !OnScreen(ScreenPoint(SitePoint(c)),60)) continue;
                 var center=pair.Value.transform.localPosition;
                 float alarm=0;
                 var threat=Vector3.zero;
@@ -160,7 +160,7 @@ namespace Zhulu.Presentation
                     Sounds?.Animate(ref actor.Sound,key,actor.Voice,here.x,-here.z,
                         moved?(danger?"Run":"Walk"):action?(civil?"Civil":"Attack"):"Idle",actor.Rig.SamplePhase,-1,false,danger);
                     actor.Placed=true;
-                    root.localPosition=here+Vector3.up*actor.Rig.Support(here,root.localRotation,_art,null,0);
+                    root.localPosition=here+Vector3.up*actor.Rig.Support(here,root.localRotation,_art);
                     Contact(new Bounds(new Vector3(0,1,0),new Vector3(1.45f,2,1.03f)),root);
                     actor.Last=_watchMotion; actor.Position=here; actor.Seen=true;
                     _occupiedLocal.Add(here); shown++;

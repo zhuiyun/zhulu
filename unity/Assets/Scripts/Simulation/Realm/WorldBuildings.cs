@@ -39,7 +39,7 @@ namespace Zhulu.Simulation
         {
             if(IsClearing(kind)) return "清理草木和散石";
             if (kind == "base") return FoundCost;
-            if (!FordEconomySim.Cost.TryGetValue(kind, out var c)) return "";
+            if (!RealmRules.Cost.TryGetValue(kind, out var c)) return "";
             return $"粮 {c.FoodCost} · 木 {WorldBuildWood(kind)} · 铁 {c.MetalCost}";
         }
 
@@ -99,20 +99,20 @@ namespace Zhulu.Simulation
                 if(LandReserved(keys)) return "范围内已有清障任务";
                 if(kind=="clear")
                 {
-                    if(!DirectControl || Paused || InBattle || WatchWorld) return "当前不能开垦";
+                    if(!DirectControl || Paused || WatchWorld) return "当前不能开垦";
                     if(OtherSeatAt(x,y,true)) return "请避开其他势力";
                     return plan.Count==0?"附近没有可清除的草木或散石":"";
                 }
             }
             if (kind == "base") return CanFound(x, y);
             if (!DirectControl || Array.IndexOf(Empire?Sites:WorldBuildKinds, kind) < 0) return "请选择建筑";
-            if (Paused || InBattle) return "请先继续游戏";
+            if (Paused) return "请先继续游戏";
             if (!Local.Founded) return "请先建造主城";
             if (Cells[Local.Capital].Owner != Player) return "主城已经失守";
             string problem=PlotProblem(Local.Capital,x,y,kind);
             if(problem!="") return problem;
             if(Empire)return Array.IndexOf(Sites,kind)>=5 && Local.Tier<2?"主城二级解锁":Local.Coins<Price(kind)?"铜钱不足":"";
-            var cost = FordEconomySim.Cost[kind];
+            var cost = RealmRules.Cost[kind];
             if (Local.Food < cost.FoodCost || Local.Wood < WorldBuildWood(kind) || Local.Metal < cost.MetalCost)
                 return "库存不足，需要 " + WorldBuildCost(kind);
             return "";
@@ -131,12 +131,12 @@ namespace Zhulu.Simulation
             { Local.Food-=FoundFood; Local.Wood-=FoundWood; Local.Metal-=FoundIron; }
             else if(!IsClearing(kind))
             {
-                var cost=FordEconomySim.Cost[kind];
+                var cost=RealmRules.Cost[kind];
                 Local.Food-=cost.FoodCost; Local.Wood-=WorldBuildWood(kind); Local.Metal-=cost.MetalCost;
             }
             Buildings.Add(new WorldBuilding { Id=NextBuildingId++, Worker=-1, Automatic=true,Kind=kind, X=x, Y=y,
                 ClearDue=plan.Count==0?0:Time+plan.Seconds, Objects=plan.Count==0?null:keys, Salvage=plan.Wood,
-                Due=Time+plan.Seconds+(IsClearing(kind)?0:kind=="base"?30:Empire?20:FordEconomySim.Cost[kind].TrainSeconds) });
+                Due=Time+plan.Seconds+(IsClearing(kind)?0:kind=="base"?30:Empire?20:RealmRules.Cost[kind].TrainSeconds) });
             Forward?.Invoke(new AtlasOrder{Op="build",A=x,B=y,Kind=kind});
             if(kind=="base") ReserveCapital(x,y);
             return "";
@@ -147,14 +147,14 @@ namespace Zhulu.Simulation
             if(IsClearing(b.Kind)) return;
             if(Empire){Local.Coins+=Price(b.Kind);return;}
             if(b.Kind=="base") {Local.Food+=FoundFood;Local.Wood+=FoundWood;Local.Metal+=FoundIron;}
-            else {var cost=FordEconomySim.Cost[b.Kind]; Local.Food+=cost.FoodCost;Local.Wood+=WorldBuildWood(b.Kind);Local.Metal+=cost.MetalCost;}
+            else {var cost=RealmRules.Cost[b.Kind]; Local.Food+=cost.FoodCost;Local.Wood+=WorldBuildWood(b.Kind);Local.Metal+=cost.MetalCost;}
         }
 
         public string CancelWorldBuilding(int id)
         {
             var b=Buildings.Find(q=>q.Id==id);
             if(b==null || b.Ready) return "请选择未完成的建筑";
-            if(Paused || InBattle || WatchWorld) return "请先继续游戏";
+            if(Paused || WatchWorld) return "请先继续游戏";
             Forward?.Invoke(new AtlasOrder{Op="cancel",Id=id});
             RefundWorldBuilding(b); Buildings.Remove(b);
             var p=Pawn(b.Worker); if(p!=null && p.Order==WorldPawnOrder.Build) StopPawnMotion(p);

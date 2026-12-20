@@ -127,7 +127,7 @@ public static class EnvironmentProbe {
                 Geometry(model.Crowd);
             }
         }
-        Require(count==94 && plants==90 && upgrades==48 && crowds==66,"Resource counts changed");
+        Require(count==57 && plants==90 && upgrades==48 && crowds==29,"Resource counts changed");
         Require(bounds["base"].size.y>bounds["house"].size.y*1.7f,"Main hall and housing lost height hierarchy");
         Console.WriteLine($"PASS {count} actors/buildings, {plants} plant LODs, {upgrades} upgrades, {crowds} crowd LODs; production import and fracture geometry");
     }

@@ -143,7 +143,7 @@ namespace Zhulu.Presentation
 
         public void Sync(RealmState realm,WorldAtlasView atlas)
         {
-            if(realm==null||atlas==null||realm.Paused||realm.InBattle){Reset();return;}
+            if(realm==null||atlas==null||realm.Paused){Reset();return;}
             float now=Time.unscaledTime;
             bool watch=realm.WatchWorld||realm.AllAI;
             bool fresh=realm!=world || atlas!=view || observer!=watch || realm.Time<tick || realm.Time-tick>5;
@@ -509,7 +509,7 @@ namespace Zhulu.Presentation
         }
         internal void Animate(ref Motion m,int id,string role,float x,float y,string clip,float phase,int work=-1,bool clearance=false,bool danger=false)
         {
-            if(world==null || world.Paused || world.InBattle)return;
+            if(world==null || world.Paused)return;
             float now=Time.unscaledTime;
             // Slow GPU readback can take seconds while the simulation advances a fraction of a stride.
             bool first=m.clip==null || m.generation!=session || view.SoundTime<m.at || view.SoundTime-m.at>1.5;

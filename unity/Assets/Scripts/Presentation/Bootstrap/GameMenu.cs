@@ -30,10 +30,9 @@ namespace Zhulu.Presentation
         }
     }
 
-    public sealed partial class BattleBootstrap
+    public sealed partial class RealmBootstrap
     {
         public Texture2D TitleArt, ValleyArt, Crest, MapArt, OrdersArt;
-        private static readonly string[] Eras={"三国 · 冷兵器","三国 · 机关火器"};
         private static readonly string[] Levels={"初试","标准","强敌"};
         private static readonly Color Ink=ChibiTheme.Ink;
         private static readonly Color Paper=ChibiTheme.Ink;
@@ -106,9 +105,8 @@ namespace Zhulu.Presentation
 
         private void OnGUI()
         {
-            if(_store==null || _collapseRemaining>0) return;
+            if(_store==null) return;
             bool waiting=WatchDisconnected || IsNetworked && _started && !_link.Online;
-            if(_page==Page.Battle && !waiting && _debt<=0) return;
             Rect safe=ScreenLayout.Current;
             if (_menuRevision != ScreenLayout.Revision)
             {
@@ -132,7 +130,7 @@ namespace Zhulu.Presentation
                     GUI.DrawTexture(screen,ValleyArt,ScaleMode.ScaleAndCrop,false);
                 Box(0,0,Screen.width,Screen.height,new Color32(247,214,153,39));
             }
-            else if(_page!=Page.Battle)
+            else
             {
                 if(ValleyArt==null) Box(0,0,Screen.width,Screen.height,Ink);
                 else GUI.DrawTexture(new Rect(0,0,Screen.width,Screen.height),ValleyArt,ScaleMode.ScaleAndCrop,false);
@@ -155,22 +153,16 @@ namespace Zhulu.Presentation
                         if(waiting)
                         {
                             _worldView?.DrawPausedFrame(new Rect(-safe.x/scale,-(Screen.height-safe.yMax)/scale,Screen.width/scale,Screen.height/scale));
-                            goto case Page.Battle;
-                        }
-                        DrawRealm(); break;
-                    case Page.Slots: EmpireShelf(); break;
-                    case Page.Pause:
-                        if(_realm?.Sandbox==true&&_resume==Page.World) KingdomPause();
-                        else DrawPause();
-                        break;
-                    case Page.Result: DrawPause(); break;
-                    case Page.Sound: EmpireSettings(); break;
-                    case Page.Help: KingdomHelp(); break;
-                    case Page.Battle:
                         ChibiTheme.Panel(new Rect(W/2-295,H/2-49,590,98));
                         Txt(W/2-272,H/2-29,400,58,RemoteViewer ? _watchLink.Status : "连接中断，战局暂停，等待重连");
                         if(Btn(W/2+145,H/2-24,126,48,RemoteViewer ? "退出观战" : "退出房间",warm:true)) Leave();
                         break;
+                        }
+                        DrawRealm(); break;
+                    case Page.Slots: EmpireShelf(); break;
+                    case Page.Pause: KingdomPause(); break;
+                    case Page.Sound: EmpireSettings(); break;
+                    case Page.Help: KingdomHelp(); break;
                 }
                 if (_page==Page.World && _notice!=_visibleWorldNotice)
                 { _visibleWorldNotice=_notice; _worldNoticeUntil=Time.realtimeSinceStartupAsDouble+4; }
@@ -244,63 +236,7 @@ namespace Zhulu.Presentation
             if(!StartWorld()) return;
             _notice="";
             _page=Page.World;
-            PlayerSide=0;
             if(!_realm.AllAI) AutoSave();
-        }
-
-        private void DrawPause()
-        {
-            if(_realm?.AllAI==true)
-            {
-                float width=Mathf.Min(W*.54f,H*1.12f);
-                var card=new Rect((W-width)/2,H/2-86,width,172);
-                ChibiTheme.ResourcePlate(card);
-                HomeCaption(new Rect(card.x,card.y+16,width,56),"万里山河 · 观战",26);
-                float half=(width-64)/2;
-                if(JewelButton(card.x+24,card.y+88,half,58,"退出观战")) { Leave(); return; }
-                if(JewelButton(card.xMax-24-half,card.y+88,half,58,"继续观战",true,icon:14)) _page=Page.World;
-                return;
-            }
-            if (IsSpectating) { DrawWatchPause(); return; }
-            float x=W/2-245, y=H/2-204;
-            if(_page==Page.Result)
-            {
-                string title=Host.State.Winner==PlayerSide ? "凯旋" : Host.State.Winner<0 ? "平局" : "战败";
-                Txt(x,y+52,490,76,title,52);
-                Txt(x,y+136,490,45,Host.State.ResultReason,22);
-                Txt(x,y+197,490,42,$"用时   {Host.State.Tick/600:00}:{Host.State.Tick/10%60:00}      双方得分   {Host.State.Score[0]}  /  {Host.State.Score[1]}");
-                if(Btn(x,y+288,490,54,"回到首页",true)) Leave();
-                return;
-            }
-            Txt(x,y,490,54,_commandDrill ? "桥头演练 · 不写入存档" : IsNetworked ? "局域网对局仍在进行" : "战局已暂停",28);
-            if(JewelButton(x,y+73,490,54,"返回战局",true)) { _page=_resume; _notice=""; }
-            bool canWatch=_resume==Page.World && _realm?.Sandbox==true && Host==null;
-            if (_commandDrill) { if (JewelButton(x,y+138,490,51,"重开演练")) { BeginCommandDrill(); return; } }
-            else if(!IsNetworked && JewelButton(x,y+138,canWatch ? 240 : 490,51,"保存与读取")) Slots();
-            if(canWatch && JewelButton(x+250,y+138,240,51,"旁观当前世界",true))
-            {
-                ClearWorldSelection(); CancelAtlasInput();
-                _realm.WatchWorld=true;
-                _page=Page.World;
-                _watchClean=false; _marchIndex=0; _watchSideIndex=_realm.Player;
-            }
-            if(Broadcasting) DrawAudienceAccess(x,y+138,490);
-            else if(IsNetworked) Txt(x,y+138,490,51,"房间观战  ·  "+WatchRuleName(_watchRule));
-            if(JewelButton(x,y+200,240,51,"操作与鸣谢")) { _previous=Page.Pause; _page=Page.Help; _notice=""; }
-            if(JewelButton(x+250,y+200,240,51,"声音、画质与操作")) { _previous=Page.Pause; _page=Page.Sound; _notice=""; }
-            if(JewelButton(x,y+282,490,54,_commandDrill ? "结束演练" : IsNetworked ? "离开房间" : "保存并退出",warm:IsNetworked))
-            {
-                if(_commandDrill || IsNetworked || AutoSave()) Leave();
-            }
-        }
-
-        private bool DrillEntry(float x,float y)
-        {
-            if (_page!=Page.Help || _previous!=Page.Home || Host!=null || InRealm || IsSpectating || IsNetworked)
-                return false;
-            if (!Btn(x+604,y,222,46,"桥头演练 · 单机不存档",true)) return false;
-            BeginCommandDrill();
-            return true;
         }
 
     }

@@ -21,7 +21,7 @@ foreach($seed in 0..11) {
     $move=$r.Jobs.Find({param($j) $j.Kind -eq 'move'})
     Check ($null -ne $move -and $r.MarchProgress($move,($move.LegStart+$move.Due)/2.0) -eq 0.5) 'missing march'
     $r.Advance(300)
-    Check ($r.Clashes.Count -gt 0 -and !$r.InBattle -and $r.Clashes.Count -le 64) 'no world skirmishes'
+    Check ($r.Clashes.Count -gt 0 -and !$r.HasLegacyFront -and $r.Clashes.Count -le 64) 'no world skirmishes'
 }
 $r=StartRealm 1
 $r.EnableDirectControl()

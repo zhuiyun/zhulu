@@ -123,13 +123,13 @@ foreach($p in $r.Pawns.Where({$_.Kind -eq [WorldPawnKind]::Army})[0..3]){
 }
 Check ($arrival+3 -lt 120) 'contact fixture is outside opening window'
 $r.Advance($arrival)
-Check (!$r.InBattle -and $r.Population -eq $count -and $r.ValidWorld()) 'front or duplicate units on arrival'
+Check (!$r.HasLegacyFront -and $r.Population -eq $count -and $r.ValidWorld()) 'front or duplicate units on arrival'
 $r.Advance(1)
-Check ($site.Garrison -eq 1 -and $r.Population -eq $count-1 -and !$r.InBattle) 'first exchange'
+Check ($site.Garrison -eq 1 -and $r.Population -eq $count-1 -and !$r.HasLegacyFront) 'first exchange'
 $copy=Restore $r
 $r.Advance(2);$copy.Advance(1);$copy.Advance(1)
 Check ($site.Owner -eq $r.Player -and $site.Garrison -eq 2 -and $r.Population -eq $count-2) 'wrong occupation'
-Check ($copy.ValidWorld() -and !$copy.InBattle -and (Snapshot $copy) -ceq (Snapshot $r)) 'combat restore diverged'
+Check ($copy.ValidWorld() -and !$copy.HasLegacyFront -and (Snapshot $copy) -ceq (Snapshot $r)) 'combat restore diverged'
 Check ($copy.Pawns.Exists({param($p) $p.Site -eq $site.Id -and $p.CommandGroup -eq 2})) 'lost group'
 Write-Host 'PASS direct field capture and restore'
 # The player's capital has the same prices, capacity and cap as AI seats.
@@ -160,7 +160,7 @@ Check ($attacks.Count -eq 1 -and $attacks[0].Number -eq 4 -and $far.ValidWorld()
 Write-Host "Cross-map contact: eta=$eta owner=$($distant.Owner) defenders=$defenders"
 $again=Restore $far
 $far.Advance(1)
-Check (!$far.InBattle -and $far.Population -le $before -and $far.Population -ge ($before-4)) 'invalid cross-map losses'
+Check (!$far.HasLegacyFront -and $far.Population -le $before -and $far.Population -ge ($before-4)) 'invalid cross-map losses'
 $far.Advance(8)
 1..9 | ForEach-Object { $again.Advance(1) }
 Check ($far.ValidWorld() -and (Snapshot $far) -ceq (Snapshot $again)) 'cross-map recovery'

@@ -3,7 +3,7 @@ using Zhulu.Simulation;
 
 namespace Zhulu.Presentation
 {
-    public sealed partial class BattleBootstrap
+    public sealed partial class RealmBootstrap
     {
         int _audioPage, _sampleRole=-1;
         readonly int[] _samples=new int[20];
@@ -14,13 +14,6 @@ namespace Zhulu.Presentation
             "全部静音","动态配乐","角色回应","角色闲聊","军情播报",
             "群体喊声","空间声音","减少重复","音频省电"};
 
-        void ApplySoundLevels()
-        {
-            if(_sound==null)return;
-            _sound.MasterVolume=SoundPrefs.Get("master");
-            _sound.MusicVolume=SoundPrefs.Get("music");
-            _sound.VoiceVolume=SoundPrefs.Get("voice");
-        }
         void SettingsVolume(string key,string label,int x,int y,int width,int height)
         {
             float volume=SoundPrefs.Get(key);
@@ -30,16 +23,16 @@ namespace Zhulu.Presentation
             JadeText(x+width-percent,y,percent,height,Mathf.RoundToInt(next*100)+"%",18);
             if(next==volume)return;
             SoundPrefs.Set(key,next);
-            ApplySoundLevels();
+
         }
-        static NeutralRole SampleNeutral(int role)=>(NeutralRole)(1+role-RealmState.Units.Length);
+        static NeutralRole SampleNeutral(int role)=>(NeutralRole)(1+role-8);
         void VoiceSample(int role=0)
         {
             if(!SoundPrefs.Enabled("voice")||SoundPrefs.Enabled("mute")||SoundPrefs.Get("master")==0||SoundPrefs.Get("voice")==0)
             { _notice="请开启角色回应并调高总音量和语音音量";return; }
             _notice="";
             _sampleRole=role;
-            string name=role<RealmState.Units.Length?RealmState.Units[role]:SampleNeutral(role).ToString();
+            string name=role<8?RealmState.Units[role]:SampleNeutral(role).ToString();
             Soundscape.Say(name,_samples[role]++,"select");
         }
         void DrawSoundPage()
@@ -49,7 +42,7 @@ namespace Zhulu.Presentation
                 if(EmpireHeader("角色试听")){_audioPage=1;_notice="";return;}
                 for(int i=0;i<_samples.Length;i++)
                 {
-                    string name=i<RealmState.Units.Length?RealmState.UnitLabels[i]:WorldNeutrals.Title(SampleNeutral(i));
+                    string name=i<8?RealmState.UnitLabels[i]:WorldNeutrals.Title(SampleNeutral(i));
                     if(EB(85+168*(i%5),104+63*(i/5),158,54,name,i==_sampleRole))VoiceSample(i);
                 }
                 if(EB(151,371,210,48,"返回音量")){_audioPage=1;_notice="";}
@@ -73,7 +66,7 @@ namespace Zhulu.Presentation
                     if(EB(97+272*(i%3),108+67*(i/3),262,53,SwitchLabels[i]+(on?"　开":"　关"),on))
                     {
                         SoundPrefs.Set(key,!on);
-                        ApplySoundLevels();
+
                         _notice="";
                     }
                 }
@@ -81,7 +74,7 @@ namespace Zhulu.Presentation
             }
             if(EB(90,371,190,48,"返回设置")){_audioPage=0;_notice="";}
             if(EB(297,371,190,48,mix?"声音选项":"音量调节")){_audioPage=mix?2:1;_notice="";}
-            if(EB(504,371,190,48,"恢复默认")){SoundPrefs.Reset();ApplySoundLevels();_notice="";}
+            if(EB(504,371,190,48,"恢复默认")){SoundPrefs.Reset();_notice="";}
             if(EB(711,371,190,48,"完成",true))ReturnPage();
         }
     }

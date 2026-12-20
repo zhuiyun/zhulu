@@ -22,10 +22,10 @@ namespace UnityEngine {
     }
 }
 namespace Zhulu.Presentation {
-    public sealed partial class BattleBootstrap {
-        enum Page { Home, World, Battle, Pause }
+    public sealed partial class RealmBootstrap {
+        enum Page { Home, World, Pause }
         partial void BeginMobilePower();
-        partial void UpdateMobilePower(bool battleVisible);
+        partial void UpdateMobilePower(bool worldRunning);
         partial void EndMobilePower();
         Page _page=Page.Home;
         Rig CameraController=new Rig();
@@ -39,10 +39,10 @@ namespace Zhulu.Presentation {
         void ReleaseWorldView()=>_worldView=null;
         static void Check(bool ok, string why) { if(!ok) throw new System.Exception(why); }
         public static void RunTest() {
-            var app=new BattleBootstrap();
+            var app=new RealmBootstrap();
             var cam=app.CameraController.eye;
             app.BeginMobilePower();
-            Check(Application.targetFrameRate==15 && cam.cullingMask==0,"menu should not draw the field");
+            Check(Application.targetFrameRate==15,"menu should not draw the field");
             app._page=Page.World;
             app._worldView=new object();
             Input.touchCount=1;
@@ -69,9 +69,9 @@ namespace Zhulu.Presentation {
             app.UpdateMobilePower(false);
             Check(app._worldView!=null && Application.targetFrameRate==15,"paused map disappeared or kept animating");
             app._realm.AllAI=false;
-            app._page=Page.Battle;
+            app._page=Page.World;
             app.UpdateMobilePower(true);
-            Check(cam.cullingMask==107 && app.CameraController.enabled && Application.targetFrameRate==30,"battle resume");
+            Check(Application.targetFrameRate==30,"world resume");
             app._detail=1;
             app.UpdateMobilePower(true);
             Check(Application.targetFrameRate==20,"power saving");
@@ -81,20 +81,20 @@ namespace Zhulu.Presentation {
             app.Paused=false;
             app._background=true;
             app.UpdateMobilePower(false);
-            Check(cam.cullingMask==0 && Application.targetFrameRate==10,"background");
+            Check(Application.targetFrameRate==10,"background");
             app._worldView=new object();
             Application.Trim();
             Check(app._worldView==null,"memory pressure");
             app.EndMobilePower();
             app._worldView=new object();
             Application.Trim();
-            Check(app._worldView!=null && Application.targetFrameRate==-1 && cam.cullingMask==107,"lifecycle");
+            Check(app._worldView!=null && Application.targetFrameRate==-1,"lifecycle");
         }
     }
 }
 '@
 Add-Type -TypeDefinition ("#define UNITY_ANDROID" + [Environment]::NewLine + $code + [Environment]::NewLine + $driver)
-[Zhulu.Presentation.BattleBootstrap]::RunTest()
+[Zhulu.Presentation.RealmBootstrap]::RunTest()
 
 # Keep full-resolution assets out of the main scene. Verify each packet rather
 # than measuring just the aggregate size of the installed resources.

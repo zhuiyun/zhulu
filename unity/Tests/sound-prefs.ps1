@@ -50,7 +50,7 @@ namespace Zhulu.Presentation
     {
         public static float Slider(int r,float value)=>value;
     }
-    public sealed partial class BattleBootstrap
+    public sealed partial class RealmBootstrap
     {
         class Legacy { public float MasterVolume,VoiceVolume,MusicVolume; }
         Legacy _sound=new();
@@ -72,9 +72,8 @@ namespace Zhulu.Presentation
         bool EB(int x,int y,int w,int h,string name,bool hot=false){ER(x,y,w,h);return false;}
         public static void Validate()
         {
-            var ui=new BattleBootstrap();
-            ui.ApplySoundLevels();
-            Check(ui._sound.MasterVolume==.31f&&ui._sound.MusicVolume==.65f&&ui._sound.VoiceVolume==.32f,"legacy volumes");
+            var ui=new RealmBootstrap();
+
             Check(SoundPrefs.Get("work")==.6f,"invalid gain");
             Check(!SoundPrefs.Enabled("mute")&&!SoundPrefs.Enabled("economy")&&SoundPrefs.Enabled("idle"),"initial flags");
             SoundPrefs.Set("music",2f); SoundPrefs.Set("music",false);
@@ -104,5 +103,5 @@ namespace Zhulu.Presentation
 $code=([IO.File]::ReadAllText("$dir/SoundPrefs.cs")) + [Environment]::NewLine +
     ([IO.File]::ReadAllText("$dir/SoundPanel.cs") -replace '(?m)^using .*?;\r?$','') + [Environment]::NewLine + $stub
 Add-Type -TypeDefinition ("using Zhulu.Simulation;`n"+$code)
-[Zhulu.Presentation.BattleBootstrap]::Validate()
+[Zhulu.Presentation.RealmBootstrap]::Validate()
 Write-Output 'PASS audio preferences: 11 volumes, 9 flags, legacy migration, one flush, layout, preview'

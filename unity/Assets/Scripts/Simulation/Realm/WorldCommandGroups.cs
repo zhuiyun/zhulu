@@ -8,7 +8,7 @@ namespace Zhulu.Simulation
         // Groups store identity only. Saving a selection never moves a soldier.
         public string SaveWorldGroup(int slot,IReadOnlyList<int> selected,bool append)
         {
-            if(!DirectControl || InBattle || slot<1 || slot>3 || selected==null || selected.Count==0)
+            if(!DirectControl || slot<1 || slot>3 || selected==null || selected.Count==0)
                 return "请先选中军队";
             var members=new HashSet<int>(selected);
             int eligible=0;
@@ -34,7 +34,7 @@ namespace Zhulu.Simulation
         // Preview and commit use the same ordered membership. Keep nearby recruits together.
         public int[] PlanWorldGroups()
         {
-            if(!DirectControl || InBattle) return Array.Empty<int>();
+            if(!DirectControl) return Array.Empty<int>();
             var open=new bool[] {false,true,true,true};
             var ids=new List<int>();
             foreach(var p in Pawns)
@@ -81,7 +81,7 @@ namespace Zhulu.Simulation
         // Rendering supplies routes, since only the atlas has the detailed terrain.
         public string MarchWaypoints(IReadOnlyList<int> ids,float[][] marks,Func<float,float,bool> terrain=null)
         {
-            if(!Empire||WatchWorld||Paused||InBattle||ids==null||ids.Count==0||ids.Count!=marks?.Length)return "无法行军";
+            if(!Empire||WatchWorld||Paused||ids==null||ids.Count==0||ids.Count!=marks?.Length)return "无法行军";
             bool Open(float x,float y)=>WorkPathClear(x,y)&&(terrain==null||terrain(x,y));
             var paths=new float[ids.Count][];
             for(int i=0;i<ids.Count;i++){
@@ -105,7 +105,7 @@ namespace Zhulu.Simulation
 
         public string MarchWorldFormation(IReadOnlyList<int> selected,float[][] routes)
         {
-            if(!DirectControl || Paused || InBattle) return "请先继续游戏";
+            if(!DirectControl || Paused) return "请先继续游戏";
             if(selected==null || selected.Count==0 || selected.Count!=routes?.Length)
                 return "请先选中军队";
             var members=new Dictionary<int,WorldPawn>();

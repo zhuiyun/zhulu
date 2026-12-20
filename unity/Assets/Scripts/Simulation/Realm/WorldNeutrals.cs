@@ -7,14 +7,8 @@ namespace Zhulu.Simulation
         Merchant, Herbalist, Fisher, Woodcutter, Huntress, Scholar
     }
 
-    public sealed partial class MatchConfig { public int NeutralSite; }
-    public sealed partial class SimUnit { public NeutralRole Neutral; }
-
     public static class WorldNeutrals
     {
-        public static int Token(bool sandbox, Province site) =>
-            sandbox && site.Owner<0 ? 1+(int)site.Site : 0;
-
         public static NeutralRole Defender(WorldSite site,int slot) => site switch
         {
             WorldSite.Mountain or WorldSite.Stronghold => slot==0 ? NeutralRole.TigerChief :

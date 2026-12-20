@@ -104,7 +104,7 @@ class Trim:
         bm.free()
 
     def decorate(self, key):
-        if key in ["K_ram", "K_breaker", "F_ram", "F_breaker"]:
+        if key in ["K_ram", "K_breaker"]:
             for b in ("Axle0", "Axle1"):
                 if b not in self.bones:
                     continue

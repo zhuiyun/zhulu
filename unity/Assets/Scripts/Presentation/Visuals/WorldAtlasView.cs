@@ -853,7 +853,6 @@ namespace Zhulu.Presentation
             if (!_realm.WatchWorld && owner>=0 && !own && _realm.Allied(_realm.Player,owner))
                 color=AlliedBlue;
             if(owner>=0&&Layer!=MapLayer.Natural)color=WatchColor(owner);
-            if (c.Id==_realm.FrontTo) color=Hostile;
             if (!_realm.DirectControl && c.Id==_realm.Topic) Circle(p,8,Gold,1.25f);
             if ((focus || c.Id==_origin) && !_realm.DirectControl)
             {
@@ -878,8 +877,7 @@ namespace Zhulu.Presentation
             bool isSeat=c.Capital;
             string title=kind==WorldSite.Clearing && own && !isSeat ? "出生地" : c.Name;
             if(c.Borough>0)title+=" · "+c.Borough+"级分城";
-            if (c.Id==_realm.FrontTo) title="交战 · "+title;
-            else if (!_realm.DirectControl && c.Id==_realm.Topic) title="议题 · "+title;
+            if (!_realm.DirectControl && c.Id==_realm.Topic) title="议题 · "+title;
             if (_scale>=3f && c.Garrison>0) title+=" "+c.Garrison;
             if (_realm.HasCampaignPlots && isSeat && (IsHome(c) || Founder(c)!=null) && _detail[c.Id])
             {

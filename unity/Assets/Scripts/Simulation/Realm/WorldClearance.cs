@@ -201,7 +201,7 @@ namespace Zhulu.Simulation
         {
             var p=Pawn(id);
             if(Buildings.Count>=2048) return "建设队列已满";
-            if(!CanOpenLand || !DirectControl || Paused || InBattle || WatchWorld ||
+            if(!CanOpenLand || !DirectControl || Paused || WatchWorld ||
                 p==null || p.Kind!=WorldPawnKind.Farmer) return "请先选中农民";
             if(key<0 || key>=KeyWidth*CampaignHeight*4 || PickObstacle(PropX(key),PropY(key))!=key) return "目标已消失";
             int x=(int)Math.Round(PropX(key)),y=(int)Math.Round(PropY(key));

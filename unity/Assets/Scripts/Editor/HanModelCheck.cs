@@ -34,7 +34,6 @@ namespace Zhulu.Editor
             }
         }
 
-        // Reuse the game's resolution rules, including the industrial override.
         // Missing art is an import error, not a reason to ship a 2D-only unit.
         [MenuItem("逐鹿 (Zhulu)/检查战场三维资源")]
         public static void Validate()
@@ -63,7 +62,7 @@ namespace Zhulu.Editor
                         throw new InvalidOperationException("Missing rubble for " + id);
                     CheckFracture(model.Geometry);
                     ++ruins;
-                    if (FordEconomySim.ImprovementCost(id) != null)
+                    if (id!="trap" && id!="base")
                     {
                         var second = model.Upgrade2;
                         var third = model.Upgrade3;
@@ -100,14 +99,13 @@ namespace Zhulu.Editor
                 fullTriangles += model.Geometry.GetIndexCount(0) / 3;
                 crowdTriangles += crowd.GetIndexCount(0) / 3;
                 Require("Idle");
-                bool crew = id.StartsWith("I_", StringComparison.Ordinal) ? false :
-                    id == "F_crossbow" || id.Substring(2) is "breaker" or "ram" or "porter" or "merchant" or
+                bool crew = id.Substring(2) is "breaker" or "ram" or "porter" or "merchant" or
                         "wagon" or "watch" or "gunboat";
-                if (crew || id.StartsWith("I_", StringComparison.Ordinal))
+                if (crew)
                 {
                     Require("Move");
                     Require("Action");
-                    if (crew && !Array.Exists(model.Joints, j => j.Name.StartsWith("Crew_", StringComparison.Ordinal)))
+                    if (!Array.Exists(model.Joints, j => j.Name.StartsWith("Crew_", StringComparison.Ordinal)))
                         throw new InvalidOperationException("Missing crew for " + id);
                 }
                 else
@@ -120,21 +118,17 @@ namespace Zhulu.Editor
                 }
             }
 
-            foreach (string kind in FordEconomySim.Catalog.Keys)
+            foreach (string kind in RealmRules.Catalog.Keys)
             {
-                Check(HanModelIds.Resolve(kind, Era.Kingdom, false, false), false);
-                string normal = HanModelIds.Resolve(kind, Era.Industry, false, false);
-                string industrial = HanModelIds.Resolve(kind, Era.Industry, false, true);
-                Check(normal, false);
-                if (normal != industrial) Check(industrial, false);
+                Check(HanModelIds.Resolve(kind, false), false);
             }
-            Check(HanModelIds.Resolve("builder", Era.Kingdom, true, false), false);
-            foreach (string kind in FordEconomySim.BuildableKinds) Check(HanModelIds.Building(kind, 1), true);
+            Check(HanModelIds.Resolve("builder", true), false);
+            foreach (string kind in RealmRules.BuildableKinds) Check(HanModelIds.Building(kind, 1), true);
             for (int i = 1; i <= 3; i++) Check(HanModelIds.Building("base", i), true);
-            if (seen.Count != 94) throw new InvalidOperationException("Unexpected Han3D count " + seen.Count);
+            if (seen.Count != 57) throw new InvalidOperationException("Unexpected Han3D count " + seen.Count);
             if (upgrades != 48) throw new InvalidOperationException("Unexpected building upgrade count " + upgrades);
             if (ruins != 28) throw new InvalidOperationException("Unexpected rubble count " + ruins);
-            if (crowdCount != 66) throw new InvalidOperationException("Unexpected crowd mesh count " + crowdCount);
+            if (crowdCount != 29) throw new InvalidOperationException("Unexpected crowd mesh count " + crowdCount);
             Debug.Log("[Zhulu] Validated " + crowdCount + " mobile crowd meshes, " + crowdTriangles +
                 " triangles vs " + fullTriangles + " at close range.");
             Debug.Log("[Zhulu] Validated " + (ruins + upgrades) + " fracture meshes and " + ruins + " rubble meshes.");

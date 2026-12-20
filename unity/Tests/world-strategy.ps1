@@ -19,7 +19,7 @@ Check ($null -eq [WorldRouting]::Find(1,1,3,3,$corner,2,4,4)) 'diagonal corner c
 Check ([WorldRouting]::Find(.2,.8,9.7,7.9,[Func[single,single,bool]]{$true},2,10,8).Length -eq 4) 'open field detour'
 
 function Board {
-    $r=[RealmState]::Create(5,6,0,[Era]::Industry,4,2)
+    $r=[RealmState]::Create(5,6,0,[Era]::Kingdom,4,2)
     foreach($c in $r.Cells) {
         $c.Owner=0; $c.Capital=$false; $c.Garrison=1; $c.Visible=$true
         $c.Terrain=[MapKind]::Guandu
@@ -33,7 +33,11 @@ $r.Cells[1].Terrain=[MapKind]::Qishan
 $r.Cells[1].Crisis=2; $r.Cells[1].CrisisUntil=600
 foreach($i in 3..5) { $r.Cells[$i].Road=$true }
 Check ($r.March(0,2,3) -eq '' -and $r.Jobs[0].Next -eq 3) 'ignored faster road detour'
-$r.Advance(300)
+# Three paved legs of 74 seconds and the final 110-second leg.
+Check ($r.Jobs[0].Due -eq 74) 'road pace'
+$r.Advance(331)
+Check ($r.Cells[2].Garrison -eq 1) 'road march arrived early'
+$r.Advance(1)
 Check ($r.Cells[2].Garrison -eq 4) 'route failed to arrive'
 
 $r=Board

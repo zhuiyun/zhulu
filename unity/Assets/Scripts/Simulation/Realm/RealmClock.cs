@@ -20,7 +20,7 @@ namespace Zhulu.Simulation
                 next=NextEmpire(NextBuildingEvent(next));
                 if(next<Time) throw new InvalidOperationException("任务时间损坏");
                 int manager=Cells[Topic].Owner;
-                if(manager>=0 && Topic!=FrontTo) Powers[manager].Held+=(int)(next-Time);
+                if(manager>=0) Powers[manager].Held+=(int)(next-Time);
                 Time=next;
                 if(LivingWorld&&Time%2==0)
                     for(int side=0;side<Powers.Count;side++)
@@ -87,8 +87,6 @@ namespace Zhulu.Simulation
             int weight=0;
             foreach(var c in Cells) if(c.Owner==side) weight+=4*c.Garrison;
             foreach(var j in Jobs) if(j.Side==side && (j.Kind=="move" || j.Kind=="aid" || j.Kind=="deploy")) weight+=4*j.Number;
-            if(InBattle && side==Player) weight+=AttackWeight;
-            if(InBattle && side==Defender) weight+=DefenseWeight;
             if (DirectControl && side == Player) foreach (var p in Pawns) weight += 4 * p.Soldiers;
             if(IsPeer(side))foreach(var p in PeerPawns)weight+=4*p.Soldiers;
             return weight;
@@ -108,7 +106,7 @@ namespace Zhulu.Simulation
         {
             int total=0;
             foreach(var c in Cells)
-                if(c.Owner==side && c.Id!=FrontTo && (!Sandbox || Powers[side].Founded))
+                if(c.Owner==side && (!Sandbox || Powers[side].Founded))
                     total+=c.Garrison;
             return total;
         }
@@ -120,13 +118,13 @@ namespace Zhulu.Simulation
             var head=new int[Powers.Count];
             foreach(var c in Cells)
             {
-                if(c.Owner<0 || c.Owner>=head.Length || c.Id==FrontTo) continue;
+                if(c.Owner<0 || c.Owner>=head.Length) continue;
                 if(Sandbox && !Powers[c.Owner].Founded) continue;
                 head[c.Owner]+=c.Garrison;
             }
             foreach(var c in Cells)
             {
-                if(c.Owner<0 || c.Id==FrontTo) continue;
+                if(c.Owner<0) continue;
                 var f=Powers[c.Owner];
                 if(Sandbox && !f.Founded) continue;
                 if(c.CrisisUntil<=Time) { c.Crisis=0; c.CrisisUntil=0; }
@@ -144,11 +142,6 @@ namespace Zhulu.Simulation
                 if(job.Kind=="move" || job.Kind=="aid") Powers[job.Side].RationCarry+=job.Number*4;
             if(LinkedWorld)foreach(var p in PeerPawns)Powers[Peer].RationCarry+=p.Soldiers*4;
             if (DirectControl) foreach (var p in Pawns) Local.RationCarry += p.Soldiers * 4;
-            if(InBattle)
-            {
-                Local.RationCarry+=AttackWeight;
-                if(Defender>=0) Powers[Defender].RationCarry+=DefenseWeight;
-            }
             foreach(var p in Pacts) if(p.Trade>=Time)
             {
                 Powers[p.A].Food+=3;
@@ -176,7 +169,7 @@ namespace Zhulu.Simulation
             {
                 int owner=Cells[i].Owner;
                 if(owner<0) continue;
-                if(Cells[i].Id!=FrontTo)stationed[owner]+=Cells[i].Garrison;
+                stationed[owner]+=Cells[i].Garrison;
                 nextDistrict[i]=head[owner];
                 head[owner]=i;
             }
@@ -209,7 +202,6 @@ namespace Zhulu.Simulation
                 for(int i=head[a]; i>=0; i=nextDistrict[i])
                 {
                     var c=Cells[i];
-                    if(c.Id==FrontTo) continue;
                     int deficit=threats[i]-support[i]-c.Garrison+1;
                     if(deficit>urgency && threats[i]>0)
                     {
@@ -249,16 +241,16 @@ namespace Zhulu.Simulation
                     foreach(int n in Neighbors(urgent))
                     {
                         var ally=Cells[n];
-                        if(ally.Owner!=a || n==FrontTo || threats[n]>0) continue;
+                        if(ally.Owner!=a || threats[n]>0) continue;
                         int free=ally.Garrison-Math.Max(2,ally.Garrison/2);
                         if(free>relief) { donor=n; relief=free; }
                     }
-                    if(donor>=0) Dispatch(a,donor,urgent,Math.Min(urgency+1,relief),false);
+                    if(donor>=0) Dispatch(a,donor,urgent,Math.Min(urgency+1,relief));
                     if(Empire){if(Built(a,4)>0)Enlist(a,-5,1,2);continue;}
                     if(BuildFor(a,urgent,"raise",stationed[a])=="") continue;
                 }
                 else if(target>=0 && Roll(a,(int)(Time/900),4)<=Difficulty+1 &&
-                        Dispatch(a,source,target,send,false)=="") threats[target]+=send;
+                        Dispatch(a,source,target,send)=="") threats[target]+=send;
                 if(Empire||f.Minor && Time%3600!=0) continue;
                 if(!f.Project && Time%Session>=10800 && f.Food>100) BuildFor(a,source,"project",stationed[a]);
                 else if(Cells[source].Level<2 && f.Food>100) BuildFor(a,source,"mine",stationed[a]);
@@ -267,7 +259,7 @@ namespace Zhulu.Simulation
                 {
                     var weak=Cells[source];
                     for(int i=head[a]; i>=0; i=nextDistrict[i])
-                        if(i!=FrontTo && Cells[i].Garrison<weak.Garrison) weak=Cells[i];
+                        if(Cells[i].Garrison<weak.Garrison) weak=Cells[i];
                     BuildFor(a,weak.Id,"raise",stationed[a]);
                 }
             }
@@ -311,7 +303,7 @@ namespace Zhulu.Simulation
             for(int j=0;j<Cells.Count;j++)
             {
                 var c=Cells[(j+start)%Cells.Count];
-                if(c.Owner<0 || c.Owner==Player || c.Id==FrontTo || c.Owner==Defender || Jobs.Exists(x=>x.To==c.Id)) continue;
+                if(c.Owner<0 || c.Owner==Player || Jobs.Exists(x=>x.To==c.Id)) continue;
                 var owner=Powers[c.Owner];
                 if(!c.Capital && !owner.Minor && c.Garrison<6 && Time/86400%2==1 && frontier>1)
                 {

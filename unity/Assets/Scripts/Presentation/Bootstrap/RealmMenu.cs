@@ -10,13 +10,13 @@ using WorldPhase = UnityEngine.TouchPhase;
 
 namespace Zhulu.Presentation
 {
-    public sealed partial class BattleBootstrap
+    public sealed partial class RealmBootstrap
     {
         private enum RealmTab { Land, Relations, Council, News }
         private RealmTab _tab;
         private RealmState _viewingRealm;
         private int _land, _originLand, _troopCount, _otherSide, _newsPage;
-        private bool _choosingTarget, _historyTab, _confirmRetreat, _showGoals;
+        private bool _choosingTarget, _historyTab, _showGoals;
         private int _declareAgainst = -1;
         private Vector2 _atlasCenter, _pointerStart, _initialCenter;
         private bool _grabbed, _moving;
@@ -420,7 +420,6 @@ namespace Zhulu.Presentation
                     if (c.Id == _land) MapFrame(r, MapEdge, 2);
                     else if (c.Id == _originLand) MapFrame(r, new Color32(101, 222, 179, 255), 1);
                     if (c.Id == _realm.Topic) Box(r.x + 3, r.y + 3, s - 6, 3, MapEdge);
-                    if (c.Id == _realm.FrontTo) MapFrame(r, new Color32(246, 123, 101, 255), 3);
                 if (c.Visible && c.CrisisUntil > _realm.Time)
                 {
                     Box(r.x+2,r.y+2,21,21,new Color32(155,50,29,255));
@@ -492,12 +491,6 @@ namespace Zhulu.Presentation
             if (crisis) info = Landforms[(int)c.Terrain] + " · " + RealmState.CrisisNames[c.Crisis] +
                 (c.Crisis==1 ? " 减半产粮" : c.Crisis==2 ? " 通行延缓" : " 减半产铁") + " · " + Remaining(c.CrisisUntil-now);
             Txt(x, y + 29, width, 26, info, 14);
-            if (_land == _realm.FrontTo)
-            {
-                Txt(x, y + 82, width, 32, $"前线  ·  己方 {_realm.Attackers}   守军 {_realm.Defenders}", 16);
-                if (Btn(x, y + 131, width, 48, "返回前线", true)) ViewFront();
-                return;
-            }
             float col = (width - 6) / 2;
             if (own && _land == _originLand)
             {
@@ -515,7 +508,7 @@ namespace Zhulu.Presentation
                     _choosingTarget = !_choosingTarget;
                 if (_realm.Sandbox && _realm.Local.Capital == c.Id)
                     GatherRow(x, y + 240, width);
-                else Txt(x, y + 237, width, 24, "相邻可见地区可接管为即时战场", 13);
+                else Txt(x, y + 237, width, 24, "选择目的地，部队抵达后在大地图交战", 13);
                 return;
             }
             int max = Math.Max(0, origin.Garrison - 1);

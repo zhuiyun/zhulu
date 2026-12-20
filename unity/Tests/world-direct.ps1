@@ -194,101 +194,14 @@ Check ($r.SaveWorldGroup(2,[int[]]@($ids[4]),$false) -eq '') 'front group 2'
 $r.Pawn($ids[0]).Detached=$true
 $rostered=Save $r
 $population=$r.Population
-function OpenSortie($realm,$members,$dest) {
-    foreach($member in $members) {
-        Check ($realm.MovePawn($member,$dest.X,$dest.Y,$dest.Id) -eq '') 'front: attack rejected'
-    }
-    $last=($realm.Pawns.Where({$_.Order -eq [WorldPawnOrder]::Attack}).Arrives | Measure-Object -Maximum).Maximum
-    $realm.Advance($last-$realm.Time)
-    $config=$null
-    Check ($realm.OpenPawnBattle($realm.ReadyPawnBattle().Id,[ref]$config) -eq '') 'front: cannot start'
-    $game=[FordGameHost]::new()
-    $game.CreateMatch($config)
-    return $game
+foreach($id in $ids) {
+    Check ($r.MovePawn($id,$at.X,$at.Y,$at.Id) -eq '') 'attack rejected'
 }
-$game=OpenSortie $r $ids $at
-$state=$game.State
-$units=@($state.Units | Where-Object Side -eq 0)
-Check ($state.Config.Front -and $r.Population -eq $population -and $fort.Garrison -eq 1) 'sortie duplicated troops'
-Check (($units.Kind -join ',') -eq 'guard,bow,pike,cavalry,guard' -and $units[0].Detached) 'front changed composition or detachment'
-Check ($state.Groups.Count -eq 3 -and ($state.Groups[0].Ids -join ',') -eq $units[1].Id -and
-    ($state.Groups[1].Ids -join ',') -eq $units[4].Id -and
-    ($state.Groups[2].Ids -join ',') -eq (@($units[0].Id,$units[2].Id) -join ',')) 'slot or spawn order mismatch'
-foreach($group in $state.Groups) {
-    Check ($group.Side -eq 0 -and ($group.Roster.Holder -join ',') -eq ($group.Ids -join ',')) 'missing front formation posts'
-}
-$frontWorld=Save $r
-$frontState=[JsonSerializer]::Serialize($state,[SimState],$options)
-Check (!$frontState.Contains('FrontAssignments') -and $r.ValidWorld()) 'temporary roster leaked into save'
-$r=Load $frontWorld
-$game=[FordGameHost]::new()
-$game.Restore([JsonSerializer]::Deserialize($frontState,[SimState],$options))
-$game.Step()
-$r.ResolveFront($game.State,$true)
-$returned=@($r.Pawns | Where-Object Kind -eq Army)
-Check ($r.ValidWorld() -and $r.Population -eq $population -and $returned[0].Detached -and
-    ($returned.CommandGroup -join ',') -eq '3,1,3,0,2') 'withdrawal after save lost original teams'
-
-# Reassignment and losses during a battle must override the outbound list.
-$r=Load $frontWorld
-$reassign=[SimCommand]::new()
-$reassign.Type=[CommandType]::Group; $reassign.Slot=1; $reassign.Append=$true; $reassign.UnitIds=[int[]]@($units[1].Id)
-Check ($game.Submit(0,$reassign) -eq '') 'front regroup rejected'
-$game.State.Units[2].Hp=0
-$game.Step()
-$game.State.Winner=1
-$r.ResolveFront($game.State,$false)
-$returned=@($r.Pawns | Where-Object Kind -eq Army)
-Check ($r.Population -eq $population-1 -and ($returned.CommandGroup -join ',') -eq '3,2,0,2' -and
-    $returned[0].Detached -and $r.Cells[$at.Id].Owner -ne 0) 'defeat resurrected casualties or ignored regroup'
-
-# The mandatory defender at a newly captured town is never a second pawn.
-$r=Load $frontWorld
-$state.Winner=0
-$r.ResolveFront($state,$false)
-$captured=@($r.Pawns | Where-Object Kind -eq Army)
-Check ($r.Population -eq $population -and $r.Cells[$at.Id].Garrison -eq 5 -and
-    ($captured.CommandGroup -join ',') -eq '3,1,3,2' -and $captured[0].Detached) 'capture did not reserve ungrouped defender'
-$r=Load $rostered
-$game=OpenSortie $r ([int[]]@($ids[0],$ids[1],$ids[2],$ids[4])) $at
-$game.State.Winner=0
-$r.ResolveFront($game.State,$false)
-Check (($r.Pawns.Where({$_.Site -eq $at.Id}).CommandGroup -join ',') -eq '3,1,2' -and
-    $r.Pawn($ids[3]).CommandGroup -eq 0) 'permanent defender took a singleton team or changed home troops'
-$r=Load $empty
-$game=OpenSortie $r $ids $at
-Check ($game.State.Groups.Count -eq 0) 'legacy launch invented a team'
-$game.State.Winner=0
-$r.ResolveFront($game.State,$false)
-Check ($r.Pawns.Where({$_.CommandGroup -ne 0}).Count -eq 0 -and $r.Population -eq $population) 'legacy settlement changed'
-Write-Host 'PASS campaign sortie, live formation slots, detachment, restore, retreat, casualties, regroup, garrison and legacy settlement'
-
-# An arrived vanguard and its slower reinforcement may not block another target.
-$r=Load $rostered
-$other=$targets[1]
-foreach($i in 0..2) {
-    $dest=if($i -lt 2) { $at } else { $other }
-    Check ($r.MovePawn($ids[$i],$dest.X,$dest.Y,$dest.Id) -eq '') 'two-front launch'
-}
-$vanguard=$r.Pawn($ids[0]); $late=$r.Pawn($ids[1]); $second=$r.Pawn($ids[2])
-$late.Arrives=[Math]::Max($vanguard.Arrives,$second.Arrives)+20
-$r.Advance($vanguard.Arrives-$r.Time)
-Check ($null -eq $r.ReadyPawnBattle()) 'first wave started before reinforcement'
-$r.Advance($second.Arrives-$r.Time)
-$config=$null
-Check ($r.ReadyPawnBattle().Id -eq $second.Id -and $r.OpenPawnBattle($second.Id,[ref]$config) -eq '' -and
-    $config.FrontAttack -eq 1 -and $r.FrontTo -eq $other.Id) 'second target blocked by first'
-$game=[FordGameHost]::new()
-$game.CreateMatch($config)
-$r.ResolveFront($game.State,$true)
-Check ($r.Pawn($vanguard.Id).Order -eq [WorldPawnOrder]::Attack -and $r.Pawn($vanguard.Id).Detached) 'other march overwritten'
-$r.Advance($late.Arrives-$r.Time)
-Check ($r.ReadyPawnBattle().Id -eq $vanguard.Id -and $r.OpenPawnBattle($vanguard.Id,[ref]$config) -eq '' -and
-    $config.FrontAttack -eq 2 -and $r.FrontTo -eq $at.Id) 'first target did not resume'
-$game=[FordGameHost]::new()
-$game.CreateMatch($config)
-foreach($u in $game.State.Units) { if($u.Side -eq 0) { $u.Hp=0 } }
-$game.Step()
-$r.ResolveFront($game.State,$false)
-Check (!$r.InBattle -and $r.Population -eq $population-2 -and $r.ValidWorld()) 'wipe restored fallen attackers'
-Write-Host 'PASS complete target bypasses late reinforcement, waiting front resumes and losses stay final'
+$last=($r.Pawns.Where({$_.Order -eq [WorldPawnOrder]::Attack}).Arrives | Measure-Object -Maximum).Maximum
+$r.Advance($last-$r.Time)
+$r.JoinFieldBattles()
+$job=$r.Jobs.Find({param($j)$j.Kind -eq 'move' -and $j.Side -eq $r.Player})
+Check (!$r.HasLegacyFront -and $job.Number -eq 5 -and $job.FieldGroups[0] -eq -3 -and $r.Population -eq $population) 'march lost group or troops'
+$copy=Load (Save $r)
+$r.Advance(30);$copy.Advance(30)
+Check ((Save $copy) -ceq (Save $r) -and !$copy.HasLegacyFront) 'world replay diverged'

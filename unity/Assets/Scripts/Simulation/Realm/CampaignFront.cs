@@ -31,7 +31,7 @@ namespace Zhulu.Simulation
             {
                 if(count<=0 || attempts>=5)return false;
                 attempts++;
-                if(Dispatch(side,from.Id,to.Id,count,false)!="")return false;
+                if(Dispatch(side,from.Id,to.Id,count)!="")return false;
                 friendly[to.Id]=Support(to)+count;
                 return true;
             }

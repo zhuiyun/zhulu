@@ -9,7 +9,7 @@ foreach ($actor in $actors) {
     if ($seen.ContainsKey($actor.id)) { throw "Duplicate roster entry $($actor.id)" }
     $seen[$actor.id] = $true
 }
-if ($units.Count -ne 57 -or $actors.Count -ne 57 -or (Compare-Object $units.id $actors.id -CaseSensitive)) {
+if ($units.Count -ne 29 -or $actors.Count -ne 29 -or (Compare-Object $units.id $actors.id -CaseSensitive)) {
     throw 'Roster/atlas mismatch'
 }
 $rects = @{}

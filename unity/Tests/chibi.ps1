@@ -6,10 +6,8 @@ $visuals = Join-Path $assets 'Scripts/Presentation/Visuals'
 $setup = Get-Content (Join-Path $assets 'Scripts/Editor/ZhuluArtSetupMenu.cs') -Raw
 $catalog = Get-Content (Join-Path $visuals 'ArtCatalog.cs') -Raw
 if ($setup -notmatch 'catalog\.UnitInk\s*=.*"Zhulu/URP/UnitInk"') { throw 'Unit ink material is not bound' }
-$mapping = $catalog.Substring($catalog.IndexOf('public GameObject GetBuildingPrefab'))
-if ($mapping -match 'IndustrialSoldier|Industry(?:Camp|Base|Workshop|Chimney)|West\w+') {
-    throw 'The alternate era must also use Han units and towns'
-}
+
+$mapping = $catalog
 foreach ($prefab in 'EastGuard','Pikeman','Worker','Bowman','Trebuchet','Warhorse',
     'EastCamp','EastTower','EastBase','EastMine','EastDecorHouse','EastWorkshop') {
     if (!$mapping.Contains($prefab)) { throw "Missing Han prefab mapping for $prefab" }

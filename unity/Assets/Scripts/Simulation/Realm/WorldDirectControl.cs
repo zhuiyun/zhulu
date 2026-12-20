@@ -11,7 +11,7 @@ namespace Zhulu.Simulation
     {
         public int Id, Worker = -1, Site = -1, TargetSite = -1, Soldiers;
         // 0 is unassigned, including saves made before persistent army cards.
-        public int CommandGroup;
+        public int CommandGroup,Formation;
         public bool Detached;
         public string Troop;
         public WorldPawnKind Kind;
@@ -42,7 +42,6 @@ namespace Zhulu.Simulation
                 foreach (var c in Cells) if (c.Owner == Player) n += c.Garrison;
                 foreach (var j in Jobs) if (j.Side == Player && (j.Kind == "move" || j.Kind == "aid" || j.Kind == "deploy")) n += j.Number;
                 if (Pawns != null) foreach (var p in Pawns) n += p.Soldiers;
-                if (InBattle) n += Attackers;
                 return n;
             }
         }
@@ -96,7 +95,7 @@ namespace Zhulu.Simulation
                 ((uint)p.Site >= Cells.Count || Cells[p.Site].Owner != Player || Cells[p.Site].Garrison <= 1));
             foreach (var c in Cells)
             {
-                if (c.Owner != Player || c.Garrison <= 1 || c.Id == FrontTo) continue;
+                if (c.Owner != Player || c.Garrison <= 1) continue;
                 int wanted=c.Garrison-1;
                 var idle=Pawns.FindAll(p=>p.Kind==WorldPawnKind.Army && p.Site==c.Id && p.Soldiers==0);
                 for (int i=idle.Count-1;i>=wanted;i--) Pawns.Remove(idle[i]);
@@ -155,7 +154,7 @@ namespace Zhulu.Simulation
         double PawnSpeed(WorldPawn p)
         {
             double pace = p.Kind == WorldPawnKind.Scout ? 5 : p.Kind == WorldPawnKind.Farmer ? 3 : 2.5;
-            if(Empire&&p.Troop=="cavalry")pace=4.5;
+            if(Empire&&(p.Troop is "cavalry" or "lightHorse" or "wind" or "relay" or "courier"))pace=4.5;
             if(Empire&&(p.Troop=="breaker"||p.Troop=="ram"))pace=1.65;
             return pace * TravelFactor * (Empire ? 4.5 : 1.5) * WorldUnit * (Width == CampaignWidth ? 1.5 : 1.0);
         }
@@ -164,7 +163,7 @@ namespace Zhulu.Simulation
         {
             var p = Pawn(id);
             if (!DirectControl || p == null) return "请先点选己方单位";
-            if (Paused || InBattle) return "请先继续游戏";
+            if (Paused) return "请先继续游戏";
             if (!Finite(x) || !Finite(y) || x < 0 || x >= Width || y < 0 || y >= WorldHeight) return "请点地图内的地面";
             if (p.Kind == WorldPawnKind.Farmer) { CancelWorldConstruction(p.Id); AssignWorker(p.Worker, -1); }
             if (p.Kind == WorldPawnKind.Army)
@@ -178,6 +177,14 @@ namespace Zhulu.Simulation
                 {
                     int count = PawnSoldiers(p);
                     if (count <= 0) return "没有可移动的军队";
+                    if(LivingWorld){
+                        var site=Cells[p.Site];
+                        FitRoster(site);
+                        int match=site.Roster.LastIndexOf(Array.IndexOf(Units,p.Troop??"guard"));
+                        if(match<0)match=site.Roster.Count-1;
+                        p.Troop=Units[site.Roster[match]];
+                        site.Roster.RemoveAt(match);
+                    }
                     Cells[p.Site].Garrison -= count; p.Soldiers = count;
                 }
             }
@@ -211,9 +218,9 @@ namespace Zhulu.Simulation
         }
 
         // A straggler only holds up the army marching to the same target.
-        public WorldPawn ReadyPawnBattle()
+        private WorldPawn NextArrivedArmy()
         {
-            if (!DirectControl || Paused || InBattle) return null;
+            if (!DirectControl || Paused) return null;
             HashSet<int> waiting=null;
             foreach (var p in Pawns)
                 if (p.Order==WorldPawnOrder.Attack && p.Arrives>Time)
@@ -228,9 +235,9 @@ namespace Zhulu.Simulation
         // The final approach has already elapsed, so do not route them from home again.
         public void JoinFieldBattles()
         {
-            if(!DirectControl || InBattle || Paused || AllAI)return;
+            if(!DirectControl || Paused || AllAI)return;
             WorldPawn lead;
-            while((lead=ReadyPawnBattle())!=null)
+            while((lead=NextArrivedArmy())!=null)
             {
                 int to=lead.TargetSite;
                 var force=Pawns.FindAll(q=>q.Order==WorldPawnOrder.Attack && q.TargetSite==to && q.Soldiers>0);
@@ -248,61 +255,22 @@ namespace Zhulu.Simulation
                     int unit=Array.IndexOf(Units,q.Troop);
                     for(int i=0;i<q.Soldiers;i++)
                     {
-                        kinds.Add((uint)unit<7?unit:0);
+                        kinds.Add(Soldier(unit)?unit:0);
                         groups.Add(q.Detached?-q.CommandGroup:q.CommandGroup);
                     }
                     Pawns.Remove(q);
                 }
                 Jobs.Add(new RealmJob{Side=Player,From=from,At=from,Next=to,To=to,Kind="move",
                     Track=new[]{lead.ToX,lead.ToY,lead.ToX,lead.ToY},
+                    Formation=force.TrueForAll(q=>q.Formation==lead.Formation)?lead.Formation:0,
                     Distance=0,LegStart=Time,Due=Time+1,Number=kinds.Count,Units=kinds.ToArray(),FieldGroups=groups.ToArray()});
                 Note("抵达"+Cells[to].Name+" · "+kinds.Count+" 人");
             }
         }
 
-        // Use the existing battle simulation when an army reaches its attack target.
-        // No numerical auto-resolution or dispatch-result screen for player orders.
-        public string OpenPawnBattle(int id, out MatchConfig config)
-        {
-            config=null;
-            var p=Pawn(id);
-            if (p==null || p.Order!=WorldPawnOrder.Attack || p.Soldiers<=0 || InBattle || Paused) return "军队尚未抵达";
-            int to=p.TargetSite;
-            var force=Pawns.FindAll(q=>q.Kind==WorldPawnKind.Army && q.Order==WorldPawnOrder.Attack && q.TargetSite==to);
-            if (force.Exists(q=>q.Arrives>Time)) return "军队尚未全部抵达";
-            if ((uint)to>=Cells.Count || !Cells[to].Visible || Cells[to].Owner==Player || Protected(Player,Cells[to]))
-            { foreach (var q in force) StopPawnMotion(q); return "目标状态已变化，请重新下令"; }
-            int from=force.Find(q=>(uint)q.Site<Cells.Count && Cells[q.Site].Owner==Player)?.Site ?? Local.Capital;
-            if (Cells[from].Owner!=Player) return "没有可用的后方据点";
-            int count=0;
-            foreach (var q in force) count+=q.Soldiers;
-            var dest=Cells[to];
-            if(Empire&&dest.Capital&&dest.Owner>=0)
-            {
-                var fort=Powers[dest.Owner];Normalize(fort);
-                int shield=fort.Infrastructure[7]+fort.Infrastructure[8]+2*fort.Infrastructure[9];
-                int siege=force.FindAll(q=>q.Troop=="ram"||q.Troop=="breaker").Count;
-                dest.Garrison+=Math.Max(0,shield-2*siege);
-            }
-            ReinforceBorder(dest,Player,count);
-            FrontFrom=from; FrontTo=to; Defender=dest.Owner;
-            var defenseRoster=HomeDefense(dest);
-            Attackers=count; Defenders=dest.Garrison;
-            AttackWeight=count*4; DefenseWeight=Defenders*4;
-            dest.Garrison=0;
-            foreach (var q in force) Pawns.Remove(q);
-            config=new MatchConfig {Front=true, NeutralSite=WorldNeutrals.Token(Sandbox,Cells[to]),FrontAttack=Attackers,FrontDefense=Defenders,AiMask=2,
-                FrontAssignments=FrontAssignments(force,count),
-                HasClinic=Empire&&Built(Player,6)>0,FrontKinds=Empire?FieldKinds(force):null,EnemyKinds=defenseRoster??ArmyKinds(Defender,Defenders),
-                Factions=new[]{Local.Name,Defender<0?"地方守军":Powers[Defender].Name},Difficulty=Difficulty,
-                Map=dest.Terrain,Era=Era,Mode=MatchMode.Base,Seed=unchecked(Seed^(uint)(Time+to*17))};
-            Observe();
-            return "";
-        }
-
         long NextPawnEvent(long next)
         {
-            if (!DirectControl || InBattle) return next;
+            if (!DirectControl) return next;
             foreach (var p in Pawns)
                 if (p.Arrives > Time) next = Math.Min(next, p.Arrives);
             return next;
@@ -310,7 +278,7 @@ namespace Zhulu.Simulation
 
         bool AdvancePawns()
         {
-            if (!DirectControl || InBattle) return false;
+            if (!DirectControl) return false;
             bool changed = false;
             foreach (var p in Pawns)
             {
@@ -344,6 +312,13 @@ namespace Zhulu.Simulation
                 if (p.Kind == WorldPawnKind.Army && (uint)p.TargetSite < Cells.Count && Cells[p.TargetSite].Owner == Player)
                 {
                     p.Site = p.TargetSite;
+                    if(LivingWorld && p.Soldiers>0)
+                    {
+                        var site=Cells[p.Site];
+                        FitRoster(site);
+                        int unit=Array.IndexOf(Units,p.Troop);
+                        for(int i=0;i<p.Soldiers;i++)site.Roster.Add(Soldier(unit)?unit:0);
+                    }
                     Cells[p.Site].Garrison += p.Soldiers;
                     p.Soldiers = 0;
                 }
@@ -361,7 +336,7 @@ namespace Zhulu.Simulation
             var ids = new HashSet<int>();
             foreach (var p in Pawns)
                 if (p == null || !ids.Add(p.Id) || p.Id < 0 || p.Id >= NextPawnId || (uint)p.Kind > 2 || (uint)p.Order > 5 ||
-                    (uint)p.CommandGroup > 3 || (p.Detached && p.CommandGroup==0) || (p.CommandGroup != 0 && p.Kind != WorldPawnKind.Army) ||
+                    (uint)p.Formation>8 || (uint)p.CommandGroup > 3 || (p.Detached && p.CommandGroup==0) || (p.CommandGroup != 0 && p.Kind != WorldPawnKind.Army) ||
                     !Finite(p.X) || !Finite(p.Y) || !Finite(p.FromX) || !Finite(p.FromY) || !Finite(p.ToX) || !Finite(p.ToY) ||
                     p.ToX < 0 || p.ToX >= Width || p.ToY < 0 || p.ToY >= WorldHeight || p.Arrives < p.Started || p.Soldiers < 0 ||
                     (uint)p.Site >= Cells.Count || p.TargetSite < -1 || p.TargetSite >= Cells.Count ||

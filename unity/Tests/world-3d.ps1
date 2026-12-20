@@ -83,17 +83,9 @@ foreach ($i in 0..4) {
             foreach ($j in 1..([RealmState]::GatherLimit-2)) { Assert-World ($r.Gather($k) -eq '') "$id gathering after founding" }
             Assert-World ($r.Gather($k) -ne '' -and $r.GatherLeft($k) -eq 0) "$id infinite gathering"
         }
-        # Use the actual battle host. Withdrawing must restore both armies.
-        $target=($c.Links | ForEach-Object { $r.Cells[$_] } | Where-Object Site -ne 'Clearing')[0]
-        $defense=$target.Garrison
-        $config=$null
-        Assert-World ($r.TakeOver($c.Id,$target.Id,4,[ref]$config) -eq '' -and $config.Front -and
-            $config.Map -eq $target.Terrain -and $r.ValidWorld()) "$id cannot take command"
-        $army=[FordGameHost]::new()
-        $army.CreateMatch($config)
-        $r.ResolveFront($army.State,$true)
-        Assert-World (!$r.InBattle -and $c.Garrison -eq 6 -and $target.Garrison -eq $defense -and
-            !$target.Looted -and $r.ValidWorld()) "$id withdrawal lost troops"
+        $march=Read-World (Save-World $r)
+        $target=($c.Links | ForEach-Object { $r.Cells[$_] } | Where-Object { !$_.Capital -and $_.Site -ne 'Clearing' } | Select-Object -First 1)
+        Assert-World ($march.March($c.Id,$target.Id,4) -eq '' -and !$march.HasLegacyFront -and $march.Cells[$c.Id].Garrison -eq 2) "$id march"
         if ($seed -ne 0) { continue }
         if ($i -eq 2) {
             $saved=Read-World (Save-World $r)
@@ -124,16 +116,6 @@ $c=($site.Links | ForEach-Object { $r.Cells[$_] } | Where-Object { $_.Owner -eq 
 Assert-World ($null -ne $c) 'No approach to the distant camp'
 $c.Owner=$r.Player; $c.Garrison=6
 $r.Observe()
-# A player victory and a simulated victory award the same stock, exactly once.
-$manual=Read-World (Save-World $r)
-Assert-World ($manual.TakeOver($c.Id,$site.Id,5,[ref]$config) -eq '') 'No control of the bandit front'
-$army=[FordGameHost]::new()
-$army.CreateMatch($config)
-$army.State.Winner=0
-$manual.ResolveFront($army.State,$false)
-$manual.ResolveFront($army.State,$false)
-Assert-World ($manual.Cells[$site.Id].Owner -eq 0 -and $manual.Cells[$site.Id].Looted -and
-    $manual.Local.Food -eq 225 -and $manual.Local.Horses -eq 2 -and $manual.ValidWorld()) 'Manual loot mismatch'
 Assert-World ($r.March($c.Id,$site.Id,5) -eq '') 'Clearing a local camp should be possible'
 $r.Advance(200)
 $due=$site.RespawnAt

@@ -220,48 +220,11 @@ namespace Zhulu.Presentation
             return true;
         }
 
-        internal bool ProbeCombat()
-        {
-            var rig=HanModelInstance.Create("K_guard",_root.transform,_actorMaterial);
-            if(rig==null) return false;
-            try
-            {
-                rig.Root.SetActive(false);
-                var unit=new SimUnit {Id=5,Kind="guard",Engaged=true};
-                var motion=new HanUnitMotion(rig,unit,0);
-                var foot=rig.Bone("Foot_L");
-                var hand=rig.Bone("Hand_R");
-                if(foot==null || hand==null) return false;
-                float travel=0,attack=0;
-                Vector3 start=Vector3.zero;
-                for(int j=0;j<40;j++)
-                {
-                    bool moving=j<20;
-                    motion.Advance(unit,moving,moving?.05f:0,.05f,100+j);
-                    motion.Sample(unit,moving,j*.05f,moving?10:(j-20)*.04f,120,10,10,100+j);
-                    var pose=rig.Root.transform.InverseTransformPoint((moving?foot:hand).position);
-                    if(j==0 || j==20) start=pose;
-                    if(moving) travel=Mathf.Max(travel,Vector3.Distance(start,pose));
-                    else attack=Mathf.Max(attack,Vector3.Distance(start,pose));
-                }
-                Debug.Log($"MAP_COMBAT guard foot={travel} hand={attack}");
-                return travel>.1f && attack>.1f;
-            }
-            finally { Object.Destroy(rig.Root); }
-        }
-
         internal Vector2 ProbeFarmer => _pawnHits.Find(h=>h.Id==0).Body.center;
 
     }
 
-    public sealed partial class RtsInputController
-    {
-        // Keep the automatic director from changing the camera mid-sample.
-        internal void ProbeManualCamera() => TakeCamera();
-        internal void ProbeNextView() => SpectatorButton("watchView",false);
-    }
-
-    public sealed partial class BattleBootstrap
+    public sealed partial class RealmBootstrap
     {
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         static void CheckMapTestIntent()
@@ -271,7 +234,7 @@ namespace Zhulu.Presentation
             using var activity=unity.GetStatic<AndroidJavaObject>("currentActivity");
             using var intent=activity.Call<AndroidJavaObject>("getIntent");
             if (!intent.Call<bool>("getBooleanExtra","worldProbe",false)) return;
-            var app=UnityEngine.Object.FindFirstObjectByType<BattleBootstrap>();
+            var app=UnityEngine.Object.FindFirstObjectByType<RealmBootstrap>();
             if(app!=null) app.StartCoroutine(app.TestCampaign());
 #endif
         }
@@ -413,8 +376,9 @@ namespace Zhulu.Presentation
             SoundPrefs.Set("music",0f);
             yield return new WaitForSecondsRealtime(.6f);
             int voiceIndex=0;
-            foreach(var role in RealmState.Units)
+            for(int roleIndex=0;roleIndex<8;roleIndex++)
             {
+                var role=RealmState.Units[roleIndex];
                 int voices=role switch {"farmer"=>4,"ram" or "breaker"=>2,_=>3};
                 for(int id=0;id<voices;id++)
                 {
@@ -479,7 +443,6 @@ namespace Zhulu.Presentation
             if(!_worldView.ProbeOpening(safe)) { Debug.LogError("MAP_FAIL hidden resource or camp"); yield break; }
             Debug.Log($"MAP_VIEW {map} {_worldView.ProbeState}");
             if(!_worldView.ProbeTransitions()) { Debug.LogError("MAP_FAIL rig transitions"); yield break; }
-            if(!_worldView.ProbeCombat()) { Debug.LogError("MAP_FAIL combat"); yield break; }
             void Tap(Vector2 point)
             {
                 var pixel=_worldViewport.center+AtlasBearing.Pixels(point-_atlasCenter,_cellSize);
@@ -869,7 +832,7 @@ namespace Zhulu.Presentation
             }
             if(sent!=4){Debug.LogError("MAP_FAIL field muster");yield break;}
             field.Advance(arrival-field.Time+1);
-            if(field.InBattle || Host!=null || _page!=Page.World ||
+            if(field.HasLegacyFront || _page!=Page.World ||
                 !field.Jobs.Exists(j=>j.To==destination.Id && j.Side==field.Player && j.ContactTime>0))
             {Debug.LogError("MAP_FAIL field contact");yield break;}
             _cellSize=24;
@@ -878,7 +841,7 @@ namespace Zhulu.Presentation
             for(int frame=0;frame<16;frame++){_skipResumeDelta=true;yield return new WaitForEndOfFrame();}
             CaptureMapFrame("field-contact");
             field.Advance(2);
-            if(field!=_realm || _page!=Page.World || Host!=null || field.InBattle || destination.Owner!=field.Player)
+            if(field!=_realm || _page!=Page.World || field.HasLegacyFront || destination.Owner!=field.Player)
             {Debug.LogError("MAP_FAIL field capture");yield break;}
             Debug.Log("MAP_FIELD capture=world host=none");
             Leave();
@@ -889,7 +852,7 @@ namespace Zhulu.Presentation
             _atlasId=System.Guid.NewGuid().ToString("N");
             _pin="391275";
             _link=new LanLink(true,"127.0.0.1",_pin);
-            _room=Config(0);
+            _room=new AtlasRoom{Seed=Seed};
             _ready=true;
             using(var guest=new LanLink(false,"127.0.0.1",_pin))
             {
@@ -900,7 +863,7 @@ namespace Zhulu.Presentation
                 SendSnapshot();
                 string packet=null;
                 while((packet=guest.Latest())==null && Time.realtimeSinceStartup<deadline)yield return null;
-                if(packet==null || !packet.StartsWith("Z99")){Debug.LogError("MAP_FAIL linked frame");yield break;}
+                if(packet==null || !packet.StartsWith("Z01")){Debug.LogError("MAP_FAIL linked frame");yield break;}
                 var remote=JsonUtility.FromJson<AtlasFrame>(packet.Substring(3)).State;
                 remote.CopyTerrain(_realm);remote.SwapSeat();
                 if(!remote.ValidWorld()||remote.Player==_realm.Player || !guest.Send("O"+JsonUtility.ToJson(
@@ -908,7 +871,7 @@ namespace Zhulu.Presentation
                 {Debug.LogError("MAP_FAIL linked role");yield break;}
                 int workers=remote.Local.Workers;
                 while(_realm.Powers[1].Workers==workers && Time.realtimeSinceStartup<deadline)yield return null;
-                if(_realm.Powers[1].Workers!=workers+1||Host!=null||_page!=Page.World)
+                if(_realm.Powers[1].Workers!=workers+1||_page!=Page.World)
                 {Debug.LogError("MAP_FAIL linked production");yield break;}
                 yield return new WaitForEndOfFrame();
                 CaptureMapFrame("linked-world");
@@ -921,11 +884,6 @@ namespace Zhulu.Presentation
         // PR only. Exercise the real presenter, simulation and loopback transport.
         IEnumerator TestSpectator()
         {
-            static MatchConfig WatchConfig() => new MatchConfig {
-                AiMask = 3, LayoutVersion = FordGameHost.CurrentLayoutVersion,
-                Factions = new[] { RealmState.Nations[0], RealmState.Nations[1] }
-            };
-
             Leave();
             yield return new WaitForSecondsRealtime(1);
             EnterWatchMenu();
@@ -934,7 +892,7 @@ namespace Zhulu.Presentation
             if(_page!=Page.WorldSetup || !_watchOpening) { Debug.LogError("MAP_FAIL wrong spectator entry"); yield break; }
             _seedField="2718";
             BeginCampaign();
-            if(!IsSpectating || Host!=null || _page!=Page.World || _realm?.WatchWorld!=true ||
+            if(!IsSpectating || _page!=Page.World || _realm?.WatchWorld!=true ||
                 !_realm.AllAI || _realm.DirectControl || _realm.Powers.Count!=72 || !_realm.HasCampaignPlots)
             { Debug.LogError("MAP_FAIL spectator must share campaign atlas"); yield break; }
             // Advance while the actual world clock is running, then freeze the shot.
@@ -955,278 +913,17 @@ namespace Zhulu.Presentation
             yield return new WaitForEndOfFrame();
             if(!CaptureWatch("world-overview")) yield break;
             WatchNextConflict();
+            _mixProbe.StartTake("battle");
+            Paused=false;
+            yield return new WaitForSecondsRealtime(5);
+            _mixProbe.FinishTake();
             _mixProbe.StartTake("spectator");
             Paused=false;
             yield return new WaitForSecondsRealtime(5);
             _mixProbe.FinishTake();
             Leave();
             yield return null;
-            // The separate LAN transport still needs its own read-only checks.
-            var watch = WatchConfig();
-            watch.Mode = MatchMode.Points;
-            watch.Map = MapKind.Guandu;
-            watch.InitialArmy = 36;
-            watch.Seed = 2718;
-            Debug.Log($"WATCH_START api={SystemInfo.graphicsDeviceType} screen={Screen.width}x{Screen.height}");
-            BeginAiWatch(watch,false);
-            if (!IsLocalSpectator || !SpectatorOmniscient || Host == null)
-            { Debug.LogError("MAP_FAIL spectator startup "+_notice); yield break; }
-
-            _input.ProbeManualCamera();
-            // Separate first-use shader compilation from the running clock check.
-            yield return new WaitForEndOfFrame();
-            float timeout = Time.realtimeSinceStartup+45;
-            while (Host.State.Tick < 15 && Time.realtimeSinceStartup < timeout) yield return null;
-            Paused = true;
-            long tick = Host.State.Tick;
-            if (tick < 15 || Issue(new SimCommand {Type=CommandType.Stop}) != "观战期间不能下令")
-            { Debug.LogError("MAP_FAIL spectator clock or input"); yield break; }
-            foreach (int view in new[] { -1, 0, 1 })
-            {
-                if(view>=0) _input.ProbeNextView();
-                yield return null;
-                yield return new WaitForEndOfFrame();
-                int visible=0;
-                foreach (var u in Host.State.Units)
-                    if (u.Hp>0 && (view<0 || u.Side==view || Host.IsVisible(view,u.Pos))) ++visible;
-                if (tick!=Host.State.Tick || _actors.Count!=visible || visible==0 ||
-                    _visualPerspective!=view || _input.PlayerSide!=System.Math.Max(0,view))
-                { Debug.LogError($"MAP_FAIL spectator view {view} visible {visible} actors {_actors.Count}"); yield break; }
-                var focus=TerrainMeshBuilder.WorldToSim(CameraController.Pivot);
-                bool framed=view<0 ? CameraController.IsStrategicZoom : Host.IsVisible(view,focus);
-                Debug.Log($"WATCH_CAMERA view={view} focus={focus} distance={CameraController.Distance:F1} framed={framed}");
-                if(!CaptureWatch(view<0 ? "all" : view==0 ? "west" : "east")) yield break;
-                if(!framed) { Debug.LogError("MAP_FAIL spectator camera "+view); yield break; }
-            }
-            SetSpectatorPerspective(-1);
-            Paused=false;
-            OpenAudience(WatchAll,watch,"127.0.0.1");
-            using (var audience = new SpectatorLink(false,"127.0.0.1",_watchPin))
-            {
-                timeout = Time.realtimeSinceStartup + 45;
-                bool received = false;
-                while (Time.realtimeSinceStartup < timeout)
-                {
-                    string message = audience.Latest();
-                    if (message != null)
-                    {
-                        var packet=JsonUtility.FromJson<WatchFrame>(message);
-                        if (packet!=null && packet.Count==1 && packet.Started && packet.Playing &&
-                            packet.Policy==WatchAll && packet.Session==_watchId &&
-                            FordGameHost.ValidSpectatorView(packet.State,watch,tick+1,WatchAll))
-                        { received = true; break; }
-                    }
-                    yield return null;
-                }
-                if (!received)
-                { Debug.LogError("MAP_FAIL spectator loopback "+audience.Status); yield break; }
-            }
-            Debug.Log($"WATCH_PASS 3 views, read-only controls, paused tick {tick}, TCP live tick {Host.State.Tick}");
-            Leave();
-            yield return new WaitForSecondsRealtime(1);
-
-            // Sample deployment and two deterministic battle instants through the real scene.
-            // Step the match in short batches. This measures units, not FPS.
-            var siege = WatchConfig();
-            siege.Mode = MatchMode.Siege;
-            siege.Map = MapKind.Changban;
-            siege.Seed = 2718;
-            siege.InitialArmy = 60;
-            siege.Difficulty = siege.Defender = 1;
-            siege.Personality = 0;
-            siege.Era = Era.Kingdom;
-            BeginAiWatch(siege, false);
-            if (Host == null || !SpectatorOmniscient)
-            { Debug.LogError("MAP_FAIL spectator siege "+_notice); yield break; }
-            Paused = true;
-            // Assert the full deployment before casualties, then every live actor in combat.
-            foreach (int target in new[] { 120, 240, 326 })
-            {
-                while (Host.State.Tick < target && Host.State.Winner == -2)
-                {
-                    for (int step=0; step<10 && Host.State.Tick<target && Host.State.Winner==-2; step++)
-                        Host.Step();
-                    yield return null;
-                }
-                yield return new WaitForEndOfFrame();
-                int alive=0, vehicles=0, engaged=0, engines=0;
-                foreach (var u in Host.State.Units)
-                {
-                    if (u.Hp<=0) continue;
-                    bool vehicle = u.Role==UnitRole.Cart || u.Role==UnitRole.Boat;
-                    ++alive;
-                    if (vehicle) ++vehicles;
-                    if (!u.Engaged) continue;
-                    ++engaged;
-                    if (vehicle) ++engines;
-                }
-                Debug.Log($"WATCH_SCALE tick {Host.State.Tick} actors {_actors.Count} alive {alive} vehicles {vehicles} engaged {engaged} engagedVehicles {engines}");
-                if (Host.State.Tick!=target || _actors.Count!=alive || alive<1 ||
-                    (target==120 && alive<120) || (target>=240 && engaged==0))
-                { Debug.LogError("MAP_FAIL spectator siege at "+target); yield break; }
-                if(target!=240 && !CaptureWatch(target==120 ? "crowd" : "fight")) yield break;
-            }
-            Leave();
-            yield return new WaitForSecondsRealtime(1);
-            yield return TestGrandBattle();
-        }
-
-        // Pick a cluster once, outside the measured window. A map-wide average
-        // can put the camera on empty ground between two separate fights.
-        int FocusGrandBattle()
-        {
-            var units=Host.State.Units;
-            int best=0;
-            Vec2 focus=default;
-            foreach(var center in units)
-            {
-                if(center.Hp<=0 || !center.Engaged) continue;
-                int count=0;
-                double x=0,y=0;
-                foreach(var u in units)
-                {
-                    if(u.Hp<=0 || !u.Engaged || Vec2.Distance(center.Pos,u.Pos)>5) continue;
-                    ++count;
-                    x+=u.Pos.X;
-                    y+=u.Pos.Y;
-                }
-                if(count<=best) continue;
-                best=count;
-                focus=new Vec2(x/count,y/count);
-            }
-            if(best>0) CameraController.Focus(TerrainMeshBuilder.SimToWorld(Host.Map,focus,Host.State.Tick),45);
-            return best;
-        }
-
-        int GrandModels()
-        {
-            int count=0;
-            foreach(var actor in _actors.Values) if(actor.DetailedModelVisible) ++count;
-            return count;
-        }
-
-        IEnumerator TestGrandBattle()
-        {
-            const int fightTick=405;
-            var end=new WaitForEndOfFrame();
-            BeginGrandBattle();
-            if(Host==null || !IsLocalSpectator || !SpectatorOmniscient || Broadcasting ||
-                !FordGameHost.IsGrandBattle(Host.State.Config) || TimeScale!=1 || Host.State.Tick!=0)
-            { Debug.LogError("MAP_FAIL grand startup "+_notice); yield break; }
-            _input.ProbeManualCamera();
-            Paused=true;
-            var state=Host.State;
-            foreach(string phase in new[] {"opening","battle","close"})
-            {
-                bool close=phase=="close";
-                if(phase=="battle")
-                {
-                    // Only time Step() itself. Yield between batches so the Android
-                    // player can still service input, upload assets and draw frames.
-                    long startTick=state.Tick, total=0, worst=0;
-                    while(state.Tick<fightTick && state.Winner==-2)
-                    {
-                        long batch=Stopwatch.GetTimestamp();
-                        for(int i=0;i<16 && state.Tick<fightTick && state.Winner==-2;i++)
-                        {
-                            long start=Stopwatch.GetTimestamp();
-                            Host.Step();
-                            long cost=Stopwatch.GetTimestamp()-start;
-                            total+=cost;
-                            worst=System.Math.Max(worst,cost);
-                            if(Stopwatch.GetTimestamp()-batch>=Stopwatch.Frequency/10) break;
-                        }
-                        yield return null;
-                    }
-                    long steps=state.Tick-startTick;
-                    if(state.Tick!=fightTick || steps<=0)
-                    { Debug.LogError($"MAP_FAIL grand simulation {startTick}->{state.Tick}"); yield break; }
-                    double ms=1000.0/Stopwatch.Frequency;
-                    Debug.Log($"WATCH_GRAND STEP ticks={startTick}->{state.Tick} steps={steps} totalMs={total*ms:F2} meanMs={total*ms/steps:F3} maxMs={worst*ms:F3}");
-                }
-
-                int cluster=close ? FocusGrandBattle() : 0;
-                yield return null;
-                yield return end;
-                if(close)
-                {
-                    // Allow the budgeted 3D model queue to fill. The camera move,
-                    // warm-up and PNG readback are all outside the live FPS window.
-                    int visible=0,stable=0;
-                    for(int i=0;i<40;i++)
-                    {
-                        int next=GrandModels();
-                        stable=next==visible ? stable+1 : 0;
-                        visible=next;
-                        if(visible>=Mathf.Min(20,cluster) && stable>=2) break;
-                        yield return null;
-                        yield return end;
-                    }
-                    if(cluster==0 || GrandModels()<Mathf.Min(20,cluster))
-                    { Debug.LogError($"MAP_FAIL grand models cluster={cluster} visible={GrandModels()}"); yield break; }
-                }
-
-                int west=0,east=0,engaged=0,visibleFighters=0;
-                foreach(var u in state.Units)
-                {
-                    if(u.Hp<=0) continue;
-                    if(u.Side==0) ++west;
-                    if(u.Side==1) ++east;
-                    if(!u.Engaged) continue;
-                    ++engaged;
-                    if(close && _actors.TryGetValue(u.Id,out var actor) && actor.DetailedModelVisible)
-                        ++visibleFighters;
-                }
-                if((close && visibleFighters==0) || _actors.Count!=west+east || _visualTick!=state.Tick || CameraController.IsStrategicZoom==close ||
-                    (phase=="opening" ? west!=200 || east!=200 || state.Units.Count!=400 : engaged==0))
-                { Debug.LogError($"MAP_FAIL grand {phase} tick={state.Tick} west={west} east={east} engaged={engaged} actors={_actors.Count}"); yield break; }
-                Debug.Log($"WATCH_GRAND SHOT {phase} tick={state.Tick} west={west} east={east} engaged={engaged} actors={_actors.Count} models={GrandModels()} visibleFighters={visibleFighters} cluster={cluster} distance={CameraController.Distance:F1}");
-                if(!CaptureWatch("grand-"+phase)) yield break;
-                yield return null;
-                yield return end;
-
-                // CI uses Android SwiftShader. These are short 1x end-of-frame
-                // intervals including Update, rendering and frame pacing. They
-                // are neither isolated GPU times nor a physical device FPS target.
-                var intervals=new double[32];
-                int frames=0,firstFrame=Time.frameCount;
-                long firstTick=state.Tick;
-                long heap=System.GC.GetTotalMemory(false);
-                int collections=System.GC.CollectionCount(0);
-                Paused=false;
-                double elapsed=0,worstMs=0;
-                var clock=Stopwatch.StartNew();
-                do
-                {
-                    yield return null;
-                    yield return end;
-                    double now=clock.Elapsed.TotalMilliseconds;
-                    intervals[frames++]=now-elapsed;
-                    worstMs=System.Math.Max(worstMs,now-elapsed);
-                    elapsed=now;
-                } while(frames<8 || (state.Tick==firstTick && frames<intervals.Length));
-                clock.Stop();
-                Paused=true;
-                long heapAfter=System.GC.GetTotalMemory(false);
-                int gc=System.GC.CollectionCount(0)-collections;
-                if(state.Tick<=firstTick || !IsPlaying || _visualTick!=state.Tick || elapsed<=0 ||
-                    Time.frameCount-firstFrame!=frames || CameraController.IsStrategicZoom==close ||
-                    (close && GrandModels()==0))
-                { Debug.LogError($"MAP_FAIL grand live {phase} ticks={firstTick}->{state.Tick} frames={frames}"); yield break; }
-                string perFrame=string.Join(",",System.Array.ConvertAll(intervals,
-                    v=>v.ToString("F2",System.Globalization.CultureInfo.InvariantCulture)),0,frames);
-                double tickRate=1000.0*(state.Tick-firstTick)/elapsed;
-                Debug.Log($"WATCH_GRAND LIVE {phase} api={SystemInfo.graphicsDeviceType} screen={Screen.width}x{Screen.height} "+
-                    $"requestedSpeed=1 ticks={firstTick}->{state.Tick} simulationTicksPerSecond={tickRate:F2} "+
-                    $"frames={frames} fps={1000*frames/elapsed:F2} meanMs={elapsed/frames:F2} maxMs={worstMs:F2} "+
-                    $"managedBytes={heap}->{heapAfter} gc0={gc} frameMs=[{perFrame}]");
-            }
-            // Separate from the timed 200v200 live interval above.
-            _mixProbe.StartTake("battle");
-            Paused=false;
-            yield return new WaitForSecondsRealtime(5);
-            _mixProbe.FinishTake();
-            Leave();
+            Debug.Log("WATCH_PASS campaign atlas");
             _mixProbe.Detach();
             Debug.Log("MAP_DONE");
         }

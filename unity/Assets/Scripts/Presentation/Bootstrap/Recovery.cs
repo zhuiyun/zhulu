@@ -4,18 +4,15 @@ using Zhulu.Simulation;
 
 namespace Zhulu.Presentation
 {
-    public sealed partial class BattleBootstrap
+    public sealed partial class RealmBootstrap
     {
         private bool _suspendCatchUp,_catchingUp;
         private long _backFrom;
         private double _pendingAtStart,_choiceUntil;
         private int _backFood,_backMetal,_backTroops,_backCities;
-        private const string QuickPauseMessage="后台期间快速遭遇已暂停，现从离开处继续";
         private const int ImmediateRecoverySeconds=3;
         private const double ConfirmOfflineSeconds=30*86400;
         private string _clockWarning;
-        private bool QuickPauses => !IsNetworked && !InRealm && Host?.State.Config.Mode==MatchMode.Quick &&
-            !Host.State.Config.Front;
         private bool WaitingForRecoveryChoice => _debt>0 && _choiceUntil>Time.realtimeSinceStartupAsDouble;
 
         private void ClearRecovery()
@@ -27,8 +24,7 @@ namespace Zhulu.Presentation
 
         private void ReportRecovery(string message)
         {
-            if(_page==Page.Battle) _input.ShowReport(message);
-            else _notice=message;
+            _notice=message;
         }
 
         private void AddAbsence(long utcTicks,double? elapsed=null)
@@ -84,21 +80,11 @@ namespace Zhulu.Presentation
         private long Situation(out int food,out int metal,out int troops,out int cities)
         {
             cities=troops=0;
-            if(InRealm)
-            {
-                food=_realm.Local.Food;
-                metal=_realm.Local.Metal;
-                foreach(var cell in _realm.Cells)
-                    if(cell.Owner==_realm.Player) { cities++; troops+=cell.Garrison; }
-                return _realm.Time;
-            }
-            var state=Host.State;
-            var p=state.Players[PlayerSide];
-            food=(int)p.Food;
-            metal=(int)p.Metal;
-            foreach(var b in state.Buildings) if(b.Side==PlayerSide && b.Ready) cities++;
-            foreach(var u in state.Units) if(u.Side==PlayerSide) troops++;
-            return state.Tick/10;
+            food=_realm.Local.Food;
+            metal=_realm.Local.Coins;
+            foreach(var cell in _realm.Cells)
+                if(cell.Owner==_realm.Player){cities++;troops+=cell.Garrison;}
+            return _realm.Time;
         }
 
         private void BeginRecovery()
@@ -116,7 +102,7 @@ namespace Zhulu.Presentation
             // of whether the absence was long enough to warrant a summary.
             if(elapsed<5) { AutoSave(); return; }
             string delta(int value)=>value.ToString("+0;-0;0");
-            string summary=$"推进 {elapsed/60}分{elapsed%60}秒　物资{delta(food-_backFood)}　金属{delta(metal-_backMetal)}　"+
+            string summary=$"推进 {elapsed/60}分{elapsed%60}秒　粮食{delta(food-_backFood)}　铜钱{delta(metal-_backMetal)}　"+
                 (InRealm ? "驻军" : "兵力")+delta(troops-_backTroops)+"　"+(InRealm ? "领地" : "建筑")+delta(cities-_backCities);
             if(InRealm)
             {

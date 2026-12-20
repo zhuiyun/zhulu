@@ -59,8 +59,7 @@ namespace Zhulu.Simulation
         internal static int UpkeepCost(int headcount, int garrison)
             => (int)(UpkeepBase * (long)garrison * UpkeepFactor(headcount) / 1000);
 
-        // 【代码锚点】FordEconomySim.cs:272 `1 - Math.Clamp(p.SupplyPenalty, 0, 750) / 1000.0`。
-        // 世界层不新造第二套惩罚语义，复用战斗层已有两时代各 72 场换边实测背书的系数。
+        // 欠粮惩罚最高为 75%，保留基础效率。
         internal static double Efficiency(int penalty)
             => 1 - Math.Clamp(penalty, 0, 750) / 1000.0;
 

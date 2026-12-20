@@ -100,7 +100,7 @@ namespace Zhulu.Simulation
         string GatherCheck(int side,int resource)
         {
             if(!Sandbox || (uint)resource>=3) return "请选择粮草、木材或铁矿";
-            if(Paused || (side==Player && InBattle)) return "请先回到运行中的全境";
+            if(Paused) return "请先回到运行中的全境";
             var f=Powers[side];
             if(!f.Active || f.Workers<=0 || Cells[f.Capital].Owner!=side) return "没有可用的采集队";
             if(GatherLeftAt(f.Capital,resource)==0) return "此处资源已经采完";
@@ -129,12 +129,12 @@ namespace Zhulu.Simulation
         string CanFound(int side,int x,int y,bool prepaid=false)
         {
             if(!Sandbox) return "仅全境开荒可以选址";
-            if(Paused || (side==Player && InBattle)) return "请先回到运行中的全境";
+            if(Paused) return "请先回到运行中的全境";
             var f=Powers[side];
             var c=Cells[f.Capital];
             if(f.Founded || c.Capital) return "已选定首府";
             if(!prepaid && side==Player && Buildings!=null && Buildings.Exists(b=>b.Kind=="base" && !b.Ready)) return "主城正在建设";
-            if(!f.Active || c.Owner!=side || c.Site!=WorldSite.Clearing || c.Id==FrontTo) return "此地不能建城";
+            if(!f.Active || c.Owner!=side || c.Site!=WorldSite.Clearing) return "此地不能建城";
             if(!Empire && !prepaid && (f.Food<FoundFood || f.Wood<FoundWood || f.Metal<FoundIron))
                 return side==Player ? FoundShortage() : "建城需要 "+FoundCost;
             if(!IsBuildable(c.Id,x,y) && !(prepaid && side==Player && RetiredPlot(x,y,true)))
@@ -359,7 +359,7 @@ namespace Zhulu.Simulation
             {
                 if(c.Owner<0) continue;
                 held[c.Owner]++;
-                if((!c.Capital && c.Borough==0) || c.Id==FrontTo) continue;
+                if((!c.Capital && c.Borough==0)) continue;
                 distance[c.Id]=0;
                 queue.Enqueue(c.Id);
             }
@@ -367,7 +367,7 @@ namespace Zhulu.Simulation
             {
                 var from=Cells[queue.Dequeue()];
                 foreach(int next in from.Links)
-                    if(distance[next]<0 && next!=FrontTo && Cells[next].Owner==from.Owner)
+                    if(distance[next]<0 && Cells[next].Owner==from.Owner)
                     {
                         queue.Enqueue(next);
                         distance[next]=distance[from.Id]+1;
@@ -381,7 +381,6 @@ namespace Zhulu.Simulation
         bool[] ReservedLand()
         {
             var reserved=new bool[Cells.Count];
-            if(InBattle) { reserved[FrontFrom]=true; reserved[FrontTo]=true; }
             foreach(var j in Jobs)
             {
                 reserved[j.To]=true;
@@ -534,7 +533,7 @@ namespace Zhulu.Simulation
                 var v=Cells[id];
                 if((v.Site!=WorldSite.Village && v.Site!=WorldSite.Farm) ||
                     v.Owner>=0 || reserved[id] || c.Garrison<=v.Garrison+2) continue;
-                if(Dispatch(side,c.Id,id,c.Garrison-2,false)=="") { reserved[id]=true; break; }
+                if(Dispatch(side,c.Id,id,c.Garrison-2)=="") { reserved[id]=true; break; }
             }
         }
 
@@ -563,7 +562,7 @@ namespace Zhulu.Simulation
             int before=c.Loyalty;
             c.Loyalty=Math.Max(0,Math.Min(100,before+change));
             if(c.Owner==Player && before>=45 && c.Loyalty<45) Note(c.Name+"民心不稳，修路并恢复补给可缓和局势");
-            if(c.Loyalty>=30 || reserved[c.Id] || c.Owner==Defender || !AwayFromHomes(c)) return;
+            if(c.Loyalty>=30 || reserved[c.Id] || !AwayFromHomes(c)) return;
             int previous=c.Owner;
             var kind=grade>=3 || c.Crisis!=0 ? WorldSite.Uprising : WorldSite.Revolt;
             // Without a free seat rebels remain neutral. Do not replace a
@@ -581,7 +580,7 @@ namespace Zhulu.Simulation
             foreach(var c in Cells)
             {
                 int a=c.Owner;
-                if(a<0 || a>=held.Length || a==Player || a==Defender || !Powers[a].Founded || Powers[a].Metal<10) continue;
+                if(a<0 || a>=held.Length || a==Player || !Powers[a].Founded || Powers[a].Metal<10) continue;
                 var f=Powers[a];
                 bool diplomatic=f.Personality==3 || f.Personality==4;
                 bool coalition=false;
@@ -595,7 +594,7 @@ namespace Zhulu.Simulation
                 foreach(int id in c.Links)
                 {
                     var target=Cells[id]; int b=target.Owner;
-                    if(b<0 || a==b || b==Player || b==Defender || b>=held.Length || !Powers[b].Founded ||
+                    if(b<0 || a==b || b==Player || b>=held.Length || !Powers[b].Founded ||
                         Powers[b].Metal<10 || (coalition && held[b]*2>=largest) || Relation(a,b)!=null) continue;
                     long until=Time+Session;
                     f.Metal-=10; Powers[b].Metal-=10;
@@ -622,12 +621,11 @@ namespace Zhulu.Simulation
                 // 前置而非逐格计算，避免 O(Cells^2)（AGENTS.md 拥挤地图约束）。
                 head=new int[Powers.Count];
                 foreach(var c in Cells)
-                    if(c.Owner>=0 && c.Owner<head.Length && c.Id!=FrontTo && Powers[c.Owner].Founded)
+                    if(c.Owner>=0 && c.Owner<head.Length && Powers[c.Owner].Founded)
                         head[c.Owner]+=c.Garrison;
             }
             foreach(var c in Cells)
             {
-                if(c.Id==FrontTo) continue;
                 if(c.Capital)
                 {
                     if(c.Level>1)

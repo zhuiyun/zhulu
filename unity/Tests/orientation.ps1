@@ -14,8 +14,8 @@ if ($entry -notmatch 'PlayerSettings\.Android\.bundleVersionCode\s*=\s*(\d+)\s*;
     [int]$Matches[1] -le $previousVersion) {
     throw "Unity versionCode must be greater than the previous Android build ($previousVersion)"
 }
-if ($entry -notmatch 'void BuildAndroidCI\(\)\s*\{\s*(?:MobileModelTextures.Prepare\(\);\s*)?CreateBattlefieldScene\(\)' -or
-    $entry -notmatch 'void CreateBattlefieldScene\(\)\s*\{\s*MobileLandscapeBuild.Apply\(\)') {
+if ($entry -notmatch 'void BuildAndroidCI\(\)\s*\{\s*(?:MobileModelTextures.Prepare\(\);\s*)?CreateCampaignScene\(\)' -or
+    $entry -notmatch 'void CreateCampaignScene\(\)\s*\{\s*MobileLandscapeBuild.Apply\(\)') {
     throw 'Scene or CI build no longer uses the landscape policy'
 }
 $harness = @'

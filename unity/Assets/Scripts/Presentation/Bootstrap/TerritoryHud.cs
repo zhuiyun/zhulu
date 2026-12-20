@@ -3,7 +3,7 @@ using Zhulu.Simulation;
 
 namespace Zhulu.Presentation
 {
-    public sealed partial class BattleBootstrap
+    public sealed partial class RealmBootstrap
     {
         static readonly string[] MapTitles={"自动","自然","势力","军事","资源"};
         Rect _layerBar,_layerInfo;

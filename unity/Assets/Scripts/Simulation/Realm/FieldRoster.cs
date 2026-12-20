@@ -28,13 +28,7 @@ namespace Zhulu.Simulation
             site.Garrison+=survivors;
         }
         public static string MarchKind(RealmJob job,int index) =>
-            job.Units!=null&&(uint)index<job.Units.Length&&(uint)job.Units[index]<7?Units[job.Units[index]]:"guard";
-        string[] HomeDefense(Province site)
-        {
-            if(!LivingWorld||site.Owner<0)return null;
-            FitRoster(site);
-            return site.Roster.ConvertAll(unit=>Units[unit]).ToArray();
-        }
+            job.Units!=null&&(uint)index<job.Units.Length&&Soldier(job.Units[index])?Units[job.Units[index]]:"guard";
         void ShelterWorkers(int side,RealmPower f)
         {
             if(f.Gathering==null||IsPeer(side)||side==Player&&!AllAI)return;

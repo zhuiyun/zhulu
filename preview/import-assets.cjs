@@ -58,14 +58,14 @@ const assets={FordUnitAssets:glbs('units','recruits'),FordPropAssets:glbs('natur
  FordGuardAtlas:Object.fromEntries(['imperial','griffin'].map(k=>[k,'data:image/png;base64,'+fs.readFileSync(path.join(root,'surfaces',k+'.png')).toString('base64')])),
  FordSurfaceAtlas:'data:image/png;base64,'+fs.readFileSync(path.join(root,'surfaces','riverlands.png')).toString('base64'),
  FordVillage:Object.fromEntries(buildings.map(name=>[name,obj(name)]))};
-for(const key of ['knight','helmet','industrial','horse','warhorse','trebuchet','pikeman','worker','bowman','guard','plate','lamellar'])
+for(const key of ['knight','helmet','horse','warhorse','trebuchet','pikeman','worker','bowman','guard','plate','lamellar'])
  if(!assets.FordUnitAssets[key])throw Error('Missing unit '+key);
 for(const key of ['snowy-mountain-peak','granite-cliff-rock','basalt-column-rock',
                    'fir-tree','cypress-tree','japanese-black-pine-tree','mossy-boulder','stone-arch-bridge',
                    'chinese-palace-hall','chinese-courtyard-house','chinese-pagoda','chinese-garden-pavilion','ancient-chinese-house',
                    'medieval-stone-castle','medieval-house','medieval-stone-watchtower','medieval-windmill','medieval-blacksmith-forge'])
  if(!assets.FordEastAssets[key])throw Error('Missing kingdom building '+key);
-for(const key of ['tree_oak','tree_pine','rock_large','rock_medium','bridge_stone','bridge_wood','factory_a','factory_h','chimney'])
+for(const key of ['tree_oak','tree_pine','rock_large','rock_medium','bridge_stone','bridge_wood'])
  if(!assets.FordPropAssets[key])throw Error('Missing scenery '+key);
 for(const [name,contents] of Object.entries(assets)){
  process.stdout.write('const '+name+'='+JSON.stringify(contents)+';\n');

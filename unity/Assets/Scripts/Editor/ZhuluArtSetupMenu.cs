@@ -13,7 +13,7 @@ namespace Zhulu.Editor
 {
     /// <summary>
     /// One-click Editor menu to assemble URP materials, auto-wire imported GLB assets
-    /// into ArtCatalog, and generate the playable 3D Battlefield scene.
+    /// into ArtCatalog, and generate the playable campaign scene.
     /// </summary>
     public static class ZhuluArtSetupMenu
     {
@@ -21,7 +21,7 @@ namespace Zhulu.Editor
         private const string FieldPath = "Assets/Resources/" + ArtCatalog.FieldResource + ".asset";
         private const string TerrainMatPath = "Assets/Art/Materials/ZhuluTerrainPBR.mat";
         private const string WaterMatPath = "Assets/Art/Materials/ZhuluRiverWater.mat";
-        private const string ScenePath = "Assets/Scenes/Battlefield.unity";
+        private const string ScenePath = "Assets/Scenes/Campaign.unity";
         private const string PipelinePath = "Assets/Art/Settings/ZhuluMobile.asset";
         private const string RendererPath = "Assets/Art/Settings/ZhuluRenderer.asset";
 
@@ -89,7 +89,7 @@ namespace Zhulu.Editor
         {
             EnsureFolder("Assets/Art");
             EnsureFolder("Assets/Art/Materials");
-            EnsureFolder("Assets/Resources/ZhuluBattle");
+            EnsureFolder("Assets/Resources/ZhuluCampaign");
             ActivatePipeline();
 
             Material terrainMat = CreateOrLoadMaterial(TerrainMatPath, "Zhulu/URP/TerrainPBR");
@@ -117,7 +117,7 @@ namespace Zhulu.Editor
                 "Assets/Art/HanGround/platform-beach.glb",
                 "Assets/Art/HanGround/platform-stone.glb");
             if(catalog.LandTiles.Length!=7) throw new InvalidOperationException("Incomplete HanGround");
-            catalog.Landmarks=HanSceneryAssets.Load();
+
             catalog.TerrainMaterial = terrainMat;
             catalog.WaterMaterial = waterMat;
             catalog.HanModelMaterial = CreateOrLoadMaterial("Assets/Art/Materials/ZhuluHanModel.mat", "Zhulu/URP/HanModel");
@@ -169,11 +169,7 @@ namespace Zhulu.Editor
                 "Assets/Art/Imported/east/medieval-windmill.glb",
                 "Assets/Art/Imported/east/medieval-blacksmith-forge.glb",
                 "Assets/Art/Imported/east/medieval-stone-watchtower.glb",
-                "Assets/Art/Imported/buildings/factory_a.glb",
-                "Assets/Art/Imported/buildings/factory_h.glb",
-                "Assets/Art/Imported/buildings/chimney.glb",
-                "Assets/Art/Imported/recruits/plate.glb",
-                "Assets/Art/Imported/units/industrial.glb" })
+                "Assets/Art/Imported/recruits/plate.glb" })
                 if (!File.Exists(path)) Debug.LogWarning("[Zhulu] Optional reference missing " + path);
 
             // Units
@@ -262,7 +258,7 @@ namespace Zhulu.Editor
         {
             var field = Resources.Load<ArtCatalog>(ArtCatalog.FieldResource);
             if (field == null || !field.LegacyOnDemand || field.HanModelMaterial == null ||
-                field.LandTiles?.Length != 7 || field.Landmarks == null || field.Landmarks.Length == 0 ||
+                field.LandTiles?.Length != 7 ||
                 field.Arrow == null || field.RockShot == null ||
                 Resources.Load<ArtCatalog>(ArtCatalog.LegacyResource) == null)
                 throw new InvalidOperationException("Incomplete battle resource catalogs");
@@ -283,8 +279,8 @@ namespace Zhulu.Editor
             }
         }
 
-        [MenuItem("逐鹿 (Zhulu)/2. 一键生成仿真 3D 战场场景 (Battlefield)")]
-        public static void CreateBattlefieldScene()
+        [MenuItem("逐鹿 (Zhulu)/2. 生成万里山河场景")]
+        public static void CreateCampaignScene()
         {
             MobileLandscapeBuild.Apply();
             PlayerSettings.companyName = "zhuiyun";
@@ -301,35 +297,20 @@ namespace Zhulu.Editor
             var scene = EditorSceneManager.NewScene(NewSceneSetup.DefaultGameObjects, NewSceneMode.Single);
 
             Camera cam = Camera.main;
-            RtsCameraController camCtrl = null;
-            if (cam != null)
-            {
-                camCtrl = cam.gameObject.AddComponent<RtsCameraController>();
-                cam.farClipPlane = 600f;
-            }
-
-            var hostGo = new GameObject("GameHost");
-            var rig = hostGo.AddComponent<ZhuluAtmosphereRig>();
-            rig.SunLight = UnityEngine.Object.FindFirstObjectByType<Light>();
-
-            var bootstrap = hostGo.AddComponent<BattleBootstrap>();
+            if(cam!=null){cam.cullingMask=0;cam.clearFlags=CameraClearFlags.SolidColor;}
+            var hostGo=new GameObject("万里山河");
+            var bootstrap = hostGo.AddComponent<RealmBootstrap>();
             // The menu and the world atlas never need the battle catalog.
             bootstrap.TitleArt = Brand("ZhuluTitle");
             bootstrap.ValleyArt = Brand("PeachValley");
             bootstrap.MapArt = Brand("Provinces");
             bootstrap.OrdersArt = Brand("Orders");
             bootstrap.Crest = crest;
-            bootstrap.PaintedScenery = CreateOrLoadMaterial("Assets/Art/Materials/ZhuluPainted.mat", "Zhulu/URP/Painted");
-            bootstrap.Blueprint = CreateOrLoadMaterial("Assets/Art/Materials/ZhuluBlueprint.mat", "Zhulu/URP/Blueprint");
-            bootstrap.CameraController = camCtrl;
-            bootstrap.AtmosphereRig = rig;
-            bootstrap.InitialArmy = 12;
-
             if (!EditorSceneManager.SaveScene(scene, ScenePath))
                 throw new InvalidOperationException("Could not save battlefield scene");
             VerifyArtDependencies();
             EditorBuildSettings.scenes = new[] { new EditorBuildSettingsScene(ScenePath, true) };
-            Debug.Log($"[Zhulu] Created {ScenePath}. Press Play to enter the URP 3D battlefield.");
+            Debug.Log($"[Zhulu] Created {ScenePath}. Press Play to enter the campaign map.");
         }
 
         /// <summary>
@@ -338,7 +319,7 @@ namespace Zhulu.Editor
         public static void BuildAndroidCI()
         {
             MobileModelTextures.Prepare();
-            CreateBattlefieldScene();
+            CreateCampaignScene();
             MobileModelTextures.Validate();
             SaveRoundTrip.Check();
 

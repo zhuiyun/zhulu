@@ -34,7 +34,7 @@ namespace Zhulu.Presentation {
     }
 }
 namespace Zhulu.Simulation {
-    public static class FordEconomySim {
+    public static class RealmRules {
         public static string[] BuildableKinds;
     }
 }
@@ -54,11 +54,11 @@ foreach($f in 'Presentation/Visuals/HanBuildings.cs','Editor/HanBuildingAssets.c
     $source+=$src -replace '(?m)^using [^;]+;',''
 }
 Add-Type -TypeDefinition (('using System; using UnityEngine; using UnityEditor; using Zhulu.Simulation; using Zhulu.Presentation; using System.Collections.Generic;')+"`n"+($source -join "`n")) -CompilerOptions '/langversion:9'
-$cards=Get-Content "$code/Simulation/Economy/FordEconomySim.cs" -Raw
+$cards=Get-Content "$code/Simulation/Realm/RealmRules.cs" -Raw
 $names=[regex]::Match($cards,'(?s)string\[\]\s+BuildableKinds\s*=\s*\{([^}]+)').Groups[1].Value
 $kinds=@([regex]::Matches($names,'"([a-zA-Z]+)"')|ForEach-Object {$_.Groups[1].Value})
 if($kinds.Count -ne 25){throw 'Unexpected construction count'}
-[Zhulu.Simulation.FordEconomySim]::BuildableKinds=$kinds
+[Zhulu.Simulation.RealmRules]::BuildableKinds=$kinds
 $art=[Zhulu.Presentation.ArtCatalog]::new()
 foreach($field in 'EastBase','EastCamp','EastMine','EastTower','EastWorkshop','Grain'){
     $art.$field=[UnityEngine.GameObject]@{ Path=[regex]::Match($scene,'catalog\.'+$field+'\s*=\s*LoadModel\("([^"]+)"').Groups[1].Value }
