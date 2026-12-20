@@ -9,6 +9,10 @@ namespace Zhulu.Simulation
         // it never loads a whole map or creates scene objects for navigation.
         public static float[] Find(float sx,float sy,float tx,float ty,Func<float,float,bool> walkable,float spacing=2,
             int worldWidth=1200,int worldHeight=800)
+            => Search(sx,sy,tx,ty,walkable,spacing,worldWidth,worldHeight,12000);
+
+        internal static float[] Search(float sx,float sy,float tx,float ty,Func<float,float,bool> walkable,
+            float spacing,int worldWidth,int worldHeight,int budget)
         {
             bool Inside(float x,float y) => x>=0 && x<worldWidth && y>=0 && y<worldHeight;
             if(!Inside(sx,sy) || !Inside(tx,ty) || float.IsNaN(spacing) || walkable==null) return null;
@@ -65,7 +69,7 @@ namespace Zhulu.Simulation
             }
             cost[start]=0; open.Add((H(start),H(start),start));
             int visits=0;
-            while (open.Count>0 && visits<12000)
+            while (open.Count>0 && visits<budget)
             {
                 var item=open.Min; open.Remove(item);
                 int at=item.Id;

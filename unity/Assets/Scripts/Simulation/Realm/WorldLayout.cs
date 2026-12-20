@@ -230,8 +230,9 @@ namespace Zhulu.Simulation
                         if(!SoundPath(t.Path)||t.Arrive<t.Depart)return false;
                 }
                 foreach(var site in Cells)
-                    if(site.Roster!=null&&site.Roster.Exists(unit=>(uint)unit>=7))return false;
-                foreach(var j in Jobs)if((j.Units!=null&&Array.Exists(j.Units,unit=>(uint)unit>=7))||
+                    if((uint)site.Borough>3 || site.Borough>0 && site.Capital ||
+                       site.Roster!=null&&site.Roster.Exists(unit=>(uint)unit>=7))return false;
+                foreach(var j in Jobs)if((j.Kind=="levy" && ((uint)j.Unit>=7||j.Number!=1)) || (j.Units!=null&&Array.Exists(j.Units,unit=>(uint)unit>=7))||
                     !SoundPath(j.Track)||(j.Kind=="deploy"&&(uint)j.Unit>=7)||
                     !Finite(j.Distance)||j.Distance<0)return false;
             }

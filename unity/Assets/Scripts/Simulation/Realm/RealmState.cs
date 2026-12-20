@@ -7,6 +7,8 @@ namespace Zhulu.Simulation
     public sealed class Province
     {
         public int Id, Owner = -1, Garrison, Level = 1, Good;
+        // Zero on legacy saves. The settlement stays with the province after conquest.
+        public int Borough;
         public bool Road, Capital, Known, Visible;
         public int LastOwner = -1, LastGarrison, LastLevel;
         public bool LastRoad;

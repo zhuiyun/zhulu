@@ -237,6 +237,24 @@ namespace Zhulu.Simulation
             if(Empire&&!Powers[job.Side].Active)return;
             var cell=Cells[job.To];
             int a=job.Side;
+            if(job.Kind=="borough" || job.Kind=="levy")
+            {
+                if(cell.Owner!=a || cell.Capital)return;
+                if(job.Kind=="borough")
+                {
+                    if(cell.Borough<3)cell.Borough++;
+                    if(cell.Site==WorldSite.Village)cell.Site=WorldSite.City;
+                    if(WatchWorld||a==Player)Note(Powers[a].Name+" · "+cell.Name+"分城 "+cell.Borough+" 级");
+                }
+                else if(cell.Borough>0)
+                {
+                    FitRoster(cell);
+                    cell.Roster.Add(job.Unit);
+                    cell.Garrison++;
+                    Powers[a].Drilled[job.Unit]++;
+                }
+                return;
+            }
             if(job.Kind=="deploy")
             {
                 if(job.Track==null||job.Track.Length<4)

@@ -60,6 +60,22 @@ Check ($copy.CalendarSeconds -eq $t) 'paused calendar'
 $fronts=0..200 | ForEach-Object { $r.WeatherAt(240*$_) } | Sort-Object -Unique
 Check ($fronts.Count -eq 8) 'weather coverage'
 Write-Host "PASS living world replay, military routes, $($r.Clashes.Count) engagements, weather"
+# Continue the same 72-seat campaign for two simulated hours in total.
+$watch=[Diagnostics.Stopwatch]::StartNew()
+$peak=0
+$branches=0
+$expanded=0
+$level=0
+foreach($round in 1..12) {
+    $r.Advance(300)
+    Check ($r.ValidWorld()) "invalid extended campaign at $($r.Time)"
+    $peak=[Math]::Max($peak,[int]$r.Jobs.Count)
+    $branches=[Math]::Max($branches,[int]$r.Cells.Where({$_.Borough -gt 0}).Count)
+    $level=[Math]::Max($level,[int](($r.Powers|Measure-Object -Property Tier -Maximum).Maximum))
+    $expanded=[Math]::Max($expanded,[int]$r.Cells.Where({$_.Owner -ge 0 -and !$_.Capital}).Count)
+}
+Check ($r.Time -eq 7200 -and $level -gt 3 -and $expanded -gt 0 -and $branches -gt 0) "expansion stalled tier=$level occupied=$expanded boroughs=$branches"
+Write-Host "PASS AI 7200s peakLevel=$level occupied=$expanded boroughs=$branches peakJobs=$peak secondHourMs=$($watch.ElapsedMilliseconds)"
 # A direct player order must never enter a separate match. Save between exchanges.
 $r=[RealmState]::CreateWorld(2718,4,0,0,1,$map)
 $r.InstallCampaignPlots($plots)
@@ -84,3 +100,11 @@ Check ($site.Owner -eq $r.Player -and $site.Garrison -eq 2 -and $r.Population -e
 Check ($copy.ValidWorld() -and !$copy.InBattle -and (Snapshot $copy) -ceq (Snapshot $r)) 'combat restore diverged'
 Check ($copy.Pawns.Exists({param($p) $p.Site -eq $site.Id -and $p.CommandGroup -eq 2})) 'lost group'
 Write-Host 'PASS direct field capture and restore'
+# The player's capital has the same prices, capacity and cap as AI seats.
+$r.Local.Coins=20000
+for($tier=1;$tier -lt 10;$tier++){
+    $cash=$r.Local.Coins
+    $limit=$r.Capacity($r.Player)
+    Check ($r.UpgradeTown($r.Player) -eq '' -and $r.Local.Coins -eq ($cash-[RealmState]::UpgradePrice($tier)) -and $r.Capacity($r.Player) -gt $limit) "upgrade failed tier=$tier"
+}
+Check ($r.UpgradeTown($r.Player) -ne '' -and (Restore $r).Local.Tier -eq 10) 'tier cap or persistence'

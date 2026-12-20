@@ -307,9 +307,9 @@ namespace Zhulu.Presentation
             if(_detailStep==DetailStep.Upgrade)
             {
                 if(EmpireHeader("主城升级")) { _detailStep=DetailStep.Summary;return; }
-                int cost=tier==1?250:500;
-                Hero(0,tier+" 级  →  "+(tier+1)+" 级",tier==1?"解锁骑兵、工坊与城防":"解锁投石车",
-                    "基础人口上限",tier==1?"20  →  40":"40  →  80","每日税收",40*tier+"  →  "+40*(tier+1),"升级消耗",cost+" 铜钱");
+                int cost=RealmState.UpgradePrice(tier);
+                Hero(0,tier+" 级  →  "+(tier+1)+" 级",tier==1?"解锁骑兵、工坊与城防":tier==2?"解锁投石车":"扩充人口与税收",
+                    "基础人口上限",RealmState.BaseCapacity(tier)+"  →  "+RealmState.BaseCapacity(tier+1),"每日税收",40*tier+"  →  "+40*(tier+1),"升级消耗",cost+" 铜钱");
                 if(First("稍后"))_detailStep=DetailStep.Summary;
                 if(Second(_realm.Local.Coins<cost?"铜钱不足":"确认升级",_realm.Local.Coins<cost))EmpireResult(_realm.UpgradeTown(_realm.Player),"主城已升级");
                 return;
@@ -337,7 +337,7 @@ namespace Zhulu.Presentation
                 Hero(0,_realm.Local.Name+" · "+tier+" 级","城镇概况","人口",_realm.Population+" / "+_realm.Capacity(_realm.Player),
                     "每日税收","铜钱 +"+40*tier,"已建民居",_realm.Buildings.FindAll(t=>t.Ready&&t.Kind=="house").Count+" 座");
                 if(First("招募农民"))_training=true;
-                if(Second(tier>=3?"主城已满级":"升级主城",tier>=3))_detailStep=DetailStep.Upgrade;
+                if(Second(tier>=_realm.MaxTownTier?"主城已满级":"升级主城",tier>=_realm.MaxTownTier))_detailStep=DetailStep.Upgrade;
                 return;
             }
             if(k<=3)

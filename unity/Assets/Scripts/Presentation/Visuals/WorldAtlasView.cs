@@ -873,6 +873,7 @@ namespace Zhulu.Presentation
             if (IsHome(c) && !c.Capital && _scale*(_art?.Scale??1)<4f) return;
             bool isSeat=c.Capital;
             string title=kind==WorldSite.Clearing && own && !isSeat ? "出生地" : c.Name;
+            if(c.Borough>0)title+=" · "+c.Borough+"级分城";
             if (c.Id==_realm.FrontTo) title="交战 · "+title;
             else if (!_realm.DirectControl && c.Id==_realm.Topic) title="议题 · "+title;
             if (_scale>=3f && c.Garrison>0) title+=" "+c.Garrison;

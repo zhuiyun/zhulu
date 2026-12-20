@@ -123,8 +123,22 @@ namespace Zhulu.Simulation
             foreach(var b in Buildings)if(b.Ready&&b.Kind==Sites[k]&&b.Health>0)n++;
             return n;
         }
-        public int Capacity(int a)=>(Powers[a].Tier==1?20:Powers[a].Tier==2?40:80)+10*Built(a,1);
-        public int Reserved(int a){int n=0;foreach(var o in Orders)if(o.Side==a)n+=o.Count;return n;}
+        public int MaxTownTier => LivingWorld ? 10 : 3;
+        public static int BaseCapacity(int tier) => tier==1?20:tier==2?40:80+20*(tier-3);
+        public static int UpgradePrice(int tier) => 250*tier;
+        public int Capacity(int a)
+        {
+            int limit=BaseCapacity(Powers[a].Tier)+10*Built(a,1);
+            if(LivingWorld)foreach(var c in Cells)if(c.Owner==a)limit+=10*c.Borough;
+            return limit;
+        }
+        public int Reserved(int a)
+        {
+            int n=0;
+            foreach(var o in Orders)if(o.Side==a)n+=o.Count;
+            if(LivingWorld)foreach(var j in Jobs)if(j.Side==a&&j.Kind=="levy")n+=j.Number;
+            return n;
+        }
         int Headcount(int a)
         {
             if(a==Player&&!AllAI)return Population;
@@ -139,8 +153,8 @@ namespace Zhulu.Simulation
         {
             var f=Powers[a];
             if(Paused||!f.Founded||!f.Active||a==Player&&(WatchWorld&&!AllAI||InBattle))return "当前无法升级";
-            if(f.Tier>=3)return "主城已满级";
-            int price=f.Tier==1?250:500;
+            if(f.Tier>=MaxTownTier)return "主城已满级";
+            int price=UpgradePrice(f.Tier);
             if(f.Coins<price)return "需要 "+price+" 铜钱";
             Forward?.Invoke(new AtlasOrder{Op="upgrade"});
             f.Coins-=price;f.Tier++;return "";
@@ -351,6 +365,7 @@ namespace Zhulu.Simulation
         {
             if(!Empire)return end;
             end=NextTown(end);
+            if(LivingWorld)end=Math.Min(end,Time-Time%5+5);
             if(DirectControl&&!AllAI&&!WatchWorld&&(Replenishing(1)||Replenishing(2)||Replenishing(3)||Buildings.Exists(b=>b.RepeatUnitPlusOne>0)))
                 end=Math.Min(end,Time-Time%5+5);
             foreach(var o in Orders)end=Math.Min(end,Math.Max(Time+1,o.Next));
@@ -433,6 +448,13 @@ namespace Zhulu.Simulation
             if((Time%5==0||changed)&&AutoTrain())changed=true;
             if(Time%2==0&&Jobs.Count>0){if(LivingWorld)DefendTowns();else TowerWatch();}
             if(Time%60!=0)return changed;
+            if(LivingWorld)foreach(var c in Cells)
+            {
+                if(c.Borough==0||c.Owner<0||!Powers[c.Owner].Active)continue;
+                var owner=Powers[c.Owner];
+                if(c.Crisis!=1)owner.Food+=15*c.Borough;
+                if(c.Crisis!=2)owner.Coins+=8*c.Borough;
+            }
             foreach(var f in Powers){Normalize(f);f.FieldCount=0;}
             foreach(var c in Cells)if(c.Owner>=0)Powers[c.Owner].FieldCount+=c.Garrison;
             foreach(var j in Jobs)if(j.Kind=="move"||j.Kind=="aid"||j.Kind=="deploy")Powers[j.Side].FieldCount+=j.Number;
@@ -440,45 +462,26 @@ namespace Zhulu.Simulation
             {
                 var f=Powers[a];if(!f.Active||!f.Founded)continue;
                 f.Food+=30*Built(a,2);f.Coins+=15*Built(a,3);
-                if(Time%86400==0)f.Coins+=40*f.Tier;
-                if(!IsPeer(a)&&(a!=Player||AllAI))PlanTown(a,f);
+                if(CalendarSeconds%86400==0)f.Coins+=40*f.Tier;
+                if(!LivingWorld&&!IsPeer(a)&&(a!=Player||AllAI))PlanTown(a,f);
             }
             return true;
         }
         void PlanTown(int a,RealmPower f)
         {
             int[] b=f.Infrastructure;
-            if(LivingWorld)for(int i=1;i<b.Length;i++)b[i]=Built(a,i);
             bool threat=Jobs.Exists(j=>j.Side!=a&&j.To==f.Capital&&j.Kind=="move");
             int k=b[2]==0?2:b[3]==0?3:b[4]==0?4:Headcount(a)+Reserved(a)+3>=Capacity(a)?1:
                 f.Tier<2?0:threat&&b[9]==0?9:b[5]==0?5:b[9]==0?9:b[7]==0?7:b[8]==0?8:b[6]==0?6:
                 b[10]==0?10:b[11]==0?11:b[3]<3?3:b[2]<3?2:0;
-            if(LivingWorld)
-            {
-                if(b[4]==0&&(threat||f.Personality==0||f.Personality==5))k=4;
-                else if(b[3]==0&&f.Personality==4)k=3;
-                else if(f.Tier>=2&&(threat||f.Personality==2)&&b[9]<2)k=9;
-                else if(f.Tier==1&&k>=5)k=0;
-                else if(b[4]==1&&f.Tier>=2&&(threat||f.Personality==0||f.Personality==5))k=4;
-            }
             if(k==0&&f.Tier<3)UpgradeTown(a);
-            else if(k>0&&f.Coins>=Prices[k]&&b[k]<12)
-            {
-                if(LivingWorld)PlanSite(a,k);
-                else {f.Coins-=Prices[k];b[k]++;}
-            }
-            if(LivingWorld && f.Gathering!=null)
-                for(int i=0;i<Math.Min(f.Workers,f.Gathering.Length);i++)
-                    if(f.Gathering[i]?.Resource<0)
-                        for(int n=0;n<3;n++)if(AssignWorkerFor(a,i,(i+n)%3)=="")break;
+            else if(k>0&&f.Coins>=Prices[k]&&b[k]<12){f.Coins-=Prices[k];b[k]++;}
             if(b[4]==0)return;
             if(f.Workers<5&&Time<600)Enlist(a,-1,7,1);
             int u=threat?1:b[5]>0&&f.Drilled[4]==0?4:f.Tier==3&&f.Drilled[5]==0?5:
                 b[6]>0&&f.Drilled[6]==0?6:(int)((Time/60+a)%4);
-            if(LivingWorld&&f.Tier>=2&&!threat&&(f.Personality==5||f.Personality==6)&&Time%120==0)u=3;
             if(f.Tier<Unlock[u])u=0;
             if(f.Coins>100||threat||Time%180==0)Enlist(a,-Facility[u]-1,u,1);
-            if(LivingWorld&&b[4]>1&&threat)Enlist(a,-5,2,1);
         }
         public string[] ArmyKinds(int side,int count)
         {
@@ -512,7 +515,7 @@ namespace Zhulu.Simulation
                     o.PaidCoins<Cash[o.Unit] || o.PaidCoins>4*Cash[o.Unit]))return false;
             }
             foreach(var f in Powers)
-                if(f.Workers<0||f.Workers>20480||f.Tier<1||f.Tier>3||f.Coins<0||f.Food<0)return false;
+                if(f.Workers<0||f.Workers>20480||f.Tier<1||f.Tier>MaxTownTier||f.Coins<0||f.Food<0)return false;
             return true;
         }
         int Repel(int owner,int attacker,int number,RealmJob field=null)

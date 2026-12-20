@@ -68,6 +68,8 @@ namespace Zhulu.Simulation
                 }
                 changed=FinishTowns()||changed;
                 changed=AdvanceEmpire()||changed;
+                if(LivingWorld && Empire && Time>=60 && Time%5==0)
+                    changed=CampaignDecisions()||changed;
                 SyncWorldArmies();
                 if(LinkedWorld)
                 {
@@ -201,6 +203,7 @@ namespace Zhulu.Simulation
                     BuildFor(a,f.Capital,kind,stationed[a],true);
                     continue;
                 }
+                if(LivingWorld)continue; // Military orders use staggered campaign decisions.
                 int source=f.Capital, target=-1, best=int.MinValue, send=0;
                 int urgent=-1, urgency=0, donor=-1, relief=0;
                 for(int i=head[a]; i>=0; i=nextDistrict[i])

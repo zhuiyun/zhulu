@@ -61,17 +61,32 @@ namespace Zhulu.Simulation
         {
             var f=Powers[side];string kind=Sites[k];
             f.Town??=new List<WorldBuilding>();
-            if(f.Coins<Prices[k]||f.Town.Exists(b=>!b.Ready&&b.Kind==kind))return false;
+            if(f.Town.Count>=2048||f.Coins<Prices[k]||f.Town.Exists(b=>!b.Ready&&b.Kind==kind))return false;
             float radius=BuildingRadius(kind);
             var c=Cells[f.Capital];
             int start=Roll(side,700+k+(int)(Time/60),64);
-            for(int i=0;i<192;i++)
+            // A square curtain follows the same four-cell pitch as a player wall.
+            // Keep the south approach and gate clear; skip water and occupied plots.
+            int tries=k==7?32:k==8?5:256;
+            int checkedRoutes=0;
+            for(int i=0;i<tries;i++)
             {
                 double angle=(i+start)*Math.PI/32;
-                int ring=(k>=7?19:12)+i/64*5;
+                int ring=(k>=9?20:12)+i/64*5;
                 int x=f.HomeX+(int)Math.Round(Math.Cos(angle)*ring);
                 int y=f.HomeY+(int)Math.Round(Math.Sin(angle)*ring);
-                if((!TerrainAllows(x,y,false)&&!SafeFoundation(x,y)&&Landscape?.Test(x,y,false)!=true)||Math.Abs(x-f.HomeX)<5&&y>f.HomeY||
+                int facing=0;
+                if(k==8){x=f.HomeX;y=f.HomeY+16+i;}
+                if(k==7)
+                {
+                    int edge=i/8, offset=(i%8-4)*WallStep;
+                    if(edge==0 && Math.Abs(offset)<6)continue;
+                    x=f.HomeX+(edge==0?offset:edge==1?16:edge==2?-offset:-16);
+                    y=f.HomeY+(edge==0?16:edge==1?-offset:edge==2?-16:offset);
+                    facing=(edge%2)*2;
+                }
+                if((uint)x>=Width||(uint)y>=WorldHeight||Flooded(x,y))continue;
+                if((!TerrainAllows(x,y,false)&&!SafeFoundation(x,y)&&Landscape?.Test(x,y,false)!=true)||k!=8&&Math.Abs(x-f.HomeX)<5&&y>f.HomeY||
                     OccupiedTown(x,y,radius)||Buildings.Exists(b=>Math.Max(Math.Abs(x-b.X),Math.Abs(y-b.Y))<radius+BuildingRadius(b.Kind)))continue;
                 if(Powers.Exists(other=>other.Active&&Math.Max(Math.Abs(x-other.HomeX),Math.Abs(y-other.HomeY))<9+radius))continue;
                 bool blocked=false;
@@ -81,7 +96,8 @@ namespace Zhulu.Simulation
                 var keys=new List<int>();
                 var plan=Survey(kind,x,y,keys);
                 if(LandReserved(keys))continue;
-                var candidate=new WorldBuilding{Id=NextBuildingId,X=x,Y=y,Kind=kind,Automatic=true,Worker=-1,
+                if(++checkedRoutes>3)break;
+                var candidate=new WorldBuilding{Id=NextBuildingId,Facing=facing,X=x,Y=y,Kind=kind,Automatic=true,Worker=-1,
                     Objects=keys,Salvage=plan.Wood,ClearDue=keys.Count>0?Time+plan.Seconds:0,Due=Time+plan.Seconds+20};
                 f.Town.Add(candidate);
                 bool connected=true;

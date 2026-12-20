@@ -240,6 +240,11 @@ namespace Zhulu.Simulation
                 var conquered=Powers[previous];
                 conquered.Active=false;conquered.Gathering=null;
                 c.Capital=false;
+                if(LivingWorld)
+                {
+                    c.Borough=Math.Max(c.Borough,1);
+                    if(c.Site!=WorldSite.Clearing)c.Site=WorldSite.City;
+                }
                 foreach(var district in Cells)if(district.Owner==previous)district.Owner=side;
                 Orders.RemoveAll(o=>o.Side==previous);
                 if(c.Site==WorldSite.Clearing)c.Site=WorldSite.City;
@@ -354,7 +359,7 @@ namespace Zhulu.Simulation
             {
                 if(c.Owner<0) continue;
                 held[c.Owner]++;
-                if(!c.Capital || c.Id==FrontTo) continue;
+                if((!c.Capital && c.Borough==0) || c.Id==FrontTo) continue;
                 distance[c.Id]=0;
                 queue.Enqueue(c.Id);
             }

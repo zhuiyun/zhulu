@@ -50,7 +50,7 @@ namespace Zhulu.Simulation
                 float r=Cells[job.Next].Capital?1.5f:5f;
                 float x=tx+r*(float)Math.Cos(a),y=ty+r*(float)Math.Sin(a);
                 if(!Walk(x,y))continue;
-                path=WorldRouting.Find(sx,sy,x,y,Walk,2,Width,WorldHeight);
+                path=WorldRouting.Search(sx,sy,x,y,Walk,2,Width,WorldHeight,ComputerSeat(job.Side)?2400:12000);
                 break;
             }
             if(path==null)return false;
@@ -104,7 +104,7 @@ namespace Zhulu.Simulation
                     {
                         float gx=tx+((i+1)/2)*(i%2==0?1:-1);
                         if(!Free(gx,gy))continue;
-                        var path=WorldRouting.Find(x,y,gx,gy,Free,.8f,Width,WorldHeight);
+                        var path=WorldRouting.Search(x,y,gx,gy,Free,.8f,Width,WorldHeight,1200);
                         if(path!=null)return path;
                         break;
                     }
