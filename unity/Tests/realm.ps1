@@ -159,4 +159,16 @@ $d.Time=[RealmState]::Week-1
 $d.Advance(2)
 $wins=[RealmState]::ProsperityVictory -bor [RealmState]::CouncilVictory -bor [RealmState]::TerritoryVictory
 Assert-Realm (($d.Victories -band $wins) -eq $wins -and $d.Time -gt [RealmState]::Week) 'victories interrupted ongoing realm'
-Write-Host "Realm diplomacy PASS: war, aid, joint defense, disaster relief, power growth, four nonterminal victories, 12 terrains"
+# S2: 维持端分段化与欠粮分级软惩罚。只验结构契约，不断言 [PLACEHOLDER] 系数。
+$q=[RealmState]::Create(999,144,0,0,12,1)
+$capital=$q.Local.Capital
+$q.Local.RationCarry=300
+Assert-Realm ($q.Build($capital,'raise') -eq '') 'arrears still hard-blocks recruiting'
+$job=$q.Jobs[$q.Jobs.Count-1]
+Assert-Realm ($job.Kind -eq 'raise' -and $job.Due -gt $q.Time+45) 'no efficiency penalty on arrears'
+Assert-Realm ($q.Local.Food -lt 260-30 -and $q.Local.RationCarry -eq 300) 'penalty consumed arrears or skipped cost'
+$a=[RealmState]::Create(188,36,0,0,7,1)
+$b=[RealmState]::Create(188,36,0,0,7,1)
+$a.Advance(3600); $b.Advance(3600)
+Assert-Realm ((Export-Realm $a) -ceq (Export-Realm $b)) 'S2 upkeep broke deterministic replay'
+Write-Host "Realm diplomacy PASS: war, aid, joint defense, disaster relief, power growth, four nonterminal victories, 12 terrains; S2 arrears tier and replay"
