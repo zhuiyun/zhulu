@@ -1,6 +1,7 @@
 """Check streamed campaign art on the Android runner without Unity or NumPy."""
 import gzip
 import math
+import re
 import struct
 import unittest
 from pathlib import Path
@@ -39,7 +40,17 @@ class Landscape(unittest.TestCase):
     def test_overview(self):
         p = (STREAM/'CampaignOverview.bytes').read_bytes()
         self.assertEqual(p[:8],b'\x89PNG\r\n\x1a\n')
-        self.assertEqual(struct.unpack_from('>II',p,16),(3840,2560))
+        size = struct.unpack_from('>II',p,16)
+        self.assertEqual(size,(3840,2560))
+        scripts = ROOT.parents[1] / 'Scripts'
+        editor = (scripts / 'Editor/SaveRoundTrip.cs').read_text()
+        layout = (scripts / 'Simulation/Realm/WorldLayout.cs').read_text()
+        def dimensions(source, prefix):
+            return tuple(int(re.search(rf'\b{prefix}{axis}\s*=\s*(\d+)',source)[1])
+                         for axis in ('Width','Height'))
+        self.assertEqual(dimensions(editor,'Overview'),size)
+        width,height = dimensions(layout,'Campaign')
+        self.assertEqual(size[0]*height,size[1]*width)
 
     def test_clearance_across_tiles(self):
         records=struct.iter_unpack('<if',(ROOT/'Clearance.bytes').read_bytes()[480004:])

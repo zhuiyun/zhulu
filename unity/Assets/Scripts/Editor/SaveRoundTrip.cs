@@ -70,8 +70,13 @@ namespace Zhulu.Editor
             var full=new Texture2D(2,2,TextureFormat.RGB24,false);
             try
             {
-                if(!ImageConversion.LoadImage(full,overview.bytes,true) || full.width!=RealmState.CampaignWidth ||
-                    full.height!=RealmState.CampaignHeight) throw new InvalidOperationException("万里山河全图尺寸错误");
+                // The overview is rendered at higher resolution than the simulation grid.
+                const int OverviewWidth=3840, OverviewHeight=2560;
+                if(!ImageConversion.LoadImage(full,overview.bytes,true))
+                    throw new InvalidOperationException("万里山河全图解码失败");
+                if(full.width!=OverviewWidth || full.height!=OverviewHeight ||
+                    full.width*RealmState.CampaignHeight!=full.height*RealmState.CampaignWidth)
+                    throw new InvalidOperationException($"万里山河全图尺寸错误 {full.width}×{full.height}，应为 {OverviewWidth}×{OverviewHeight}");
             }
             finally { UnityEngine.Object.DestroyImmediate(full); }
             foreach(string pack in new[]{"base","Avenue","Village","Canopy","Ridges","Bridges","Herbs"})
