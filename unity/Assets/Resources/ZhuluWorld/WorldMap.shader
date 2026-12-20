@@ -13,6 +13,10 @@ Shader "Zhulu/URP/WorldMap"
         _Meadow("Vertex albedo", Float) = 0
         _KeepFootprint("Capital X, south Y, active, avenue length", Vector) = (0,0,0,0)
         _QSurface("Campaign overview, grass, path or model", Float) = 0
+        _Provinces("Province pairs", 2D) = "black" {}
+        _Heraldry("Faction colours", 2D) = "black" {}
+        _MapFog("Map fog", Float) = 0
+        _Territory("Territory opacity", Float) = 0
         _Water("Water", Range(0,1)) = 0
     }
     SubShader
@@ -38,7 +42,12 @@ Shader "Zhulu/URP/WorldMap"
             SAMPLER(sampler_GroundAtlas);
             TEXTURE2D(_Soil);
             SAMPLER(sampler_Soil);
+            TEXTURE2D(_Provinces);
+            SAMPLER(sampler_Provinces);
+            TEXTURE2D(_Heraldry);
+            SAMPLER(sampler_Heraldry);
             CBUFFER_START(UnityPerMaterial)
+                half _Territory, _MapFog;
                 float4 _KeepFootprint;
                 half4 _BaseColor;
                 half _LightAmount;
@@ -397,6 +406,22 @@ Shader "Zhulu/URP/WorldMap"
                         reflection*=.52h;
                     #endif
                     result+=reflection*half3(.39h,.32h,.21h);
+                }
+                // World-space shading follows the actual mesh through camera rotation,
+                // relief and tile changes. Never tint a building, pawn or river.
+                if (_Territory>0.001h || _MapFog>0.5h)
+                {
+                    float4 pairIds = round(SAMPLE_TEXTURE2D_LOD(_Provinces,sampler_Provinces,ground/float2(2400,1600),0)*255.0);
+                    float2 ids=(pairIds.xz+pairIds.yw*256.0+0.5)/1024.0;
+                    half4 a=SAMPLE_TEXTURE2D_LOD(_Heraldry,sampler_Heraldry,float2(ids.x,0.5),0);
+                    half4 b=SAMPLE_TEXTURE2D_LOD(_Heraldry,sampler_Heraldry,float2(ids.y,0.5),0);
+                    half edge=saturate(length(a-b)*8.0h);
+                    half3 tint=lerp(result,a.rgb*(0.54h+0.75h*Luminance(result)),0.56h);
+                    tint=lerp(tint,a.rgb*0.43h+0.05h,edge*0.93h);
+                    half strength=a.a>0.5h ? saturate((a.a-0.5h)*2.0h) : saturate(a.a-0.09h);
+                    result=lerp(result,tint,_Territory*strength);
+                    if (_MapFog>0.5h && a.a>0.005h && a.a<0.5h)
+                        result=lerp(result,half3(.045h,.065h,.09h),a.a<.05h?.82h:.42h);
                 }
                 return half4(result,1);
             }

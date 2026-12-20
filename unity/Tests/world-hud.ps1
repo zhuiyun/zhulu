@@ -146,6 +146,8 @@ namespace Zhulu.Presentation {
         int _twistFinger;
         /* bearing */
         int _orders;
+        Rect _layerBar=default,_layerInfo=default;
+        bool InspectTerritory(Vector2 cell)=>false;
         void SelectWorldPosition(Vector2 p) { _orders++; }
         void InspectLand(int i) {throw new Exception("world tap leaked to old map");}
         int _worldPawn=-1,_worldWorker=-1,_worldBuilding=-1,_lastWorldTap=-1,_lastWorldTapClass=-1;
@@ -502,6 +504,10 @@ namespace Zhulu.Presentation {
             _realm.Advance(30);
             RefreshWorldRoster();
             Check(_worldBuilding<0 && _worldSelectedBuildings.Count==0,"completed scaffold hides army cards");
+            _layerBar=new Rect(12,76,100,44);
+            _layerInfo=new Rect(12,126,330,240);
+            Check(!AtlasAccepts(_worldViewport,_layerBar.center)&&!AtlasAccepts(_worldViewport,_layerInfo.center),"territory controls leak taps");
+            _layerBar=_layerInfo=default;
             Check(!_ordersOpen && AtlasAccepts(_worldViewport,WorldCommandArea.center),"idle deck blocks map");
             Check(!AtlasAccepts(_worldViewport,WorldOrderToggle.center),"toggle leaks taps");
             Press("编队"); Press("收起");

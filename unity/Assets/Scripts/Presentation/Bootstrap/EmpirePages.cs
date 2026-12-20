@@ -656,6 +656,7 @@ namespace Zhulu.Presentation
         }
         void SitePage()
         {
+            if(_worldView!=null&&!_worldView.InSight(_land)){EmpireClose();return;}
             var site=_realm.Cells[_land];
             bool own=site.Owner==_realm.Player;
             if(EmpireHeader(own?"我方据点":site.Owner<0?"中立据点":"敌方据点")) {EmpireClose();return;}

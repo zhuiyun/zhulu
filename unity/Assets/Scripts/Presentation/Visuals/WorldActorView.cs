@@ -73,7 +73,7 @@ namespace Zhulu.Presentation
                     return;
                 }
                 model.Root.layer=AtlasLayer;
-                model.SetTeam(new Color32(70,187,146,255));
+                model.SetTeam(WatchColor(_realm.Player));
                 actor=new Actor(model) {Clock=_clock};
                 _actors[pawn.Id]=actor;
             }
@@ -193,6 +193,7 @@ namespace Zhulu.Presentation
             foreach(var job in _realm.Jobs)
             {
                 if(used>=36)break;
+                if(!MarchVisible(job))continue;
                 if(job.Kind=="deploy")
                 {
                     if(job.Track==null||job.Track.Length<4)continue;

@@ -178,6 +178,7 @@ namespace Zhulu.Presentation
                     if((foot-cell).sqrMagnitude>.04f) return;
                 }
                 if (_realm.WatchWorld && _watchClean) { _watchClean=false; return; }
+                if(InspectTerritory(cell))return;
                 if (StrategicView) FocusWorldPoint(cell);
                 else SelectWorldPosition(cell);
                 return;

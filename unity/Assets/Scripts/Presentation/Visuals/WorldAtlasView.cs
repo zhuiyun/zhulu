@@ -399,6 +399,7 @@ namespace Zhulu.Presentation
                 float padding=Mathf.Max(40,24/_scale);
                 foreach (var c in _realm.Cells)
                 {
+                    if(!InSight(c.Id))continue;
                     var seat=Founder(c);
                     float sx=seat?.HomeX ?? c.X, sy=seat?.HomeY ?? c.Y;
                     var planar=Bearing.Forward(new Vector2(sx,sy));
@@ -614,6 +615,7 @@ namespace Zhulu.Presentation
 
         private void UpdateView(Rect viewport)
         {
+            if(_art!=null)UpdateTerritories();
             PrepareTarget(viewport);
             bool changed=_requested.width<=0;
             // The simulation publishes ownership and settlement changes in Observe.
@@ -628,7 +630,7 @@ namespace Zhulu.Presentation
                     if (cell.Capital) _siteSignature=unchecked(_siteSignature*31+cell.Id);
                 }
             }
-            int sig=unchecked(_siteSignature*37+_selected*739+_origin*127+(_placing?1:0));
+            int sig=unchecked(_siteSignature*37+paletteFrame*991+_selected*739+_origin*127+(_placing?1:0));
             if (_placing) sig=unchecked(sig*37+_blueprint.GetHashCode()+_candidate.GetHashCode()+(_valid?1:0));
             if (Exists(_realm.Local.Capital))
                 for(int j=0;j<3;j++) sig=unchecked(sig*31+_realm.GatherLeft(j));
@@ -836,6 +838,7 @@ namespace Zhulu.Presentation
 
         private void Pin(Province c,bool priority)
         {
+            if(!InSight(c.Id))return;
             Vector2 p=ScreenPoint(SitePoint(c));
             if (!OnScreen(p,12)) return;
             bool focus=c.Id==_selected;
@@ -849,6 +852,7 @@ namespace Zhulu.Presentation
             Color color=_realm.WatchWorld ? WatchColor(owner) : own ? Jade : (outlaws || owner>=0) ? Hostile : Neutral;
             if (!_realm.WatchWorld && owner>=0 && !own && _realm.Allied(_realm.Player,owner))
                 color=AlliedBlue;
+            if(owner>=0&&Layer!=MapLayer.Natural)color=WatchColor(owner);
             if (c.Id==_realm.FrontTo) color=Hostile;
             if (!_realm.DirectControl && c.Id==_realm.Topic) Circle(p,8,Gold,1.25f);
             if ((focus || c.Id==_origin) && !_realm.DirectControl)
@@ -882,10 +886,11 @@ namespace Zhulu.Presentation
                 // Leave the golden roof and the archway visible. Keep the title above
                 // the projected building while preserving the original click bounds.
                 var anchor=p-Vector2.up*(17f*AtlasBearing.VerticalScale(_scale)+13);
+                if(owner>=0&&_scale>=3)title=_realm.Powers[owner].Name+" · "+title;
                 if (OnScreen(anchor,0)) Label(anchor,title,focus?Gold:color,focus);
                 return;
             }
-            if (isSeat && owner>=0 && _detail[c.Id] && _scale*(_art?.Scale??1)>=3f)
+            if (owner>=0 && _detail[c.Id] && _scale*(_art?.Scale??1)>=(isSeat?3f:5f))
                 NameFlag(p+new Vector2(-Mathf.Clamp(_scale*(_art?.Scale??1)*7,24,80),-24),
                     _realm.Powers[owner].CustomName ? _realm.Powers[owner].Name : HanStyle.Text(_realm.Powers[owner].Name),color);
             Label(p+Vector2.up*15f,isSeat && owner>=0 && _realm.Powers[owner].CustomName ? title : HanStyle.Text(title),focus?Gold:color,focus);
@@ -915,7 +920,7 @@ namespace Zhulu.Presentation
 
         private void WatchOverlay()
         {
-            if(Overview) foreach(var f in _realm.Powers)
+            if(Overview&&!Fog) foreach(var f in _realm.Powers)
             {
                 if(!f.Active) continue;
                 var p=ScreenPoint(SitePoint(_realm.Cells[f.Capital]));
@@ -925,7 +930,7 @@ namespace Zhulu.Presentation
             }
             foreach(var job in _realm.Jobs)
             {
-                if(job.Kind!="move") continue;
+                if(job.Kind!="move"||!MarchVisible(job)) continue;
                 var a=ScreenPoint(SitePoint(_realm.Cells[job.At]));
                 var b=ScreenPoint(SitePoint(_realm.Cells[job.Next]));
                 var point=Vector2.Lerp(a,b,_realm.MarchProgress(job,_clock));
@@ -936,7 +941,22 @@ namespace Zhulu.Presentation
                 }
                 if(!OnScreen(point,16)) continue;
                 var color=WatchColor(job.Side);
-                if(!Overview&&(job.Track==null||job.Track.Length==0)) Line(point,b,1.5f,color);
+                if(Layer==MapLayer.Army&&(!Fog||job.Side==_realm.Player))
+                {
+                    if(job.Track!=null&&job.Track.Length>=4)
+                    {
+                        var last=ScreenPoint(PreviewFoot(new Vector2(job.Track[0],job.Track[1])));
+                        int step=2*Math.Max(1,job.Track.Length/128);
+                        for(int k=2;k<job.Track.Length-1;k+=step)
+                        {
+                            var next=ScreenPoint(PreviewFoot(new Vector2(job.Track[k],job.Track[k+1])));
+                            Line(last,next,1.5f,color);last=next;
+                        }
+                    }
+                    else Line(point,b,1.5f,color);
+                    if(job.ContactTime>0)Circle(point,9,Hostile,2);
+                }
+                else if(!Fog&&!Overview&&(job.Track==null||job.Track.Length==0)) Line(point,b,1.5f,color);
                 Circle(point,Overview ? 2.5f : 4,color,0);
                 if(!Overview) Label(point+Vector2.down*15,_realm.Powers[job.Side].Name+" · "+job.Number,color);
             }
@@ -944,6 +964,7 @@ namespace Zhulu.Presentation
             {
                 var c=_realm.Clashes[i];
                 if(_clock-c.Tick>180) break;
+                if(!InSight(c.Site))continue;
                 var point=ScreenPoint(SitePoint(_realm.Cells[c.Site]));
                 if(!OnScreen(point,20)) continue;
                 Circle(point,Overview ? 6 : 13,Hostile,2);
@@ -954,8 +975,14 @@ namespace Zhulu.Presentation
 
         private void Overlay()
         {
-            _captions.Clear(); _resourceLabels.Clear(); _campLabels.Clear();
+            _captions.Clear(); _resourceLabels.Clear(); _campLabels.Clear();countryNames.Clear();
             if (_realm.WatchWorld && HideWatchLabels) return;
+            StrategicLabels();
+            if(!_placing&&Map!=null)
+            {
+                if(Layer==MapLayer.Army){WatchOverlay();return;}
+                if(Layer==MapLayer.Resources)return;
+            }
             Province home=Exists(_realm.Local.Capital)?_realm.Cells[_realm.Local.Capital]:null;
             if (_realm.WatchWorld)
             {
@@ -1132,6 +1159,8 @@ namespace Zhulu.Presentation
         {
             if (_disposed) return;
             _disposed=true;
+            if(provinces!=null)Object.Destroy(provinces);
+            if(heraldry!=null)Object.Destroy(heraldry);
             ReleaseArt();
         }
     }

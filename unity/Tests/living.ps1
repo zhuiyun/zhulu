@@ -17,6 +17,33 @@ foreach($seed in @(2718)+@(0..11)){
     $r.AllAI=$r.WatchWorld=($seed -eq 11)
     $r.AttachLandscape($plains)
     $r.StartLivingWorld()
+    if($seed -eq 2718){
+        $grid=[TerritoryMap]::new((Packet Territories),$r.Cells.Count)
+        $grid.Observe($r,$false)
+        foreach($c in $r.Cells){
+            Check ($grid.ProvinceAt($c.X,$c.Y) -eq $c.Id -and $grid.Owner[$c.Id] -eq $c.Owner) "open map $($c.Id)"
+        }
+        $grid.Observe($r,$true)
+        $remote=$r.Cells.Where({!$grid.Visible[$_.Id] -and $_.Owner -ge 0},'First')[0]
+        Check ($null -ne $remote -and $grid.Owner[$remote.Id] -eq -2) 'fog remembered omniscient data'
+        $neighbor=$r.Cells[$remote.Links[0]]
+        $before=$neighbor.Owner
+        $original=$remote.Owner
+        $neighbor.Owner=$r.Player
+        $grid.Observe($r,$true)
+        Check ($grid.Owner[$remote.Id] -eq $original) 'scout did not reveal owner'
+        $neighbor.Owner=$before
+        $remote.Owner=-1
+        $grid.Observe($r,$true)
+        Check (!$grid.Visible[$remote.Id] -and $grid.Owner[$remote.Id] -eq $original) 'unseen conquest leaked'
+        $neighbor.Owner=$r.Player
+        $grid.Observe($r,$true)
+        Check ($grid.Owner[$remote.Id] -eq -1) 'stale report after scouting'
+        $remote.Owner=$original
+        $neighbor.Owner=$before
+        $grid.Observe($r,$false)
+        Check ($grid.Owner[$remote.Id] -eq $original) 'full map did not recover'
+    }
     Check ($r.ValidWorld() -and $r.Powers.TrueForAll({param($p) $p.Founded})) "invalid start $seed"
     Check ($r.CalendarSeconds -eq 25200 -and $r.Time -eq 0) 'clock'
     if(!$r.AllAI){

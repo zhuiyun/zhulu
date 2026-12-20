@@ -40,7 +40,7 @@ namespace Zhulu.Presentation
 
         private bool AtlasAccepts(Rect viewport,Vector2 point)
         {
-            if (!viewport.Contains(point)||_overlayBlock.Contains(point)) return false;
+            if (!viewport.Contains(point)||_overlayBlock.Contains(point)||_layerBar.Contains(point)||_layerInfo.Contains(point)) return false;
             if (!_realm.Sandbox) return true;
             if (ShowNorth && !_atlasPinch && NorthButton.Contains(point)) return false;
             if (_realm.WatchWorld)
@@ -302,7 +302,7 @@ namespace Zhulu.Presentation
             ResizeAtlas(view);
             if (_viewingRealm!=_realm)
             {
-                ReleaseWorldView(); _viewingRealm=_realm; _returnScale=0;
+                _layerMenu=false;ReleaseWorldView(); _viewingRealm=_realm; _returnScale=0;
                 _realm.EnableEmpire();
                 if(!_realm.AllAI && !_realm.LinkedWorld) _realm.EnableDirectControl();
                 ResetWorldCommands(); ClearWorldSelection();
@@ -332,6 +332,7 @@ namespace Zhulu.Presentation
             ClampAtlas();
             DrawAtlas(view);
             if(Event.current.type==EventType.Repaint)_overlayBlock=default;
+            TerritoryControls();
             if(ShowNorth && JewelButton(NorthButton.x,NorthButton.y,NorthButton.width,NorthButton.height,"正北"))
             {
                 CancelAtlasInput();
@@ -355,7 +356,7 @@ namespace Zhulu.Presentation
             }
             if(AtWorldOverview&&!_worldBuildOpen)
             {
-                HomeCaption(new Rect(W/2-180,12,360,46),"全图 · 点击地点定位",20);
+                HomeCaption(new Rect(W/2-180,12,360,46),"全图 · 点势力看详情，点空地定位",20);
                 if(JewelButton(W-297,12,112,49,"主城")){ClearWorldSelection();WorldHome();return;}
                 if(JewelButton(W-175,12,162,49,"返回近景"))ToggleWorldOverview();
                 return;
