@@ -92,7 +92,7 @@ namespace Zhulu.Simulation
                 var c=r.Cells[seats[a]];
                 if(c.Owner!=-1) throw new InvalidDataException("重复的出生点");
                 c.Owner=a;
-                string name=a<Nations.Length ? Nations[a] : r.Cells[c.Links[0]].Name+"·"+(a+1);
+                string name=a<Nations.Length ? Nations[a] : r.AvailablePowerName(r.Cells[c.Links[0]].Name);
                 r.Powers.Add(new RealmPower { Name=name,Capital=c.Id,Metal=400,Food=1200,Wood=900,Coins=200,Horses=10,Workers=4,Scouts=1,
                     Personality=r.Roll(a,103,8),HomeX=c.X,HomeY=c.Y });
             }

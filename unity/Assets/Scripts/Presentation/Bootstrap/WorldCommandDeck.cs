@@ -28,6 +28,7 @@ namespace Zhulu.Presentation
         private bool _formation,_groups,_gatherPick,_wallChain;
         private Rect _overlayBlock;
         private bool _ordersOpen;
+        private Rect CancelSelectionArea => new Rect(LeftHanded?14:W-134,H-181,120,46);
         private Rect WorldOrderToggle => new Rect(LeftHanded?12:W-100,H-66,88,52);
         private Rect WorldCommandArea => new Rect(LeftHanded?12:W-444,H-202,432,128);
         private bool WorldCardsVisible => !_worldBuildOpen && !_placingCapital && !_worldSiteSelected &&
@@ -91,7 +92,7 @@ namespace Zhulu.Presentation
                 }
             }
             if(_homeInterrupted) return false;
-            if(down && _peekSince>=0 && now-_peekSince>=.30 && _peekScale==0)
+            if(down && _peekSince>=0 && now-_peekSince>=.60 && _peekScale==0)
             {
                 _peekFocus=WorldFocus;
                 _peekScale=_cellSize;
@@ -207,6 +208,24 @@ namespace Zhulu.Presentation
             if(locate) FocusWorldLeader();
             if(!remove)WorldAck("select");
             _notice="已选 "+_worldSelectedPawns.Count+" 人"+(merge?" · 点其他队卡增减，点完成退出":" · 再点队卡定位");
+        }
+
+        private void BeginNewGroup(int slot=0)
+        {
+            if(_worldSelectedPawns.Count==0)
+            {
+                foreach(var p in _realm.Pawns)
+                    if(p.CommandGroup==0 && !p.Detached && p.Order==WorldPawnOrder.Idle && _realm.PawnSoldiers(p)>0)
+                        _worldSelectedPawns.Add(p.Id);
+                if(_worldSelectedPawns.Count==0){_notice="请先招募士兵或选中要编入的部队";return;}
+                SyncWorldLeader();
+            }
+            if(slot==0)for(int i=1;i<=3;i++)
+                if(_worldCounts[i]==0 && _worldAway[i]==0){slot=i;break;}
+            _groups=false;_ordersOpen=true;
+            _worldStoreSlot=slot;
+            _worldAction=slot==0?WorldAction.Orders:WorldAction.Store;
+            _notice=slot==0?"队伍已满，请选择要调整的队伍":"确认编入 "+slot+" 队";
         }
 
         private void ChooseIdleArmy()

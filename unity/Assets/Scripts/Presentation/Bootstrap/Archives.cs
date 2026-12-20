@@ -135,6 +135,7 @@ namespace Zhulu.Presentation
             }
             Leave();
             _realm=realm;
+            _realm.RestorePowerNames();
             _realm.EnableDirectControl();
             _page=Page.World;
             Paused=data.Halted;

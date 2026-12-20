@@ -130,6 +130,12 @@ namespace Zhulu.Presentation
             if (body>=0 || Pick(_siteHits,point,true)>=0) return body;
             return Pick(_buildingHits,point);
         }
+        public int PickSiteTarget(Vector2 point)
+        {
+            if(_placing)return -1;
+            int label=Pick(_campLabels,point);
+            return label>=0?label:Pick(_siteHits,point,true);
+        }
         public int PickSite(Vector2 point) {
             if(_placing) return -1;
             int label=Pick(_campLabels,point);

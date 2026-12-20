@@ -9,6 +9,43 @@ namespace Zhulu.Simulation
     {
         public static string CapitalTitle(string name) => name.EndsWith("城",StringComparison.Ordinal) ? name : name+"城";
 
+        // System names use a place name, with a geographic prefix only for collisions.
+        string AvailablePowerName(string place)
+        {
+            int dot=place.IndexOf('·');
+            if(dot>0 && dot+1<place.Length && char.IsDigit(place[dot+1]))place=place.Substring(0,dot);
+            bool Taken(string name)=>Powers.Exists(p=>p.Name==name);
+            if(!Taken(place))return place;
+            const string prefixes="东南西北上下新古前后中远";
+            foreach(char prefix in prefixes)
+                if(!Taken(prefix+place))return prefix+place;
+            foreach(char first in "青云沧临长白锦宁昭平玉金")
+                foreach(char last in "山川江河海阳陵安州原泉泽")
+                {
+                    string name=$"{first}{last}{place}";
+                    if(!Taken(name))return name;
+                }
+            throw new InvalidOperationException("势力名称已用尽");
+        }
+
+        public void RestorePowerNames()
+        {
+            if(!Sandbox)return;
+            for(int i=0;i<Powers.Count;i++)
+            {
+                var power=Powers[i];
+                string old=power.Name;
+                if(power.CustomName||string.IsNullOrEmpty(old))continue;
+                int dot=old.LastIndexOf('·');
+                if(dot<=0 || !int.TryParse(old.Substring(dot+1),out int number) || number!=i+1)continue;
+                power.Name=AvailablePowerName(old.Substring(0,dot));
+                if((uint)power.Capital>=Cells.Count)continue;
+                var seat=Cells[power.Capital];
+                if(seat.Name==old)seat.Name=power.Name;
+                else if(seat.Name==CapitalTitle(old))seat.Name=CapitalTitle(power.Name);
+            }
+        }
+
         public static string NameProblem(string value)
         {
             string name=(value??"").Trim();

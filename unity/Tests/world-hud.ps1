@@ -12,14 +12,14 @@ $controls=Members 'Bootstrap/WorldHud' @('DrawMarchPlan','ShowNorth','NorthButto
 $deck=[CSharpSyntaxTree]::ParseText([IO.File]::ReadAllText("$scripts/Presentation/Bootstrap/WorldCommandDeck.cs"))
 $deckClass=$deck.GetRoot().DescendantNodes() | Where-Object { $_ -is [ClassDeclarationSyntax] -and $_.Identifier.ValueText -eq 'RealmBootstrap' }
 $controls+=@($deckClass.Members|ForEach-Object { $_.ToString() })
-$controls+=Members 'Bootstrap/WorldMenu' @('MapBearing','WorldFit','FrameHome','WorldFocus','FitWorld','ResizeAtlas','AtWorldOverview','StrategicView','ToggleWorldOverview','FocusWorldPoint','RememberWorldView','WorldPoint','GatherPoint','WorldMoveTarget','MoveWorldPawn','SendWorldParty')
+$controls+=Members 'Bootstrap/WorldMenu' @('MapBearing','WorldFit','FrameHome','WorldFocus','FitWorld','ResizeAtlas','AtWorldOverview','StrategicView','ToggleWorldOverview','FocusWorldPoint','RememberWorldView','WorldPoint','GatherPoint','FormationOffset','WorldMoveTarget','MoveWorldPawn','SendWorldParty')
 $controls+=Members 'Bootstrap/RealmMenu' @('ClampAtlas','SetPreviewCell','ZoomAtlas','TurnAtlas','TwistAtlas','SelectAtlasPosition','BeginAtlasDrag','ContinueAtlasDrag','CancelAtlasInput','AtlasTouch','AtlasInput')
 $atlasTree=[CSharpSyntaxTree]::ParseText([IO.File]::ReadAllText("$scripts/Presentation/Visuals/WorldAtlasView.cs"))
 $bearing=($atlasTree.GetRoot().DescendantNodes() | Where-Object { $_ -is [StructDeclarationSyntax] -and $_.Identifier.ValueText -eq 'AtlasBearing' }).ToString()
 $project=@($atlasTree.GetRoot().DescendantNodes() | Where-Object {
     $_ -is [FieldDeclarationSyntax] -and $_.Declaration.Variables[0].Identifier.ValueText -in @('ProjectionSlope','Slope')
 } | ForEach-Object { $_.ToString() })
-$project+=Members 'Visuals/WorldAtlasView' @('Project','PreviewFoot')
+$project+=Members 'Visuals/WorldAtlasView' @('Project','PreviewFoot','WatchFoot','WatchInView','OnScreen','ScreenPoint')
 $project+=Members 'Visuals/WorldPawnView' @('GroundPoint')
 $pick=Members 'Visuals/WorldPawnView' @('Pick','PickPawn')
 $source=@'
@@ -106,6 +106,37 @@ namespace Zhulu.Presentation {
             public float elevation;
             float Height(float x,float y,float fallback)=>elevation;
             public bool HitPreview(Vector2 point,Vector2 candidate,float scale)=>(point-PreviewFoot(candidate)).sqrMagnitude<1;
+            class Surface {
+                public float level;
+                public float FootHeight(float x,float y,float fallback)=>level;
+            }
+            readonly Surface _art=new Surface();
+            Vector2 _middle=new Vector2(480,220),_center;
+            float _scale=36;
+            public void CheckWatch()
+            {
+                var land=new Vector2(1180,755);
+                _art.level=24;
+                var old=Bearing;
+                for(int i=0;i<360;i+=15)
+                {
+                    Bearing=new AtlasBearing(i,new Vector2(1200,800));
+                    _center=Project(land,24);
+                    Check(!OnScreen(ScreenPoint(Project(land,0)),203),"high-ground fixture must fail sea-level culling");
+                    Check(WatchInView(land,203,out float height)&&height==24,"visible march culled on high ground");
+                    Check((ScreenPoint(WatchFoot(land,out _))-_middle).sqrMagnitude<.001f,"watch label and camera drift");
+                    _center.y+=60;
+                    Check(!WatchInView(land,203,out _),"distant actor occupied watch budget");
+                }
+                Bearing=old;
+                var slots=new WatchJobSlots();
+                var one=new RealmJob{Side=4,At=5};
+                var two=new RealmJob{Side=4,At=5};
+                int first=slots.First(one);
+                Check(slots.First(two)>=first+16,"simultaneous marches share actors");
+                one.At=7;
+                Check(slots.First(one)==first,"actor changed on next leg");
+            }
             /* projection */
             readonly Dictionary<(int,int),float> heights=new();
             public void Load(byte[] bytes)
@@ -453,6 +484,7 @@ namespace Zhulu.Presentation {
         }
         void CheckCloseProjection()
         {
+            _worldView.CheckWatch();
             var d=new Vector2(12.25f,-7.5f);
             float previous=0;
             for(int i=1;i<=360;i++)
@@ -496,13 +528,15 @@ namespace Zhulu.Presentation {
             Event.current=new Event{type=EventType.Repaint};
             var c=_realm.Cells[_realm.Local.Capital];
             Check(!_realm.Local.Founded && !WorldCardsVisible,"cards covered workers");
-            Check(_realm.PlaceWorldBuilding("base",c.X,c.Y)=="","cannot place test city");
+            Check(_realm.PlaceWorldBuilding("base",c.X,c.Y,8)!="","invalid facing accepted");
+            Check(_realm.PlaceWorldBuilding("base",c.X,c.Y,3)=="","cannot place test city");
             _worldBuilding=_realm.Buildings.Find(b=>b.Kind=="base").Id;
             _worldSelectedBuildings.Add(_worldBuilding);
             RefreshWorldRoster();
             Check(_worldBuilding>=0 && !WorldCardsVisible,"construction panel lost selection");
             _realm.Advance(30);
             RefreshWorldRoster();
+            Check(_realm.Local.HomeFacing==3,"lost base facing");
             Check(_worldBuilding<0 && _worldSelectedBuildings.Count==0,"completed scaffold hides army cards");
             _layerBar=new Rect(12,76,100,44);
             _layerInfo=new Rect(12,126,330,240);
@@ -510,6 +544,12 @@ namespace Zhulu.Presentation {
             _layerBar=_layerInfo=default;
             Check(!_ordersOpen && AtlasAccepts(_worldViewport,WorldCommandArea.center),"idle deck blocks map");
             Check(!AtlasAccepts(_worldViewport,WorldOrderToggle.center),"toggle leaks taps");
+            _groups=true;
+            Check(!AtlasAccepts(_worldViewport,_worldFrame.center),"modal leaked a tap");
+            ReadWorldCards();
+            BeginNewGroup();
+            Check(!_groups && _ordersOpen && _worldAction==WorldAction.Store && _worldStoreSlot==1 && _worldSelectedPawns.Count==6,"new group did not pick idle troops");
+            ClearWorldSelection();
             Press("编队"); Press("收起");
             Check(AtlasAccepts(_worldViewport,WorldCommandArea.center),"collapsed deck blocks map");
             Press("编队");
@@ -550,13 +590,13 @@ namespace Zhulu.Presentation {
             float scale=_cellSize;
             Time.realtimeSinceStartupAsDouble+=1;
             HandleWorldHome(false,true,true,false);
-            Time.realtimeSinceStartupAsDouble+=.4;
+            Time.realtimeSinceStartupAsDouble+=.7;
             HandleWorldHome(false,true,false,false);
             Check(_peekScale>0 && !AtlasAccepts(_worldViewport,_worldFrame.center),"peek leaks commands");
             Check(!HandleWorldHome(true,false,false,false) && (WorldFocus-new Vector2(250,250)).sqrMagnitude<.01f &&
                 _cellSize==scale && leader==_worldPawn && _worldSelectedPawns.Count==3,"long press did not restore camera and selection");
             HandleWorldHome(false,true,true,false);
-            Time.realtimeSinceStartupAsDouble+=.4;
+            Time.realtimeSinceStartupAsDouble+=.7;
             HandleWorldHome(false,true,false,false);
             HandleWorldHome(false,true,false,true);
             Check(!HandleWorldHome(true,false,false,false) && _peekScale==0 &&
@@ -682,7 +722,8 @@ namespace Zhulu.Presentation {
             Check(t._worldSelectedPawns.Count==1 && t._worldWorker==-1,"scout not independently selectable");
             Time.realtimeSinceStartupAsDouble=11.6;
             t.SelectWorldPawn(4);
-            Check(t._worldSelectedPawns.Count==1,"slow repeat treated as double click");
+            Check(t._worldSelectedPawns.Count==0 && t._worldPawn==-1,"slow repeat did not deselect");
+            t.SelectWorldPawn(4);
             Check(t.AtlasAccepts(t._worldViewport,new Vector2(1000,300)),"removed right panel still consumes touches");
             Check(!t.AtlasAccepts(t._worldViewport,new Vector2(100,30)),"top HUD leaks taps");
             Check(t.AtlasAccepts(t._worldViewport,t.WorldContext.center),"selected unit still blocks the removed bottom bar");
@@ -747,6 +788,7 @@ namespace Zhulu.Presentation {
 '@
 $source=$source.Replace('/* controls */',($controls -join "`n")).Replace('/* pick */',($pick -join "`n")).Replace('/* projection */',($project -join "`n")).Replace('/* bearing */',$bearing)
 $files=@((Get-ChildItem "$scripts/Simulation" -Recurse -Filter '*.cs').FullName)
+$files+="$scripts/Presentation/Visuals/WatchJobSlots.cs"
 $trees=@($files|ForEach-Object { [CSharpSyntaxTree]::ParseText([IO.File]::ReadAllText($_)) })
 $trees+=[CSharpSyntaxTree]::ParseText($source)
 $refs=@(Get-ChildItem "$PSHOME/ref" -Filter '*.dll' | ForEach-Object { [Microsoft.CodeAnalysis.MetadataReference]::CreateFromFile($_.FullName) })

@@ -253,11 +253,12 @@ namespace Zhulu.Presentation
 
         private void WorldHome()
         {
+            CancelAtlasInput();
             _placingCapital=_choosingTarget=false;
             int home=_realm.Local.Capital;
             InspectLand(home);
             _worldView ??= new WorldAtlasView(_realm,Catalog);
-            if(_realm.FreePlacement)
+            if(_realm.Local.Founded || _realm.FreePlacement)
             {
                 var build=_realm.Buildings.Find(b=>b.Kind=="base");
                 if(build!=null || _realm.Local.Founded)
@@ -343,9 +344,16 @@ namespace Zhulu.Presentation
             }
             if(_worldAction!=WorldAction.Normal) { CloseWorldOrders(); return; }
             _ordersOpen=false;
+            var pawn=_realm.Pawn(_worldPawn);
+            int site=_worldView?.PickSite(point) ?? -1;
+            if(site>=0 && pawn?.Kind==WorldPawnKind.Army && _realm.Cells[site].Owner!=_realm.Player &&
+                _worldView.InSight(site) && _worldView.PickSiteTarget(point)==site)
+            {
+                AttackWorldSite(site);
+                return;
+            }
             int hit=_worldView?.PickPawn(point) ?? -1;
             if (hit>=0) { _worldHalf.Clear(); SelectWorldPawn(hit); return; }
-            var pawn=_realm.Pawn(_worldPawn);
             int resource=_worldView?.PickResource(point) ?? -1;
             if (resource>=0)
             {
@@ -373,7 +381,6 @@ namespace Zhulu.Presentation
                 MenuCue(all?"group":"select");
                 return;
             }
-            int site=_worldView?.PickSite(point) ?? -1;
             if(site>=0 && _realm.Cells[site].Owner==_realm.Player)
             {
                 if(site==home.Id && !_realm.Local.Founded && !_realm.Buildings.Exists(b=>b.Kind=="base"))
@@ -396,7 +403,7 @@ namespace Zhulu.Presentation
                 }
                 if (site>=0 && pawn.Kind==WorldPawnKind.Army)
                 {
-                    _pendingSite=site;
+                    AttackWorldSite(site);
                 }
                 else
                 {
@@ -413,33 +420,49 @@ namespace Zhulu.Presentation
             ClearWorldSelection();
         }
 
+        private static Vector2 FormationOffset(int kind,int index,int count)
+        {
+            int cols=kind==2?1:kind==3?count:(int)Math.Ceiling(Math.Sqrt(count));
+            int rows=(count+cols-1)/cols;
+            var delta=new Vector2(index%cols-(cols-1)*.5f,index/cols-(rows-1)*.5f);
+            if(kind==4||kind==5){
+                float wing=((index+1)/2)*(index%2==0?1f:-1f);
+                delta=new Vector2(wing,(kind==4?1:-1)*(Math.Abs(wing)-count*.125f));
+            }
+            if(kind==6){
+                float angle=2*(float)Math.PI*index/count;
+                delta=new Vector2((float)Math.Cos(angle),(float)Math.Sin(angle))*(count/(2*(float)Math.PI)+.5f);
+            }
+            if(kind==7)delta*=1.8f;
+            if(kind==8){
+                cols=(count+1)/2;
+                delta=new Vector2(index%cols-(cols-1)*.5f,index/cols-.5f);
+            }
+            return delta;
+        }
+
         private Vector2 WorldMoveTarget(Vector2 point,int index,int count)
         {
             float spacing=1.8f*_realm.WorldUnit;
             if(_formationKind>0&&count>1)
             {
-                int cols=_formationKind==2?1:_formationKind==3?count:(int)Math.Ceiling(Math.Sqrt(count));
-                int rows=(count+cols-1)/cols;
-                var delta=new Vector2(index%cols-(cols-1)*.5f,index/cols-(rows-1)*.5f)*spacing;
-                if(_formationKind==4||_formationKind==5){
-                    float wing=((index+1)/2)*(index%2==0?1f:-1f);
-                    delta=new Vector2(wing,(_formationKind==4?1:-1)*(Math.Abs(wing)-count*.125f))*spacing;
-                }
-                if(_formationKind==6){
-                    float angle=2*(float)Math.PI*index/count;
-                    delta=new Vector2((float)Math.Cos(angle),(float)Math.Sin(angle))*spacing*(count/(2*(float)Math.PI)+.5f);
-                }
-                if(_formationKind==7)delta*=1.8f;
-                if(_formationKind==8){
-                    cols=(count+1)/2;
-                    delta=new Vector2(index%cols-(cols-1)*.5f,index/cols-.5f)*spacing;
-                }
+                var delta=FormationOffset(_formationKind,index,count)*spacing;
                 var pos=point+(MapBearing.Inverse(delta)-MapBearing.Inverse(Vector2.zero));
                 return new Vector2(Mathf.Clamp(pos.x,0,_realm.Width-.1f),Mathf.Clamp(pos.y,0,_realm.WorldHeight-.1f));
             }
             float offset=count>1 ? (index%4-1.5f)*spacing : 0;
             return new Vector2(Mathf.Clamp(point.x+offset,0,_realm.Width-.1f),
                 Mathf.Clamp(point.y+index/4*spacing,0,_realm.WorldHeight-.1f));
+        }
+
+        private void AttackWorldSite(int site)
+        {
+            if(!_worldView.InSight(site)){_notice="目标不在视野内";return;}
+            _realm.FieldPoint(site,out float x,out float y);
+            SendWorldParty(new Vector2(x,y),site);
+            if(_acceptedOrders.Count>0)
+                _notice="已派 "+_acceptedOrders.Count+" 人进攻"+_realm.Cells[site].Name+
+                    (_acceptedOrders.Count<_worldSelectedPawns.Count?" · 部分士兵未出发":"");
         }
 
         private void SendWorldParty(Vector2 point,int site=-1)
@@ -603,7 +626,7 @@ namespace Zhulu.Presentation
         private void ConfirmSettlement()
         {
             if (!_placingCapital) return;
-            string error=_realm.PlaceWorldBuilding(_worldBlueprint,(int)_candidate.x,(int)_candidate.y);
+            string error=_realm.PlaceWorldBuilding(_worldBlueprint,(int)_candidate.x,(int)_candidate.y,_buildFacing);
             if (error!="") { MenuCue("reject");_notice=error; return; }
             _placingCapital=_repeatBuild&&_worldBlueprint!="base";
             CancelAtlasInput();

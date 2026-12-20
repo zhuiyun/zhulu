@@ -389,6 +389,7 @@ namespace Zhulu.Presentation
                 _worldView ??= new WorldAtlasView(_realm, Catalog);
                 _worldView.HideWatchLabels=_watchClean;
                 _worldView.ShowBuildingNames=_buildingNames;
+                _worldView.BuildFacing=_buildFacing;
                 _worldView.PreviewFacing=_detailStep==DetailStep.Facing&&_panelId==_worldBuilding?_facingPreview:-1;
                 _worldView.SetSelections(_worldSelectedPawns,_worldSelectedBuildings);
                 _worldView.Draw(viewport, _atlasCenter, _cellSize, _land, _originLand, _placingCapital && !StrategicView, _candidate, _worldPawn, _realm.Time+_accumulator, _worldBlueprint);

@@ -21,6 +21,9 @@ foreach($name in '', ' ', '<b>名字</b>', "坏`n名字", '一二三四五六七
 Check ([RealmState]::CapitalTitle('逐鹿城') -eq '逐鹿城') 'doubled city suffix'
 foreach($map in 0..4) { foreach($seed in 0..11) {
     $r=NewWorld $map $seed
+    $generated=@($r.Powers | ForEach-Object { $_.Name })
+    Check (@($generated -match '\d').Count -eq 0) "numeric faction name $map/$seed"
+    Check (@($generated | Sort-Object -Unique).Count -eq $generated.Count) "duplicate faction name $map/$seed"
     $openingSeat=$r.Cells[$r.Local.Capital]
     $name="长原$seed"
     Check ($r.SetOpeningName($name) -eq '' -and $r.Local.CustomName) 'opening name rejected'
@@ -92,3 +95,18 @@ Check ($r.Build($openingSeat.Id,'mine') -eq '') 'budget improvement failed'; $r.
 foreach($i in 1..20) { Check ($r.Build($openingSeat.Id,'raise') -eq '') 'opening cannot afford 20 recruitment batches'; $r.Advance(45) }
 Check ($openingSeat.Garrison -ge 46 -and $r.Local.Food -gt 0 -and $r.Local.Metal -gt 0) 'recruitment did not finish with reserves'
 Write-Host 'Opening PASS: 60 starts, named cities, timed worker orders, pause/stop, save replay, legacy counters, depletion and 20 recruitment batches'
+
+$legacy=NewWorld 4 1
+$legacy.Powers[0].CustomName=$true
+$legacy.Powers[0].Name='云·1'
+$legacy.Powers[6].Name='白马城·7'
+$legacy.Powers[7].Name='白马城·8'
+$legacy.Cells[$legacy.Powers[6].Capital].Name='白马城·7城'
+$legacy.Cells[$legacy.Powers[7].Capital].Name='白马城·8'
+$legacy.RestorePowerNames()
+Check ($legacy.Powers[0].Name -eq '云·1') 'changed custom name'
+Check ($legacy.Powers[6].Name -notmatch '\d' -and $legacy.Powers[7].Name -notmatch '\d' -and $legacy.Powers[6].Name -ne $legacy.Powers[7].Name) 'legacy power names'
+Check ($legacy.Cells[$legacy.Powers[6].Capital].Name -eq $legacy.Powers[6].Name -and $legacy.Cells[$legacy.Powers[7].Capital].Name -eq $legacy.Powers[7].Name) 'legacy capital names'
+$stable=Save $legacy
+$legacy.RestorePowerNames()
+Check ((Save $legacy) -ceq $stable) 'unstable power names'

@@ -102,6 +102,7 @@ namespace Zhulu.Presentation
                     if(!world.ValidWorld())throw new ArgumentException();
                     world.Forward=_outbox.Add;
                 }
+                world.RestorePowerNames();
                 world.WatchWorld=observer;
                 bool first=_realm==null;
                 if(!first && world.Time!=_realm.Time)_accumulator=0;

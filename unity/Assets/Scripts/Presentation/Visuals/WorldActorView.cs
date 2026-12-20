@@ -168,8 +168,9 @@ namespace Zhulu.Presentation
             if(moving && _selectedPawnIds.Contains(pawn.Id)) DrawRoute(pawn,x,y);
         }
 
-        // Render only visible representatives of actual strategic orders. Negative
-        // keys keep them out of the player's pawn registry and picking tables.
+        readonly WatchJobSlots _watchSlots=new WatchJobSlots();
+
+        // Render representatives of actual orders, independent from player picking.
         private void WatchModels()
         {
             int used=0;
@@ -200,7 +201,7 @@ namespace Zhulu.Presentation
                     _realm.FieldPosition(job,_clock,out float sx,out float sy);
                     _realm.FieldPosition(job,_clock+.1,out float ex,out float ey);
                     var facing=new Vector3(ex-sx,0,sy-ey);
-                    int id=-300000-job.Facility*100-job.Unit*10-(int)(job.LegStart%10);
+                    int id=_watchSlots.First(job);
                     WatchActor(id,job.Side,new Vector3(sx,0,-sy),facing.sqrMagnitude>.000001f?facing:Vector3.forward,
                         "Walk",ref used,job.Distance*_realm.MarchProgress(job,_clock),-1,RealmState.Units[job.Unit]);
                     continue;
@@ -211,8 +212,9 @@ namespace Zhulu.Presentation
                 var to=WorldPos(target);
                 var step=to-from;
                 step.y=0;
-                if(step.sqrMagnitude<.01f) continue;
-                var dir=step.normalized;
+                bool tracked=job.Track!=null&&job.Track.Length>=4;
+                if(!tracked && step.sqrMagnitude<.01f) continue;
+                var dir=step.sqrMagnitude<.01f ? Vector3.forward : step.normalized;
                 var across=new Vector3(-dir.z,0,dir.x);
                 float t=_realm.MarchProgress(job,_clock);
                 bool clash=job.Next==job.To && job.Side!=target.Owner && target.Garrison>0;
@@ -222,7 +224,7 @@ namespace Zhulu.Presentation
                 float distance=Mathf.Max(0,step.magnitude-stop);
                 float advance=Mathf.Min(1,t/(clash ? .8f : 1f));
                 var pos=from+dir*(distance*advance);
-                if(job.Track!=null&&job.Track.Length>=4)
+                if(tracked)
                 {
                     _realm.FieldPosition(job,_clock,out float px,out float py);
                     _realm.FieldPosition(job,_clock+.1,out float qx,out float qy);
@@ -231,7 +233,7 @@ namespace Zhulu.Presentation
                     across=Vector3.Cross(Vector3.up,dir);
                     pos=new Vector3(px,0,-py);distance=job.Distance;advance=t;
                 }
-                bool contact=clash && t>=(job.Track!=null&&job.Track.Length>=4 ? .95f : .8f);
+                bool contact=clash && t>=(tracked ? .95f : .8f);
                 if(job.FieldGroups!=null && clash)
                 {
                     contact=true;
@@ -240,20 +242,21 @@ namespace Zhulu.Presentation
                     if(facing.sqrMagnitude>.01f) dir=facing.normalized;
                     across=new Vector3(-dir.z,0,dir.x);
                 }
-                if(contact&&job.Track!=null&&job.Track.Length>=4)to=pos+dir*4.1f;
-                if(!OnScreen(ScreenPoint(Project(new Vector2(pos.x,-pos.z),pos.y)),Mathf.Max(120,LocalScale*_scale*9f)) && !clash) continue;
-                int key=-100000-(job.Side*2048+job.At)*8;
+                if(contact&&tracked)to=pos+dir*4.1f;
+                // Cull each formation member at its own elevation. The leader may
+                // already be outside the viewport while the rear rank is still visible.
+                int key=_watchSlots.First(job);
                 int visible=Math.Min(contact?12:3,job.Number);
                 for(int i=0;i<visible;i++)
                 {
                     int row=i/4;
                     float offset=(i%4-(Math.Min(4,visible-row*4)-1)*.5f)*1.35f;
-                    int id=i<3?key-i:10000000-key*16+i;
+                    int id=key+i;
                     WatchActor(id,job.Side,pos+across*offset-dir*(row*1.65f),dir,contact?"Attack":"Walk",ref used,distance*advance,-1,RealmState.MarchKind(job,i));
                 }
                 if(clash && t>.6f && !_neutralSites.ContainsKey(target.Id))
                     for(int i=0;i<Math.Min(3,target.Garrison);i++)
-                        WatchActor(key-4-i,target.Owner,to-dir*3+across*((i-1)*1.5f),-dir,contact?"Attack":"Idle",ref used);
+                        WatchActor(key+12+i,target.Owner,to-dir*3+across*((i-1)*1.5f),-dir,contact?"Attack":"Idle",ref used);
             }
             foreach(var c in _window)
             {
@@ -287,10 +290,10 @@ namespace Zhulu.Presentation
 
         private void WatchActor(int id,int side,Vector3 pos,Vector3 direction,string clip,ref int used,float travel=0,int resource=-1,string troop="guard")
         {
-            if(used>=40 || !OnScreen(ScreenPoint(Project(new Vector2(pos.x,-pos.z),pos.y)),Mathf.Max(48,LocalScale*_scale*9f)) ||
-                !_art.ReadyAt(pos.x,-pos.z)) return;
+            if(used>=40 || !_art.ReadyAt(pos.x,-pos.z))return;
+            if(!WatchInView(new Vector2(pos.x,-pos.z),Mathf.Max(48,LocalScale*_scale*9f),out float ground))return;
+            pos.y=ground;
             used++;
-            pos.y=_art.FootHeight(pos.x,-pos.z,pos.y);
             if(!_actors.TryGetValue(id,out var actor))
             {
                 string key=id<=-2000000 || clip=="Gather" ? "C_farmer" : "K_"+troop;

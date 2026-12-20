@@ -120,8 +120,9 @@ namespace Zhulu.Simulation
 
         public string PlaceWorldBuilding(int workerId, string kind, int x, int y) => PlaceWorldBuilding(kind,x,y);
 
-        public string PlaceWorldBuilding(string kind, int x, int y)
+        public string PlaceWorldBuilding(string kind, int x, int y, int facing=0)
         {
+            if((uint)facing>=8)return "无效朝向";
             string error = CanBuildWorld(kind, x, y);
             if (error != "") return error;
             var keys=new List<int>();
@@ -134,10 +135,10 @@ namespace Zhulu.Simulation
                 var cost=RealmRules.Cost[kind];
                 Local.Food-=cost.FoodCost; Local.Wood-=WorldBuildWood(kind); Local.Metal-=cost.MetalCost;
             }
-            Buildings.Add(new WorldBuilding { Id=NextBuildingId++, Worker=-1, Automatic=true,Kind=kind, X=x, Y=y,
+            Buildings.Add(new WorldBuilding { Id=NextBuildingId++, Worker=-1, Automatic=true,Kind=kind, Facing=facing, X=x, Y=y,
                 ClearDue=plan.Count==0?0:Time+plan.Seconds, Objects=plan.Count==0?null:keys, Salvage=plan.Wood,
                 Due=Time+plan.Seconds+(IsClearing(kind)?0:kind=="base"?30:Empire?20:RealmRules.Cost[kind].TrainSeconds) });
-            Forward?.Invoke(new AtlasOrder{Op="build",A=x,B=y,Kind=kind});
+            Forward?.Invoke(new AtlasOrder{Op="build",Id=facing,A=x,B=y,Kind=kind});
             if(kind=="base") ReserveCapital(x,y);
             return "";
         }
@@ -207,6 +208,7 @@ namespace Zhulu.Simulation
                 {
                     string error=FoundFor(Player,b.X,b.Y,true);
                     if(error!="") {RefundWorldBuilding(b);Note(error);}
+                    else Local.HomeFacing=b.Facing;
                     Buildings.RemoveAt(i); changed=true; continue;
                 }
                 b.Ready=true;

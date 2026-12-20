@@ -21,6 +21,7 @@ namespace Zhulu.Presentation
 
         private int _worldWorker=-1, _worldPawn=-1, _worldBuilding=-1;
         private bool _worldBuildOpen, _worldSiteSelected;
+        private int _buildFacing;
         private string _worldBlueprint="base";
         private Rect WorldBuildPanel => new Rect(0,0,W,H);
         private Rect WorldContext => _placingCapital
@@ -51,7 +52,7 @@ namespace Zhulu.Presentation
             if (point.x<0 || point.x>=W || point.y<70 || point.y>=H) return false;
 
             if(_planning)return true;
-            if (_worldBuildOpen || WorldControlsBlock(point)) return false;
+            if (_groups || _formation || (_worldPawn>=0 && CancelSelectionArea.Contains(point)) || _worldBuildOpen || WorldControlsBlock(point)) return false;
             if(_realm.Empire) return true;
             if (StrategicView) return true;
             return !((_worldBuilding>=0 || _worldSiteSelected || _placingCapital) && WorldContext.Contains(point));
@@ -80,6 +81,12 @@ namespace Zhulu.Presentation
             var p=_realm.Pawn(id);
             if (p==null) return;
             bool all=DoubleWorldTap(id,0);
+            if(!all && !_planning && _worldPawn==id && _worldSelectedPawns.Count==1)
+            {
+                ClearWorldSelection();
+                _lastWorldTap=-1;
+                return;
+            }
             _worldSelectedPawns.Clear(); _worldSelectedBuildings.Clear();
             _realm.PawnPosition(p,_realm.Time,out float cx,out float cy);
             foreach (var q in _realm.Pawns)
@@ -138,7 +145,7 @@ namespace Zhulu.Presentation
             _worldPawn=_worldWorker=_worldBuilding=-1;
             _worldSelectedPawns.Clear(); _worldSelectedBuildings.Clear(); _worldSiteSelected=false;
             _groups=_wallChain=false;_panelId=-99;_detailStep=DetailStep.Summary;
-            _repeatBuild=false;_worldBlueprint=kind; _worldBuildOpen=false; _placingCapital=true;
+            _repeatBuild=false;_buildFacing=0;_worldBlueprint=kind; _worldBuildOpen=false; _placingCapital=true;
             var c=_realm.Cells[_realm.Local.Capital];
             if(_realm.FreePlacement)
             {
@@ -221,10 +228,12 @@ namespace Zhulu.Presentation
         private void InspectWatchPoint(Vector2 point)
         {
             if(_watchClean) { _watchClean=false; return; }
+            int tapped=_worldView?.PickSite(point)??-1;
             float nearest=36f*36f;
             Province found=null;
             foreach(var site in _realm.Cells)
             {
+                if(site.Id==tapped){found=site;break;}
                 if(site.Owner<0 && site.Site==WorldSite.Clearing) continue;
                 float d=AtlasBearing.Pixels(WorldPoint(site)-point,_cellSize).sqrMagnitude;
                 if(d>=nearest) continue;
@@ -232,7 +241,11 @@ namespace Zhulu.Presentation
             }
             if(found==null) { _land=-1; _notice=""; return; }
             _land=found.Id;
-            if(found.Owner>=0) _watchSideIndex=found.Owner;
+            if(found.Owner>=0)
+            {
+                _following=null;
+                _worldView.Highlight=_watchSideIndex=found.Owner;
+            }
             string name=found.Owner>=0 ? _realm.Powers[found.Owner].Name : "中立";
             _notice=$"{name} · {found.Name}   驻军 {found.Garrison}   等级 {found.Level}";
         }
@@ -324,7 +337,7 @@ namespace Zhulu.Presentation
                 else if(_following.Track!=null&&_following.Track.Length>=4)
                 {
                     _realm.FieldPosition(_following,_realm.Time+_accumulator,out float mx,out float my);
-                    WorldFocus=_worldView.PreviewFoot(new Vector2(mx,my));
+                    WorldFocus=_worldView.WatchFoot(new Vector2(mx,my),out _);
                 }
                 else WorldFocus=Vector2.Lerp(WorldPoint(_realm.Cells[_following.At]),WorldPoint(_realm.Cells[_following.Next]),_realm.MarchProgress(_following,_realm.Time));
             }
@@ -332,6 +345,12 @@ namespace Zhulu.Presentation
             ClampAtlas();
             DrawAtlas(view);
             if(Event.current.type==EventType.Repaint)_overlayBlock=default;
+            if(!_realm.WatchWorld && !Paused && (_groups||_formation))
+            {
+                if(_groups)GroupsPage();
+                else DrawFormations();
+                return;
+            }
             TerritoryControls();
             if(ShowNorth && JewelButton(NorthButton.x,NorthButton.y,NorthButton.width,NorthButton.height,"正北"))
             {
@@ -422,7 +441,12 @@ namespace Zhulu.Presentation
                 }
                 var pawn=_realm.Pawn(_worldPawn);
                 if(pawn?.Kind==WorldPawnKind.Farmer){FarmerPanel(pawn);return;}
-                if(_groups){GroupsPage();return;}
+                if(pawn!=null && !_ordersOpen && !_gatherPick && !_wallChain)
+                {
+                    var cancel=CancelSelectionArea;
+                    if(JewelButton(cancel.x,cancel.y,cancel.width,cancel.height,"取消选中"))
+                    { ClearWorldSelection();return; }
+                }
                 if(pawn?.Kind==WorldPawnKind.Army){PartyPanel(pawn);return;}
                 if(WorldCardsVisible&&!_ordersOpen)
                 {

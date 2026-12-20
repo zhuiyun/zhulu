@@ -495,7 +495,7 @@ namespace Zhulu.Simulation
                 WorldSite.Uprising => 7, WorldSite.Revolt => 0, WorldSite.Remnants => 2,
                 _ => Roll(side,(int)(Time/300),8)
             };
-            string name=SiteName(kind)+"·"+(side+1);
+            string name=AvailablePowerName(SiteName(kind));
             seat.Site=kind; seat.Name=name;
             seat.Capital=true; seat.Owner=side; seat.Looted=true; seat.Loyalty=100;
             seat.Garrison=kind==WorldSite.Refugees ? 4 : 6;

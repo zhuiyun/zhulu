@@ -41,7 +41,7 @@ namespace Zhulu.Simulation
         public int[] Infrastructure, Drilled;
         public List<WorldBuilding> Town = new List<WorldBuilding>();
         public int Workers=4, Scouts=1, Wood, Horses, Coins, Plans, Personality;
-        public int HomeX, HomeY;
+        public int HomeX, HomeY, HomeFacing;
         public bool Founded;
         public long FoundedAt;
         public WorldWorker[] Gathering;
@@ -214,7 +214,7 @@ namespace Zhulu.Simulation
                     case "clear":return SendFarmerToClear(id,a,order.Route);
                     case "build":
                         if((uint)a>=Width || (uint)b>=WorldHeight || string.IsNullOrEmpty(order.Kind))return "无效地块";
-                        return PlaceWorldBuilding(order.Kind,a,b);
+                        return PlaceWorldBuilding(order.Kind,a,b,id);
                     case "cancel":return CancelWorldBuilding(id);
                     case "upgrade":return UpgradeTown(Player);
                     case "train":return Enlist(Player,id,a,b);
@@ -309,6 +309,7 @@ namespace Zhulu.Simulation
 
         private void AddPower(int at, string name, bool minor)
         {
+            name=AvailablePowerName(name);
             var cell = Cells[at];
             cell.Owner = Powers.Count;
             cell.Capital = true;

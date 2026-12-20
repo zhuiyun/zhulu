@@ -100,7 +100,7 @@ namespace Zhulu.Presentation
         private int _previewHome = -1, _previewRadius = -1, _previewBuildings = -1;
         private GUIStyle _style;
         internal bool HideWatchLabels,ShowBuildingNames;
-        internal int PreviewFacing=-1;
+        internal int PreviewFacing=-1, BuildFacing;
         private double _watchMotion;
         private int _used, _signature, _selected, _origin;
         private int _worker = -1;
@@ -457,7 +457,7 @@ namespace Zhulu.Presentation
                 {
                     model=palace ? BuildingModel("base") : "City";
                     size=palace ? BuildingScale("base") : CapitalSize[_realm.WorldIndex];
-                    yaw=0;
+                    yaw=palace?(Founder(c)?.HomeFacing??0)*45:0;
                 }
                 else
                 {
@@ -509,6 +509,19 @@ namespace Zhulu.Presentation
 
         // Render the actual city footprint on the sampled relief. Grid feedback uses
         // the saved legality mask, so a terrain edge cannot turn green accidentally.
+        // Use the same walking surface for rendering, clipping, labels and camera follow.
+        internal Vector2 WatchFoot(Vector2 location,out float height)
+        {
+            height=_art==null ? 0 : _art.FootHeight(location.x,location.y,0);
+            return Project(location,height);
+        }
+
+        internal bool WatchInView(Vector2 location,float padding,out float height)
+        {
+            var foot=WatchFoot(location,out height);
+            return OnScreen(ScreenPoint(foot),padding);
+        }
+
         public Vector2 PreviewFoot(Vector2 location) =>
             Project(location,Height(location.x,location.y,0));
 
@@ -553,6 +566,7 @@ namespace Zhulu.Presentation
             _cityPreview.GetComponent<MeshFilter>().sharedMesh=model;
             _previewTint.SetColor("_BaseColor",_valid ? (_realm.Survey(_blueprint,x,y).Count>0 ? Gold : new Color(.56f,1f,.95f)) : new Color(1f,.51f,.38f));
             _cityPreview.transform.localPosition=new Vector3(x,Height(x,y,c.Elevation),-y);
+            _cityPreview.transform.localRotation=Quaternion.Euler(0,45*BuildFacing,0);
             _cityPreview.transform.localScale=ModelSize(BuildingModel(_blueprint),BuildingScale(_blueprint));
             _cityPreview.SetActive(true);
         }
@@ -786,7 +800,7 @@ namespace Zhulu.Presentation
             GUI.DrawTexture(r,Texture2D.whiteTexture,ScaleMode.StretchToFill,true,0,color,thickness,radius);
         }
 
-        private void Label(Vector2 center,string name,Color color,bool necessary=false)
+        private void Label(Vector2 center,string name,Color color,bool necessary=false,int siteId=-1)
         {
             if (string.IsNullOrEmpty(name) || !OnScreen(center,0)) return;
             int fontSize=14;
@@ -801,6 +815,7 @@ namespace Zhulu.Presentation
                 foreach (var other in _captions) if (other.Overlaps(rect)) return;
             }
             _captions.Add(rect);
+            if(siteId>=0)AddLabelHit(_campLabels,siteId,center,width);
             Paint(rect,labelCloth,5);
             Paint(new Rect(rect.x+6,rect.y+5,10,10),color,3);
             _style??=new GUIStyle(GUI.skin.label)
@@ -878,20 +893,20 @@ namespace Zhulu.Presentation
             string title=kind==WorldSite.Clearing && own && !isSeat ? "出生地" : c.Name;
             if(c.Borough>0)title+=" · "+c.Borough+"级分城";
             if (!_realm.DirectControl && c.Id==_realm.Topic) title="议题 · "+title;
-            if (_scale>=3f && c.Garrison>0) title+=" "+c.Garrison;
+            if (_scale>=3f && c.Garrison>0) title+=" · 驻军 "+c.Garrison;
             if (_realm.HasCampaignPlots && isSeat && (IsHome(c) || Founder(c)!=null) && _detail[c.Id])
             {
                 // Leave the golden roof and the archway visible. Keep the title above
                 // the projected building while preserving the original click bounds.
                 var anchor=p-Vector2.up*(17f*AtlasBearing.VerticalScale(_scale)+13);
-                if(owner>=0&&_scale>=3)title=_realm.Powers[owner].Name+" · "+title;
-                if (OnScreen(anchor,0)) Label(anchor,title,focus?Gold:color,focus);
+                if(owner>=0&&_scale>=3&&_realm.Powers[owner].Name!=c.Name)title=_realm.Powers[owner].Name+" · "+title;
+                if (OnScreen(anchor,0)) Label(anchor,title,focus?Gold:color,focus,c.Id);
                 return;
             }
             if (owner>=0 && _detail[c.Id] && _scale*(_art?.Scale??1)>=(isSeat?3f:5f))
                 NameFlag(p+new Vector2(-Mathf.Clamp(_scale*(_art?.Scale??1)*7,24,80),-24),
                     _realm.Powers[owner].CustomName ? _realm.Powers[owner].Name : HanStyle.Text(_realm.Powers[owner].Name),color);
-            Label(p+Vector2.up*15f,isSeat && owner>=0 && _realm.Powers[owner].CustomName ? title : HanStyle.Text(title),focus?Gold:color,focus);
+            Label(p+Vector2.up*15f,isSeat && owner>=0 && _realm.Powers[owner].CustomName ? title : HanStyle.Text(title),focus?Gold:color,focus,c.Id);
         }
 
         // A projected name-bearing pennant shares the city's world anchor, remains
@@ -935,7 +950,7 @@ namespace Zhulu.Presentation
                 if(job.Track!=null&&job.Track.Length>=4)
                 {
                     _realm.FieldPosition(job,_clock,out float mx,out float my);
-                    point=ScreenPoint(Project(new Vector2(mx,my),Height(mx,my,0)));
+                    point=ScreenPoint(WatchFoot(new Vector2(mx,my),out _));
                 }
                 if(!OnScreen(point,16)) continue;
                 var color=WatchColor(job.Side);
@@ -956,7 +971,7 @@ namespace Zhulu.Presentation
                 }
                 else if(!Fog&&!Overview&&(job.Track==null||job.Track.Length==0)) Line(point,b,1.5f,color);
                 Circle(point,Overview ? 2.5f : 4,color,0);
-                if(!Overview) Label(point+Vector2.down*15,_realm.Powers[job.Side].Name+" · "+job.Number,color);
+                if(!Overview) Label(point+Vector2.down*15,_realm.Powers[job.Side].Name+" · 兵力 "+job.Number,color);
             }
             for(int i=_realm.Clashes.Count-1;i>=0;i--)
             {

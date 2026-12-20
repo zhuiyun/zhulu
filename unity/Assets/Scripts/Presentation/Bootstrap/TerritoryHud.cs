@@ -69,7 +69,7 @@ namespace Zhulu.Presentation
             var f=_realm.Powers[side];
             var t=v.Totals[side];
             bool partialIntel=v.Fog&&side!=_realm.Player;
-            _layerInfo=new Rect(12,126,346,partialIntel?153:253);
+            _layerInfo=new Rect(12,126,346,partialIntel?153:_realm.WatchWorld?277:253);
             ChibiTheme.Fill(_layerInfo,new Color32(252,232,190,246),15);
             ChibiTheme.Fill(new Rect(24,140,18,22),v.Banner(side),5);
             void Row(int i,string line)=>Label(new Rect(26,171+25*i,320,25),line,16,Ink,TextAnchor.MiddleLeft,true);
@@ -95,13 +95,20 @@ namespace Zhulu.Presentation
             string leader=side==_realm.Player&&!_realm.AllAI?"玩家":_realm.IsPeer(side)?"联机玩家":"AI · "+RealmState.PersonalityName(f.Personality);
             Row(0,"统领 "+leader+(v.Fog?"":"    综合实力第 "+rank+" 名"));
             Row(1,$"据点 {t.Sites}    分城 {t.Towns}    约 {t.Area} 格²");
-            Row(2,$"估算人口 {t.Population}    总兵力 {t.Troops}");
+            Row(2,$"人口 {t.Population}/{_realm.Capacity(side)}    总兵力 {t.Troops}");
             Row(3,$"粮食 {f.Food}    铜钱 {f.Coins}");
             Row(4,"盟友"+(allies==""?" 无":allies));
             Row(5,"交战"+(wars==""?" 无":wars));
-            if(f.Founded&&JewelButton(23,327,324,44,$"定位主城 · {_realm.Cells[f.Capital].Name}  {f.Tier} 级",true))
+            if(_realm.WatchWorld)
             {
-                v.Highlight=-1;v.Layer=MapLayer.Auto;
+                int marching=0;
+                foreach(var j in _realm.Jobs)
+                    if(j.Side==side&&(j.Kind=="move"||j.Kind=="deploy"||j.Kind=="aid"))marching+=j.Number;
+                Row(6,$"农民 {f.Workers}    行军 {marching}    主城驻军 {_realm.Cells[f.Capital].Garrison}");
+            }
+            if(f.Founded&&JewelButton(23,_realm.WatchWorld?351:327,324,44,$"定位主城 · {_realm.Cells[f.Capital].Name}  {f.Tier} 级",true))
+            {
+                if(!_realm.WatchWorld)v.Highlight=-1;v.Layer=MapLayer.Auto;
                 _watchFollow=false;_following=null;CancelAtlasInput();
                 FocusWorldPoint(WorldPoint(_realm.Cells[f.Capital]));
             }

@@ -392,7 +392,7 @@ namespace Zhulu.Presentation
         Vector2 _wallStart;
         RealmJob _following;
 
-        int Dock(string title,string first,string second,string third=null,bool disabled=false)
+        int Dock(string title,string first,string second,string third=null,bool disabled=false,string extra=null)
         {
             Rect r=DockArea;
             if(Event.current.type==EventType.Repaint)_overlayBlock=r;
@@ -400,10 +400,10 @@ namespace Zhulu.Presentation
             ChibiTheme.Fill(new Rect(r.x+2,r.y+2,r.width-4,r.height-6),new Color32(255,228,165,255),17);
             ChibiTheme.Fill(new Rect(r.x+5,r.y+5,r.width-10,41),new Color32(255,240,200,255),15);
             Label(new Rect(r.x+9,r.y+4,r.width-18,42),title,title.Length>20?14:17,PineText,TextAnchor.MiddleCenter,true,true);
-            int n=third==null?2:3;
+            int n=extra!=null?4:third==null?2:3;
             float w=(r.width-18)/n;
             for(int i=0;i<n;i++)
-                if(JewelButton(r.x+12+i*w,r.y+50,w-6,52,i==0?first:i==1?second:third,i==n-1,disabled&&i==n-1))return i;
+                if(JewelButton(r.x+12+i*w,r.y+50,w-6,52,i==0?first:i==1?second:i==2?third:extra,i==2||third==null&&i==1,disabled&&(third==null?i==1:i==2)))return i;
             return -1;
         }
 
@@ -440,7 +440,8 @@ namespace Zhulu.Presentation
             var f=_realm.Powers[_watchSideIndex];
             _land=f.Capital;
             FocusWorldPoint(WorldPoint(_realm.Cells[_land]));
-            _notice=$"{f.Name}   粮 {f.Food}   铜钱 {f.Coins}   驻军 {_realm.Cells[_land].Garrison}";
+            _worldView.Highlight=_watchSideIndex;
+            _notice="";
         }
 
         void WatchPanel()
@@ -450,7 +451,12 @@ namespace Zhulu.Presentation
             float x=W-575;
             if(JewelButton(x,7,87,44,AtWorldOverview?"近景":"全图"))
             { _watchFollow=false;_following=null;ToggleWorldOverview(); }
-            if(JewelButton(x+94,7,88,44,"跟随",_watchFollow)) _watchFollow=!_watchFollow;
+            if(JewelButton(x+94,7,88,44,"跟随",_watchFollow))
+            {
+                _watchFollow=!_watchFollow;
+                if(_watchFollow)_worldView.Highlight=_watchSideIndex;
+                else _following=null;
+            }
             if(JewelButton(x+189,7,88,44,"战况")) { _following=null;WatchNextConflict(); }
             if(JewelButton(x+284,7,88,44,Paused?"继续":"暂停",Paused)) Paused=!Paused;
             if(JewelButton(x+379,7,88,44,"净屏")) { _watchClean=true;_watchFollow=false;_notice=""; }
@@ -508,7 +514,8 @@ namespace Zhulu.Presentation
                 return;
             }
             string title=error!=""?error:clear?"开垦 · 确认后自动清障":RealmState.WorldBuildName(kind)+" · "+RealmState.Price(kind)+" 铜钱";
-            int n=Dock(title,"取消",kind=="wall"?"连续建墙":kind=="base"?"换位置":_repeatBuild?"结束连建":"连续建造",clear?"确认开垦":kind=="trap"?"确认布设":"确认建造",error!="");
+            int n=Dock(title,"取消",kind=="wall"?"连续建墙":kind=="base"?"换位置":_repeatBuild?"结束连建":"连续建造",clear?"确认开垦":kind=="trap"?"确认布设":"确认建造",error!="",clear?null:"旋转 "+(_buildFacing*45)+"°");
+            if(n==3)_buildFacing=(_buildFacing+1)%8;
             if(n==0){Soundscape.Fx("cancelbuild",.6f,0,"ui");EmpireClose();}
             if(n==1)
             {
@@ -612,17 +619,51 @@ namespace Zhulu.Presentation
                 JadeText(429,y,276,56,summary==""?"外派 "+_worldAway[i]+" 人":summary,summary.Length>19?13:17);
                 Rule(y+62);
                 bool replenishing=_realm.Replenishing(i);
+                if(_worldCounts[i]==0 && _worldAway[i]==0 && !replenishing)
+                {
+                    if(EB(715,y+4,204,50,"编入 "+i+" 队")){BeginNewGroup(i);return;}
+                    continue;
+                }
                 if(EB(715,y+4,106,50,replenishing?"停补":"补兵",replenishing,!replenishing&&_worldCounts[i]==0)){_realm.ToggleMuster(i);_realm.ReportOrder("muster",i,_realm.Replenishing(i)?1:0);AutoSave();}
                 if(EB(827,y+4,92,50,"选中",false,_worldCounts[i]==0))
                 {PickWorldGroup(i);_groups=false;return;}
             }
             if(EB(706,361,206,52,"快速调度",true)){_quickSelect=true;_subsetOnly=false;}
-            if(EB(76,361,199,52,"新建编队")){ _groups=false;_ordersOpen=true;_worldAction=WorldAction.Orders; }
-            if(EB(286,361,199,52,"合并选择")){ _groups=false;_ordersOpen=true;_worldAction=WorldAction.Merge; }
-            if(EB(496,361,199,52,"编队指令",true)){ _groups=false;_ordersOpen=true; }
+            if(EB(76,361,199,52,"新建编队")){ BeginNewGroup();return; }
+            if(EB(286,361,199,52,"合并选择"))
+            {
+                if(_worldCounts[1]+_worldCounts[2]+_worldCounts[3]==0){_notice="暂无在队士兵，请先新建编队";return;}
+                _groups=false;_ordersOpen=true;_worldAction=WorldAction.Merge;
+            }
+            if(EB(496,361,199,52,"编队指令",true)){ _groups=false;_ordersOpen=true;_worldAction=WorldAction.Normal; }
         }
 
         static readonly string[] FormationNames={"方阵","纵阵","横阵","锋矢","雁行","圆阵","散兵","双列"};
+        void DrawFormations()
+        {
+            if(EmpireHeader("选择阵型")){_formation=false;return;}
+            for(int i=0;i<8;i++)
+            {
+                var r=ER(86+i%4*210,143+i/4*113,190,92);
+                bool click=ChibiTheme.Tap(r,true,out bool down);
+                float shift=ChibiTheme.Jewel(r,down,_formationKind==i+1?1:0,selected:_formationKind==i+1);
+                var center=new Vector2(r.x+r.width*.26f,r.center.y+shift);
+                for(int j=0;j<9;j++)
+                {
+                    var offset=FormationOffset(i+1,j,9);
+                    float unit=r.height*(i==1||i==2?.085f:i==3||i==4||i==6||i==7?.15f:.19f);
+                    var at=center+offset*unit;
+                    float d=r.height*.08f;
+                    ChibiTheme.Fill(new Rect(at.x-d*.5f,at.y-d*.5f,d,d),j==0?ChibiTheme.Gold:ChibiTheme.Porcelain,d*.5f);
+                }
+                HomeCaption(new Rect(r.x+r.width*.45f,r.y+shift,r.width*.51f,r.height),FormationNames[i],Mathf.RoundToInt(25*FitEmpire));
+                if(!click)continue;
+                _formationKind=i+1;_formation=false;MenuCue("confirm");
+                _notice=FormationNames[i]+" · 点击空地确定阵心，旋转地图调整朝向";
+                return;
+            }
+        }
+
         void PartyPanel(WorldPawn p)
         {
             if(_groups) { GroupsPage();return; }
@@ -640,21 +681,12 @@ namespace Zhulu.Presentation
                 if(key>=0)_pendingSite=-1;
                 return;
             }
-            if(_formation)
-            {
-                if(EmpireHeader("选择阵型")){_formation=false;return;}
-                int selected=-1;
-                for(int i=0;i<8;i++)
-                    if(EB(86+i%4*210,147+i/4*99,190,77,FormationNames[i],_formationKind==i+1))selected=i;
-                if(selected>=0){_formationKind=selected+1;_formation=false;_notice="点击空地确定阵心 · 旋转地图调整朝向";}
-                return;
-            }
             int n=_worldSelectedPawns.Count;
             string name=p.Troop=="medic"?"军医 · 随队支援":p.Troop=="ram"?"冲车 · 选择城门":p.Troop=="breaker"?"投石车 · 选择目标":
-                "已选 "+n+" 人 · "+(p.Order==WorldPawnOrder.Idle?"点空地移动":"行军中");
+                "已选 "+n+" 人 · "+(p.Order==WorldPawnOrder.Idle?"点据点进攻 · 点空地移动":"行军中");
             int action=Dock(name,"编队","阵型","军令");
             if(action==0)_groups=true;
-            if(action==1)_formation=true;
+            if(action==1){_notice="";_formation=true;}
             if(action==2){_ordersOpen=true;_worldAction=WorldAction.Orders;}
         }
         void SitePage()
