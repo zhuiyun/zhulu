@@ -1,7 +1,7 @@
 using namespace Zhulu.Simulation
 $ErrorActionPreference='Stop'
 Add-Type -Path (Get-ChildItem "$PSScriptRoot/../Assets/Scripts/Simulation" -Recurse -Filter '*.cs').FullName
-$r=[RealmState]::Create(718,36,0,1,7,1)
+$r=[RealmState]::Create(718,36,0,[Era]::Kingdom,7,1)
 $exchange=[RealmState].GetMethod('Exchange',[Reflection.BindingFlags]'Instance,NonPublic')
 function Hits([int]$attacker,[int]$defender,[int]$formation=0,[MapKind]$terrain='Valley'){
     $cell=[Province]@{Owner=1;RosterOwner=1;Garrison=60;Terrain=$terrain;Roster=[Collections.Generic.List[int]]::new()}

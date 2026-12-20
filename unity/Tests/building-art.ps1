@@ -6,8 +6,13 @@ $code=Join-Path $root 'Assets/Scripts'
 $dir=Join-Path $root 'Assets/Art/HanBuildings'
 $scene=Get-Content "$code/Editor/ZhuluArtSetupMenu.cs" -Raw
 $catalog=Get-Content "$code/Presentation/Visuals/ArtCatalog.cs" -Raw
+$atlas=Get-Content "$code/Presentation/Visuals/WorldAtlasView.cs" -Raw
+$pawns=Get-Content "$code/Presentation/Visuals/WorldPawnView.cs" -Raw
 if($scene -notmatch 'catalog\.Buildings\s*=\s*HanBuildingAssets\.Load\(catalog\)' -or
-   $catalog -notmatch 'Buildings\.Prefab\(kind\)') { throw 'Building selection is disconnected' }
+   !$catalog.Contains('HanBuildings Buildings') -or
+   !$atlas.Contains('RealmState.WorldBuildModel(kind)') -or
+   !$atlas.Contains('_art.MeshFor(BuildingModel(_blueprint))') -or
+   !$pawns.Contains('Instance(BuildingModel(b.Kind)')) { throw 'Building selection is disconnected' }
 $entries=Get-Content "$dir/Sources.json" -Raw | ConvertFrom-Json
 $assets=Get-ChildItem "$dir/Resources/ZhuluStructures" -File -Filter *.glb
 if($entries.Count -ne 20 -or $assets.Count -ne $entries.Count){throw 'Incomplete provenance manifest'}

@@ -3,7 +3,7 @@ $ErrorActionPreference = 'Stop'
 $root = Join-Path $PSScriptRoot '../Assets/Art/HanUnits'
 $sources = Get-Content "$root/Sources.json" -Raw | ConvertFrom-Json
 $files = @(Get-ChildItem $root -Filter '*.glb')
-if ($sources.Count -ne 36 -or $files.Count -ne 36) { throw 'Expected 32 unit GLBs and four siege wrecks' }
+if ($sources.Count -ne 33 -or $files.Count -ne 33) { throw 'Expected 29 unit GLBs and four siege wrecks' }
 if ((Get-FileHash "$root/Textures/colormap.png").Hash -ne '66FD49BE148F32E88F6C8CACE67120250D1943A7856601158AD0FF24651DB0B0' -or
     (Get-Content "$root/Kenney-License.txt" -Raw) -notmatch 'Creative Commons Zero' -or
     (Get-Content "$root/SOURCES.md" -Raw) -notmatch 'creativecommons.org/licenses/by/4.0/') {
@@ -89,5 +89,5 @@ foreach ($item in $sources) {
         }
     }
 }
-if ($clips -ne 117 -or $rigged -ne 21 -or $wrecks -ne 4) { throw 'Incomplete animation or siege library' }
+if ($clips -ne 103 -or $rigged -ne 19 -or $wrecks -ne 4) { throw 'Incomplete animation or siege library' }
 Write-Host "HanUnits OK: $($positions.Count) distinct meshes, $rigged rigged models, $clips clips, $wrecks wrecks."

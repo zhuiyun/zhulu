@@ -47,18 +47,6 @@
     "Clips": []
   },
   {
-    "Model": "cartoon-tank",
-    "Title": "cartoon-tank",
-    "Author": "Mint",
-    "Page": "https://mint.gg/free-3d-models/cartoon-tank",
-    "Download": "https://mint.gg/free-3d-models/download/cartoon-tank",
-    "License": "CC0-1.0",
-    "SHA256": "E16F8E10CA02AE7D57CDA065709102B7D5CED255123E01D1015D32BA695B7931",
-    "Triangles": 19254,
-    "Joints": 0,
-    "Clips": []
-  },
-  {
     "Model": "ClanSmith",
     "Title": "ClanSmith",
     "Author": "Gobkit",
@@ -142,26 +130,6 @@
     ]
   },
   {
-    "Model": "FieldRadioOperator",
-    "Title": "FieldRadioOperator",
-    "Author": "Gobkit",
-    "Page": "https://gobkit.com/api/free",
-    "Download": "https://gobkit.com/freebies/human022/FieldRadioOperator.glb",
-    "License": "CC0-1.0",
-    "SHA256": "38F3F458898B07625F1BE154703AF31E029EE88AD09E543440559B70BBD049AF",
-    "Triangles": 2600,
-    "Joints": 13,
-    "Clips": [
-      "Attack",
-      "Death",
-      "Hit",
-      "Idle",
-      "Run",
-      "Walk",
-      "Special"
-    ]
-  },
-  {
     "Model": "friesian-horse",
     "Title": "Friesian Horse",
     "Author": "vinish.dev",
@@ -178,26 +146,6 @@
       "Gallop",
       "Graze",
       "Rear"
-    ]
-  },
-  {
-    "Model": "FrontlineRifleman",
-    "Title": "FrontlineRifleman",
-    "Author": "Gobkit",
-    "Page": "https://gobkit.com/api/free",
-    "Download": "https://gobkit.com/freebies/human022/FrontlineRifleman.glb",
-    "License": "CC0-1.0",
-    "SHA256": "A9FE08746C4D71E3220E858FF8DAF8B7E8193E4CD389022FDCA6637715176AB4",
-    "Triangles": 3050,
-    "Joints": 13,
-    "Clips": [
-      "Attack",
-      "Death",
-      "Hit",
-      "Idle",
-      "Special",
-      "Run",
-      "Walk"
     ]
   },
   {

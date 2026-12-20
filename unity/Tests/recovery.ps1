@@ -6,7 +6,7 @@ $options=[JsonSerializerOptions]::new()
 $options.IncludeFields=$true
 $options.IgnoreReadOnlyProperties=$true
 foreach ($winner in -2,-1,0,1) {
-    $r=[RealmState]::Create(718,36,0,1,7,1)
+    $r=[RealmState]::Create(718,36,0,[Era]::Kingdom,7,1)
     $home=$r.Cells[$r.Local.Capital]
     $near=($r.Cells|Where-Object Name -eq '南田')[0]
     $r.FrontTo=$near.Id

@@ -33,7 +33,7 @@ $test.Pause($false)
 Assert-Realm ($test.Pending.Count -eq 0 -and $test.Jobs.Count -eq 1 -and $test.Local.Food -eq ($before-60)) 'resume must revalidate'
 $test.Advance(60)
 Assert-Realm ($test.Cells[$test.Local.Capital].Road) 'queued road missing'
-$r=[RealmState]::Create(718,36,0,1,7,1)
+$r=[RealmState]::Create(718,36,0,[Era]::Kingdom,7,1)
 $capital=$r.Local.Capital
 $near=($r.Cells | Where-Object Name -eq '南田')[0]
 $garrison=$r.Cells[$capital].Garrison
