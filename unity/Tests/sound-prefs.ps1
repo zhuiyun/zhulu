@@ -1,4 +1,4 @@
-# CPU checks for the real mixer settings pages, legacy volume migration,
+# CPU checks for the real mixer settings pages, default gain validation,
 # generated hit rectangles, and the one-sample-per-click preview path.
 $ErrorActionPreference='Stop'
 $dir=Join-Path $PSScriptRoot '../Assets/Scripts/Presentation/Soundscape'
@@ -52,8 +52,6 @@ namespace Zhulu.Presentation
     }
     public sealed partial class RealmBootstrap
     {
-        class Legacy { public float MasterVolume,VoiceVolume,MusicVolume; }
-        Legacy _sound=new();
         string _notice="";
         List<(int x,int y,int w,int h)> rects=new();
         static void Check(bool ok,string label){if(!ok)throw new Exception(label);}

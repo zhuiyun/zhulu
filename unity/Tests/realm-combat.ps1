@@ -7,7 +7,7 @@ function Hits([int]$attacker,[int]$defender,[int]$formation=0,[MapKind]$terrain=
     $cell=[Province]@{Owner=1;RosterOwner=1;Garrison=60;Terrain=$terrain;Roster=[Collections.Generic.List[int]]::new()}
     $cell.Roster.AddRange([int[]](@($defender)*60))
     $job=[RealmJob]@{Side=0;Number=60;Units=[int[]](@($attacker)*60);InitialForce=60;InitialDefense=60;Formation=$formation}
-    $exchange.Invoke($r,[object[]]@($job,$cell))
+    [void]$exchange.Invoke($r,[object[]]@($job,$cell))
     if($cell.Roster.Count -ne $cell.Garrison){throw 'garrison roster mismatch'}
     return 60-$cell.Garrison
 }
