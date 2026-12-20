@@ -95,22 +95,30 @@ class CampaignPackets(unittest.TestCase):
                     meshes[key] = (indices//3, lo, hi)
                 self.assertEqual(pack.at, len(pack.data))
                 if group in UNIQUE:
-                    self.assertEqual(set(meshes), {group, 'baseFar'} if group=='Village' else {group})
+                    if group=='Village':
+                        # Current Q export packs the build menu and neutral sites together.
+                        expected = ('Barracks Village Farm Market Infirmary Arsenal Rampart Pass '
+                                    'Beacon Chevaux Pitfall City Hamlet Granary Bazaar Checkpoint '
+                                    'Stable Mine Lumber Ferry Harbor Ruins Mountain Bandits Stronghold '
+                                    'Pirates Nomads Refugees Uprising Revolt Remnants baseFar')
+                        self.assertCountEqual(meshes.keys(),expected.split())
+                    else:
+                        self.assertEqual(set(meshes),{group})
                 if group == 'base':
                     triangles, lo, hi = meshes[group]
-                    self.assertGreater(triangles, 300_000)
+                    self.assertTrue(18_000 < triangles < 32_000)
                     near_bounds = lo + hi
                     self.assertTrue(-9.5 < lo[0] < -9 and 9 < hi[0] < 9.5)
-                    self.assertTrue(11 < hi[1] < 12 and -11 < lo[2] < -10)
+                    self.assertTrue(17 < hi[1] < 17.2 and -11 < lo[2] < -10)
                 elif group == 'Avenue':
                     triangles, lo, hi = meshes[group]
-                    self.assertGreater(triangles, 40_000)
+                    self.assertTrue(18_000 < triangles < 32_000)
                     self.assertTrue(-3 < lo[0] < -2.8 and 2.8 < hi[0] < 3)
                     self.assertTrue(-31 < lo[2] < -30 and -10 < hi[2] < -9)
                 elif group == 'Village':
-                    self.assertLess(meshes[group][2][1], 6)
+                    self.assertTrue(6.9 < meshes[group][2][1] < 7.1)
                     faces, lo, hi = meshes['baseFar']
-                    self.assertTrue(20_000 < faces < 35_000)
+                    self.assertTrue(2_900 < faces < 4_000)
                     self.assertEqual(lo + hi, near_bounds)
                 elif group in ('Canopy', 'Ridges'):
                     for key, (tris, lo, hi) in meshes.items():
@@ -180,7 +188,12 @@ class CampaignPackets(unittest.TestCase):
                     self.assertAlmostEqual(p[1], -z+end*sx*math.sin(angle), places=3)
                 self.assertAlmostEqual(mid[2], h+sy*(2.254 if name == 'ArchBridge' else .882),
                                        delta=.03)
-                self.assertAlmostEqual(mid[3], sz*(1.14 if name == 'ArchBridge' else 1.09),
+                for px, py, _, width in pts:
+                    local = math.hypot(px-x, py+z)/sx
+                    t = min(1, max(0, (5-local)/1.6))
+                    expected = sz*(1.14 if name=='ArchBridge' else 1.09)*(1.12+.58*t*t*(3-2*t))
+                    self.assertAlmostEqual(width,expected,places=4)
+                self.assertAlmostEqual(mid[3], 1.7*sz*(1.14 if name == 'ArchBridge' else 1.09),
                                        places=4)
         return crossings
 
@@ -232,7 +245,7 @@ class CampaignPackets(unittest.TestCase):
             deck_count += decks
             self.assertEqual(pack.at, len(pack.data))
         self.assertEqual(deck_count, 204)
-        self.assertEqual(crossings, [2, 4, 6, 7, 8, 9, 10, 13])
+        self.assertEqual(crossings, [2, 4, 5, 6, 7, 8, 9, 10, 13])
         self.assertFalse(landmarks, f'Missing landmarks: {landmarks}')
         references = set(counts)
         for group, key in counts:
@@ -277,7 +290,10 @@ class CampaignPackets(unittest.TestCase):
             self.assertEqual(png.fields('>I')[0], zlib.crc32(payload, zlib.crc32(kind)))
             self.assertNotIn(kind, (b'tEXt', b'iTXt', b'zTXt'))
             if kind == b'IHDR':
-                self.assertEqual(struct.unpack('>IIBBBBB', payload), (2400,1600,8,2,0,0,0))
+                self.assertEqual(struct.unpack('>IIBBBBB', payload), (3840,2560,8,3,0,0,0))
+            elif kind == b'PLTE':
+                self.assertEqual(length%3,0)
+                self.assertTrue(1 <= length//3 <= 256)
             elif kind == b'IDAT':
                 compressed.extend(payload)
             elif kind == b'IEND':
@@ -285,8 +301,8 @@ class CampaignPackets(unittest.TestCase):
                 break
         self.assertEqual(png.at, len(data))
         pixels = zlib.decompress(compressed)
-        row = 2400*3 + 1
-        self.assertEqual(len(pixels), 1600*row)
+        row = 3840 + 1
+        self.assertEqual(len(pixels), 2560*row)
         self.assertTrue(all(f <= 4 for f in pixels[::row]))
 
 

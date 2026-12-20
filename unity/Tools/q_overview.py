@@ -69,6 +69,12 @@ def overview():
     rgb=np.empty((H,W,3),'uint8')
     for i,colors in enumerate(((30,37,90,217,151,122,104,102,155,243),(135,178,209,197,186,176,158,141,163,246),(181,200,204,128,74,69,73,88,159,245))):
         rgb[:,:,i]=np.clip(np.interp(field,[-3,-.9,0,.2,.8,4,9,15,23,30],colors)*shade,0,255)
+    from autumn_ground import palette
+    for y in range(0,H,128):
+        sl=slice(y,y+128)
+        weight=np.clip((field[sl]-.22)*2,0,1)*np.clip((18-field[sl])/9,0,1)*.94
+        land=palette(np.arange(W)[None,:]/scale,np.arange(y,y+128)[:,None]/scale)
+        rgb[sl]=np.clip(rgb[sl]*(1-weight[...,None])+land*(shade[sl]*weight)[...,None],0,255)
     image=Image.fromarray(rgb)
     draw=ImageDraw.Draw(image)
     for i in range(16):
@@ -78,9 +84,9 @@ def overview():
             points=[tuple(q) for q in np.rint(v[:,:2]*scale).astype(int).tolist()]
             for a,b,c in f:
                 if j==2:
-                    draw.polygon([points[a],points[b],points[c]],'#e8b574')
+                    draw.polygon([points[a],points[b],points[c]],'#f8dab0')
                 else:
-                    draw.polygon([points[a],points[b],points[c]],'#39b3c6')
+                    draw.polygon([points[a],points[b],points[c]],'#459fae')
     omit=hidden()
     def dot(x,y,r,c):
         draw.ellipse((x-r,y-r,x+r,y+r),c)
@@ -91,20 +97,20 @@ def overview():
             x,y=x*scale,y*scale
             if g=='Canopy':
                 r=max(1,s*3.5)
-                dot(x+1,y+1,r,'#497731')
-                dot(x,y,r,'#478e43' if k not in ('Gold','Maple') else '#cd782d')
-                dot(x-r*.23,y-r*.25,r*.67,'#89be39' if k not in ('Gold','Maple') else '#ffbf34')
+                dot(x+1,y+1,r,'#514535')
+                dot(x,y,r,'#396957' if k not in ('Gold','Maple') else '#cd782d')
+                dot(x-r*.23,y-r*.25,r*.67,'#75936b' if k not in ('Gold','Maple') else '#ffbf34')
             elif g=='Ridges' and not k.startswith('Boulder'):
                 r=max(2,s*(6 if k.startswith('Cliff') else 9))
-                dot(x,y,r,'#657968')
-                dot(x-r*.18,y-r*.16,r*.76,'#98a184')
-                dot(x-r*.25,y-r*.25,r*.51,'#f7f7ea' if k.startswith('Snow') else '#8db442')
+                dot(x,y,r,'#72605b')
+                dot(x-r*.18,y-r*.16,r*.76,'#a98c73')
+                dot(x-r*.25,y-r*.25,r*.51,'#f7f7ea' if k.startswith('Snow') else '#cba15d')
             elif k.startswith('Field'):
                 draw.rounded_rectangle((x-s*6,y-u*4,x+s*6,y+u*4),2,'#f4c342','#ab712e')
             elif k in ('ArchBridge','Bridge','BridgeCreek'):
                 a=np.deg2rad(yaw)
                 dx,dy=np.cos(a)*s*8,np.sin(a)*s*8
-                for w,c in [(6,'#99472a'),(3,'#ffce81')]:
+                for w,c in [(9,'#99472a'),(6,'#ffce81')]:
                     draw.line((x-dx,y-dy,x+dx,y+dy),c,w)
     target=stream/'CampaignOverview.bytes'
     image.quantize(colors=224,dither=Image.Dither.NONE).save(target,'PNG',optimize=True)
