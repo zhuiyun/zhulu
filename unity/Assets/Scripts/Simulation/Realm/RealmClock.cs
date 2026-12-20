@@ -92,8 +92,28 @@ namespace Zhulu.Simulation
             return weight;
         }
 
+        // S2: 现存驻军规模（不含农民/侦察兵/在途，区别于 Empire.cs 的 Headcount）。
+        // 单次 O(Cells)，只在玩家下令与每拍结算时调用，不进高频逐格循环。
+        private int GarrisonTotal(int side)
+        {
+            int total=0;
+            foreach(var c in Cells)
+                if(c.Owner==side && c.Id!=FrontTo && (!Sandbox || Powers[side].Founded))
+                    total+=c.Garrison;
+            return total;
+        }
+
         private void Economy()
         {
+            // S2: 分段军需按势力现存驻军规模查表。规模先单遍统计，
+            // 保持 O(Cells) 与稳定遍历顺序（同 Seed 复现前提，S1 §5 约束①）。
+            var head=new int[Powers.Count];
+            foreach(var c in Cells)
+            {
+                if(c.Owner<0 || c.Owner>=head.Length || c.Id==FrontTo) continue;
+                if(Sandbox && !Powers[c.Owner].Founded) continue;
+                head[c.Owner]+=c.Garrison;
+            }
             foreach(var c in Cells)
             {
                 if(c.Owner<0 || c.Id==FrontTo) continue;
@@ -106,7 +126,9 @@ namespace Zhulu.Simulation
                 if(Sandbox && !c.Capital) food=metal=0;
                 f.Food+=c.Crisis==1 ? food/2 : food;
                 if(Empire)f.Coins+=metal;else f.Metal+=c.Crisis==3 ? metal/2 : metal;
-                f.RationCarry+=4*c.Garrison;
+                // S2: 线性 `4*Garrison` 改分段查表；系数缺省 1000(=1.00) 等价现行，
+                // [PLACEHOLDER] 由 S3 同 Seed 对照局回填 EconomyTuning.UpkeepTiers。
+                f.RationCarry+=EconomyTuning.UpkeepCost(head[c.Owner],c.Garrison);
             }
             foreach(var job in Jobs)
                 if(job.Kind=="move" || job.Kind=="aid") Powers[job.Side].RationCarry+=job.Number*4;
