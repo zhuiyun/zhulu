@@ -50,6 +50,12 @@ namespace Zhulu.Simulation
             int food, metal, seconds;
             var f=Powers[side];
             if(Sandbox && !f.Founded) return "请先采集资源，选择空地建城";
+            // S2 分级软惩罚：100 硬拒线改为连续惩罚起点。惩罚值与效率系数
+            // 复用战斗层锚点（EconomyTuning），等级阈值 [PLACEHOLDER] 待 S3 回填。
+            int arrearsHead=GarrisonTotal(side);
+            int arrearsPenalty=EconomyTuning.ArrearsPenalty(f.RationCarry,arrearsHead);
+            double arrearsEfficiency=EconomyTuning.Efficiency(arrearsPenalty);
+            int arrearsGrade=EconomyTuning.ArrearsGrade(f.RationCarry,arrearsHead);
             switch (kind)
             {
                 case "relief":
@@ -63,13 +69,18 @@ namespace Zhulu.Simulation
                     food=80; metal=30; seconds=90; break;
                 case "raise":
                     if(Empire)return "请在军营选择兵种";
-                    if (f.RationCarry>=100) return "军粮尚未结清";
-                    food=30; metal=5; seconds=45; break;
+                    // 旧行为：`if (f.RationCarry>=100) return "军粮尚未结清";`
+                    // S2: 欠粮仍可招，代价是征募价与训练时长按效率系数上浮（S1 §4.2 缺档作用面）。
+                    food=(int)(30/arrearsEfficiency); metal=(int)(5/arrearsEfficiency);
+                    seconds=(int)(45/arrearsEfficiency); break;
                 case "project":
                     if (f.Project || Jobs.Exists(j=>j.Side==side && j.Kind==kind)) return "本时段已参与共建";
                     food=60; metal=15; seconds=120; break;
                 default: return "未知项目";
             }
+            // S2: 建造效率作用面（S1 §4.2 紧档）。raise 已在上面按同一系数上浮，不重复计。
+            if(arrearsGrade>0 && kind!="raise")
+                seconds=(int)(seconds/arrearsEfficiency);
             if(Sandbox)
             {
                 string issue=WorldSpend(f,kind,food,metal);
