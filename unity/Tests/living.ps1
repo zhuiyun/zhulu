@@ -75,13 +75,17 @@ foreach($round in 1..12) {
     $expanded=[Math]::Max($expanded,[int]$r.Cells.Where({$_.Owner -ge 0 -and !$_.Capital}).Count)
 }
 Check ($r.Time -eq 7200 -and $level -gt 3 -and $expanded -gt 0 -and $branches -gt 0) "expansion stalled tier=$level occupied=$expanded boroughs=$branches"
-Write-Host "PASS AI 7200s peakLevel=$level occupied=$expanded boroughs=$branches peakJobs=$peak secondHourMs=$($watch.ElapsedMilliseconds)"
+Write-Host "PASS AI 7200s peakLevel=$level occupied=$expanded boroughs=$branches peakJobs=$peak active=$($r.Powers.Where({$_.Active}).Count) largest=$((($r.Cells | Where-Object Owner -ge 0 | Group-Object Owner) | Measure-Object Count -Maximum).Maximum) secondHourMs=$($watch.ElapsedMilliseconds)"
 # A direct player order must never enter a separate match. Save between exchanges.
 $r=[RealmState]::CreateWorld(2718,4,0,0,1,$map)
 $r.InstallCampaignPlots($plots)
 $r.AttachOpenPlots($open);$r.AttachClearance($land);$r.AttachLandscape($plains)
 $r.StartLivingWorld()
-$site=$r.Cells.Where({$_.Owner -lt 0 -and !$_.Capital -and $_.Site -ne [WorldSite]::Clearing})[0]
+# The first map record is across the world. Keep that contested trip below,
+# and isolate the exact 4v2 exchange on the nearest neutral site before AI dispatch.
+$far=Restore $r
+$site=$r.Cells.Where({$_.Owner -lt 0 -and !$_.Capital -and $_.Site -ne [WorldSite]::Clearing}) |
+    Sort-Object { [Math]::Pow($_.X-$r.Local.HomeX,2)+[Math]::Pow($_.Y-$r.Local.HomeY,2) } | Select-Object -First 1
 $site.Garrison=2
 $count=$r.Population
 $arrival=0
@@ -90,6 +94,7 @@ foreach($p in $r.Pawns.Where({$_.Kind -eq [WorldPawnKind]::Army})[0..3]){
     Check ($r.MovePawn($p.Id,$site.X+4,$site.Y,$site.Id) -eq '') 'order failed'
     $arrival=[Math]::Max([long]$arrival,$p.Arrives)
 }
+Check ($arrival+3 -lt 120) 'contact fixture is outside opening window'
 $r.Advance($arrival)
 Check (!$r.InBattle -and $r.Population -eq $count -and $r.ValidWorld()) 'front or duplicate units on arrival'
 $r.Advance(1)
@@ -108,3 +113,27 @@ for($tier=1;$tier -lt 10;$tier++){
     Check ($r.UpgradeTown($r.Player) -eq '' -and $r.Local.Coins -eq ($cash-[RealmState]::UpgradePrice($tier)) -and $r.Capacity($r.Player) -gt $limit) "upgrade failed tier=$tier"
 }
 Check ($r.UpgradeTown($r.Player) -ne '' -and (Restore $r).Local.Tier -eq 10) 'tier cap or persistence'
+
+
+# The original cross-map attack can now meet a different owner and defenders.
+# Use the actual contact strength and verify conservation and deterministic recovery.
+$distant=$far.Cells[0]
+$distant.Garrison=2
+$eta=0L
+foreach($p in $far.Pawns.Where({$_.Kind -eq [WorldPawnKind]::Army})[0..3]){
+    $p.CommandGroup=2
+    Check ($far.MovePawn($p.Id,$distant.X+4,$distant.Y,$distant.Id) -eq '') 'distant order'
+    $eta=[Math]::Max($eta,$p.Arrives)
+}
+$far.Advance($eta)
+$before=$far.Population
+$defenders=$distant.Garrison
+$attacks=$far.Jobs.Where({$_.Side -eq $far.Player -and $_.To -eq $distant.Id -and $_.Kind -eq 'move'})
+Check ($attacks.Count -eq 1 -and $attacks[0].Number -eq 4 -and $far.ValidWorld()) 'lost distant army'
+Write-Host "Cross-map contact: eta=$eta owner=$($distant.Owner) defenders=$defenders"
+$again=Restore $far
+$far.Advance(1)
+Check (!$far.InBattle -and $far.Population -le $before -and $far.Population -ge ($before-4)) 'invalid cross-map losses'
+$far.Advance(8)
+1..9 | ForEach-Object { $again.Advance(1) }
+Check ($far.ValidWorld() -and (Snapshot $far) -ceq (Snapshot $again)) 'cross-map recovery'

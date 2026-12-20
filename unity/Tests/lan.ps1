@@ -379,7 +379,9 @@ try {
     $atlas.Advance(90)
     $remote=Sync-Campaign
     Assert-Lan ($remote.Local.Workers -eq $farms+1 -and $remote.Buildings.Exists({param($b)$b.Kind -eq 'house' -and $b.Ready})) 'missing guest town'
-    $dest=$remote.Cells.Where({$_.Owner -lt 0 -and !$_.Capital -and $_.Site -ne [WorldSite]::Clearing})[0]
+    # Isolate replication from third-party attacks by selecting a nearby neutral.
+    $dest=$remote.Cells.Where({$_.Owner -lt 0 -and !$_.Capital -and $_.Site -ne [WorldSite]::Clearing}) |
+        Sort-Object { [Math]::Pow($_.X-$remote.Local.HomeX,2)+[Math]::Pow($_.Y-$remote.Local.HomeY,2) } | Select-Object -First 1
     $atlas.Cells[$dest.Id].Garrison=1
     foreach($army in $remote.Pawns.Where({$_.Kind -eq [WorldPawnKind]::Army})[0..2]){
         Assert-Lan ((Issue-Campaign @{Op='move';Id=$army.Id;A=$dest.Id;X=$dest.X;Y=$dest.Y}) -eq '') 'guest march'
