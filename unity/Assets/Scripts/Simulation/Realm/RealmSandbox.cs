@@ -551,27 +551,34 @@ namespace Zhulu.Simulation
             }
         }
 
-        void BorderPressure(Province c,int distance,int count,bool[] reserved)
+        void BorderPressure(Province c,int distance,int count,int[] head,bool[] reserved)
         {
             var f=Powers[c.Owner];
-            bool starving=f.RationCarry>=100;
+            // S2: `bool starving=f.RationCarry>=100` 改分级（0 正常/1 紧/2 缺/3 危），
+            // 阈值 [PLACEHOLDER] 在 EconomyTuning，缺省危档等价现行 starving 后果。
+            int grade=EconomyTuning.ArrearsGrade(f.RationCarry,head[c.Owner]);
             int strain=distance<0 ? 8 : Math.Max(0,distance-3);
             strain+=Math.Max(0,count-9)/3;
             if(c.Road) strain=Math.Max(0,strain-2);
             if(strain>0)
             {
                 int cost=Math.Min(8,strain);
-                if(f.Food<cost) starving=true;
+                // S2: 食物见底时按危档处理，与现行 `starving=true` 后果等价。
+                if(f.Food<cost) grade=Math.Max(grade,3);
                 f.Food=Math.Max(0,f.Food-cost);
             }
-            if(starving && c.Garrison>1) c.Garrison--;
-            int change=2+(c.Garrison>=5 ? 2 : 0)-strain-(starving ? 8 : 0)-(c.Crisis>0 ? 4 : 0);
+            // S2 回收端：离队率随惩罚等级递增；Odds 走 Roll 派生种子，
+            // 同 Seed 可复现，不引真随机（S1 §5 约束①）。缺省仅危档每拍 -1，等价现行。
+            int odds=EconomyTuning.DesertionOdds[grade];
+            if(odds>0 && c.Garrison>1 && (odds==1 || Roll(c.Id,(int)(Time/300)+931,odds)==0))
+                c.Garrison--;
+            int change=2+(c.Garrison>=5 ? 2 : 0)-strain-EconomyTuning.LoyaltyDrag[grade]-(c.Crisis>0 ? 4 : 0);
             int before=c.Loyalty;
             c.Loyalty=Math.Max(0,Math.Min(100,before+change));
             if(c.Owner==Player && before>=45 && c.Loyalty<45) Note(c.Name+"民心不稳，修路并恢复补给可缓和局势");
             if(c.Loyalty>=30 || reserved[c.Id] || c.Owner==Defender || !AwayFromHomes(c)) return;
             int previous=c.Owner;
-            var kind=starving || c.Crisis!=0 ? WorldSite.Uprising : WorldSite.Revolt;
+            var kind=grade>=3 || c.Crisis!=0 ? WorldSite.Uprising : WorldSite.Revolt;
             // Without a free seat rebels remain neutral. Do not replace a
             // depleted mine with fresh ore or grant a second first-capture bonus.
             c.Owner=RaisePower(kind,c,reserved);
@@ -619,11 +626,17 @@ namespace Zhulu.Simulation
             if(Time<=3600) WorldOpening();
             bool quarter=Time%900==0;
             var reserved=ReservedLand();
-            int[] held=null, distance=null;
+            int[] held=null, distance=null, head=null;
             if(quarter)
             {
                 held=new int[Powers.Count];
                 distance=SupplyRoutes(held);
+                // S2: 现存驻军规模单遍统计，供 BorderPressure 的分级惩罚复用。
+                // 前置而非逐格计算，避免 O(Cells^2)（AGENTS.md 拥挤地图约束）。
+                head=new int[Powers.Count];
+                foreach(var c in Cells)
+                    if(c.Owner>=0 && c.Owner<head.Length && c.Id!=FrontTo && Powers[c.Owner].Founded)
+                        head[c.Owner]+=c.Garrison;
             }
             foreach(var c in Cells)
             {
@@ -645,7 +658,7 @@ namespace Zhulu.Simulation
                 }
                 if(!Powers[c.Owner].Founded) continue;
                 DistrictYield(c);
-                if(quarter && c.Owner<held.Length) BorderPressure(c,distance[c.Id],held[c.Owner],reserved);
+                if(quarter && c.Owner<held.Length) BorderPressure(c,distance[c.Id],held[c.Owner],head,reserved);
             }
             if(Time%3600==0) WorldDiplomacy(held);
             if(Time%1800!=0 || Powers.Count>=PowerLimit) return;
