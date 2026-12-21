@@ -353,12 +353,11 @@ namespace Zhulu.Presentation
                 return;
             }
             int hit=_worldView?.PickPawn(point) ?? -1;
-            if (hit>=0) { _worldHalf.Clear(); SelectWorldPawn(hit); return; }
+            if (hit>=0 && _realm.Pawn(hit)?.Kind!=WorldPawnKind.Farmer) { _worldHalf.Clear(); SelectWorldPawn(hit); return; }
             int resource=_worldView?.PickResource(point) ?? -1;
             if (resource>=0)
             {
-                if (pawn?.Kind==WorldPawnKind.Farmer) GatherResource(resource);
-                else _notice="先点选农民，再点击资源点";
+                _notice="内政居民自动采收与耕作中，点击顶部资源条可调农商比例";
                 return;
             }
             int building=_worldView?.PickBuilding(point) ?? -1;

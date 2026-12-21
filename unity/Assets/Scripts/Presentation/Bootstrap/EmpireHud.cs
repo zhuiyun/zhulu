@@ -93,7 +93,7 @@ namespace Zhulu.Presentation
             }
             if(_economyDetail)
             {
-                Rect card=new Rect(Mathf.Max(10,step),60,Mathf.Min(360,W-20),134);
+                Rect card=new Rect(Mathf.Max(10,step),60,Mathf.Min(368,W-20),164);
                 if(Event.current.type==EventType.Repaint && _overlayBlock.width<=0) _overlayBlock=card;
                 ChibiTheme.ResourcePlate(card);
                 int net=_realm.EstimateDailyGrainNet(_realm.Player);
@@ -101,12 +101,20 @@ namespace Zhulu.Presentation
                 int markets=_realm.Buildings.FindAll(b=>b.Ready&&b.Kind=="market").Count;
                 int owned=_realm.Cells.FindAll(c=>c.Owner==_realm.Player).Count;
                 int eff=Mathf.RoundToInt((float)_realm.SupplyEfficiency(_realm.Player)*100);
-                Label(new Rect(card.x+14,card.y+8,card.width-88,24),$"国库与补给明细 · 主城 {_realm.Local.Tier} 级",14,Gold,TextAnchor.MiddleLeft,true,true);
+                Label(new Rect(card.x+14,card.y+8,card.width-88,24),$"国库与内政明细 · 居民 {_realm.Local.Workers} 人",14,Gold,TextAnchor.MiddleLeft,true,true);
                 if(JewelButton(card.xMax-68,card.y+6,60,26,"收起")) _economyDetail=false;
-                Label(new Rect(card.x+14,card.y+36,card.width-28,22),$"粮食 {_realm.Local.Food}（日净 {(net>=0?"+":"")}{net}） · 农田 {farms} 座 · 补给效率 {eff}%",12,ChibiTheme.Porcelain,TextAnchor.MiddleLeft,true,true);
-                Label(new Rect(card.x+14,card.y+62,card.width-28,22),$"铜钱 {_realm.Local.Coins} · 日税 +{40*_realm.Local.Tier} · 市集 {markets} 座",12,ChibiTheme.Porcelain,TextAnchor.MiddleLeft,true,true);
-                Label(new Rect(card.x+14,card.y+88,card.width-28,22),$"人口 {_realm.Population}/{_realm.Capacity(_realm.Player)} · 领地 {owned} 处 · 采粮比例 {_realm.FoodShare}%",12,ChibiTheme.Porcelain,TextAnchor.MiddleLeft,true,true);
-                Label(new Rect(card.x+14,card.y+110,card.width-28,20),"再次点击顶部资源条可关闭",11,new Color32(235,222,190,210),TextAnchor.MiddleLeft,true,true);
+                Label(new Rect(card.x+14,card.y+36,card.width-28,22),$"粮食 {_realm.Local.Food}（日净 {(net>=0?"+":"")}{net}） · 农田 {farms} 座 · 补给 {eff}%",12,ChibiTheme.Porcelain,TextAnchor.MiddleLeft,true,true);
+                Label(new Rect(card.x+14,card.y+60,card.width-28,22),$"铜钱 {_realm.Local.Coins} · 日税 +{40*_realm.Local.Tier} · 市集 {markets} 座",12,ChibiTheme.Porcelain,TextAnchor.MiddleLeft,true,true);
+                Label(new Rect(card.x+14,card.y+84,card.width-28,22),$"人口 {_realm.Population}/{_realm.Capacity(_realm.Player)} · 领地 {owned} 处 · 自动修缮城防",12,ChibiTheme.Porcelain,TextAnchor.MiddleLeft,true,true);
+                Label(new Rect(card.x+14,card.y+108,82,22),"农商分工：",12,Gold,TextAnchor.MiddleLeft,true,true);
+                int[] shares={25,50,75,100};
+                for(int si=0;si<4;si++)
+                {
+                    int s=shares[si];
+                    if(JewelButton(card.x+88+si*66,card.y+106,62,28,s==100?"全农":$"农{s}%",_realm.FoodShare==s))
+                    { _realm.EmployIdle(s); AutoSave(true); }
+                }
+                Label(new Rect(card.x+14,card.y+138,card.width-28,18),"居民自动务农经商并修缮城防，无需手动微操",11,new Color32(235,222,190,210),TextAnchor.MiddleLeft,true,true);
             }
         }
         void EmpireGrid()

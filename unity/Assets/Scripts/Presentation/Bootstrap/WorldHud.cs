@@ -388,20 +388,7 @@ namespace Zhulu.Presentation
                 if(JewelButton(x,y,138,36,"敌军来袭 · 定位",true)) LocateThreat();
                 y+=42;
             }
-            int idleFarmers=0;
-            WorldPawn firstIdle=null;
-            if(_realm.DirectControl)
-                foreach(var p in _realm.Pawns)
-                    if(p.Kind==WorldPawnKind.Farmer && p.Order==WorldPawnOrder.Idle){ idleFarmers++; firstIdle??=p; }
-            if(idleFarmers>0)
-            {
-                if(JewelButton(x,y,138,34,$"空闲农民 {idleFarmers}"))
-                {
-                    SelectWorldPawn(firstIdle.Id);
-                    FocusWorldPoint(_worldView.PreviewFoot(new Vector2(firstIdle.X,firstIdle.Y)));
-                }
-                y+=40;
-            }
+            // Option C: civic workers operate fully automatically; no idle farmer nagging badge.
             // Opening 3-minute objective: highlight nearest unlooted neutral site to encourage early skirmish.
             if(_realm.Time<180 && _realm.Local.Founded)
             {

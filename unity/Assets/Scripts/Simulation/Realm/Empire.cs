@@ -477,7 +477,24 @@ namespace Zhulu.Simulation
             for(int a=0;a<Powers.Count;a++)
             {
                 var f=Powers[a];if(!f.Active||!f.Founded)continue;
-                f.Food+=30*Built(a,2);f.Coins+=15*Built(a,3);
+                int farms=Built(a,2), markets=Built(a,3);
+                f.Food+=30*farms;f.Coins+=15*markets;
+                // Option C: civic workers automatically tend farms/markets permanently by FoodShare ratio.
+                if(f.Workers>0)
+                {
+                    int share=a==Player?FoodShare:60;
+                    int farmHands=(f.Workers*share+50)/100;
+                    int tradeHands=f.Workers-farmHands;
+                    f.Food+=farmHands*(10+Math.Min(6,farms*2));
+                    f.Coins+=tradeHands*(5+Math.Min(4,markets));
+                    // Civic workers also quietly repair damaged defenses for free.
+                    if(a==Player && DirectControl)
+                    {
+                        foreach(var site in Buildings)
+                            if(site.Ready && site.Health>0 && site.Health<100 && (site.Kind=="wall"||site.Kind=="tower"||site.Kind=="stakes"||site.Kind=="gate"))
+                            { site.Health=Math.Min(100,site.Health+8); break; }
+                    }
+                }
                 if(CalendarSeconds%86400==0)f.Coins+=40*f.Tier;
                 if(!LivingWorld&&!IsPeer(a)&&(a!=Player||AllAI))PlanTown(a,f);
             }
