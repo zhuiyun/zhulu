@@ -210,6 +210,7 @@ namespace Zhulu.Presentation {
         bool Paused {get=>_realm.Paused;set=>_realm.Pause(value);}
         void AutoSave(){_autoSaves++;}
         void ConfirmSettlement() => throw new Exception("unexpected construction");
+        void ChooseWorldBlueprint(string kind) {}
         bool JewelButton(float x,float y,float w,float h,string label,bool active=false,bool disabled=false,bool warm=false,bool selected=false,int icon=-1)
         {
             Check(x>=0 && x+w<=W && y>=(_planning?0:70) && y+h<=H && h>=48 && w>=48,"unsafe deck target");

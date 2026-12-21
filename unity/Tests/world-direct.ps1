@@ -140,7 +140,7 @@ $preview=$r.PlanWorldGroups()
 Check ($preview.Length -eq 10 -and $r.Pawn($ids[0]).CommandGroup -eq 0) 'preview modified army'
 Check ($r.SaveWorldGroup(1,[int[]]@($ids[0],$ids[1]),$false) -eq '') 'create squad'
 Check ($r.ApplyWorldGroups($preview) -ne '' -and $r.Pawn($ids[2]).CommandGroup -eq 0) 'outdated preview changed old group'
-Check ($r.ApplyWorldGroups($r.PlanWorldGroups()) -eq '' -and $r.Pawn($ids[4]).CommandGroup -eq 3) 'fill empty slots'
+Check ($r.ApplyWorldGroups($r.PlanWorldGroups()) -eq '' -and $r.Pawn($ids[4]).CommandGroup -eq 4) 'fill empty slots'
 Check ($r.SaveWorldGroup(1,[int[]]@($ids[4]),$true) -eq '' -and $r.Pawn($ids[1]).CommandGroup -eq 1 -and $r.Pawn($ids[4]).CommandGroup -eq 1) 'append retained old group or lost original soldiers'
 Check ($r.SaveWorldGroup(2,[int[]]@($ids[0]),$false) -eq '' -and $r.Pawn($ids[2]).CommandGroup -eq 0) 'replace leaked old members'
 $snapshot=Save $r
@@ -156,7 +156,7 @@ $copy.RejoinWorldGroup(2)
 Check (!$copy.Pawn($ids[0]).Detached -and $copy.Pawn($ids[0]).CommandGroup -eq 2) 'rejoin lost the original roster'
 $copy.Pawn(0).CommandGroup=1
 Check (!$copy.ValidWorld()) 'farmer in army roster'
-$copy=Load $snapshot; $copy.Pawn($ids[0]).CommandGroup=4
+$copy=Load $snapshot; $copy.Pawn($ids[0]).CommandGroup=11
 Check (!$copy.ValidWorld()) 'invalid roster index in save'
 $legacy=Load ($snapshot -replace '"CommandGroup":\d+,','')
 Check ($legacy.ValidWorld() -and $legacy.Pawn($ids[0]).CommandGroup -eq 0) 'old saves must start unassigned'

@@ -257,7 +257,7 @@ namespace Zhulu.Simulation
         void DispatchRecruit(WorldPawn p,WorldBuilding b)
         {
             if(b==null)return;
-            if(b.RallyGroup>=1&&b.RallyGroup<=3)p.CommandGroup=b.RallyGroup;
+            if(b.RallyGroup>=1&&b.RallyGroup<=MaxCommandGroups)p.CommandGroup=b.RallyGroup;
             if(!b.RallyEnabled||!Finite(b.RallyX)||!Finite(b.RallyY))return;
             if(b.RallyX<0||b.RallyY<0||b.RallyX>=Width||b.RallyY>=WorldHeight)return;
             for(int i=0;i<9;i++){
@@ -303,26 +303,36 @@ namespace Zhulu.Simulation
             }
             return count;
         }
-        public int[] Muster=new int[Units.Length*3];
+        public const int MaxCommandGroups=10;
+        public int[] Muster=new int[Units.Length*MaxCommandGroups];
         void MigrateMuster()
         {
-            if(Muster?.Length==Units.Length*3)return;
+            int target=Units.Length*MaxCommandGroups;
+            if(Muster?.Length==target)return;
             var old=Muster;
-            Muster=new int[Units.Length*3];
-            if(old?.Length==21)
+            Muster=new int[target];
+            if(old==null)return;
+            if(old.Length==21)
                 for(int i=0;i<3;i++)Array.Copy(old,7*i,Muster,Units.Length*i,7);
+            else if(old.Length==Units.Length*3)
+                Array.Copy(old,0,Muster,0,old.Length);
         }
         public int TrainingReserve=100;
         public bool Replenishing(int group)
         {
             MigrateMuster();
-            if(group<1||group>3)return false;
+            if(group<1||group>MaxCommandGroups)return false;
             for(int u=0;u<Units.Length;u++)if(Muster[(group-1)*Units.Length+u]>0)return true;
+            return false;
+        }
+        bool AnyReplenishing()
+        {
+            for(int g=1;g<=MaxCommandGroups;g++) if(Replenishing(g)) return true;
             return false;
         }
         public void ToggleMuster(int group)
         {
-            if(WatchWorld||AllAI||group<1||group>3)return;
+            if(WatchWorld||AllAI||group<1||group>MaxCommandGroups)return;
             MigrateMuster();
             int offset=(group-1)*Units.Length;
             if(Replenishing(group)){Array.Clear(Muster,offset,Units.Length);return;}
@@ -346,17 +356,17 @@ namespace Zhulu.Simulation
             }
             bool Allowed(TrainingQuote p)=>Local.Food-p.Food>=reserve&&Local.Coins-p.Coins>=reserve;
             int[] need=null;
-            if(Replenishing(1)||Replenishing(2)||Replenishing(3)){
+            if(AnyReplenishing()){
                 need=(int[])Muster.Clone();
                 foreach(var p in Pawns){
-                    if(p.Kind!=WorldPawnKind.Army||p.CommandGroup<1||p.CommandGroup>3)continue;
+                    if(p.Kind!=WorldPawnKind.Army||p.CommandGroup<1||p.CommandGroup>MaxCommandGroups)continue;
                     int u=Array.IndexOf(Units,p.Troop??"guard");
                     if(Soldier(u))need[(p.CommandGroup-1)*Units.Length+u]--;
                 }
                 foreach(var o in Orders)if(o.Side==Player&&Soldier(o.Unit)){
                     int group=o.Reinforce;
                     if(group==0)group=Buildings.Find(b=>b.Id==o.Facility)?.RallyGroup??0;
-                    if(group>0&&group<=3)need[(group-1)*Units.Length+o.Unit]-=o.Count;
+                    if(group>0&&group<=MaxCommandGroups)need[(group-1)*Units.Length+o.Unit]-=o.Count;
                 }
             }
             foreach(var b in Buildings){
@@ -382,7 +392,7 @@ namespace Zhulu.Simulation
             if(!Empire)return end;
             end=NextTown(end);
             if(LivingWorld)end=Math.Min(end,Time-Time%5+5);
-            if(DirectControl&&!AllAI&&!WatchWorld&&(Replenishing(1)||Replenishing(2)||Replenishing(3)||Buildings.Exists(b=>b.RepeatUnitPlusOne>0)))
+            if(DirectControl&&!AllAI&&!WatchWorld&&(AnyReplenishing()||Buildings.Exists(b=>b.RepeatUnitPlusOne>0)))
                 end=Math.Min(end,Time-Time%5+5);
             foreach(var o in Orders)end=Math.Min(end,Math.Max(Time+1,o.Next));
             if(LivingWorld&&Jobs.Exists(j=>j.Kind=="move"&&j.Next==j.To&&Cells[j.To].Capital))end=Math.Min(end,Time-Time%2+2);

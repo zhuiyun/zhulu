@@ -18,9 +18,10 @@ namespace Zhulu.Simulation
         public WorldPawnOrder Order;
         public float X, Y, FromX, FromY, ToX, ToY;
         public long Started, Arrives;
-        public bool Patrol;
+        public bool Patrol, AttackMove;
         public float[] Route;
         public float RouteLength;
+        [NonSerialized] public int ChaseSide = -1, ChaseFrom = -1, ChaseTo = -1;
     }
 
     public sealed partial class RealmState
@@ -132,15 +133,31 @@ namespace Zhulu.Simulation
         void StopPawnMotion(WorldPawn p)
         {
             PawnPosition(p, Time, out p.X, out p.Y);
-            p.Patrol=false; p.Route=null; p.RouteLength=0;
+            p.Patrol=false; p.AttackMove=false; p.ChaseSide=p.ChaseFrom=p.ChaseTo=-1;
+            p.Route=null; p.RouteLength=0;
             p.FromX = p.ToX = p.X; p.FromY = p.ToY = p.Y;
             p.Started = p.Arrives = Time; p.Order = WorldPawnOrder.Idle; p.TargetSite = -1;
+        }
+
+        public void SetPawnAttackMove(int id, bool on)
+        {
+            var p = Pawn(id);
+            if (p != null && p.Kind == WorldPawnKind.Army) p.AttackMove = on;
+        }
+
+        public void SetPawnChase(int id, int side, int from, int to)
+        {
+            var p = Pawn(id);
+            if (p == null || p.Kind != WorldPawnKind.Army) return;
+            p.ChaseSide = side; p.ChaseFrom = from; p.ChaseTo = to;
+            p.AttackMove = false;
         }
 
         void SendPawn(WorldPawn p, float x, float y, WorldPawnOrder order, int site = -1)
         {
             PawnPosition(p, Time, out p.X, out p.Y);
-            p.Patrol=false; p.Route=null; p.RouteLength=0;
+            p.Patrol=false; p.AttackMove=false; p.ChaseSide=p.ChaseFrom=p.ChaseTo=-1;
+            p.Route=null; p.RouteLength=0;
             CapitalApproach(ref x,ref y);
             p.FromX = p.X; p.FromY = p.Y; p.ToX = x; p.ToY = y;
             p.Started = Time;
@@ -280,6 +297,7 @@ namespace Zhulu.Simulation
         {
             if (!DirectControl) return false;
             bool changed = false;
+            if (Time % 2 == 0) changed |= UpdateFieldIntercepts();
             foreach (var p in Pawns)
             {
                 PawnPosition(p, Time, out p.X, out p.Y);
@@ -323,6 +341,140 @@ namespace Zhulu.Simulation
                     p.Soldiers = 0;
                 }
                 p.Order = WorldPawnOrder.Idle;
+                p.AttackMove = false;
+                p.ChaseSide = p.ChaseFrom = p.ChaseTo = -1;
+                changed = true;
+            }
+            return changed;
+        }
+
+        private bool UpdateFieldIntercepts()
+        {
+            if (!DirectControl || Paused || AllAI) return false;
+            bool changed = false;
+            foreach (var p in Pawns)
+            {
+                if (p.Kind != WorldPawnKind.Army || p.Soldiers <= 0 || p.Order != WorldPawnOrder.Move) continue;
+                if (!p.AttackMove && p.ChaseSide < 0) continue;
+                PawnPosition(p, Time, out float px, out float py);
+                if (p.ChaseSide < 0 && p.AttackMove)
+                {
+                    RealmJob bestJob = null;
+                    float bestD = 196f;
+                    foreach (var j in Jobs)
+                    {
+                        if (j.Side == Player || (j.Kind != "move" && j.Kind != "aid") || j.Number <= 0) continue;
+                        FieldPosition(j, Time, out float ex, out float ey);
+                        float d = (ex - px) * (ex - px) + (ey - py) * (ey - py);
+                        if (d < bestD) { bestD = d; bestJob = j; }
+                    }
+                    if (bestJob != null)
+                    {
+                        p.ChaseSide = bestJob.Side; p.ChaseFrom = bestJob.From; p.ChaseTo = bestJob.To;
+                    }
+                    else
+                    {
+                        int bestSite = -1;
+                        float bestSiteD = 196f;
+                        foreach (var c in Cells)
+                        {
+                            if (c.Owner == Player || c.Site == WorldSite.Clearing || Protected(Player, c)) continue;
+                            FieldPoint(c.Id, out float sx, out float sy);
+                            float d = (sx - px) * (sx - px) + (sy - py) * (sy - py);
+                            if (d < bestSiteD) { bestSiteD = d; bestSite = c.Id; }
+                        }
+                        if (bestSite >= 0)
+                        {
+                            FieldPoint(bestSite, out float sx, out float sy);
+                            var leg = WorldRouting.Find(px, py, sx, sy, WorkPathClear, .5f, Width, WorldHeight);
+                            if (leg != null && ValidateWorldRoute(leg, px, py, sx, sy, out float dist) == "")
+                            {
+                                p.TargetSite = bestSite;
+                                SendPawn(p, sx, sy, WorldPawnOrder.Attack, bestSite);
+                                ApplyWorldRoute(p, leg, dist);
+                                changed = true;
+                                continue;
+                            }
+                        }
+                    }
+                }
+                if (p.ChaseSide >= 0)
+                {
+                    var target = Jobs.Find(j => j.Side == p.ChaseSide && j.From == p.ChaseFrom && j.To == p.ChaseTo && (j.Kind == "move" || j.Kind == "aid") && j.Number > 0);
+                    if (target == null)
+                    {
+                        p.ChaseSide = p.ChaseFrom = p.ChaseTo = -1;
+                        continue;
+                    }
+                    FieldPosition(target, Time, out float ex, out float ey);
+                    float d2 = (ex - p.ToX) * (ex - p.ToX) + (ey - p.ToY) * (ey - p.ToY);
+                    if (d2 > 9f)
+                    {
+                        var leg = WorldRouting.Find(px, py, ex, ey, WorkPathClear, .5f, Width, WorldHeight);
+                        if (leg != null && ValidateWorldRoute(leg, px, py, ex, ey, out float dist) == "")
+                        {
+                            bool am = p.AttackMove;
+                            int cs = p.ChaseSide, cf = p.ChaseFrom, ct = p.ChaseTo;
+                            SendPawn(p, ex, ey, WorldPawnOrder.Move);
+                            ApplyWorldRoute(p, leg, dist);
+                            p.AttackMove = am; p.ChaseSide = cs; p.ChaseFrom = cf; p.ChaseTo = ct;
+                            changed = true;
+                        }
+                    }
+                }
+            }
+            for (int ji = Jobs.Count - 1; ji >= 0; ji--)
+            {
+                var job = Jobs[ji];
+                if (job.Side == Player || (job.Kind != "move" && job.Kind != "aid") || job.Number <= 0) continue;
+                FieldPosition(job, Time, out float ex, out float ey);
+                var engagers = new List<WorldPawn>();
+                foreach (var p in Pawns)
+                {
+                    if (p.Kind != WorldPawnKind.Army || p.Soldiers <= 0) continue;
+                    if (p.ChaseSide != job.Side && !p.AttackMove) continue;
+                    PawnPosition(p, Time, out float px, out float py);
+                    if ((ex - px) * (ex - px) + (ey - py) * (ey - py) <= 42.25f) engagers.Add(p);
+                }
+                if (engagers.Count == 0) continue;
+                var ourRoster = new List<int>(engagers.Count);
+                foreach (var p in engagers)
+                {
+                    int u = Array.IndexOf(Units, p.Troop ?? "guard");
+                    ourRoster.Add(Soldier(u) ? u : 0);
+                }
+                var terrain = (uint)job.To < Cells.Count ? Cells[job.To].Terrain : MapKind.Plain;
+                var us = MeasureLine(ourRoster, ourRoster.Count, ourRoster.Count, engagers[0].Formation, terrain, false);
+                var them = MeasureLine(job.Units, job.Number, job.Number, job.Formation, terrain, false);
+                int w1 = 0, w2 = 0;
+                int enemyLoss = Math.Max(1, Volley(us, them, Player, 2, ref w1));
+                int ourLoss = Volley(them, us, job.Side, 2, ref w2);
+                enemyLoss = Math.Min(job.Number, enemyLoss);
+                DropAttackUnits(job, enemyLoss);
+                job.Number -= enemyLoss;
+                if (job.Number <= 0)
+                {
+                    Jobs.RemoveAt(ji);
+                    Note($"野外歼灭 {Powers[job.Side].Name} 部队");
+                    foreach (var p in engagers)
+                    {
+                        if (p.ChaseSide == job.Side && p.ChaseFrom == job.From && p.ChaseTo == job.To)
+                            p.ChaseSide = p.ChaseFrom = p.ChaseTo = -1;
+                    }
+                }
+                int drop = Math.Min(engagers.Count, ourLoss);
+                for (int k = 0; k < drop; k++)
+                {
+                    int pick = engagers.Count - 1, bestTier = CasualtyTier(ourRoster[pick]);
+                    for (int m = 0; m < engagers.Count - 1; m++)
+                    {
+                        int t = CasualtyTier(ourRoster[m]);
+                        if (t < bestTier) { bestTier = t; pick = m; }
+                    }
+                    Pawns.Remove(engagers[pick]);
+                    engagers.RemoveAt(pick);
+                    ourRoster.RemoveAt(pick);
+                }
                 changed = true;
             }
             return changed;
@@ -336,7 +488,7 @@ namespace Zhulu.Simulation
             var ids = new HashSet<int>();
             foreach (var p in Pawns)
                 if (p == null || !ids.Add(p.Id) || p.Id < 0 || p.Id >= NextPawnId || (uint)p.Kind > 2 || (uint)p.Order > 5 ||
-                    (uint)p.Formation>8 || (uint)p.CommandGroup > 3 || (p.Detached && p.CommandGroup==0) || (p.CommandGroup != 0 && p.Kind != WorldPawnKind.Army) ||
+                    (uint)p.Formation>8 || (uint)p.CommandGroup > MaxCommandGroups || (p.Detached && p.CommandGroup==0) || (p.CommandGroup != 0 && p.Kind != WorldPawnKind.Army) ||
                     !Finite(p.X) || !Finite(p.Y) || !Finite(p.FromX) || !Finite(p.FromY) || !Finite(p.ToX) || !Finite(p.ToY) ||
                     p.ToX < 0 || p.ToX >= Width || p.ToY < 0 || p.ToY >= WorldHeight || p.Arrives < p.Started || p.Soldiers < 0 ||
                     (uint)p.Site >= Cells.Count || p.TargetSite < -1 || p.TargetSite >= Cells.Count ||

@@ -200,7 +200,7 @@ namespace Zhulu.Presentation
                     }
                 }
                 if(EB(490,354,130,51,source.RallyGroup==0?"不入队":"入 "+source.RallyGroup+" 队")){
-                    int group=(source.RallyGroup+1)%4;
+                    int group=(source.RallyGroup+1)%(RealmState.MaxCommandGroups+1);
                     foreach(var b in _realm.Buildings)
                         if(b==source||_worldSelectedBuildings.Contains(b.Id)){ b.RallyGroup=group;_realm.ReportOrder("roster",b.Id,group); }
                     AutoSave();

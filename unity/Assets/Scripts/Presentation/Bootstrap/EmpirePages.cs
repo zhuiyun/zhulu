@@ -631,7 +631,7 @@ namespace Zhulu.Presentation
             if(key==2)_gatherPick=true;
         }
 
-        int _typePage;
+        int _typePage,_groupPage;
         void GroupsPage()
         {
             if(_quickSelect){
@@ -664,38 +664,57 @@ namespace Zhulu.Presentation
                 }
                 return;
             }
-            if(EmpireHeader("部队编组")){_groups=false;return;}
+            if(EmpireHeader("部队编组（最多 10 队）")){_groups=false;return;}
             ReadWorldCards();
-            for(int i=1;i<=3;i++)
+            var activeSlots=new System.Collections.Generic.List<int>();
+            int totalInGroups=0;
+            for(int i=1;i<=RealmState.MaxCommandGroups;i++)
             {
-                int y=113+(i-1)*72;
-                JadeText(77,y,139,56,i+" 队",24);
-                ET(219,y,208,56,"在队 "+_worldCounts[i]+" 人");
-                string summary="";
-                for(int u=0;u<RealmState.Units.Length;u++)
+                totalInGroups+=_worldCounts[i];
+                if(_worldCounts[i]>0 || _worldAway[i]>0 || _realm.Replenishing(i)) activeSlots.Add(i);
+            }
+            int pages=Math.Max(1,(activeSlots.Count+3)/4);
+            _groupPage=Mathf.Clamp(_groupPage,0,pages-1);
+            if(activeSlots.Count==0)
+            {
+                ET(100,195,800,56,"暂无已编入士兵的队伍 · 点下方「新建编队」自动创建新队",20);
+            }
+            else
+            {
+                int start=_groupPage*4, end=Math.Min(activeSlots.Count,start+4);
+                for(int idx=start;idx<end;idx++)
                 {
-                    int count=0;
-                    foreach(var p in _realm.Pawns)
-                        if(p.CommandGroup==i&&!p.Detached&&p.Kind==WorldPawnKind.Army&&(p.Troop??"guard")==RealmState.Units[u]) count++;
-                    if(count>0) summary+=RealmState.UnitLabels[u]+" "+count+"  ";
+                    int i=activeSlots[idx];
+                    int y=104+(idx-start)*60;
+                    JadeText(77,y,110,50,i+" 队",22);
+                    ET(192,y,176,50,"在队 "+_worldCounts[i]+" 人",18);
+                    string summary="";
+                    for(int u=0;u<RealmState.Units.Length;u++)
+                    {
+                        int count=0;
+                        foreach(var p in _realm.Pawns)
+                            if(p.CommandGroup==i&&!p.Detached&&p.Kind==WorldPawnKind.Army&&(p.Troop??"guard")==RealmState.Units[u]) count++;
+                        if(count>0) summary+=RealmState.UnitLabels[u]+" "+count+"  ";
+                    }
+                    JadeText(374,y,330,50,summary==""?"外派 "+_worldAway[i]+" 人":summary,summary.Length>19?13:16);
+                    Rule(y+54);
+                    bool replenishing=_realm.Replenishing(i);
+                    if(EB(715,y+2,106,46,replenishing?"停补":"补兵",replenishing,!replenishing&&_worldCounts[i]==0)){_realm.ToggleMuster(i);_realm.ReportOrder("muster",i,_realm.Replenishing(i)?1:0);AutoSave();}
+                    if(EB(827,y+2,92,46,"选中",false,_worldCounts[i]==0))
+                    {PickWorldGroup(i);_groups=false;return;}
                 }
-                JadeText(429,y,276,56,summary==""?"外派 "+_worldAway[i]+" 人":summary,summary.Length>19?13:17);
-                Rule(y+62);
-                bool replenishing=_realm.Replenishing(i);
-                if(_worldCounts[i]==0 && _worldAway[i]==0 && !replenishing)
+                if(pages>1)
                 {
-                    if(EB(715,y+4,204,50,"编入 "+i+" 队")){BeginNewGroup(i);return;}
-                    continue;
+                    if(EB(76,304,140,42,"上一页")) _groupPage=(_groupPage+pages-1)%pages;
+                    ET(226,304,160,42,$"第 {_groupPage+1} / {pages} 页",17);
+                    if(EB(396,304,140,42,"下一页")) _groupPage=(_groupPage+1)%pages;
                 }
-                if(EB(715,y+4,106,50,replenishing?"停补":"补兵",replenishing,!replenishing&&_worldCounts[i]==0)){_realm.ToggleMuster(i);_realm.ReportOrder("muster",i,_realm.Replenishing(i)?1:0);AutoSave();}
-                if(EB(827,y+4,92,50,"选中",false,_worldCounts[i]==0))
-                {PickWorldGroup(i);_groups=false;return;}
             }
             if(EB(706,361,206,52,"快速调度",true)){_quickSelect=true;_subsetOnly=false;}
             if(EB(76,361,199,52,"新建编队")){ BeginNewGroup();return; }
             if(EB(286,361,199,52,"合并选择"))
             {
-                if(_worldCounts[1]+_worldCounts[2]+_worldCounts[3]==0){_notice="暂无在队士兵，请先新建编队";return;}
+                if(totalInGroups==0){_notice="暂无在队士兵，请先新建编队";return;}
                 _groups=false;_ordersOpen=true;_worldAction=WorldAction.Merge;
             }
             if(EB(496,361,199,52,"编队指令",true)){ _groups=false;_ordersOpen=true;_worldAction=WorldAction.Normal; }
@@ -744,12 +763,51 @@ namespace Zhulu.Presentation
                 return;
             }
             int n=_worldSelectedPawns.Count;
-            string name=p.Troop=="medic"?"军医 · 随队支援":p.Troop=="ram"?"冲车 · 选择城门":p.Troop=="breaker"?"投石车 · 选择目标":
-                "已选 "+n+" 人 · "+(p.Order==WorldPawnOrder.Idle?"点据点进攻 · 点空地移动":"行军中");
-            int action=Dock(name,"编队","阵型","军令");
-            if(action==0)_groups=true;
-            if(action==1){_notice="";_formation=true;}
-            if(action==2){_ordersOpen=true;_worldAction=WorldAction.Orders;}
+            bool anyMoving=_worldSelectedPawns.Exists(id=>_realm.Pawn(id)?.Order is WorldPawnOrder.Move or WorldPawnOrder.Attack);
+            if(n>1)
+            {
+                CountArmy(true);
+                int types=0;
+                for(int u=0;u<RealmState.Units.Length;u++) if(RealmState.Soldier(u)&&_typeCount[u]>0) types++;
+                if(types>=2)
+                {
+                    var dock=DockArea;
+                    int shown=Math.Min(types,6);
+                    float pw=Mathf.Min(82,(dock.width-12)/shown-4);
+                    float sx=dock.center.x-(shown*(pw+4)-4)*.5f;
+                    int idx=0;
+                    for(int u=0;u<RealmState.Units.Length && idx<shown;u++)
+                    {
+                        if(!RealmState.Soldier(u)||_typeCount[u]<=0) continue;
+                        string lbl=RealmState.UnitLabels[u];
+                        if(lbl.Length>2) lbl=lbl.Substring(0,2);
+                        if(JewelButton(sx+idx*(pw+4),dock.y-34,pw,28,$"{lbl}×{_typeCount[u]}"))
+                        { FilterArmy(u,true); return; }
+                        idx++;
+                    }
+                }
+            }
+            string role=p.Troop=="medic"?"军医随队":p.Troop=="ram"?"冲车破门":p.Troop=="breaker"?"投石攻城":
+                _attackMoveMode?"攻移模式 · 点地推进":anyMoving?"行军中":"点地移动 · 点敌进攻";
+            string name=$"已选 {n} 人 · {role}";
+            int action=Dock(name,anyMoving?"停步":(_attackMoveMode?"取消攻移":"攻移"),"编队","阵型",false,"军令");
+            if(action==0)
+            {
+                if(anyMoving)
+                {
+                    foreach(int id in _worldSelectedPawns) _realm.StopPawn(id);
+                    _attackMoveMode=false;
+                    _notice="所选部队已原地停步";
+                }
+                else
+                {
+                    _attackMoveMode=!_attackMoveMode;
+                    _notice=_attackMoveMode?"攻移 · 点地图推进，遇敌自动接战":"已取消攻移";
+                }
+            }
+            if(action==1)_groups=true;
+            if(action==2){_notice="";_formation=true;}
+            if(action==3){_ordersOpen=true;_worldAction=WorldAction.Orders;}
         }
         void SitePage()
         {

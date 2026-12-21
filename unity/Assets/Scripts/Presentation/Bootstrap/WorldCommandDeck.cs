@@ -9,8 +9,9 @@ namespace Zhulu.Presentation
     {
         private enum WorldAction { Normal, Merge, Orders, Store, Split, Recruit, Shift, ConfirmShift, Rally, Rejoin }
         private WorldAction _worldAction;
-        private readonly int[] _worldCounts=new int[4], _worldHighlights=new int[4];
-        private readonly int[] _worldAway=new int[4];
+        private readonly int[] _worldCounts=new int[RealmState.MaxCommandGroups+1], _worldHighlights=new int[RealmState.MaxCommandGroups+1];
+        private readonly int[] _worldAway=new int[RealmState.MaxCommandGroups+1];
+        private int _orderGroupPage;
         private readonly HashSet<int> _worldHalf=new HashSet<int>();
         private readonly HashSet<int> _worldMemberSet=new HashSet<int>();
         private int _worldStoreSlot;
@@ -23,7 +24,7 @@ namespace Zhulu.Presentation
         private int _lastWorldCount=-1, _lastWorldNext=-1;
 
         int[] _rallyFacilities;
-        bool _quickSelect,_subsetOnly;
+        bool _quickSelect,_subsetOnly,_attackMoveMode;
         private int _formationKind,_pendingSite=-1;
         private bool _formation,_groups,_gatherPick,_wallChain;
         private Rect _overlayBlock;
@@ -181,7 +182,7 @@ namespace Zhulu.Presentation
             foreach(int id in _worldSelectedPawns) _worldMemberSet.Add(id);
             foreach(var p in _realm.Pawns)
             {
-                if(_realm.PawnSoldiers(p)==0) continue;
+                if(_realm.PawnSoldiers(p)==0 || p.CommandGroup<0 || p.CommandGroup>RealmState.MaxCommandGroups) continue;
                 if(p.Detached) { _worldAway[p.CommandGroup]++; continue; }
                 _worldCounts[p.CommandGroup]++;
                 if(_worldMemberSet.Contains(p.Id)) _worldHighlights[p.CommandGroup]++;
@@ -220,7 +221,7 @@ namespace Zhulu.Presentation
                 if(_worldSelectedPawns.Count==0){_notice="请先招募士兵或选中要编入的部队";return;}
                 SyncWorldLeader();
             }
-            if(slot==0)for(int i=1;i<=3;i++)
+            if(slot==0)for(int i=1;i<=RealmState.MaxCommandGroups;i++)
                 if(_worldCounts[i]==0 && _worldAway[i]==0){slot=i;break;}
             _groups=false;_ordersOpen=true;
             _worldStoreSlot=slot;
@@ -443,7 +444,7 @@ namespace Zhulu.Presentation
             _moving=true;
             return true;
         }
-        static readonly string[] GroundWheel={"框选","空闲兵","全军","套索","空闲农"};
+        static readonly string[] GroundWheel={"框选","空闲兵","全军","套索","清障"};
         static readonly string[] FarmerWheel={"框选","采集","全军","套索","空闲农","派闲农","定位"};
         static readonly string[] ArmyWheel={"框选","画路","全军","套索","巡逻","筛兵","驻守","回营"};
         string[] ContextWheel()
@@ -557,7 +558,7 @@ namespace Zhulu.Presentation
                         else ChooseIdleArmy();
                         return;
                     }
-                    if(sector==4){SelectIdleFarmers();return;}
+                    if(sector==4){if(kind==WorldPawnKind.Farmer)SelectIdleFarmers();else ChooseWorldBlueprint("clear");return;}
                     if(sector==5){_notice="已派工 "+_realm.EmployIdle(_realm.FoodShare)+" 人";return;}
                     if(sector==6){FocusWorldLeader();return;}
                 }
@@ -651,10 +652,12 @@ namespace Zhulu.Presentation
             }
             if(_worldAction==WorldAction.Split)
             {
-                int a=0,b=0,c=0;
+                var adds=new int[RealmState.MaxCommandGroups+1];
                 for(int i=1;i<_worldSplit.Length;i+=2)
-                    switch(_worldSplit[i]) {case 1:a++;break;case 2:b++;break;case 3:c++;break;}
-                Prompt($"空闲军队 · 1 队 +{a} 人    2 队 +{b} 人    3 队 +{c} 人");
+                    if(_worldSplit[i]>=1&&_worldSplit[i]<=RealmState.MaxCommandGroups) adds[_worldSplit[i]]++;
+                string summary="空闲军队";
+                for(int s=1;s<=RealmState.MaxCommandGroups;s++) if(adds[s]>0) summary+=$" · {s}队+{adds[s]}人";
+                Prompt(summary);
                 if(Key(5,"保存",true)) Done(_realm.ApplyWorldGroups(_worldSplit),"已分队 · 点击队卡选中，再点定位");
                 if(Key(7,"返回")) CloseWorldOrders();
                 return;
@@ -688,12 +691,17 @@ namespace Zhulu.Presentation
             }
             if(_worldAction==WorldAction.Rejoin)
             {
-                for(int slot=1;slot<=3;slot++)
-                    if(Key(slot-1,slot+"队 · "+_worldAway[slot],disabled:_worldAway[slot]==0))
+                var awayList=new List<int>();
+                for(int slot=1;slot<=RealmState.MaxCommandGroups;slot++) if(_worldAway[slot]>0) awayList.Add(slot);
+                for(int idx=0;idx<Math.Min(3,awayList.Count);idx++)
+                {
+                    int slot=awayList[idx];
+                    if(Key(idx,slot+"队 · "+_worldAway[slot]))
                     {
                         _realm.RejoinWorldGroup(slot);
                         Done("",slot+" 队恢复整队选择 · 原令不变");
                     }
+                }
                 Label(new Rect(LeftHanded?At(6):At(4),r.y+68,pitch*3-6,50),
                     "点队号恢复外派成员 · 保留原令",14,ChibiTheme.Ink,TextAnchor.MiddleCenter);
                 if(Key(7,"返回")) CloseWorldOrders();
@@ -701,11 +709,17 @@ namespace Zhulu.Presentation
             }
             if(_worldAction==WorldAction.Orders)
             {
-                for(int slot=1;slot<=3;slot++)
-                    if(Key(slot-1,"存入 "+slot+" 队",disabled:n==0))
+                int baseSlot=_orderGroupPage*3;
+                for(int idx=0;idx<3;idx++)
+                {
+                    int slot=baseSlot+idx+1;
+                    if(slot>RealmState.MaxCommandGroups) continue;
+                    if(Key(idx,"存入 "+slot+" 队",disabled:n==0))
                     { _worldStoreSlot=slot; _worldAction=WorldAction.Store; }
+                }
                 if(Key(3,"快速分队")) PreviewWorldSplit();
-                bool away=_worldAway[1]+_worldAway[2]+_worldAway[3]>0;
+                bool away=false;
+                for(int s=1;s<=RealmState.MaxCommandGroups;s++) if(_worldAway[s]>0){away=true;break;}
                 if(Key(4,away?"归队":"招募")) _worldAction=away?WorldAction.Rejoin:WorldAction.Recruit;
                 if(Key(5,"驻守",disabled:n==0))
                 {
@@ -717,15 +731,29 @@ namespace Zhulu.Presentation
                 return;
             }
             bool merge=_worldAction==WorldAction.Merge;
-            for(int slot=1;slot<=3;slot++)
+            var activeGroups=new List<int>();
+            for(int slot=1;slot<=RealmState.MaxCommandGroups;slot++)
+                if(_worldCounts[slot]>0 || _worldAway[slot]>0) activeGroups.Add(slot);
+            int gPages=Math.Max(1,(activeGroups.Count+2)/3);
+            _orderGroupPage=Mathf.Clamp(_orderGroupPage,0,gPages-1);
+            int gStart=_orderGroupPage*3;
+            for(int idx=0;idx<3;idx++)
             {
+                if(gStart+idx>=activeGroups.Count)
+                {
+                    if(idx==0 && activeGroups.Count==0 && !merge && Key(0,"新建 1 队",disabled:n==0))
+                    { _worldStoreSlot=1; _worldAction=WorldAction.Store; }
+                    else if(idx==2 && gPages>1 && Key(2,$"翻页 {_orderGroupPage+1}/{gPages}"))
+                    { _orderGroupPage=(_orderGroupPage+1)%gPages; }
+                    continue;
+                }
+                int slot=activeGroups[gStart+idx];
                 int count=_worldCounts[slot];
                 bool active=count>0 && _worldHighlights[slot]==count;
                 int away=_worldAway[slot];
-                string group=away>0?$"{slot}队 {count}·派{away}":slot+"队 · "+(count==0?"空":count.ToString());
-                if(!Key(slot-1,group,active,count==0&&away==0&&(n==0||merge),active)) continue;
+                string group=away>0?$"{slot}队 {count}·派{away}":$"{slot}队 · {count}";
+                if(!Key(idx,group,active,count==0&&away==0&&(n==0||merge),active)) continue;
                 if(count==0 && away>0) _worldAction=WorldAction.Rejoin;
-                else if(count==0) { _worldStoreSlot=slot; _worldAction=WorldAction.Store; }
                 else PickWorldGroup(slot);
             }
             if(Key(3,merge?"完成":"合选",merge)) _worldAction=merge?WorldAction.Normal:WorldAction.Merge;

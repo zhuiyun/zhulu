@@ -346,14 +346,35 @@ namespace Zhulu.Presentation
             _ordersOpen=false;
             var pawn=_realm.Pawn(_worldPawn);
             int site=_worldView?.PickSite(point) ?? -1;
-            if(site>=0 && pawn?.Kind==WorldPawnKind.Army && _realm.Cells[site].Owner!=_realm.Player &&
-                _worldView.InSight(site) && _worldView.PickSiteTarget(point)==site)
+            if (pawn!=null && pawn.Kind==WorldPawnKind.Army)
             {
-                AttackWorldSite(site);
-                return;
+                if(_attackMoveMode)
+                {
+                    _attackMoveMode=false;
+                    AttackMoveWorldParty(raw);
+                    return;
+                }
+                int enemyJob=_worldView?.PickEnemyMarch(point) ?? -1;
+                if(enemyJob>=0)
+                {
+                    ChaseEnemyWorldParty(enemyJob);
+                    return;
+                }
+                if(site>=0 && _realm.Cells[site].Owner!=_realm.Player &&
+                    _worldView.InSight(site) && _worldView.PickSiteTarget(point)==site)
+                {
+                    AttackWorldSite(site);
+                    return;
+                }
             }
             int hit=_worldView?.PickPawn(point) ?? -1;
             if (hit>=0 && _realm.Pawn(hit)?.Kind!=WorldPawnKind.Farmer) { _worldHalf.Clear(); SelectWorldPawn(hit); return; }
+            if (pawn!=null && pawn.Kind==WorldPawnKind.Army)
+            {
+                if (site>=0 && _realm.Cells[site].Owner!=_realm.Player) AttackWorldSite(site);
+                else SendWorldParty(raw);
+                return;
+            }
             int resource=_worldView?.PickResource(point) ?? -1;
             if (resource>=0)
             {
@@ -462,6 +483,32 @@ namespace Zhulu.Presentation
             float offset=count>1 ? (index%4-1.5f)*spacing : 0;
             return new Vector2(Mathf.Clamp(point.x+offset,0,_realm.Width-.1f),
                 Mathf.Clamp(point.y+index/4*spacing,0,_realm.WorldHeight-.1f));
+        }
+
+        private void AttackMoveWorldParty(Vector2 point)
+        {
+            SendWorldParty(point);
+            foreach(int id in _acceptedOrders) _realm.SetPawnAttackMove(id,true);
+            if(_acceptedOrders.Count>0)
+            {
+                _worldView?.PushRipple(point,new Color32(255,148,58,255));
+                _notice="攻移 · 已派 "+_acceptedOrders.Count+" 人推进，遇敌自动接战";
+            }
+        }
+
+        private void ChaseEnemyWorldParty(int jobIndex)
+        {
+            if(jobIndex<0 || jobIndex>=_realm.Jobs.Count) return;
+            var j=_realm.Jobs[jobIndex];
+            _realm.FieldPosition(j,_realm.Time,out float ex,out float ey);
+            var target=new Vector2(ex,ey);
+            SendWorldParty(target);
+            foreach(int id in _acceptedOrders) _realm.SetPawnChase(id,j.Side,j.From,j.To);
+            if(_acceptedOrders.Count>0)
+            {
+                _worldView?.PushRipple(target,new Color32(238,94,76,255));
+                _notice=$"追击拦截 · 已派 {_acceptedOrders.Count} 人追击 {_realm.Powers[j.Side].Name} 部队（{j.Number} 人）";
+            }
         }
 
         private void AttackWorldSite(int site)

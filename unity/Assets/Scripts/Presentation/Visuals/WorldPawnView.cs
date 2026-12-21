@@ -123,6 +123,24 @@ namespace Zhulu.Presentation
             if(Pick(_buildingHits,point,true)>=0 || Pick(_siteHits,point,true)>=0 || Pick(_resourceHits,point,true)>=0) return -1;
             return Pick(_pawnHits,point);
         }
+        public int PickEnemyMarch(Vector2 point)
+        {
+            if(_placing || _realm==null || _realm.Jobs==null) return -1;
+            int best=-1;
+            float bestD=38f*38f;
+            for(int i=0;i<_realm.Jobs.Count;i++)
+            {
+                var j=_realm.Jobs[i];
+                if(j.Side==_realm.Player || (j.Kind!="move" && j.Kind!="aid") || j.Number<=0) continue;
+                _realm.FieldPosition(j,_realm.Time,out float mx,out float my);
+                var foot=PreviewFoot(new Vector2(mx,my));
+                var sp=ScreenPoint(foot);
+                float d=(sp-point).sqrMagnitude;
+                if(d<bestD){ bestD=d; best=i; }
+            }
+            return best;
+        }
+
         public int PickBuilding(Vector2 point)
         {
             if (_placing) return -1;

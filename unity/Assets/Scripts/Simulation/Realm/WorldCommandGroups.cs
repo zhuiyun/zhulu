@@ -8,7 +8,7 @@ namespace Zhulu.Simulation
         // Groups store identity only. Saving a selection never moves a soldier.
         public string SaveWorldGroup(int slot,IReadOnlyList<int> selected,bool append)
         {
-            if(!DirectControl || slot<1 || slot>3 || selected==null || selected.Count==0)
+            if(!DirectControl || slot<1 || slot>MaxCommandGroups || selected==null || selected.Count==0)
                 return "请先选中军队";
             var members=new HashSet<int>(selected);
             int eligible=0;
@@ -27,7 +27,7 @@ namespace Zhulu.Simulation
         // restores card selection; it must never interrupt an active march.
         public void RejoinWorldGroup(int slot)
         {
-            if(slot<1 || slot>3) return;
+            if(slot<1 || slot>MaxCommandGroups) return;
             foreach(var p in Pawns) if(p.CommandGroup==slot) { p.Detached=false; ReportGroup(p); }
         }
 
@@ -35,21 +35,22 @@ namespace Zhulu.Simulation
         public int[] PlanWorldGroups()
         {
             if(!DirectControl) return Array.Empty<int>();
-            var open=new bool[] {false,true,true,true};
+            var open=new bool[MaxCommandGroups+1];
+            for(int s=1;s<=MaxCommandGroups;s++) open[s]=true;
             var ids=new List<int>();
             foreach(var p in Pawns)
             {
-                if(p.CommandGroup!=0) open[p.CommandGroup]=false;
-                else if(p.Order==WorldPawnOrder.Idle && PawnSoldiers(p)>0) ids.Add(p.Id);
+                if(p.CommandGroup>0 && p.CommandGroup<=MaxCommandGroups) open[p.CommandGroup]=false;
+                else if(p.CommandGroup==0 && p.Order==WorldPawnOrder.Idle && PawnSoldiers(p)>0) ids.Add(p.Id);
             }
-            int slots=0;
-            for(int slot=1;slot<=3;slot++) if(open[slot]) slots++;
+            var chosen=new List<int>();
+            for(int slot=1;slot<=MaxCommandGroups && chosen.Count<3;slot++) if(open[slot]) chosen.Add(slot);
+            int slots=chosen.Count;
             if(slots==0 || ids.Count==0) return Array.Empty<int>();
             var plan=new int[ids.Count*2];
             int i=0;
-            for(int slot=1;slot<=3;slot++)
+            foreach(int slot in chosen)
             {
-                if(!open[slot]) continue;
                 int size=(ids.Count-i+slots-1)/slots;
                 for(int j=0;j<size;j++,i++)
                 {

@@ -62,7 +62,7 @@ namespace Zhulu.Presentation
         private void ClearWorldSelection()
         {
             CollapseWorldOrders();
-            _formation=_gatherPick=_groups=_wallChain=false;
+            _formation=_gatherPick=_groups=_wallChain=_attackMoveMode=false;
             _rallyFacilities=null;_quickSelect=_subsetOnly=false;_formationKind=0;_pendingSite=-1;
             _worldPawn=_worldWorker=_worldBuilding=-1;
             _worldSelectedPawns.Clear(); _worldSelectedBuildings.Clear();
@@ -297,18 +297,39 @@ namespace Zhulu.Presentation
         private void DrawQuickGroupStrip()
         {
             if(_placingCapital || _worldBuildOpen || _panelId>=-1 || _ordersOpen || _planning || AtWorldOverview || _worldSiteSelected || _worldSelectedPawns.Count>0) return;
-            float baseY=H-60;
-            float cursor=LeftHanded?114:W-114;
-            for(int g=1;g<=3;g++)
+            float baseY=H-50;
+            float cursor=LeftHanded?108:W-108;
+            float boxX=LeftHanded?cursor:cursor-54;
+            if(JewelButton(boxX,baseY,54,34,"框选",_mapTool==MapTool.Box))
+            {
+                _mapTool=_mapTool==MapTool.Box?MapTool.Pan:MapTool.Box;
+                _notice=_mapTool==MapTool.Box?"框选模式 · 拖动拉框选中士兵":"已退出框选模式";
+            }
+            cursor+=LeftHanded?58:-58;
+            int totalArmy=0;
+            foreach(var p in _realm.Pawns) if(p.Kind==WorldPawnKind.Army && _realm.PawnSoldiers(p)>0) totalArmy++;
+            if(totalArmy>0)
+            {
+                float allX=LeftHanded?cursor:cursor-56;
+                if(JewelButton(allX,baseY,56,34,"全军"))
+                {
+                    ChooseIdleArmy();
+                    if(_worldSelectedPawns.Count==0) FilterArmy(7,false);
+                }
+                cursor+=LeftHanded?60:-60;
+            }
+            int shown=0;
+            for(int g=1;g<=RealmState.MaxCommandGroups && shown<6;g++)
             {
                 int count=0;
                 WorldPawn lead=null;
                 foreach(var p in _realm.Pawns)
                     if(p.Kind==WorldPawnKind.Army && p.CommandGroup==g){ count++; lead??=p; }
                 if(count==0) continue;
-                float bx=LeftHanded?cursor:cursor-76;
+                float bx=LeftHanded?cursor:cursor-58;
+                if(bx<14 || bx+58>W-14) break;
                 bool active=lead!=null && _worldSelectedPawns.Contains(lead.Id);
-                if(JewelButton(bx,baseY,72,38,$"{g}队·{count}",active))
+                if(JewelButton(bx,baseY,58,34,$"{g}队·{count}",active))
                 {
                     if(active && lead!=null) FocusWorldPoint(_worldView.PreviewFoot(new Vector2(lead.X,lead.Y)));
                     else
@@ -319,7 +340,42 @@ namespace Zhulu.Presentation
                         if(lead!=null) _worldPawn=lead.Id;
                     }
                 }
-                cursor+=LeftHanded?78:-78;
+                cursor+=LeftHanded?62:-62;
+                shown++;
+            }
+        }
+
+        private void DrawCommandLines()
+        {
+            if(Event.current.type!=EventType.Repaint || _worldView==null || AtWorldOverview || _worldSelectedPawns.Count==0) return;
+            for(int i=0;i<_worldSelectedPawns.Count && i<24;i++)
+            {
+                var p=_realm.Pawn(_worldSelectedPawns[i]);
+                if(p==null || p.Kind!=WorldPawnKind.Army) continue;
+                if(p.Order!=WorldPawnOrder.Move && p.Order!=WorldPawnOrder.Attack) continue;
+                _realm.PawnPosition(p,_realm.Time,out float sx,out float sy);
+                float tx=p.ToX, ty=p.ToY;
+                bool chasing=false;
+                if(p.ChaseSide>=0)
+                {
+                    var job=_realm.Jobs.Find(j=>j.Side==p.ChaseSide&&j.From==p.ChaseFrom&&j.To==p.ChaseTo&&(j.Kind=="move"||j.Kind=="aid")&&j.Number>0);
+                    if(job!=null){ _realm.FieldPosition(job,_realm.Time,out tx,out ty); chasing=true; }
+                }
+                var a=_worldViewport.center+AtlasBearing.Pixels(_worldView.PreviewFoot(new Vector2(sx,sy))-_atlasCenter,_cellSize);
+                var b=_worldViewport.center+AtlasBearing.Pixels(_worldView.PreviewFoot(new Vector2(tx,ty))-_atlasCenter,_cellSize);
+                Color32 col=(p.Order==WorldPawnOrder.Attack||chasing)?new Color32(242,84,72,220):p.AttackMove?new Color32(255,154,60,220):new Color32(84,232,162,200);
+                for(int k=1;k<=6;k++)
+                {
+                    var pt=Vector2.Lerp(a,b,k/6f);
+                    if(pt.x<6||pt.x>W-6||pt.y<64||pt.y>H-8) continue;
+                    float sz=k==6?8f:4.5f;
+                    ChibiTheme.Fill(new Rect(pt.x-sz*.5f,pt.y-sz*.5f,sz,sz),col,sz*.5f);
+                }
+                if(chasing && b.x>12 && b.x<W-12 && b.y>70 && b.y<H-12)
+                {
+                    ChibiTheme.Fill(new Rect(b.x-13,b.y-13,26,26),new Color32(242,84,72,88),13);
+                    ChibiTheme.Fill(new Rect(b.x-8,b.y-8,16,16),new Color32(255,230,190,110),8);
+                }
             }
         }
 
@@ -542,6 +598,7 @@ namespace Zhulu.Presentation
             if(_planning&&(!Paused||_realm.WatchWorld))LeavePlan();
             ClampAtlas();
             DrawAtlas(view);
+            DrawCommandLines();
             if(Event.current.type==EventType.Repaint)_overlayBlock=default;
             if(!_realm.WatchWorld && !Paused && (_groups||_formation))
             {

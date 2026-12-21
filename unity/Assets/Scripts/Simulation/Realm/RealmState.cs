@@ -130,7 +130,7 @@ namespace Zhulu.Simulation
             (AlertUntil,PeerAlert)=(PeerAlert,AlertUntil);
             (AlertCount,PeerCount)=(PeerCount,AlertCount);
         }
-        public int[] PeerMuster=new int[Units.Length*3];
+        public int[] PeerMuster=new int[Units.Length*MaxCommandGroups];
         public int PeerShare=50,PeerReserve=100,PeerCount;
         public long PeerAlert;
         public void CopyTerrain(RealmState other)
@@ -167,7 +167,7 @@ namespace Zhulu.Simulation
             {
                 case "repeat" when school && (n==0 || n>0&&Soldier(n-1)&&InTradition(Player,n-1)&&Facility[n-1]==k&&Local.Tier>=Unlock[n-1]):
                     site.RepeatUnitPlusOne=n;break;
-                case "roster" when school && (uint)n<=3:site.RallyGroup=n;break;
+                case "roster" when school && (uint)n<=MaxCommandGroups:site.RallyGroup=n;break;
                 case "rally" when school && order.X>=0 && order.X<Width && order.Y>=0 && order.Y<WorldHeight:
                     site.RallyEnabled=n==1;site.RallyX=order.X;site.RallyY=order.Y;break;
                 case "priority" when k==9 && (uint)n<=2:site.Priority=n;break;
