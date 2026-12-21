@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 
 namespace Zhulu.Simulation
 {
@@ -58,6 +59,65 @@ namespace Zhulu.Simulation
 
         internal static int UpkeepCost(int headcount, int garrison)
             => (int)(UpkeepBase * (long)garrison * UpkeepFactor(headcount) / 1000);
+
+        // 按兵种区分日常维护（每 5 分钟一拍，整数确定性运算）：
+        // 步兵/弓手/斥候/辅助：粮 4（1.0x），额外钱 0
+        // 骑兵/轻骑/游骑：粮 6（1.5x，人马双耗草料），额外钱 20/100（每 5 骑 +1 铜钱）
+        // 军医：粮 4（1.0x），额外钱 25/100（每 4 医 +1 铜钱，药材补给）
+        // 冲车：粮 3（0.75x），额外钱 50/100（每 2 车 +1 铜钱，木铁修缮）
+        // 投石车/艨艟：粮 3（0.75x），额外钱 100/100（每 1 台 +1 铜钱，重械维护）
+        internal static int UnitFoodBase(string troop)
+        {
+            if (string.IsNullOrEmpty(troop)) return UpkeepBase;
+            string kind = RealmRules.Catalog.TryGetValue(troop, out var spec) ? spec.BaseKind : troop;
+            return kind switch
+            {
+                "cavalry" or "lightHorse" or "courier" => 6,
+                "ram" or "breaker" or "gunboat" => 3,
+                _ => UpkeepBase
+            };
+        }
+
+        internal static int UnitFoodBase(int unitId)
+            => RealmState.Soldier(unitId) ? UnitFoodBase(RealmState.Units[unitId]) : UpkeepBase;
+
+        internal static int UnitCoinCarry(string troop)
+        {
+            if (string.IsNullOrEmpty(troop)) return 0;
+            string kind = RealmRules.Catalog.TryGetValue(troop, out var spec) ? spec.BaseKind : troop;
+            return kind switch
+            {
+                "cavalry" or "lightHorse" or "courier" => 20,
+                "medic" => 25,
+                "ram" => 50,
+                "breaker" or "gunboat" => 100,
+                _ => 0
+            };
+        }
+
+        internal static int UnitCoinCarry(int unitId)
+            => RealmState.Soldier(unitId) ? UnitCoinCarry(RealmState.Units[unitId]) : 0;
+
+        internal static int RosterFoodBase(IList<int> roster, int count)
+        {
+            if (count <= 0) return 0;
+            if (roster == null || roster.Count == 0) return UpkeepBase * count;
+            int n = Math.Min(count, roster.Count), sum = 0;
+            for (int i = 0; i < n; i++) sum += UnitFoodBase(roster[i]);
+            if (count > n) sum += (count - n) * UpkeepBase;
+            return sum;
+        }
+
+        internal static int RosterCoinCarry(IList<int> roster, int count)
+        {
+            if (count <= 0 || roster == null || roster.Count == 0) return 0;
+            int n = Math.Min(count, roster.Count), sum = 0;
+            for (int i = 0; i < n; i++) sum += UnitCoinCarry(roster[i]);
+            return sum;
+        }
+
+        internal static int UpkeepCostForBase(int headcount, int rawFoodBase)
+            => (int)((long)rawFoodBase * UpkeepFactor(headcount) / 1000);
 
         // 欠粮惩罚最高为 75%，保留基础效率。
         internal static double Efficiency(int penalty)

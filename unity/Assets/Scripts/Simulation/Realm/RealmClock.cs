@@ -116,6 +116,7 @@ namespace Zhulu.Simulation
             // S2: 分段军需按势力现存驻军规模查表。规模先单遍统计，
             // 保持 O(Cells) 与稳定遍历顺序（同 Seed 复现前提，S1 §5 约束①）。
             var head=new int[Powers.Count];
+            var coinCarry=new int[Powers.Count];
             foreach(var c in Cells)
             {
                 if(c.Owner<0 || c.Owner>=head.Length) continue;
@@ -138,14 +139,30 @@ namespace Zhulu.Simulation
                 }
                 f.Food+=c.Crisis==1 ? food/2 : food;
                 if(Empire)f.Coins+=metal;else f.Metal+=c.Crisis==3 ? metal/2 : metal;
-                // S2: 线性 `4*Garrison` 改分段查表；系数缺省 1000(=1.00) 等价现行，
-                // [PLACEHOLDER] 由 S3 同 Seed 对照局回填 EconomyTuning.UpkeepTiers。
-                f.RationCarry+=EconomyTuning.UpkeepCost(head[c.Owner],c.Garrison);
+                int rawFood=EconomyTuning.RosterFoodBase(c.Roster,c.Garrison);
+                f.RationCarry+=EconomyTuning.UpkeepCostForBase(head[c.Owner],rawFood);
+                coinCarry[c.Owner]+=EconomyTuning.RosterCoinCarry(c.Roster,c.Garrison);
             }
             foreach(var job in Jobs)
-                if(job.Kind=="move" || job.Kind=="aid") Powers[job.Side].RationCarry+=job.Number*4;
-            if(LinkedWorld)foreach(var p in PeerPawns)Powers[Peer].RationCarry+=p.Soldiers*4;
-            if (DirectControl) foreach (var p in Pawns) Local.RationCarry += p.Soldiers * 4;
+            {
+                if(job.Kind=="move" || job.Kind=="aid")
+                {
+                    Powers[job.Side].RationCarry+=EconomyTuning.RosterFoodBase(job.Units,job.Number);
+                    coinCarry[job.Side]+=EconomyTuning.RosterCoinCarry(job.Units,job.Number);
+                }
+            }
+            if(LinkedWorld) foreach(var p in PeerPawns)
+            {
+                if(p.Soldiers<=0) continue;
+                Powers[Peer].RationCarry+=EconomyTuning.UnitFoodBase(p.Troop)*p.Soldiers;
+                coinCarry[Peer]+=EconomyTuning.UnitCoinCarry(p.Troop)*p.Soldiers;
+            }
+            if(DirectControl) foreach(var p in Pawns)
+            {
+                if(p.Soldiers<=0) continue;
+                Local.RationCarry+=EconomyTuning.UnitFoodBase(p.Troop)*p.Soldiers;
+                coinCarry[Player]+=EconomyTuning.UnitCoinCarry(p.Troop)*p.Soldiers;
+            }
             foreach(var p in Pacts) if(p.Trade>=Time)
             {
                 Powers[p.A].Food+=3;
@@ -161,7 +178,7 @@ namespace Zhulu.Simulation
                 f.RationCarry-=pay*100;
                 if(Empire && f.Active && (!Sandbox || f.Founded))
                 {
-                    int coinPay=EconomyTuning.CoinUpkeep(head[i]);
+                    int coinPay=EconomyTuning.CoinUpkeep(head[i])+coinCarry[i]/100;
                     if(coinPay>0) f.Coins=Math.Max(0,f.Coins-coinPay);
                 }
             }
@@ -185,12 +202,12 @@ namespace Zhulu.Simulation
                 int food=c.Capital ? 18 : 2+c.Level*2+(c.Good==0 ? 2 : 0);
                 if(Sandbox && !c.Capital) food=c.Site==WorldSite.Clearing ? 0 : 4;
                 incomePerTick+=c.Crisis==1 ? food/2 : food;
-                upkeepCarry+=EconomyTuning.UpkeepCost(head,c.Garrison);
+                upkeepCarry+=EconomyTuning.UpkeepCostForBase(head,EconomyTuning.RosterFoodBase(c.Roster,c.Garrison));
             }
             foreach(var job in Jobs)
-                if(job.Side==side && (job.Kind=="move" || job.Kind=="aid")) upkeepCarry+=job.Number*4;
-            if(DirectControl && side==Player) foreach(var p in Pawns) upkeepCarry+=p.Soldiers*4;
-            if(LinkedWorld && side==Peer && PeerPawns!=null) foreach(var p in PeerPawns) upkeepCarry+=p.Soldiers*4;
+                if(job.Side==side && (job.Kind=="move" || job.Kind=="aid")) upkeepCarry+=EconomyTuning.RosterFoodBase(job.Units,job.Number);
+            if(DirectControl && side==Player) foreach(var p in Pawns) if(p.Soldiers>0) upkeepCarry+=EconomyTuning.UnitFoodBase(p.Troop)*p.Soldiers;
+            if(LinkedWorld && side==Peer && PeerPawns!=null) foreach(var p in PeerPawns) if(p.Soldiers>0) upkeepCarry+=EconomyTuning.UnitFoodBase(p.Troop)*p.Soldiers;
             foreach(var p in Pacts) if(p.Trade>=Time && (p.A==side || p.B==side)) incomePerTick+=3;
             // Each upkeep tick runs every 300s; 1 simulated day is 1440s (~4.8 ticks).
             int netPerTick=incomePerTick-(upkeepCarry+50)/100;
