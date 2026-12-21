@@ -229,7 +229,7 @@ namespace Zhulu.Presentation
 
         static readonly string[][] Lessons={
             new[]{"地图","单指拖动","双指缩放、旋转，点正北回正","选中","双击单位","选择附近同类，点主城回城","行动","点击目标","点空地移动，点敌方据点进攻"},
-            new[]{"采集","农民自动分工","选农民再点粮食或铜钱，可改派","清障","选农民再点障碍","清理树木、散石或杂草","建造","选择建筑后拖动","确认位置后自动施工"},
+            new[]{"内政","居民自动采收","点顶部资源条一键调农商比例","清障","直接点树石或清障","点右下清障圈批量整平建城区","建造","选建筑拖动旋转","0°～359°自由朝向，确认即施工"},
             new[]{"军营","训练四类士兵","盾卫、长枪兵、弓手、骑兵","支援","工坊与医馆","制造冲车、投石车，招募军医","编队","点队号合选或归队","点敌城确认进攻，在原地交战"},
             new[]{"时间","主动暂停","暂停时可布令，离线可补算","存档","游戏菜单","手动存档、自动存档和每日结算","观战","全境观战","独立观看，不覆盖玩家进度"}
         };
@@ -298,7 +298,7 @@ namespace Zhulu.Presentation
             int total=_realm.Population+_realm.Reserved(_realm.Player);
             if(EmpireHeader("人口不足")) { _needHouse=false;return; }
             Hero(1,"民居","还缺 "+Math.Max(0,total+_trainCount-capacity)+" 个空位",
-                "含排队人口",total+" / "+capacity,"本次训练",RealmState.UnitLabels[unit]+" × "+_trainCount,"新建民居","增加 10 人");
+                "含排队人口",total+" / "+capacity,"本次训练",RealmState.UnitLabels[unit]+" × "+_trainCount,"新建民居","增加 12 人");
             if(First("减少数量")) { _trainCount=Math.Max(1,Math.Min(_trainCount,capacity-total));_needHouse=false; }
             if(Second("建造民居")) ChooseWorldBlueprint("house");
         }
@@ -347,7 +347,7 @@ namespace Zhulu.Presentation
             {
                 if(EmpireHeader("主城升级")) { _detailStep=DetailStep.Summary;return; }
                 int cost=RealmState.UpgradePrice(tier);
-                Hero(0,tier+" 级  →  "+(tier+1)+" 级",tier==1?"解锁骑兵、工坊与城防":tier==2?"解锁投石车":"扩充人口与税收",
+                Hero(0,tier+" 级  →  "+(tier+1)+" 级",tier==1?"解锁骑兵、工坊与城防":tier==2?"解锁投石车":"人口上限 +20 · 日税 +40",
                     "基础人口上限",RealmState.BaseCapacity(tier)+"  →  "+RealmState.BaseCapacity(tier+1),"每日税收",40*tier+"  →  "+40*(tier+1),"升级消耗",cost+" 铜钱");
                 if(First("稍后"))_detailStep=DetailStep.Summary;
                 if(Second(_realm.Local.Coins<cost?"铜钱不足":"确认升级",_realm.Local.Coins<cost))EmpireResult(_realm.UpgradeTown(_realm.Player),"主城已升级");
@@ -384,7 +384,7 @@ namespace Zhulu.Presentation
             if(k<=3)
             {
                 bool farm=k==2;
-                Hero(k,title,k==1?"安置居民":farm?"粮食生产":"市集贸易",k==1?"人口上限":"每分钟产出",k==1?"+10 人":farm?"+30 粮食":"+15 铜钱",
+                Hero(k,title,k==1?"安置居民":farm?"粮食生产":"市集贸易",k==1?"人口上限":"每分钟产出",k==1?"+12 人":farm?"+30 粮食":"+15 铜钱",
                     k==1?"现有人口":"当前库存",k==1?_realm.Population+" / "+_realm.Capacity(_realm.Player):farm?_realm.Local.Food+" 粮食":_realm.Local.Coins+" 铜钱","再建一座",RealmState.Prices[k]+" 铜钱");
                 if(EB(66,354,224,57,"定位")) FocusFacility(b.Id);
                 if(EB(304,354,224,57,"拆除")) _detailStep=DetailStep.Dismantle;
@@ -506,7 +506,8 @@ namespace Zhulu.Presentation
         void WatchPanel()
         {
             if(_watchClean)return;
-            HomeCaption(new Rect(8,8,215,42),"全境观战 · 第 "+(_realm.CalendarSeconds/86400+1)+" 日" ,16);
+            long wcal=_realm.CalendarSeconds;
+            HomeCaption(new Rect(8,8,215,42),$"观战 · 第 {wcal/86400+1} 日 {wcal/3600%24:00}:{wcal/60%60:00} "+(_realm.LivingWorld?RealmState.Skies[_realm.WeatherAt(_realm.Time)]:""),14);
             float x=W-575;
             if(JewelButton(x,7,87,44,AtWorldOverview?"近景":"全图"))
             { _watchFollow=false;_following=null;ToggleWorldOverview(); }
@@ -620,13 +621,13 @@ namespace Zhulu.Presentation
                 if(k==1)FocusWorldPoint(_worldView.PreviewFoot(new Vector2(p.ToX,p.ToY)));
                 return;
             }
-            int key=Dock("农民 · 空闲","选空闲","清障","采集");
+            int key=Dock("内政居民 · 自动值守","选空闲","清障","采集");
             if(key==0)
             {
                 _worldSelectedPawns.Clear();
                 foreach(var f in _realm.Pawns)if(f.Kind==WorldPawnKind.Farmer&&f.Order==WorldPawnOrder.Idle)_worldSelectedPawns.Add(f.Id);
             }
-            if(key==1)_notice="点击树木、散石或杂草，农民抵达后开始清障";
+            if(key==1)_notice="近景可直接点树石清障，或点右下角「清障」批量开垦";
             if(key==2)_gatherPick=true;
         }
 

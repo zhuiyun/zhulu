@@ -496,7 +496,7 @@ namespace Zhulu.Presentation
         void SelectIdleFarmers()
         {
             var idle=_realm.Pawns.FindAll(p=>p.Kind==WorldPawnKind.Farmer&&p.Order==WorldPawnOrder.Idle);
-            if(idle.Count==0){_notice="没有空闲农民";return;}
+            if(idle.Count==0){_notice="内政居民均在自动务农经商";return;}
             ClearWorldSelection();
             foreach(var worker in idle)_worldSelectedPawns.Add(worker.Id);
             SyncWorldLeader();

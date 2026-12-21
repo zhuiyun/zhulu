@@ -94,7 +94,7 @@ namespace Zhulu.Simulation
 
         // S2: 现存驻军规模（不含农民/侦察兵/在途，区别于 Empire.cs 的 Headcount）。
         // 无欠粮时跳过全图统计。策略阶段复用地区链表统计结果。
-        private double SupplyEfficiency(int side, int garrison=-1)
+        public double SupplyEfficiency(int side, int garrison=-1)
         {
             int debt=Powers[side].RationCarry;
             if(debt<EconomyTuning.ArrearsOnset)return 1;
@@ -209,9 +209,71 @@ namespace Zhulu.Simulation
             if(DirectControl && side==Player) foreach(var p in Pawns) if(p.Soldiers>0) upkeepCarry+=EconomyTuning.UnitFoodBase(p.Troop)*p.Soldiers;
             if(LinkedWorld && side==Peer && PeerPawns!=null) foreach(var p in PeerPawns) if(p.Soldiers>0) upkeepCarry+=EconomyTuning.UnitFoodBase(p.Troop)*p.Soldiers;
             foreach(var p in Pacts) if(p.Trade>=Time && (p.A==side || p.B==side)) incomePerTick+=3;
-            // Each upkeep tick runs every 300s; 1 simulated day is 1440s (~4.8 ticks).
+            // Each upkeep tick runs every 300s (~4.8 ticks/day); Empire minute income runs 24 times/day.
+            int minuteFood=0;
+            if(Empire)
+            {
+                int farms=Built(side,2);
+                minuteFood+=30*farms;
+                if(LivingWorld) foreach(var c in Cells)
+                    if(c.Owner==side && c.Borough>0 && c.Crisis!=1) minuteFood+=15*c.Borough;
+                if(f.Workers>0)
+                {
+                    int share=side==Player?FoodShare:60;
+                    int farmHands=(f.Workers*share+50)/100;
+                    minuteFood+=farmHands*(10+Math.Min(6,farms*2));
+                }
+            }
             int netPerTick=incomePerTick-(upkeepCarry+50)/100;
-            return (int)Math.Round(netPerTick*4.8);
+            return (int)Math.Round(netPerTick*4.8)+minuteFood*24;
+        }
+
+        public void EconomySummary(int side, out int foodPerMin, out int coinPerMin, out int upkeepPermille, out int coinUpkeep5m)
+        {
+            foodPerMin=coinPerMin=coinUpkeep5m=0;
+            upkeepPermille=1000;
+            if(side<0 || side>=Powers.Count) return;
+            var f=Powers[side];
+            if(!f.Active || (Sandbox && !f.Founded)) return;
+            int farms=Built(side,2), markets=Built(side,3);
+            foodPerMin+=30*farms;
+            coinPerMin+=15*markets;
+            if(LivingWorld) foreach(var c in Cells)
+            {
+                if(c.Owner!=side || c.Borough<=0) continue;
+                if(c.Crisis!=1) foodPerMin+=15*c.Borough;
+                if(c.Crisis!=2) coinPerMin+=8*c.Borough;
+            }
+            if(f.Workers>0)
+            {
+                int share=side==Player?FoodShare:60;
+                int farmHands=(f.Workers*share+50)/100;
+                int tradeHands=f.Workers-farmHands;
+                foodPerMin+=farmHands*(10+Math.Min(6,farms*2));
+                coinPerMin+=tradeHands*(5+Math.Min(4,markets));
+            }
+            int head=0, coinCarry=0;
+            foreach(var c in Cells)
+            {
+                if(c.Owner!=side) continue;
+                head+=c.Garrison;
+                coinCarry+=EconomyTuning.RosterCoinCarry(c.Roster,c.Garrison);
+            }
+            foreach(var j in Jobs)
+                if(j.Side==side && (j.Kind=="move" || j.Kind=="aid")) coinCarry+=EconomyTuning.RosterCoinCarry(j.Units,j.Number);
+            if(DirectControl && side==Player) foreach(var p in Pawns) if(p.Soldiers>0) coinCarry+=EconomyTuning.UnitCoinCarry(p.Troop)*p.Soldiers;
+            if(LinkedWorld && side==Peer && PeerPawns!=null) foreach(var p in PeerPawns) if(p.Soldiers>0) coinCarry+=EconomyTuning.UnitCoinCarry(p.Troop)*p.Soldiers;
+            upkeepPermille=EconomyTuning.UpkeepFactor(head);
+            coinUpkeep5m=EconomyTuning.CoinUpkeep(head)+coinCarry/100;
+        }
+
+        public static string UnitUpkeepHint(int unitId)
+        {
+            if(unitId==7) return "内政增产 · 零维护";
+            int fb=EconomyTuning.UnitFoodBase(unitId), cc=EconomyTuning.UnitCoinCarry(unitId);
+            string food=fb==6?"1.5x粮":fb==3?"0.75x粮":"1.0x粮";
+            string coin=cc==100?"1台1钱":cc==50?"2车1钱":cc==25?"4医1钱":cc==20?"5骑1钱":"无额外钱";
+            return $"维护 {food}·{coin}";
         }
 
         private void Strategy()
