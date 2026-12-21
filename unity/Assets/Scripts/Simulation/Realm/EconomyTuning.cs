@@ -13,18 +13,20 @@ namespace Zhulu.Simulation
         // S2 出问题可归因到曲率而非基线（S1 §3）。
         internal const int UpkeepBase = 4;
 
-        // 【代码锚点】Empire.cs:111 Tier1=20，S1 §3 取现行首档 Capacity 为 N0。
-        // 民居加成 [PLACEHOLDER · 假设：平价期与现行开局规模对齐；验证路径：S3 平价期失败信号 B]
-        internal const int BaselineHeadcount = 20;
+        // 平价开局期基准：0~30 兵免额外军需倍率，保护前期发育。
+        internal const int BaselineHeadcount = 30;
 
-        // 【待设计验证】S1 §4.1 档位定义：0~1、1~2、2~4、4~8、>8 倍 N0。
-        internal static readonly int[] TierBounds = { 1, 2, 4, 8 };
+        // 兵力分段绝对上限：0~30、31~80、81~160、161~320、>320 兵。
+        internal static readonly int[] TierBounds = { 30, 80, 160, 320 };
 
-        // [PLACEHOLDER · 假设：分段表可等价逼近 U(N)=k*N^α，α∈1.15~1.45；
-        //  验证路径：S3 同 Seed 三档对照局，看部队数 P90 是否收敛；收敛前不得改]
-        // 千分比，1000 = 1.00 = 现行线性基线。长度 = TierBounds.Length + 1。
-        // 整数运算落地，避免浮点幂函数影响整数军需与确定性复现（S1 §3 rationale）。
-        internal static readonly int[] UpkeepTiers = { 1000, 1000, 1000, 1000, 1000 };
+        // 千分比军需曲率（1.0x -> 1.2x -> 1.5x -> 2.0x -> 3.0x），整数运算保确定性。
+        internal static readonly int[] UpkeepTiers = { 1000, 1200, 1500, 2000, 3000 };
+
+        // 持续铜钱兵饷：总驻军超过 60 后，每 10 兵每 5 分钟扣 2 铜钱（缺钱不删兵）。
+        internal const int CoinPayThreshold = 60;
+        internal const int CoinPayPerTen = 2;
+        internal static int CoinUpkeep(int headcount)
+            => headcount > CoinPayThreshold ? (headcount - CoinPayThreshold) / 10 * CoinPayPerTen : 0;
 
         // 【代码锚点】RealmOrders.cs:66 与 RealmSandbox.cs:557 的 100 阈值。
         // 低于此值行为与现行完全一致；S2 把它作为连续惩罚起点，不再作为硬拒线。
@@ -41,18 +43,16 @@ namespace Zhulu.Simulation
         // [PLACEHOLDER · 假设：离队率随惩罚等级递增，等级 3 等价现行每拍 -1；
         //  验证路径：S3 离队率与规模分布]。数值为 Roll 的 n：0=不触发，1=必触发，
         //  >1 时按 1/n 确定性抽样，不引真随机（S1 §5 约束①）。
-        internal static readonly int[] DesertionOdds = { 0, 0, 0, 1 };
+        internal static readonly int[] DesertionOdds = { 0, 6, 3, 1 };
 
-        // [PLACEHOLDER · 假设：民心下滑随惩罚等级递增，危档 8 取自
-        //  RealmSandbox.cs:569 `- (starving ? 8 : 0)` 【代码锚点】；验证路径：S3 领地净变化 P50/P90]
-        // 缺省只有危档生效，与现行等价；S3 回填前不得改。
-        internal static readonly int[] LoyaltyDrag = { 0, 0, 0, 8 };
+        // 欠粮民心下滑：1/2/3 档每拍依次 -2 / -5 / -8。
+        internal static readonly int[] LoyaltyDrag = { 0, 2, 5, 8 };
 
         // 分段系数查表。headcount 为该势力现存驻军总量。
         internal static int UpkeepFactor(int headcount)
         {
             int tier = 0;
-            while (tier < TierBounds.Length && headcount > TierBounds[tier] * BaselineHeadcount) tier++;
+            while (tier < TierBounds.Length && headcount > TierBounds[tier]) tier++;
             return UpkeepTiers[Math.Min(tier, UpkeepTiers.Length - 1)];
         }
 

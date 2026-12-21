@@ -130,8 +130,12 @@ namespace Zhulu.Simulation
                 if(c.CrisisUntil<=Time) { c.Crisis=0; c.CrisisUntil=0; }
                 int food=c.Capital ? 18 : 2+c.Level*2+(c.Good==0 ? 2 : 0);
                 int metal=c.Capital ? 8 : 1+c.Level+(c.Good==1 ? 2 : 0);
-                // Outlying world sites have their own finite stock and resource type.
-                if(Sandbox && !c.Capital) food=metal=0;
+                // Outlying occupied world sites contribute modest forage and tax ("以战养战").
+                if(Sandbox && !c.Capital)
+                {
+                    if(c.Site==WorldSite.Clearing) food=metal=0;
+                    else { food=4; metal=3; }
+                }
                 f.Food+=c.Crisis==1 ? food/2 : food;
                 if(Empire)f.Coins+=metal;else f.Metal+=c.Crisis==3 ? metal/2 : metal;
                 // S2: 线性 `4*Garrison` 改分段查表；系数缺省 1000(=1.00) 等价现行，
@@ -149,11 +153,17 @@ namespace Zhulu.Simulation
                 Powers[p.A].Metal+=2;
                 Powers[p.B].Metal+=2;
             }
-            foreach(var f in Powers)
+            for(int i=0;i<Powers.Count;i++)
             {
+                var f=Powers[i];
                 int pay=Math.Min(f.Food,f.RationCarry/100);
                 f.Food-=pay;
                 f.RationCarry-=pay*100;
+                if(Empire && f.Active && (!Sandbox || f.Founded))
+                {
+                    int coinPay=EconomyTuning.CoinUpkeep(head[i]);
+                    if(coinPay>0) f.Coins=Math.Max(0,f.Coins-coinPay);
+                }
             }
         }
 
@@ -173,7 +183,7 @@ namespace Zhulu.Simulation
             {
                 if(c.Owner!=side) continue;
                 int food=c.Capital ? 18 : 2+c.Level*2+(c.Good==0 ? 2 : 0);
-                if(Sandbox && !c.Capital) food=0;
+                if(Sandbox && !c.Capital) food=c.Site==WorldSite.Clearing ? 0 : 4;
                 incomePerTick+=c.Crisis==1 ? food/2 : food;
                 upkeepCarry+=EconomyTuning.UpkeepCost(head,c.Garrison);
             }

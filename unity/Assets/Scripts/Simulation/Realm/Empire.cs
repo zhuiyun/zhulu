@@ -127,12 +127,16 @@ namespace Zhulu.Simulation
             return n;
         }
         public int MaxTownTier => LivingWorld ? 10 : 3;
-        public static int BaseCapacity(int tier) => tier==1?20:tier==2?40:80+20*(tier-3);
+        public static int BaseCapacity(int tier) => 25+20*(Math.Max(1,tier)-1);
         public static int UpgradePrice(int tier) => 250*tier;
         public int Capacity(int a)
         {
-            int limit=BaseCapacity(Powers[a].Tier)+10*Built(a,1);
-            if(LivingWorld)foreach(var c in Cells)if(c.Owner==a)limit+=10*c.Borough;
+            int limit=BaseCapacity(Powers[a].Tier)+12*Built(a,1);
+            if(LivingWorld)foreach(var c in Cells)if(c.Owner==a)
+            {
+                if(c.Borough>0) limit+=20*c.Borough;
+                else if(!c.Capital && c.Site!=WorldSite.Clearing) limit+=5;
+            }
             return limit;
         }
         public int Reserved(int a)
