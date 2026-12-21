@@ -175,7 +175,7 @@ namespace Zhulu.Simulation
                 case "facing" when k==10 && (uint)n<360:site.Facing=n;break;
                 case "shut" when k==8:site.Shut=n==1;break;
                 case "reset" when k==11 && site.Spent && Local.Coins>=15:site.Spent=false;Local.Coins-=15;break;
-                case "remove" when k==11:Buildings.Remove(site);break;
+                case "remove" when k>=1 && k<=11:if(k!=11)Local.Coins+=Price(site.Kind)/2;Buildings.Remove(site);break;
                 case "repair" when (k==7||k==10) && site.Health<100 && Local.Coins>=8:site.Health=100;Local.Coins-=8;break;
                 default:return "此操作不可用";
             }

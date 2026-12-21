@@ -7,7 +7,7 @@ namespace Zhulu.Presentation
     {
         Texture2D _empireAtlas,_empirePanel;
         int _unitChoice=-1,_trainCount=1,_queueOffset,_panelId=-99;
-        bool _queueOpen,_training,_batchMode;
+        bool _queueOpen,_training,_batchMode,_economyDetail;
         readonly System.Collections.Generic.HashSet<Production> _refundOrders=new System.Collections.Generic.HashSet<Production>();
         void ResetBatch()
         {
@@ -77,6 +77,8 @@ namespace Zhulu.Presentation
             for(int j=0;j<3;j++)
             {
                 float x=step*(j+1),sz=Mathf.Min(step*.32f,34);
+                var hit=new Rect(x,8,step,48);
+                if(ChibiTheme.Tap(hit,true,out _)) _economyDetail=!_economyDetail;
                 var r=new Rect(x,34-sz/2,sz,sz);
                 if(j==1)ChibiTheme.Icon(r,3);else EmpirePicture(r,j==0?22:23);
                 var v=j==0?_realm.Local.Food.ToString():j==1?_realm.Local.Coins.ToString():_realm.Population+"/"+_realm.Capacity(_realm.Player);
@@ -88,6 +90,23 @@ namespace Zhulu.Presentation
                     if(net<0 && _realm.Local.Food>0 && _realm.Local.Food/-net<=3) trend+="·缺粮";
                     Label(new Rect(x+sz,35,step-sz,18),trend,10,net<0?new Color32(255,134,116,255):new Color32(166,244,186,255),TextAnchor.MiddleCenter,true,true);
                 }
+            }
+            if(_economyDetail)
+            {
+                Rect card=new Rect(Mathf.Max(10,step),60,Mathf.Min(360,W-20),134);
+                if(Event.current.type==EventType.Repaint && _overlayBlock.width<=0) _overlayBlock=card;
+                ChibiTheme.ResourcePlate(card);
+                int net=_realm.EstimateDailyGrainNet(_realm.Player);
+                int farms=_realm.Buildings.FindAll(b=>b.Ready&&b.Kind=="farm").Count;
+                int markets=_realm.Buildings.FindAll(b=>b.Ready&&b.Kind=="market").Count;
+                int owned=_realm.Cells.FindAll(c=>c.Owner==_realm.Player).Count;
+                int eff=Mathf.RoundToInt((float)_realm.SupplyEfficiency(_realm.Player)*100);
+                Label(new Rect(card.x+14,card.y+8,card.width-88,24),$"国库与补给明细 · 主城 {_realm.Local.Tier} 级",14,Gold,TextAnchor.MiddleLeft,true,true);
+                if(JewelButton(card.xMax-68,card.y+6,60,26,"收起")) _economyDetail=false;
+                Label(new Rect(card.x+14,card.y+36,card.width-28,22),$"粮食 {_realm.Local.Food}（日净 {(net>=0?"+":"")}{net}） · 农田 {farms} 座 · 补给效率 {eff}%",12,ChibiTheme.Porcelain,TextAnchor.MiddleLeft,true,true);
+                Label(new Rect(card.x+14,card.y+62,card.width-28,22),$"铜钱 {_realm.Local.Coins} · 日税 +{40*_realm.Local.Tier} · 市集 {markets} 座",12,ChibiTheme.Porcelain,TextAnchor.MiddleLeft,true,true);
+                Label(new Rect(card.x+14,card.y+88,card.width-28,22),$"人口 {_realm.Population}/{_realm.Capacity(_realm.Player)} · 领地 {owned} 处 · 采粮比例 {_realm.FoodShare}%",12,ChibiTheme.Porcelain,TextAnchor.MiddleLeft,true,true);
+                Label(new Rect(card.x+14,card.y+110,card.width-28,20),"再次点击顶部资源条可关闭",11,new Color32(235,222,190,210),TextAnchor.MiddleLeft,true,true);
             }
         }
         void EmpireGrid()

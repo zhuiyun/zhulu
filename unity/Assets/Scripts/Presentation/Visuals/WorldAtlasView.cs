@@ -981,7 +981,6 @@ namespace Zhulu.Presentation
             string title=kind==WorldSite.Clearing && own && !isSeat ? "出生地" : c.Name;
             if(c.Borough>0)title+=" · "+c.Borough+"级分城";
             if (!_realm.DirectControl && c.Id==_realm.Topic) title="议题 · "+title;
-            if (_scale>=3f && c.Garrison>0 && !stale) title+=" · 驻军 "+c.Garrison;
             if (stale) title+=" · 旧报";
             if (_realm.HasCampaignPlots && isSeat && (IsHome(c) || Founder(c)!=null) && _detail[c.Id])
             {

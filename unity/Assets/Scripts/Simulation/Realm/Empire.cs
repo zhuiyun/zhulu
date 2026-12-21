@@ -551,6 +551,28 @@ namespace Zhulu.Simulation
             else power-=f.Drilled[4]+2*f.Drilled[5];
             return Math.Max(0,number-Math.Max(0,power));
         }
+        public string WallLineFree(int x0,int y0,int x1,int y1)
+        {
+            if(!Empire) return "当前不可建墙";
+            float dx=x1-x0, dy=y1-y0;
+            float dist=(float)Math.Sqrt(dx*dx+dy*dy);
+            int count=Math.Min(12,1+(int)(dist/WallStep));
+            if(Local.Coins<Price("wall")*count) return "铜钱不足";
+            int angle=dist<0.5f?0:(((int)Math.Round(Math.Atan2(dy,dx)*180.0/Math.PI)%360)+360)%360;
+            int first=NextBuildingId;
+            for(int i=0;i<count;i++)
+            {
+                float t=count<=1?0:(float)i/(count-1);
+                int wx=count<=1?x0:(int)Math.Round(x0+dx*t);
+                int wy=count<=1?y0:(int)Math.Round(y0+dy*t);
+                var error=PlaceWorldBuilding("wall",wx,wy,angle);
+                if(error=="") continue;
+                for(int j=first;j<NextBuildingId;j++) CancelWorldBuilding(j);
+                return error;
+            }
+            return "";
+        }
+
         public string WallLine(int x,int y,int dx,int dy,int count=6)
         {
             if(!Empire||count<1||count>12||(count>1&&Math.Abs(dx)+Math.Abs(dy)!=1))return "方向无效";

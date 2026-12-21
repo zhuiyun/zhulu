@@ -346,9 +346,10 @@ namespace Zhulu.Presentation
             }
             if(_detailStep==DetailStep.Dismantle)
             {
-                if(EmpireHeader("拆除陷阱")||First("保留")) {_detailStep=DetailStep.Summary;return;}
-                Hero(k,title,"确认移除这处陷阱？","当前状态",b.Spent?"已触发":"就绪","返还铜钱","0","重新建造","30 铜钱");
-                if(Second("确认拆除")){_realm.Buildings.Remove(b);_realm.ReportOrder("remove",b.Id,0);EmpireClose();AutoSave();}
+                int refund=k==11?0:RealmState.Price(b.Kind)/2;
+                if(EmpireHeader("拆除"+title)||First("保留")) {_detailStep=DetailStep.Summary;return;}
+                Hero(k,title,"确认拆除这处"+title+"？","耐久",hp,"返还铜钱",refund+" 铜钱","重建费用",RealmState.Price(b.Kind)+" 铜钱");
+                if(Second("确认拆除")){if(refund>0)_realm.Local.Coins+=refund;_realm.Buildings.Remove(b);_realm.ReportOrder("remove",b.Id,0);EmpireClose();AutoSave();}
                 return;
             }
             if(EmpireHeader(title+"管理")){EmpireClose();return;}
@@ -366,8 +367,9 @@ namespace Zhulu.Presentation
                 bool farm=k==2;
                 Hero(k,title,k==1?"安置居民":farm?"粮食生产":"市集贸易",k==1?"人口上限":"每分钟产出",k==1?"+10 人":farm?"+30 粮食":"+15 铜钱",
                     k==1?"现有人口":"当前库存",k==1?_realm.Population+" / "+_realm.Capacity(_realm.Player):farm?_realm.Local.Food+" 粮食":_realm.Local.Coins+" 铜钱","再建一座",RealmState.Prices[k]+" 铜钱");
-                if(First("定位")) FocusFacility(b.Id);
-                if(Second("增建"+title)) ChooseWorldBlueprint(b.Kind);
+                if(EB(66,354,224,57,"定位")) FocusFacility(b.Id);
+                if(EB(304,354,224,57,"拆除")) _detailStep=DetailStep.Dismantle;
+                if(EB(542,354,392,57,"增建"+title,true)) ChooseWorldBlueprint(b.Kind);
                 return;
             }
             if(k==6)
@@ -536,20 +538,21 @@ namespace Zhulu.Presentation
             string error=_realm.CanBuildWorld(kind,x,y);
             if(_wallChain&&kind=="wall")
             {
-                int dx=x-(int)_wallStart.x,dy=y-(int)_wallStart.y;
-                bool horizontal=Math.Abs(dx)>=Math.Abs(dy);
-                int steps=Math.Min(12,1+Math.Max(Math.Abs(dx),Math.Abs(dy))/RealmState.WallStep);
-                int sx=horizontal?Math.Sign(dx):0,sy=horizontal?0:Math.Sign(dy);
+                float dx=x-_wallStart.x, dy=y-_wallStart.y;
+                float dist=Mathf.Sqrt(dx*dx+dy*dy);
+                int steps=Math.Min(12,1+(int)(dist/RealmState.WallStep));
+                int angle=dist<0.5f?0:(((Mathf.RoundToInt(Mathf.Atan2(dy,dx)*Mathf.Rad2Deg))%360)+360)%360;
                 for(int j=0;j<steps;j++)
                 {
-                    var cell=_wallStart+new Vector2(sx,sy)*(j*RealmState.WallStep);
+                    float t=steps<=1?0:(float)j/(steps-1);
+                    var cell=Vector2.Lerp(_wallStart,new Vector2(x,y),t);
                     var at=_worldViewport.center+AtlasBearing.Pixels(_worldView.PreviewFoot(cell)-_atlasCenter,_cellSize);
                     if(_worldViewport.Contains(at))ChibiTheme.Fill(new Rect(at.x-6,at.y-6,12,12),new Color32(255,196,36,252),6);
                 }
-                int key=Dock("城墙 · "+steps+" 段 · "+(steps*RealmState.Price(kind))+" 铜钱","重选起点","取消","确认建造");
+                int key=Dock($"城墙 · {steps} 段 · {angle}° · {steps*RealmState.Price(kind)} 铜钱","重选起点","取消","确认建造");
                 if(key==0)_wallChain=false;
                 if(key==1)EmpireClose();
-                if(key==2)EmpireResult(_realm.WallLine((int)_wallStart.x,(int)_wallStart.y,sx,sy,steps),"城墙施工中");
+                if(key==2)EmpireResult(_realm.WallLineFree((int)_wallStart.x,(int)_wallStart.y,x,y),"城墙施工中");
                 return;
             }
             string title=error!=""?error:clear?"开垦 · 确认后自动清障":RealmState.WorldBuildName(kind)+" · "+RealmState.Price(kind)+" 铜钱";

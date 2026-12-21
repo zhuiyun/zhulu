@@ -113,6 +113,8 @@ namespace Zhulu.Simulation
             if(a.Bow>0 && d.Shield*2>=d.Count) return "盾抗箭";
             if(a.Medicine>0 || d.Medicine>0) return "医兵护军";
             if(cell.Terrain is MapKind.River or MapKind.Bay or MapKind.Islands) return "水战地形";
+            if(cell.Terrain is MapKind.Ridge or MapKind.Forest) return "险地固守 ↑";
+            if(job.ContactTime==Time && a.Horse>0) return "骑兵冲锋 ↑";
             return job.Formation>0 ? "阵型接敌" : "交战中";
         }
 
@@ -123,6 +125,8 @@ namespace Zhulu.Simulation
             int tempo=Math.Max(1,(job.Number+cell.Garrison)/12);
             var attack=MeasureLine(job.Units,job.Number,job.InitialForce,job.Formation,cell.Terrain,job.ContactTime==Time);
             var defense=MeasureLine(cell.Roster,cell.Garrison,job.InitialDefense,0,cell.Terrain,false);
+            if(cell.Terrain is MapKind.Ridge or MapKind.Forest) defense.Bonus+=12;
+            if(cell.Capital || cell.Borough>0) defense.Bonus+=Math.Max(0,10-attack.Support*5);
             int killed=Volley(attack,defense,job.Side,tempo,ref job.DefenseWounds);
             int lost=Volley(defense,attack,cell.Owner,tempo,ref job.AttackWounds);
             DropAttackUnits(job.Units,job.Number,lost);

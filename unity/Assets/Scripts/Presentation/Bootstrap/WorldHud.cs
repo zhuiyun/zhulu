@@ -228,7 +228,7 @@ namespace Zhulu.Presentation
         private bool _watchClean, _watchDirector;
         private float _directorNextAt;
         private int _hintStage;
-        private bool _hintDismissed;
+        private bool _hintDismissed, _radarOpen;
         private void InspectWatchPoint(Vector2 point)
         {
             if(_watchClean) { _watchClean=false; return; }
@@ -252,6 +252,84 @@ namespace Zhulu.Presentation
             }
             string name=found.Owner>=0 ? _realm.Powers[found.Owner].Name : "中立";
             _notice=$"{name} · {found.Name}   驻军 {found.Garrison}   等级 {found.Level}";
+        }
+
+        private void DrawMiniRadar()
+        {
+            if(_placingCapital || _worldBuildOpen || _panelId>=-1 || _planning || AtWorldOverview) return;
+            if(JewelButton(120,76,66,34,_radarOpen?"收雷达":"雷达",_radarOpen)) _radarOpen=!_radarOpen;
+            if(!_radarOpen) return;
+            Rect box=new Rect(12,118,168,112);
+            if(Event.current.type==EventType.Repaint && _overlayBlock.width<=0) _overlayBlock=box;
+            ChibiTheme.Fill(box,new Color32(34,54,44,218),10);
+            ChibiTheme.Fill(new Rect(box.x+2,box.y+2,box.width-4,box.height-4),new Color32(58,88,68,205),8);
+            foreach(var c in _realm.Cells)
+            {
+                if(c.Owner<0 && c.Site==WorldSite.Clearing) continue;
+                float rx=box.x+4+(c.X/(float)_realm.Width)*(box.width-8);
+                float ry=box.y+4+(c.Y/(float)_realm.WorldHeight)*(box.height-8);
+                Color dot=c.Owner==_realm.Player?new Color32(94,244,170,255):c.Owner>=0?new Color32(236,92,76,220):new Color32(214,205,176,130);
+                float sz=c.Id==_realm.Local.Capital?5f:c.Owner==_realm.Player?4f:2.6f;
+                ChibiTheme.Fill(new Rect(rx-sz*.5f,ry-sz*.5f,sz,sz),dot,sz*.5f);
+            }
+            foreach(var j in _realm.Jobs)
+            {
+                if(j.ContactTime<=0 || j.To<0 || j.To>=_realm.Cells.Count) continue;
+                var s=_realm.Cells[j.To];
+                float rx=box.x+4+(s.X/(float)_realm.Width)*(box.width-8);
+                float ry=box.y+4+(s.Y/(float)_realm.WorldHeight)*(box.height-8);
+                ChibiTheme.Fill(new Rect(rx-3.5f,ry-3.5f,7f,7f),new Color32(255,214,68,255),3.5f);
+            }
+            if(ChibiTheme.Tap(box,true,out _))
+            {
+                var p=Event.current.mousePosition;
+                float mx=Mathf.Clamp((p.x-box.x-4)/(box.width-8),0f,1f)*_realm.Width;
+                float my=Mathf.Clamp((p.y-box.y-4)/(box.height-8),0f,1f)*_realm.WorldHeight;
+                FocusWorldPoint(_worldView.PreviewFoot(new Vector2(mx,my)));
+            }
+        }
+
+        private void DrawQuickGroupStrip()
+        {
+            if(_placingCapital || _worldBuildOpen || _panelId>=-1 || _ordersOpen || _planning || AtWorldOverview) return;
+            float baseY=H-60;
+            float cursor=LeftHanded?114:W-114;
+            for(int g=1;g<=3;g++)
+            {
+                int count=0;
+                WorldPawn lead=null;
+                foreach(var p in _realm.Pawns)
+                    if(p.Kind==WorldPawnKind.Army && p.CommandGroup==g){ count++; lead??=p; }
+                if(count==0) continue;
+                float bx=LeftHanded?cursor:cursor-76;
+                bool active=lead!=null && _worldSelectedPawns.Contains(lead.Id);
+                if(JewelButton(bx,baseY,72,38,$"{g}队·{count}",active))
+                {
+                    if(active && lead!=null) FocusWorldPoint(_worldView.PreviewFoot(new Vector2(lead.X,lead.Y)));
+                    else
+                    {
+                        ClearWorldSelection();
+                        foreach(var p in _realm.Pawns)
+                            if(p.Kind==WorldPawnKind.Army && p.CommandGroup==g) _worldSelectedPawns.Add(p.Id);
+                        if(lead!=null) _worldPawn=lead.Id;
+                    }
+                }
+                cursor+=LeftHanded?78:-78;
+            }
+        }
+
+        private void DrawSiteIntelCard()
+        {
+            if(_placingCapital || _worldBuildOpen || _panelId>=-1 || _ordersOpen || _planning || AtWorldOverview) return;
+            if(!_worldSiteSelected || _land<0 || _land>=_realm.Cells.Count || _worldSelectedPawns.Count==0) return;
+            var c=_realm.Cells[_land];
+            if(c.Owner==_realm.Player || !c.Known) return;
+            int myForce=_worldSelectedPawns.Count;
+            string odds=c.Garrison<=0?"无守军":myForce*3>=c.Garrison*4?"优势":myForce*4>=c.Garrison*3?"均势":"劣势";
+            string reward=c.Looted||c.Site==WorldSite.Clearing?"无首夺奖":"首夺 "+CompactStock(RealmState.RewardText(c.Site));
+            Rect card=new Rect(Mathf.Max(16,W/2-220),H-142,Mathf.Min(440,W-32),36);
+            ChibiTheme.Info(card);
+            Label(new Rect(card.x+12,card.y,card.width-24,card.height),$"{c.Name} · 守军 {c.Garrison} · {odds} · {reward}",13,ChibiTheme.Porcelain,TextAnchor.MiddleCenter,true,true);
         }
 
         private void DrawQuickAlerts()
@@ -455,7 +533,10 @@ namespace Zhulu.Presentation
                 return;
             }
             EmpireBar();
+            DrawMiniRadar();
             DrawQuickAlerts();
+            DrawQuickGroupStrip();
+            DrawSiteIntelCard();
             DrawContextualHint();
             float x=W-240;
             if (WorldIconButton(x-59,AtWorldOverview?13:12,AtWorldOverview?"返回":"全图",selected:AtWorldOverview))
