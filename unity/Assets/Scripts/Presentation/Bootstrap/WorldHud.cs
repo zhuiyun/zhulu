@@ -227,7 +227,8 @@ namespace Zhulu.Presentation
         private int _watchSideIndex, _marchIndex;
         private bool _watchClean, _watchDirector;
         private float _directorNextAt;
-        private int _hintStage;
+        private int _hintStage, _knownReadyCount=-1, _knownTownTier=-1, _lastClashSeen;
+        private long _nextChronicleAt=360;
         private bool _hintDismissed, _radarOpen;
         private void InspectWatchPoint(Vector2 point)
         {
@@ -337,6 +338,47 @@ namespace Zhulu.Presentation
             Label(new Rect(card.x+12,card.y,card.width-24,card.height),$"{c.Name} · 守军 {c.Garrison} · {odds} · {reward}",13,ChibiTheme.Porcelain,TextAnchor.MiddleCenter,true,true);
         }
 
+        private void UpdateBuildAndWorldEvents()
+        {
+            if(_realm.WatchWorld || _worldView==null) return;
+            int ready=0;
+            WorldBuilding latest=null;
+            foreach(var b in _realm.Buildings) if(b.Ready){ ready++; latest=b; }
+            if(_knownReadyCount>=0 && ready>_knownReadyCount && latest!=null)
+            {
+                _worldView.PushRipple(new Vector2(latest.X,latest.Y),new Color32(255,214,76,255));
+                _worldView.PushRipple(new Vector2(latest.X+0.4f,latest.Y+0.4f),new Color32(255,244,176,255));
+            }
+            _knownReadyCount=ready;
+            if(_knownTownTier>=0 && _realm.Local.Tier>_knownTownTier)
+            {
+                var home=new Vector2(_realm.Local.HomeX,_realm.Local.HomeY);
+                _worldView.PushRipple(home,new Color32(255,214,76,255));
+                _notice=$"盛世晋升 · {_realm.Local.Name} 升至 {_realm.Local.Tier} 级！";
+            }
+            _knownTownTier=_realm.Local.Tier;
+            // Dynamic Three Kingdoms chronicle ticker every 360 simulated seconds.
+            if(_realm.Time>=_nextChronicleAt)
+            {
+                _nextChronicleAt=_realm.Time+360;
+                if(_realm.Clashes.Count>_lastClashSeen)
+                {
+                    var c=_realm.Clashes[_realm.Clashes.Count-1];
+                    _lastClashSeen=_realm.Clashes.Count;
+                    if(c.Site>=0 && c.Site<_realm.Cells.Count && c.Side>=0 && c.Side<_realm.Powers.Count)
+                        _notice=$"天下大势 · {_realm.Powers[c.Side].Name} {(c.Owner==c.Side?"攻克":"激战")} {_realm.Cells[c.Site].Name}";
+                }
+            }
+        }
+
+        private void DrawThumbShortcuts()
+        {
+            if(_placingCapital || _worldBuildOpen || _panelId>=-1 || _ordersOpen || _planning || AtWorldOverview) return;
+            float bx=LeftHanded?14:W-96;
+            if(JewelButton(bx,H-110,82,38,"建造",true)) OpenWorldBuild();
+            if(JewelButton(bx,H-154,82,36,"回主城")) { ClearWorldSelection(); WorldHome(); }
+        }
+
         private void DrawQuickAlerts()
         {
             if(_placingCapital || _worldBuildOpen || _panelId>=-1 || _ordersOpen || _planning) return;
@@ -359,6 +401,29 @@ namespace Zhulu.Presentation
                     FocusWorldPoint(_worldView.PreviewFoot(new Vector2(firstIdle.X,firstIdle.Y)));
                 }
                 y+=40;
+            }
+            // Opening 3-minute objective: highlight nearest unlooted neutral site to encourage early skirmish.
+            if(_realm.Time<180 && _realm.Local.Founded)
+            {
+                int ownedCount=0;
+                Province bestTarget=null;
+                int bestDist=int.MaxValue;
+                foreach(var c in _realm.Cells)
+                {
+                    if(c.Owner==_realm.Player){ ownedCount++; continue; }
+                    if(c.Owner>=0 || c.Site==WorldSite.Clearing || c.Looted) continue;
+                    int d=(c.X-_realm.Local.HomeX)*(c.X-_realm.Local.HomeX)+(c.Y-_realm.Local.HomeY)*(c.Y-_realm.Local.HomeY);
+                    if(d<bestDist){ bestDist=d; bestTarget=c; }
+                }
+                if(ownedCount<=1 && bestTarget!=null)
+                {
+                    if(JewelButton(W-148,y,138,32,$"首夺 · {bestTarget.Name}",true))
+                    {
+                        _land=bestTarget.Id;_worldSiteSelected=true;
+                        FocusWorldPoint(WorldPoint(bestTarget));
+                    }
+                    y+=38;
+                }
             }
             int tier=_realm.Local.Tier;
             if(_realm.Time>=60 && _realm.Local.Founded && tier<_realm.MaxTownTier && _realm.Local.Coins>=RealmState.UpgradePrice(tier))
@@ -461,6 +526,7 @@ namespace Zhulu.Presentation
                 if(!_realm.AllAI && !_realm.LinkedWorld) _realm.EnableDirectControl();
                 ResetWorldCommands(); ClearWorldSelection();
                 _following=null;_watchFollow=false;_watchDirector=false;_directorNextAt=0;_overlayBlock=default;_panelId=-99;_dismissedAlert=0;
+                _knownReadyCount=-1;_knownTownTier=-1;_lastClashSeen=0;_nextChronicleAt=360;
                 _watchClean=false; _marchIndex=0; _watchSideIndex=_realm.Player;
                 if(_realm.LivingWorld&&_realm.Time==0&&!_realm.AllAI)
                 {
@@ -537,10 +603,12 @@ namespace Zhulu.Presentation
                 if(JewelButton(W-175,12,162,49,"返回近景"))ToggleWorldOverview();
                 return;
             }
+            UpdateBuildAndWorldEvents();
             EmpireBar();
             DrawMiniRadar();
             DrawQuickAlerts();
             DrawQuickGroupStrip();
+            DrawThumbShortcuts();
             DrawSiteIntelCard();
             DrawContextualHint();
             float x=W-240;

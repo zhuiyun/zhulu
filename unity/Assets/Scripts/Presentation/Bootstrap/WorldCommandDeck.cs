@@ -391,19 +391,50 @@ namespace Zhulu.Presentation
         bool CanTrace()=>!_planning&&_realm.Sandbox&&_realm.Empire&&!_realm.WatchWorld&&!StrategicView&&
             !_groups&&!_formation&&!_gatherPick&&!_placingCapital&&!_worldBuildOpen&&_worldBuilding<0&&!_worldSiteSelected&&_worldView!=null&&
             _rallyFacilities==null&&!_ordersOpen&&_worldAction==WorldAction.Normal;
+        bool CanCampRallyHold()
+        {
+            if(_planning || !_realm.Sandbox || !_realm.Empire || _realm.WatchWorld || StrategicView || _worldView==null) return false;
+            if(_placingCapital || _worldBuildOpen || _ordersOpen || _worldBuilding<0) return false;
+            var b=_realm.Buildings.Find(q=>q.Id==_worldBuilding && q.Ready);
+            return b!=null && (b.Kind=="camp" || b.Kind=="clinic" || b.Kind=="workshop");
+        }
         void BeginTrace(Vector2 point)
         {
             _wheel=false;_tip=point;_stroke.Clear();
-            if(!CanTrace()){DropGesture();return;}
+            if(!CanTrace() && !CanCampRallyHold()){DropGesture();return;}
             _pressAt=Time.realtimeSinceStartupAsDouble;
-            if(_mapTool!=MapTool.Pan)_stroke.Add(point);
+            if(CanTrace() && _mapTool!=MapTool.Pan)_stroke.Add(point);
         }
         bool TraceDrag(Vector2 point)
         {
             if(_moving&&!_wheel&&_mapTool==MapTool.Pan)return false;
+            // Selected barracks/clinic/workshop: long-press on map plants rally flag directly.
+            if(!CanTrace() && CanCampRallyHold())
+            {
+                if((point-_pointerStart).sqrMagnitude>16f*16f){ DropGesture(); return false; }
+                if(Time.realtimeSinceStartupAsDouble-_pressAt<.42) return false;
+                var mapPt=_atlasCenter+AtlasBearing.Units(point-_worldViewport.center,_cellSize);
+                var raw=_worldView.GroundPoint(mapPt);
+                if(raw.x>=0 && raw.y>=0 && raw.x<_realm.Width && raw.y<_realm.WorldHeight)
+                {
+                    var b=_realm.Buildings.Find(q=>q.Id==_worldBuilding && q.Ready);
+                    if(b!=null)
+                    {
+                        b.RallyX=raw.x;b.RallyY=raw.y;b.RallyEnabled=true;
+                        _realm.ReportOrder("rally",b.Id,1,raw.x,raw.y);
+                        _worldView.PushRipple(raw,new Color32(255,204,76,255));
+                        WorldAck("rally"); AutoSave();
+                        _notice="长按插旗 · 已设置集结点";
+                    }
+                }
+                DropGesture(); _moving=true;
+                return true;
+            }
             if(!CanTrace()){DropGesture();return false;}
             _tip=point;
             if(_mapTool==MapTool.Pan&&!_wheel){
+                // Prevent accidental wheel/lasso activation when the player is clearly panning the map.
+                if((point-_pointerStart).sqrMagnitude>16f*16f && Time.realtimeSinceStartupAsDouble-_pressAt<.38) return false;
                 if(Time.realtimeSinceStartupAsDouble-_pressAt<.38)return false;
                 _wheel=true;
             }

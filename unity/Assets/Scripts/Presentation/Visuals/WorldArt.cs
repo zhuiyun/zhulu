@@ -319,7 +319,8 @@ namespace Zhulu.Presentation
                 else if (!Campaign || pixelsPerUnit<WorldAtlasView.OverviewScale ||
                     !view.Overlaps(new Rect(x-BridgeMargin,y-BridgeMargin-2,
                         Width+2*BridgeMargin,Depth+2*BridgeMargin+2))) continue;
-                _distance[i]=visible ? (view.center-new Vector2(x+Width*.5f,y+Depth*.5f)).sqrMagnitude
+                bool centerTile=visible && view.center.x>=x && view.center.x<x+Width && view.center.y>=y && view.center.y<y+Depth;
+                _distance[i]=centerTile ? -1f : visible ? (view.center-new Vector2(x+Width*.5f,y+Depth*.5f)).sqrMagnitude
                     : float.PositiveInfinity;
                 int at=count++;
                 while (at>0 && _distance[_ordered[at-1]]>_distance[i])
@@ -336,7 +337,7 @@ namespace Zhulu.Presentation
                     int id=_ordered[j];
                     _detailCount++;
                     _desired|=1<<id;
-                    if (_tiles[id]==null) Enqueue(new Job(_world,id,Campaign));
+                    if (_tiles[id]==null) Enqueue(new Job(_world,id,Campaign),j==0);
                     else _tiles[id].Stamp=_clock;
                 }
             }
@@ -433,10 +434,12 @@ namespace Zhulu.Presentation
             if (!Detailed) TrimInactive();
         }
 
-        private void Enqueue(Job job)
+        private void Enqueue(Job job,bool urgent=false)
         {
             // A missing pack should not keep an otherwise idle view polling.
-            if (!_missing.Contains(job.Key)) _queue.Add(job);
+            if (_missing.Contains(job.Key)) return;
+            if (urgent) _queue.Insert(0,job);
+            else _queue.Add(job);
         }
 
         private void Schedule()
