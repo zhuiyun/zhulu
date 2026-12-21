@@ -257,13 +257,17 @@ namespace Zhulu.Presentation
 
         private void DrawMiniRadar()
         {
-            if(_placingCapital || _worldBuildOpen || _panelId>=-1 || _planning || AtWorldOverview) return;
-            if(JewelButton(120,76,66,34,_radarOpen?"收雷达":"雷达",_radarOpen)) _radarOpen=!_radarOpen;
+            if(_placingCapital || _worldBuildOpen || _panelId>=-1 || _planning || AtWorldOverview || _layerMenu) return;
+            if(JewelButton(136,76,68,44,_radarOpen?"收雷达":"雷达",_radarOpen))
+            {
+                _radarOpen=!_radarOpen;
+                if(_radarOpen){ _economyDetail=false; if(_worldView!=null) _worldView.Highlight=-1; }
+            }
             if(!_radarOpen) return;
-            Rect box=new Rect(12,118,168,112);
+            Rect box=new Rect(12,126,176,116);
             if(Event.current.type==EventType.Repaint && _overlayBlock.width<=0) _overlayBlock=box;
-            ChibiTheme.Fill(box,new Color32(34,54,44,218),10);
-            ChibiTheme.Fill(new Rect(box.x+2,box.y+2,box.width-4,box.height-4),new Color32(58,88,68,205),8);
+            ChibiTheme.ResourcePlate(box);
+            ChibiTheme.Fill(new Rect(box.x+4,box.y+4,box.width-8,box.height-8),new Color32(48,96,78,225),10);
             foreach(var c in _realm.Cells)
             {
                 if(c.Owner<0 && c.Site==WorldSite.Clearing) continue;
@@ -292,7 +296,7 @@ namespace Zhulu.Presentation
 
         private void DrawQuickGroupStrip()
         {
-            if(_placingCapital || _worldBuildOpen || _panelId>=-1 || _ordersOpen || _planning || AtWorldOverview) return;
+            if(_placingCapital || _worldBuildOpen || _panelId>=-1 || _ordersOpen || _planning || AtWorldOverview || _worldSiteSelected || _worldSelectedPawns.Count>0) return;
             float baseY=H-60;
             float cursor=LeftHanded?114:W-114;
             for(int g=1;g<=3;g++)
@@ -325,8 +329,8 @@ namespace Zhulu.Presentation
             if(!_worldSiteSelected || _land<0 || _land>=_realm.Cells.Count || _worldSelectedPawns.Count==0) return;
             var c=_realm.Cells[_land];
             if(c.Owner==_realm.Player || !c.Known) return;
-            Rect card=new Rect(Mathf.Max(16,W/2-220),H-142,Mathf.Min(440,W-32),36);
-            ChibiTheme.Info(card);
+            Rect card=new Rect(Mathf.Max(16,W/2-220),H-142,Mathf.Min(440,W-32),38);
+            ChibiTheme.ResourcePlate(card);
             if(!c.Visible)
             {
                 Label(new Rect(card.x+12,card.y,card.width-24,card.height),$"{c.Name} · 敌情未知，请派斥候或部队靠近侦察",13,ChibiTheme.Porcelain,TextAnchor.MiddleCenter,true,true);
@@ -373,17 +377,15 @@ namespace Zhulu.Presentation
 
         private void DrawThumbShortcuts()
         {
-            if(_placingCapital || _worldBuildOpen || _panelId>=-1 || _ordersOpen || _planning || AtWorldOverview) return;
+            if(_placingCapital || _worldBuildOpen || _panelId>=-1 || _ordersOpen || _planning || AtWorldOverview || _worldSiteSelected || _worldSelectedPawns.Count>0 || !_realm.CanOpenLand) return;
             float bx=LeftHanded?14:W-96;
-            if(JewelButton(bx,H-110,82,38,"建造",true)) OpenWorldBuild();
-            if(_realm.CanOpenLand && JewelButton(bx,H-154,82,36,"清障")) ChooseWorldBlueprint("clear");
-            if(JewelButton(bx,H-196,82,36,"回主城")) { ClearWorldSelection(); WorldHome(); }
+            if(JewelButton(bx,H-106,82,38,"清障")) ChooseWorldBlueprint("clear");
         }
 
         private void DrawQuickAlerts()
         {
             if(_placingCapital || _worldBuildOpen || _panelId>=-1 || _ordersOpen || _planning) return;
-            float y=64, x=W-148;
+            float y=ShowNorth?124:68, x=W-148;
             if(_realm.AlertUntil>_realm.Time && _realm.AlertUntil!=_dismissedAlert)
             {
                 if(JewelButton(x,y,138,36,"敌军来袭 · 定位",true)) LocateThreat();
@@ -425,17 +427,18 @@ namespace Zhulu.Presentation
 
         private void DrawContextualHint()
         {
-            if(!TutorialEnabled || _hintDismissed || _panelId>=-1 || _worldBuildOpen || _ordersOpen) return;
+            if(!TutorialEnabled || _hintDismissed || _panelId>=-1 || _worldBuildOpen || _ordersOpen || _economyDetail || _radarOpen) return;
+            if(_worldSiteSelected && _worldSelectedPawns.Count>0) return;
             string hint=null;
             if(_hintStage==0 && _worldSelectedPawns.Count>0)
                 hint="指引：点空地行军、点敌据点进攻；双击选同类，长按地面呼出 8 向轮盘";
             else if(_hintStage==1 && _placingCapital)
                 hint="指引：点「旋转」或拖动金色箭头可任意调角，兵营建成后可插旗设集结点";
             else if(_hintStage==2 && _realm.EstimateDailyGrainNet(_realm.Player)<0)
-                hint="指引：粮食净收支为负，可增建农田或在主城调高采粮比例";
+                hint="指引：粮食净收支为负，可增建农田或点顶部资源条调高采粮比例";
             if(hint==null) return;
-            Rect bar=new Rect(Mathf.Max(16,W/2-270),H-186,Mathf.Min(540,W-32),36);
-            ChibiTheme.Info(bar);
+            Rect bar=new Rect(Mathf.Max(16,W/2-270),H-148,Mathf.Min(540,W-32),38);
+            ChibiTheme.ResourcePlate(bar);
             Label(new Rect(bar.x+12,bar.y,bar.width-92,bar.height),hint,13,ChibiTheme.Porcelain,TextAnchor.MiddleLeft,true,true);
             if(JewelButton(bar.xMax-76,bar.y+4,68,28,"知道了"))
             {

@@ -516,6 +516,7 @@ namespace Zhulu.Presentation
                     ChibiTheme.Fill(new Rect(x-40,y-22,80,43),new Color32(255,203,91,255),16);
                     var r=new Rect(x-37,y-19,74,37);
                     ChibiTheme.Fill(r,hot?new Color32(41,147,121,255):new Color32(255,237,189,255),14);
+                    ChibiTheme.Fill(new Rect(r.x+4,r.y+1,r.width-8,r.height*.38f),new Color32(255,251,218,(byte)(hot?78:110)),8);
                     Label(r,names[i],17,hot?ChibiTheme.Porcelain:ChibiTheme.Ink,TextAnchor.MiddleCenter);
                 }
                 return;

@@ -42,7 +42,7 @@ namespace Zhulu.Presentation
             }
             bool allowFog=!_realm.WatchWorld&&!_realm.LinkedWorld;
             if(JewelButton(12,76,117,44,MapTitles[(int)v.Layer]+(v.Fog?" · 有雾":" · 全明"),selected:_layerMenu))
-            { _layerMenu=!_layerMenu;CancelAtlasInput(); }
+            { _layerMenu=!_layerMenu; if(_layerMenu){_radarOpen=false;_economyDetail=false;} CancelAtlasInput(); }
             _layerBar=new Rect(12,76,_layerMenu?(allowFog?604:494):117,44);
             if(_layerMenu)
             {
@@ -63,14 +63,15 @@ namespace Zhulu.Presentation
                 string tip=v.Layer==MapLayer.Resources?"绿 · 粮食    金 · 铜钱    蓝 · 矿点":
                     v.Layer==MapLayer.Army?"圆点 · 驻军    线 · 行军    红圈 · 交战":
                     v.Fog?"深雾 · 未知    浅雾 · 旧报":v.Layer==MapLayer.Political?"点领土查看势力":"";
-                if(tip!="")HomeCaption(new Rect(136,76,308,43),tip,15);
+                if(tip!="")HomeCaption(new Rect(212,76,308,44),tip,15);
                 return;
             }
             var f=_realm.Powers[side];
             var t=v.Totals[side];
             bool partialIntel=v.Fog&&side!=_realm.Player;
             _layerInfo=new Rect(12,126,346,partialIntel?153:_realm.WatchWorld?277:253);
-            ChibiTheme.Fill(_layerInfo,new Color32(252,232,190,246),15);
+            ChibiTheme.Fill(_layerInfo,new Color32(236,176,76,248),16);
+            ChibiTheme.Fill(new Rect(_layerInfo.x+2,_layerInfo.y+2,_layerInfo.width-4,_layerInfo.height-4),new Color32(252,232,190,248),14);
             ChibiTheme.Fill(new Rect(24,140,18,22),v.Banner(side),5);
             void Row(int i,string line)=>Label(new Rect(26,171+25*i,320,25),line,16,Ink,TextAnchor.MiddleLeft,true);
             Label(new Rect(50,130,221,42),f.Name+(side==_realm.Player&&!_realm.AllAI?" · 我方":""),21,Ink,TextAnchor.MiddleLeft,true,true);

@@ -78,7 +78,11 @@ namespace Zhulu.Presentation
             {
                 float x=step*(j+1),sz=Mathf.Min(step*.32f,34);
                 var hit=new Rect(x,8,step,48);
-                if(ChibiTheme.Tap(hit,true,out _)) _economyDetail=!_economyDetail;
+                if(ChibiTheme.Tap(hit,true,out _))
+                {
+                    _economyDetail=!_economyDetail;
+                    if(_economyDetail){ _radarOpen=false; _layerMenu=false; if(_worldView!=null) _worldView.Highlight=-1; }
+                }
                 var r=new Rect(x,34-sz/2,sz,sz);
                 if(j==1)ChibiTheme.Icon(r,3);else EmpirePicture(r,j==0?22:23);
                 var v=j==0?_realm.Local.Food.ToString():j==1?_realm.Local.Coins.ToString():_realm.Population+"/"+_realm.Capacity(_realm.Player);
@@ -102,12 +106,13 @@ namespace Zhulu.Presentation
                 int markets=_realm.Buildings.FindAll(b=>b.Ready&&b.Kind=="market").Count;
                 int owned=_realm.Cells.FindAll(c=>c.Owner==_realm.Player).Count;
                 int eff=Mathf.RoundToInt((float)_realm.SupplyEfficiency(_realm.Player)*100);
-                Label(new Rect(card.x+14,card.y+8,card.width-88,24),$"国库与内政明细 · 居民 {_realm.Local.Workers} 人",14,Gold,TextAnchor.MiddleLeft,true,true);
+                var warmGold=new Color32(255,222,126,255);
+                Label(new Rect(card.x+14,card.y+8,card.width-88,24),$"国库与内政明细 · 居民 {_realm.Local.Workers} 人",14,warmGold,TextAnchor.MiddleLeft,true,true);
                 if(JewelButton(card.xMax-68,card.y+6,60,26,"收起")) _economyDetail=false;
                 Label(new Rect(card.x+14,card.y+35,card.width-28,22),$"粮 {_realm.Local.Food}（+{fpm}/分 · 日净 {(net>=0?"+":"")}{net}）· 农田{farms} · 补给{eff}%",12,ChibiTheme.Porcelain,TextAnchor.MiddleLeft,true,true);
                 Label(new Rect(card.x+14,card.y+59,card.width-28,22),$"钱 {_realm.Local.Coins}（+{cpm}/分 · 日税+{40*_realm.Local.Tier}）· 市集{markets}",12,ChibiTheme.Porcelain,TextAnchor.MiddleLeft,true,true);
                 Label(new Rect(card.x+14,card.y+83,card.width-28,22),$"人口 {_realm.Population}/{_realm.Capacity(_realm.Player)} · 领地{owned} · 军需{tierPm/1000f:0.0}x · 维护{coinUp5m}钱/5分",12,ChibiTheme.Porcelain,TextAnchor.MiddleLeft,true,true);
-                Label(new Rect(card.x+14,card.y+112,82,22),"农商分工：",12,Gold,TextAnchor.MiddleLeft,true,true);
+                Label(new Rect(card.x+14,card.y+112,82,22),"农商分工：",12,warmGold,TextAnchor.MiddleLeft,true,true);
                 int[] shares={25,50,75,100};
                 for(int si=0;si<4;si++)
                 {
