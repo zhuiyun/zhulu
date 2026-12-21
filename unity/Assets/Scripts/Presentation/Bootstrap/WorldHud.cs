@@ -324,11 +324,16 @@ namespace Zhulu.Presentation
             if(!_worldSiteSelected || _land<0 || _land>=_realm.Cells.Count || _worldSelectedPawns.Count==0) return;
             var c=_realm.Cells[_land];
             if(c.Owner==_realm.Player || !c.Known) return;
+            Rect card=new Rect(Mathf.Max(16,W/2-220),H-142,Mathf.Min(440,W-32),36);
+            ChibiTheme.Info(card);
+            if(!c.Visible)
+            {
+                Label(new Rect(card.x+12,card.y,card.width-24,card.height),$"{c.Name} · 敌情未知，请派斥候或部队靠近侦察",13,ChibiTheme.Porcelain,TextAnchor.MiddleCenter,true,true);
+                return;
+            }
             int myForce=_worldSelectedPawns.Count;
             string odds=c.Garrison<=0?"无守军":myForce*3>=c.Garrison*4?"优势":myForce*4>=c.Garrison*3?"均势":"劣势";
             string reward=c.Looted||c.Site==WorldSite.Clearing?"无首夺奖":"首夺 "+CompactStock(RealmState.RewardText(c.Site));
-            Rect card=new Rect(Mathf.Max(16,W/2-220),H-142,Mathf.Min(440,W-32),36);
-            ChibiTheme.Info(card);
             Label(new Rect(card.x+12,card.y,card.width-24,card.height),$"{c.Name} · 守军 {c.Garrison} · {odds} · {reward}",13,ChibiTheme.Porcelain,TextAnchor.MiddleCenter,true,true);
         }
 
