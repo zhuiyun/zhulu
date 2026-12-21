@@ -118,7 +118,7 @@ namespace Zhulu.Presentation
                 {
                     int s=shares[si];
                     if(JewelButton(card.x+88+si*68,card.y+110,64,28,s==100?"全农":$"农{s}%",_realm.FoodShare==s))
-                    { _realm.EmployIdle(s); AutoSave(true); }
+                    { _realm.EmployIdle(s); Soundscape.Say("farmer",0,s>=50?"grain":"coin"); AutoSave(true); }
                 }
                 Label(new Rect(card.x+14,card.y+146,card.width-28,18),"居民自动务农经商并免费修缮城防，无需手动微操",11,new Color32(235,222,190,210),TextAnchor.MiddleLeft,true,true);
             }
@@ -147,7 +147,12 @@ namespace Zhulu.Presentation
         }
         void EmpireResult(string error,string msg)
         {
-            if(error!=""){MenuCue("reject");_notice=error;return;}
+            if(error!="")
+            {
+                if(error.Contains("不足")||error.Contains("需要 ")) Soundscape.Fx("shortage",.68f,0,"ui");
+                else MenuCue("reject");
+                _notice=error;return;
+            }
             EmpireClose();_notice=msg;AutoSave();
         }
         static readonly string[] UnitRoles={"持盾抵挡箭矢","克制骑兵冲锋","远程火力支援","快速突击","近距离撞击城门","远程攻城","随队治疗伤兵","采集与开垦"};

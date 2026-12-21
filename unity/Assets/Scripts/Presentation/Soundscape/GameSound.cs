@@ -19,7 +19,8 @@ namespace Zhulu.Presentation
                 Page.Sound when !InRealm=>1,
                 _=>0
             };
-            soundscape.Scene(onMap?_realm:null,onMap?_worldView:null,track);
+            bool hold=!onMap && track==0 && InRealm && !_background && (_page==Page.World || _page==Page.Pause || _page==Page.Sound || _page==Page.Help || _page==Page.Slots);
+            soundscape.Scene(onMap?_realm:null,onMap?_worldView:null,track,hold);
         }
     }
 

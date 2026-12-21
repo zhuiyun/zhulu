@@ -724,6 +724,7 @@ namespace Zhulu.Presentation
                 if(Key(5,"驻守",disabled:n==0))
                 {
                     foreach(int id in _worldSelectedPawns) _realm.StopPawn(id);
+                    Soundscape.Fx("brake",.62f,0,"march");
                     Done("","所选军队已原地驻守");
                 }
                 if(Key(6,"清选",disabled:n==0)) ClearWorldSelection();

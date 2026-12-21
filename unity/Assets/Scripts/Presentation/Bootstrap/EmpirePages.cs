@@ -118,6 +118,7 @@ namespace Zhulu.Presentation
                     _manualOutcome=true;
                     _page=Page.World;
                     Paused=true;
+                    Soundscape.Sting(15);
                 }
                 return;
             }
@@ -350,7 +351,12 @@ namespace Zhulu.Presentation
                 Hero(0,tier+" 级  →  "+(tier+1)+" 级",tier==1?"解锁骑兵、工坊与城防":tier==2?"解锁投石车":"人口上限 +20 · 日税 +40",
                     "基础人口上限",RealmState.BaseCapacity(tier)+"  →  "+RealmState.BaseCapacity(tier+1),"每日税收",40*tier+"  →  "+40*(tier+1),"升级消耗",cost+" 铜钱");
                 if(First("稍后"))_detailStep=DetailStep.Summary;
-                if(Second(_realm.Local.Coins<cost?"铜钱不足":"确认升级",_realm.Local.Coins<cost))EmpireResult(_realm.UpgradeTown(_realm.Player),"主城已升级");
+                if(Second(_realm.Local.Coins<cost?"铜钱不足":"确认升级",_realm.Local.Coins<cost))
+                {
+                    string upErr=_realm.UpgradeTown(_realm.Player);
+                    if(upErr==""){ Soundscape.Fx("built",.78f,0,"build"); Soundscape.Sting(12); }
+                    EmpireResult(upErr,"主城已升级");
+                }
                 return;
             }
             if(_detailStep==DetailStep.Alert)
@@ -368,7 +374,7 @@ namespace Zhulu.Presentation
                 int refund=k==11?0:RealmState.Price(b.Kind)/2;
                 if(EmpireHeader("拆除"+title)||First("保留")) {_detailStep=DetailStep.Summary;return;}
                 Hero(k,title,"确认拆除这处"+title+"？","耐久",hp,"返还铜钱",refund+" 铜钱","重建费用",RealmState.Price(b.Kind)+" 铜钱");
-                if(Second("确认拆除")){if(refund>0)_realm.Local.Coins+=refund;_realm.Buildings.Remove(b);_realm.ReportOrder("remove",b.Id,0);EmpireClose();AutoSave();}
+                if(Second("确认拆除")){if(refund>0)_realm.Local.Coins+=refund;_realm.Buildings.Remove(b);_realm.ReportOrder("remove",b.Id,0);Soundscape.Fx("collapse",.65f,0,"build");EmpireClose();AutoSave();}
                 return;
             }
             if(EmpireHeader(title+"管理")){EmpireClose();return;}
@@ -445,7 +451,11 @@ namespace Zhulu.Presentation
             if(JewelButton(bar.x+8,bar.y+7,52,32,"-15°")) degrees=(degrees+345)%360;
             float next=GUI.HorizontalSlider(new Rect(bar.x+68,bar.y+15,bar.width-196,20),degrees,0f,359f);
             int rounded=Mathf.Clamp(Mathf.RoundToInt(next),0,359);
-            if(rounded!=degrees) degrees=rounded;
+            if(rounded!=degrees)
+            {
+                if(rounded/15!=degrees/15) Soundscape.Fx("tap",.35f,0,"ui");
+                degrees=rounded;
+            }
             Label(new Rect(bar.xMax-124,bar.y+7,58,32),degrees+"°",15,PineText,TextAnchor.MiddleCenter,true,true);
             if(JewelButton(bar.xMax-62,bar.y+7,54,32,"+15°")) degrees=(degrees+15)%360;
         }
@@ -797,6 +807,8 @@ namespace Zhulu.Presentation
                 {
                     foreach(int id in _worldSelectedPawns) _realm.StopPawn(id);
                     _attackMoveMode=false;
+                    Soundscape.Fx("brake",.62f,0,"march");
+                    WorldAck("rally",_worldSelectedPawns);
                     _notice="所选部队已原地停步";
                 }
                 else

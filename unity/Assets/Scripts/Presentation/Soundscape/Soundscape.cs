@@ -30,7 +30,7 @@ namespace Zhulu.Presentation
             }
         }
         readonly Slot[] pool=new Slot[44];
-        bool suspended, focused=true, inWorld;
+        bool suspended, focused=true, inWorld, musicHeld;
         int playingTrack, candidate;
         float changed, battleUntil, nextSting;
         static float Now=>Time.unscaledTime;
@@ -45,15 +45,25 @@ namespace Zhulu.Presentation
             if(listener.GetComponent<SoundLimiter>()==null)listener.gameObject.AddComponent<SoundLimiter>();
             for(int i=0;i<pool.Length;i++)pool[i]=new Slot();
         }
-        internal void Scene(Zhulu.Simulation.RealmState realm,WorldAtlasView atlas,int track)
+        internal void Scene(Zhulu.Simulation.RealmState realm,WorldAtlasView atlas,int track,bool holdMusic=false)
         {
             bool active=realm!=null && atlas!=null && !Silent;
-            if(inWorld&&!active){world.Reset();StopField();}
+            musicHeld=!active && holdMusic && !Silent;
+            if(inWorld&&!active)
+            {
+                world.Reset();
+                if(musicHeld) StopWorldLoopsOnly();
+                else StopField();
+            }
             inWorld=active;
             if(Silent)return;
             if(active)world.Sync(realm,atlas);
             else if(track>0)Score(track);
-            else if(track==0 && playingTrack!=0)StopField();
+            else if(track==0 && !musicHeld && playingTrack!=0)StopField();
+        }
+        void StopWorldLoopsOnly()
+        {
+            foreach(var s in pool)if(s.bus!=null&&s.bus!="ui"&&s.bus!="music"&&s.bus!="accent")s.Clear();
         }
         static float Level(string bus)
         {
@@ -207,8 +217,9 @@ namespace Zhulu.Presentation
         void LateUpdate()
         {
             if(Silent){if(playingTrack!=0||inWorld)StopField();foreach(var s in pool)if(s.bus!=null)s.Clear();return;}
-            float duck=1;
-            foreach(var s in pool)if(s.bus=="report")duck=.5f;else if(s.bus=="voice")duck=Mathf.Min(duck,.68f);
+            float duck=1, ambDuck=1;
+            foreach(var s in pool)if(s.bus=="report"){duck=.5f;ambDuck=.72f;}else if(s.bus=="voice")duck=Mathf.Min(duck,.68f);
+            if(musicHeld) duck=Mathf.Min(duck,.48f);
             int live=0;
             foreach(var s in pool)
             {
@@ -220,7 +231,8 @@ namespace Zhulu.Presentation
                 if(s.fade>0)s.gain=Mathf.MoveTowards(s.gain,s.target,Time.unscaledDeltaTime/s.fade);
                 if(s.gain<=0&&s.target<=0){s.Clear();continue;}
                 a.panStereo=Mathf.MoveTowards(a.panStereo,SoundPrefs.Enabled("spatial")?Mathf.Clamp(s.pan,-1,1):0,Time.unscaledDeltaTime*6);
-                a.volume=Mathf.MoveTowards(a.volume,s.gain*Level(s.bus)*(s.bus=="music"?duck:1),Time.unscaledDeltaTime*4);
+                float busDuck=s.bus=="music"?duck:(s.bus=="environment"||s.bus=="weather"||s.bus=="combat")?ambDuck:1f;
+                a.volume=Mathf.MoveTowards(a.volume,s.gain*Level(s.bus)*busDuck,Time.unscaledDeltaTime*4);
                 live++;
             }
             if(SoundPrefs.Enabled("economy")&&live>23)while(live-->23)

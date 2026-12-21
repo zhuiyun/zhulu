@@ -485,12 +485,21 @@ namespace Zhulu.Presentation
                 Mathf.Clamp(point.y+index/4*spacing,0,_realm.WorldHeight-.1f));
         }
 
+        private void PlayChargeAudio()
+        {
+            Soundscape.Fx("rush",.64f,0,"march");
+            foreach(int id in _acceptedOrders)
+                if(_realm.Pawn(id)?.Troop=="cavalry"){ Soundscape.Fx("neigh",.52f,0,"march"); break; }
+            WorldAck("attack",_acceptedOrders);
+        }
+
         private void AttackMoveWorldParty(Vector2 point)
         {
             SendWorldParty(point);
             foreach(int id in _acceptedOrders) _realm.SetPawnAttackMove(id,true);
             if(_acceptedOrders.Count>0)
             {
+                PlayChargeAudio();
                 _worldView?.PushRipple(point,new Color32(255,148,58,255));
                 _notice="攻移 · 已派 "+_acceptedOrders.Count+" 人推进，遇敌自动接战";
             }
@@ -506,6 +515,7 @@ namespace Zhulu.Presentation
             foreach(int id in _acceptedOrders) _realm.SetPawnChase(id,j.Side,j.From,j.To);
             if(_acceptedOrders.Count>0)
             {
+                PlayChargeAudio();
                 _worldView?.PushRipple(target,new Color32(238,94,76,255));
                 _notice=$"追击拦截 · 已派 {_acceptedOrders.Count} 人追击 {_realm.Powers[j.Side].Name} 部队（{j.Number} 人）";
             }

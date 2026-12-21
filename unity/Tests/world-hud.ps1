@@ -202,6 +202,7 @@ namespace Zhulu.Presentation {
             public static int Calls;
             public static string Reply;
             public static void Say(string role,int id,string evt){Calls++;Reply=$"{role}:{id}:{evt}";}
+            public static void Fx(string key,float volume=1,float pan=0,string bus="combat"){}
         }
         bool LeftHanded;
         string click;

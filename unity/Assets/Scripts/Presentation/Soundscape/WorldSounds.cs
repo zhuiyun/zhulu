@@ -311,6 +311,7 @@ namespace Zhulu.Presentation
                     {
                         string hit=b.Health<=0?"collapse":b.Health<=50?"crack":b.Kind=="wall"?"stonehit":"woodhit";
                         Soundscape.Fx(hit,gain*.82f,side);
+                    if(b.Health<60) Soundscape.Fx("crack",gain*.52f,side,"build");
                     }
                     if(local||gain>.15f)siegeUntil=now+1;
                     if(local)Report(b.Health<=0?"lost":"fight");
@@ -586,6 +587,7 @@ namespace Zhulu.Presentation
                     "ram"=>"ram","breaker"=>"launch","medic"=>"heal",_=>"blade"
                 };
                 Soundscape.Fx(sound,gain*.71f,pan);
+                if(sound=="blade" && Math.Abs(id)%3==0) Soundscape.Fx("parry",gain*.38f,pan);
                 if(sound=="bow"||sound=="launch")Soundscape.Fx(sound=="bow"?"arrow":"rockfly",gain*.36f,pan);
                 nextAttack=now+.074f;
                 if(now>=m.voice)
