@@ -33,6 +33,7 @@ using System.IO.Compression;
 using Zhulu.Simulation;
 namespace UnityEngine {
     public enum TextAnchor { MiddleCenter, MiddleLeft }
+    public struct Color { public static implicit operator Color(Color32 c)=>default; }
     public struct Color32 {
         public Color32(byte r,byte g,byte b,byte a) {}
         public static implicit operator int(Color32 c)=>0;
@@ -92,13 +93,16 @@ namespace UnityEngine {
         public static int FloorToInt(float a)=>(int)Math.Floor(a);
         public static int RoundToInt(float a)=>(int)Math.Round(a);
     }
-    public static class Time {public static double realtimeSinceStartupAsDouble;}
+    public static class Time {public static double realtimeSinceStartupAsDouble; public static float unscaledTime;}
 }
 namespace Zhulu.Presentation {
     using UnityEngine;
     public class WorldHudProbe {
         RealmState _realm,_viewingRealm;
-        bool _watchClean;
+        enum DetailStep { Summary, Facing }
+        DetailStep _detailStep;
+        int _buildFacing,_facingPreview;
+        bool _watchClean,_buildRotating,_dragRotate;
         class WorldAtlasView {
             public const float OverviewScale=1.25f;
             public AtlasBearing Bearing;
@@ -106,6 +110,9 @@ namespace Zhulu.Presentation {
             public float elevation;
             float Height(float x,float y,float fallback)=>elevation;
             public bool HitPreview(Vector2 point,Vector2 candidate,float scale)=>(point-PreviewFoot(candidate)).sqrMagnitude<1;
+            public void PushRipple(Vector2 p,Color c){}
+            public bool HitRotationHandle(Vector2 p)=>false;
+            public int DragRotationDegrees(Vector2 p)=>0;
             class Surface {
                 public float level;
                 public float FootHeight(float x,float y,float fallback)=>level;

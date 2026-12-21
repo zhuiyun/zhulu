@@ -1,0 +1,187 @@
+name: Cloud Android Playtest
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - qa/cloud-playtest
+
+env:
+  POWERSHELL_TELEMETRY_OPTOUT: "1"
+  DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+
+jobs:
+  render-audio:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [0, 1, 2, 3, 4, 5, score]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            unity/Tools/voices
+            unity/Tools/sound
+            unity/Assets/Scripts/Presentation/Soundscape
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/cache@v4
+        id: audio
+        with:
+          path: |
+            unity/Assets/Resources/ZhuluVoices
+            unity/Assets/Resources/ZhuluAudio
+          key: zhulu-audio-v2-${{ matrix.part }}-${{ hashFiles('unity/Tools/voices/**', 'unity/Tools/sound/**') }}
+      - name: Render local Mandarin dialogue
+        if: steps.audio.outputs.cache-hit != 'true' && matrix.part != 'score'
+        run: bash unity/Tools/voices/render.sh --parts 6 --shard ${{ matrix.part }}
+      - name: Compose score and effects
+        if: steps.audio.outputs.cache-hit != 'true' && matrix.part == 'score'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends ffmpeg
+          python3 -m pip install numpy==2.2.6 scipy==1.15.3
+          mkdir -p unity/Assets/Resources
+          bash unity/Tools/sound/bake.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: playtest-sound-bank-${{ matrix.part }}
+          path: unity/Assets/Resources
+          if-no-files-found: error
+          retention-days: 2
+
+  build-playtest-apk:
+    needs: render-audio
+    name: Run full C# & Python tests and build playtest APK
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          lfs: true
+
+      - name: Sync 3D GLB & texture assets into Unity project
+        run: bash unity/sync-assets.sh
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: playtest-sound-bank-*
+          merge-multiple: true
+          path: unity/Assets/Resources
+
+      - name: Validate complete voice bank, music and sound effects
+        run: |
+          python3 unity/Tools/voices/book.py --check
+          pwsh -NoProfile -File unity/Tools/voices/check-index.ps1
+          test "$(find unity/Assets/Resources/ZhuluVoices -name '*.ogg' | wc -l)" = 1670
+          test "$(find unity/Assets/Resources/ZhuluAudio -name '*.ogg' | wc -l)" = 444
+
+      - name: Run full 33-module C# simulation & UI regression suite
+        run: pwsh -NoProfile -File unity/Tests/run.ps1
+
+      - name: Verify campaign meshes and stage shared Android textures
+        run: |
+          python3 -m unittest discover -s unity/Tests -p 'test_*.py' -v
+          python3 unity/Tools/prepare_android_textures.py --source unity --output build/AndroidProject
+
+      - name: Stage emulator probes
+        run: cp unity/Tests/World{Android,Audio}Probe.cs build/AndroidProject/Assets/Scripts/Presentation/Bootstrap/
+
+      - name: Cache Unity Library
+        uses: actions/cache@v4
+        with:
+          path: build/AndroidProject/Library
+          key: Library-Android-Textures-v1-${{ hashFiles('unity/Packages/manifest.json', 'unity/Assets/Scripts/**', 'unity/Assets/Shaders/**', 'unity/Tools/prepare_android_textures.py') }}
+          restore-keys: |
+            Library-Android-Textures-v1-
+
+      - name: Recreate IL2CPP intermediate output after restoring the project cache
+        run: rm -rf build/AndroidProject/Library/Bee/artifacts/Android/il2cppOutput
+
+      - name: Build Android APK with Unity 6
+        uses: game-ci/unity-builder@v4
+        env:
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+        with:
+          projectPath: build/AndroidProject
+          unityVersion: 6000.0.32f1
+          targetPlatform: Android
+          androidExportType: androidPackage
+          buildName: zhulu-unity
+          buildMethod: Zhulu.Editor.ZhuluArtSetupMenu.BuildAndroidCI
+
+      - name: Upload playtest APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: cloud-playtest-apk
+          path: build/Android/zhulu-unity.apk
+          retention-days: 3
+          compression-level: 0
+          if-no-files-found: error
+
+  cloud-emulator-playtest:
+    needs: build-playtest-apk
+    name: Cloud Android Emulator Playtest (${{ matrix.renderer }})
+    strategy:
+      fail-fast: false
+      matrix:
+        renderer: [gles, vulkan]
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: cloud-playtest-apk
+          path: apk
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Provide an isolated audio sink for the emulator
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends ffmpeg pulseaudio pulseaudio-utils
+          pulseaudio --check || pulseaudio --start --exit-idle-time=-1
+          pactl load-module module-null-sink sink_name=zhulu rate=48000 channels=2
+          pactl set-default-sink zhulu
+      - name: Run real-touch + full-probe cloud playtest on Android 13 emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        env:
+          PROBE_RENDERER: ${{ matrix.renderer }}
+        with:
+          api-level: 33
+          arch: x86_64
+          profile: pixel_5
+          ram-size: 4096M
+          cores: 4
+          emulator-options: -no-window -gpu swiftshader_indirect -no-boot-anim -no-snapshot ${{ matrix.renderer == 'gles' && '-feature -Vulkan' || '' }}
+          script: bash unity/Tests/cloud-playtest.sh
+      - name: Verify listener PCM and export gameplay video with its live mix
+        if: always()
+        run: python3 unity/Tests/verify_android_mix.py evidence/mix
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: cloud-playtest-evidence-${{ matrix.renderer }}
+          path: evidence/
+          retention-days: 7
+      - name: Save screenshots for visual review
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: cloud-playtest-review-${{ matrix.renderer }}
+          path: review/*.jpg
+          if-no-files-found: ignore
+          retention-days: 7
