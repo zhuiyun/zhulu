@@ -40,7 +40,7 @@ namespace Zhulu.Presentation
         private void TrimAtlas()
         {
             ClearWorldCards(true);
-            if (_worldView!=null && _page!=Page.World) ReleaseWorldView();
+            if (_worldView!=null) ReleaseWorldView();
         }
 
         private static bool TouchingScreen()

@@ -116,7 +116,7 @@ namespace Zhulu.Simulation
                 foreach(var cell in Cells)
                 {
                     if(cell.Owner!=Player || cell.Id==Local.Capital) continue;
-                    if(cell.Borough<=0 && cell.Site!=WorldSite.City && cell.Site!=WorldSite.Town) continue;
+                    if(cell.Borough<=0 && cell.Site!=WorldSite.City && cell.Site!=WorldSite.Village) continue;
                     int d=(x-cell.X)*(x-cell.X)+(y-cell.Y)*(y-cell.Y);
                     if(d<bestDist && d<=BuildRadius*BuildRadius) { bestDist=d; anchor=cell.Id; }
                 }

@@ -376,7 +376,8 @@ namespace Zhulu.Presentation
             if(_placingCapital || _worldBuildOpen || _panelId>=-1 || _ordersOpen || _planning || AtWorldOverview) return;
             float bx=LeftHanded?14:W-96;
             if(JewelButton(bx,H-110,82,38,"建造",true)) OpenWorldBuild();
-            if(JewelButton(bx,H-154,82,36,"回主城")) { ClearWorldSelection(); WorldHome(); }
+            if(_realm.CanOpenLand && JewelButton(bx,H-154,82,36,"清障")) ChooseWorldBlueprint("clear");
+            if(JewelButton(bx,H-196,82,36,"回主城")) { ClearWorldSelection(); WorldHome(); }
         }
 
         private void DrawQuickAlerts()

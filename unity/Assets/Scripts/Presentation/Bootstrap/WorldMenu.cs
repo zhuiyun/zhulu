@@ -410,6 +410,16 @@ namespace Zhulu.Presentation
                 }
                 return;
             }
+            if (site<0 && _realm.CanOpenLand && _cellSize>=4)
+            {
+                int key=_worldView?.PickClearable(point) ?? -1;
+                if(key>=0)
+                {
+                    var helper=_realm.Pawns.Find(q=>q.Kind==WorldPawnKind.Farmer && q.Order==WorldPawnOrder.Idle)
+                        ?? _realm.Pawns.Find(q=>q.Kind==WorldPawnKind.Farmer);
+                    if(helper!=null) { ClearWithFarmer(helper,key); return; }
+                }
+            }
             if (site>=0)
             {
                 _worldHalf.Clear();
