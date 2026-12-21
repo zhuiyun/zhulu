@@ -7,11 +7,11 @@ import struct
 import numpy as np
 from q_world import Shape, ROOT, read, write
 
-GOLD, HONEY, RED, CORAL = 'ffbf44','e49a38','ca4129','ef6731'
-TEAL, JADE, BLUE, INK = '226f72','339278','42628b','283953'
-STONE, ROCK, MILK, SAND = 'beb5ae','938881','ffe3b0','f2c381'
-WOOD, OAK, DARK, LEAF = 'a5562a','ce7937','642e1b','8fa92b'
-ROSE, PLUM = 'd94d67','74508e'
+GOLD, HONEY, RED, CORAL = 'f7c644','e6a13c','d1422c','eb7d38'
+TEAL, JADE, BLUE, INK = '2e8b7d','3da388','4a709a','2e415e'
+STONE, ROCK, MILK, SAND = 'c7c0b8','9e948c','f7ecd4','f4cb8c'
+WOOD, OAK, DARK, LEAF = 'b26835','d48746','6d3621','84b53e'
+ROSE, PLUM = 'df5670','7c5698'
 
 # The plot and the strategic settlement deliberately use different silhouettes.
 PLOTS = ('base','Barracks','Village','Farm','Market','Infirmary','Arsenal',
@@ -347,6 +347,10 @@ def build(k):
         if k=='Village':
             m.lathe((-1.65,0,-1.97),(.46,.84,.46),WOOD,[(0,.69),(.27,1),(.74,.94),(.91,.71),(1,.83)],10)
             m.greens(-1.65,.72,-1.97,.96)
+            B(1.36,1.28,-1.52,.82,.78,.14,WOOD)
+            B(1.36,1.28,-1.56,.62,.58,.1,GOLD)
+            B(1.36,1.28,-1.59,.64,.09,.08,WOOD)
+            B(1.36,1.28,-1.59,.09,.60,.08,WOOD)
         if k=='Infirmary':
             m.rod((1.72,2.42,-1.65),(2.95,2.42,-1.65),.113,WOOD)
             T(2.64,1.73,-1.65,.065,.71,RED)
@@ -362,6 +366,10 @@ def build(k):
             for x,y in ((-1.99,.49),(-.92,.49),(-1.45,1.34)):
                 m.lathe((x,y,-1.96),(.52,.52,1.14),WOOD,[(-1,1),(1,1)],10,axis=2)
                 m.drum(x,y,-2.96,.4,SAND)
+            T(.78,0,-1.95,.46,.62,WOOD)
+            T(.78,.56,-1.95,.42,.08,SAND)
+            m.rod((.72,.62,-1.95),(1.28,1.34,-1.95),.075,OAK)
+            B(.84,.82,-1.95,.36,.28,.12,STONE)
             m.pine(2.47,0,-1.47,3.26)
         if k=='Stable':
             for x in (-1.48,1.48):
@@ -681,6 +689,7 @@ def build(k):
                 T(2.54*math.cos(a),.09,2.54*math.sin(a),.066,1.42,WOOD)
             T(0,.15,0,2.61,.14,TEAL)
             m.wheel(2.4,.8,-1.7,.78)
+            F(-2.15,.2,-1.45,2.65,TEAL)
             for i in range(12):
                 a=i*math.pi/6
                 m.ball(2.61*math.cos(a),1.65,2.61*math.sin(a),.115,GOLD)
@@ -699,6 +708,9 @@ def build(k):
                 m.wheel(.82,.68,-2.88,.66)
                 T(-1.47,0,-2.43,.58,.96,WOOD,.83)
                 T(-1.47,.91,-2.43,.51,.17,OAK)
+                T(-.52,0,-2.18,.44,.22,ROCK)
+                T(-.52,.18,-2.18,.28,.56,CORAL,.08)
+                T(-.52,.22,-2.28,.18,.38,GOLD,.08)
             else:
                 F(0,3.25,.32,1.41,c if k!='Bandits' else INK)
                 if k=='Bandits':
@@ -720,6 +732,9 @@ def build(k):
                 T(0,0,-2.12,.55,.39,ROCK)
                 T(0,.35,-2.12,.39,.86,CORAL,.06)
                 T(0,.36,-2.34,.26,.58,GOLD,.08)
+                B(1.18,.42,-2.05,.96,.68,.64,WOOD)
+                B(1.18,.78,-2.05,1.00,.14,.68,GOLD)
+                B(1.18,.52,-2.38,.22,.22,.08,GOLD)
     else:
         raise KeyError(k)
     return m
