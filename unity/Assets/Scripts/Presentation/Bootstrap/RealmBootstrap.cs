@@ -73,6 +73,7 @@ namespace Zhulu.Presentation
             TimeScale=1;
             _accumulator=_debt=0;
             _notice="";
+            _manualOutcome=_retireConfirm=false;
             _page=Page.Home;
             Resources.UnloadUnusedAssets();
         }

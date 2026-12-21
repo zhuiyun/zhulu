@@ -103,14 +103,32 @@ namespace Zhulu.Presentation
         void KingdomPause()
         {
             bool watch=_realm.WatchWorld;
-            float w=Mathf.Min(480,W-36),x=(W-w)/2,y=H/2-(watch?72:176);
+            float w=Mathf.Min(480,W-36),x=(W-w)/2;
+            if(_retireConfirm)
+            {
+                float cy=H/2-120;
+                ChibiTheme.ResourcePlate(new Rect(x-10,cy-10,w+20,248));
+                Label(new Rect(x,cy+2,w,48),"结算当前战局",25,ChibiTheme.Porcelain,TextAnchor.MiddleCenter,true,true);
+                Label(new Rect(x+14,cy+58,w-28,84),"将自动保存进度并展示本局战绩结算。\n结算后可自由返回首页、继续征战、旁观或退出应用。",18,ChibiTheme.Porcelain,TextAnchor.MiddleCenter,true,true);
+                if(JewelButton(x,cy+160,(w-10)/2,56,"取消")) _retireConfirm=false;
+                if(JewelButton(x+(w+10)/2,cy+160,(w-10)/2,56,"查看结算",true))
+                {
+                    AutoSave();
+                    _retireConfirm=false;
+                    _manualOutcome=true;
+                    _page=Page.World;
+                    Paused=true;
+                }
+                return;
+            }
+            float y=H/2-(watch?72:176);
             ChibiTheme.ResourcePlate(new Rect(x-10,y-10,w+20,watch?164:372));
             Label(new Rect(x,y,w,52),watch?"万里山河 · 全境观战":IsNetworked?"局域网对局仍在进行":"战局已暂停",25,ChibiTheme.Porcelain,TextAnchor.MiddleCenter,true,true);
             bool Key(int col,int row,string label,bool hot=false)=>JewelButton(x+col*(w+10)/2,y+62+row*70,(w-10)/2,56,label,hot);
             if(IsNetworked)
             {
                 HomeCaption(new Rect(x,y+56,w,54),Broadcasting?"观战码 "+_watchPin+" · 观众 "+_watchLink.Count:"万里山河 · 局域网",20);
-                if(Key(0,1,"退出房间"))Leave();
+                if(Key(0,1,"结算并离房")){_manualOutcome=true;_page=Page.World;return;}
                 if(Key(1,1,"返回地图",true))_page=Page.World;
                 if(Key(0,2,"游戏设置"))OpenSub(Page.Sound);
                 if(Key(1,2,"操作帮助"))OpenSub(Page.Help);
@@ -118,7 +136,7 @@ namespace Zhulu.Presentation
             }
             if(watch)
             {
-                if(Key(0,0,"退出观战"))Leave();
+                if(Key(0,0,"结算并退出")){_manualOutcome=true;_page=Page.World;Paused=true;return;}
                 if(Key(1,0,"继续观战",true)){_page=Page.World;Paused=false;}
                 return;
             }
@@ -126,14 +144,15 @@ namespace Zhulu.Presentation
             if(Key(1,0,"读取存档")) OpenShelf(false);
             if(Key(0,1,"游戏设置")) OpenSub(Page.Sound);
             if(Key(1,1,"操作帮助")) OpenSub(Page.Help);
-            if(Key(0,2,"保存并返回首页")&&AutoSave()){Leave();return;}
+            if(Key(0,2,"保存并暂离")&&AutoSave()){Leave();return;}
             if(Key(1,2,"继续游戏",true)){_page=_resume;Paused=false;_notice="";}
-            if(JewelButton(x,y+272,w,52,"旁观当前世界"))
+            if(Key(0,3,"旁观当前世界"))
             {
                 ClearWorldSelection(); CancelAtlasInput(); _realm.WatchWorld=true;
                 _page=Page.World; Paused=false; _realm.Clashes.Clear();
                 _following=null; _watchClean=_watchFollow=false; _marchIndex=0; _watchSideIndex=_realm.Player;
             }
+            if(Key(1,3,"结算本局")) _retireConfirm=true;
         }
 
         void EmpireShelf()
@@ -241,7 +260,7 @@ namespace Zhulu.Presentation
             if(EB(348,373,304,46,"知道了",true)) ReturnPage();
         }
 
-        bool _buildingNames,_alertsEnabled=true,_watchFollow,_needHouse;
+        bool _buildingNames,_alertsEnabled=true,_watchFollow,_needHouse,_manualOutcome,_retireConfirm;
         enum DetailStep { Summary, Upgrade, Alert, Target, Facing, Dismantle, Range, Domains }
         DetailStep _detailStep;
         int _facingPreview;
@@ -749,31 +768,171 @@ namespace Zhulu.Presentation
 
         void WorldOutcome()
         {
-            bool won=_realm.Local.Active;
+            bool watchMode=_realm.WatchWorld||RemoteViewer;
+            bool won=!watchMode&&_realm.WonEmpire&&_realm.Local.Active;
+            bool defeated=!watchMode&&!_realm.Local.Active;
+            bool retired=!watchMode&&!won&&!defeated;
+            if(!IsNetworked) Paused=true;
+
+            int powerCount=_realm.Powers.Count;
+            int[] sites=new int[powerCount], troops=new int[powerCount], boroughs=new int[powerCount];
+            foreach(var c in _realm.Cells)
+            {
+                if((uint)c.Owner<powerCount)
+                {
+                    sites[c.Owner]++;
+                    troops[c.Owner]+=c.Garrison;
+                    if(c.Borough>0) boroughs[c.Owner]++;
+                }
+            }
+            foreach(var j in _realm.Jobs)
+                if((uint)j.Side<powerCount&&(j.Kind=="move"||j.Kind=="aid")) troops[j.Side]+=j.Number;
+            if(_realm.DirectControl&&_realm.Pawns!=null&&(uint)_realm.Player<powerCount)
+                foreach(var p in _realm.Pawns) if(p.Kind==WorldPawnKind.Army) troops[_realm.Player]+=p.Soldiers;
+            if(_realm.LinkedWorld&&_realm.PeerPawns!=null&&(uint)_realm.Peer<powerCount)
+                foreach(var p in _realm.PeerPawns) if(p.Kind==WorldPawnKind.Army) troops[_realm.Peer]+=p.Soldiers;
+
+            var board=new System.Collections.Generic.List<int>();
+            int alive=0;
+            for(int i=0;i<powerCount;i++)
+            {
+                if(_realm.Powers[i].Minor) continue;
+                board.Add(i);
+                if(_realm.Powers[i].Active) alive++;
+            }
+            board.Sort((a,b)=>{
+                int act=_realm.Powers[b].Active.CompareTo(_realm.Powers[a].Active);
+                if(act!=0) return act;
+                int s=sites[b].CompareTo(sites[a]);
+                if(s!=0) return s;
+                int tr=troops[b].CompareTo(troops[a]);
+                return tr!=0?tr:a.CompareTo(b);
+            });
+
+            int myIdx=_realm.Player;
+            int myRank=board.IndexOf(myIdx)+1;
+            if(myRank<=0) myRank=board.Count;
+            int leader=board.Count>0?board[0]:myIdx;
+            int mySites=(uint)myIdx<powerCount?sites[myIdx]:0;
+            int myTroops=(uint)myIdx<powerCount?troops[myIdx]:0;
+            int myBoroughs=(uint)myIdx<powerCount?boroughs[myIdx]:0;
+            int recruited=0;
+            if(_realm.Local.Drilled!=null) foreach(int count in _realm.Local.Drilled) recruited+=count;
+
+            long cal=_realm.CalendarSeconds;
+            string clock=$"第 {cal/86400+1} 日 {cal/3600%24:00}:{cal/60%60:00}" + (_realm.LivingWorld?" · "+RealmState.Skies[_realm.WeatherAt(_realm.Time)]:"");
+            string title=watchMode?"天下大势录 · 观战结算":won?"统一山河":defeated?"主城失守":IsNetworked?"局域网战报 · 阶段结算":"封刀归隐 · 战局结算";
+            bool close=EmpireHeader(title);
+
+            PaperCard(ER(58,96,380,276),false);
+            int icon=won?0:defeated?8:watchMode?0:1;
+            EmpirePicture(ER(74,108,112,102),icon);
+            string heroName=watchMode?_realm.Powers[leader].Name:_realm.Local.Name;
+            string grade=watchMode?"当前霸主 · 领 "+sites[leader]+" 处":
+                won?"S · 盖世霸主":
+                defeated?"折戟沉沙":
+                mySites>=10||(myRank==1&&mySites>=5)?"S · 雄霸一方":
+                mySites>=5||myTroops>=80?"A · 割据诸侯":
+                mySites>=2||myTroops>=25?"B · 厉兵秣马":"C · 初立基业";
+            JadeText(194,108,236,36,heroName,22);
+            ET(194,144,236,30,clock,15);
+            JadeText(194,176,236,34,grade,19);
+            Rule(220,74,348);
+
+            void RowStat(int ry,string k,string v)
+            {
+                ET(74,ry,104,32,k,16);
+                JadeText(180,ry,246,32,v,v.Length>15?14:16);
+            }
+            if(watchMode)
+            {
+                RowStat(230,"当前霸主",$"{_realm.Powers[leader].Name}（{troops[leader]} 兵）");
+                RowStat(264,"存续势力",$"{alive} / {board.Count} 家");
+                RowStat(298,"全图据点",$"{_realm.Cells.Count} 处");
+                RowStat(332,"观战模式",RemoteViewer?"局域网观战":"全境演武");
+            }
+            else
+            {
+                RowStat(230,"疆域版图",$"{mySites}/{_realm.Cells.Count} 处 · {_realm.Local.Tier}级主城 · {myBoroughs}分城");
+                RowStat(264,"军事实力",$"现役 {myTroops} 兵 · 累计征募 {recruited}");
+                RowStat(298,"国库民生",$"粮 {_realm.Local.Food} · 钱 {_realm.Local.Coins} · 人口 {_realm.Population}/{_realm.Capacity(myIdx)}");
+                RowStat(332,"天下格局",$"第 {myRank} 名 · 存续 {alive}/{board.Count} 家");
+            }
+
+            PaperCard(ER(456,96,486,276),false);
+            JadeText(472,104,454,36,"天下势力榜（全图实时）",19);
+            Rule(144,472,454);
+            int rows=Math.Min(5,board.Count);
+            for(int r=0;r<rows;r++)
+            {
+                int rankIdx=r;
+                if(!watchMode&&r==rows-1&&myRank>rows) rankIdx=myRank-1;
+                int pid=board[rankIdx];
+                var pw=_realm.Powers[pid];
+                bool isMe=!watchMode&&pid==myIdx;
+                int ry=154+r*42;
+                if(isMe) ChibiTheme.Fill(ER(468,ry-2,462,38),new Color32(246,214,132,78),8);
+                string tag=isMe?"（我方）":"";
+                string stat=pw.Active?$"据点 {sites[pid]}  ·  兵力 {troops[pid]}":"已覆灭";
+                ET(476,ry,226,34,$"第 {rankIdx+1} 名  {pw.Name}{tag}",16);
+                JadeText(704,ry,222,34,stat,15);
+            }
+
             if(IsNetworked)
             {
-                if(EmpireHeader(won?"统一山河":"主城失守")||First("返回首页"))Leave();
-                else Hero(won?0:8,_realm.Local.Name,won?"已统一万里山河":"敌军攻破了主城",
-                    "占领据点",_realm.DistrictsHeld()+" 处","地图","万里山河","模式","局域网");
+                if(retired)
+                {
+                    if(EB(58,386,434,56,"继续对局")||close){_manualOutcome=false;return;}
+                    if(EB(508,386,434,56,"退出房间并返回首页",true)){Leave();return;}
+                }
+                else
+                {
+                    if(EB(58,386,434,56,"返回首页",true)||close){Leave();return;}
+                    if(EB(508,386,434,56,"退出应用")){Application.Quit();return;}
+                }
                 return;
             }
-            Paused=true;
-            bool close=EmpireHeader(won?"统一山河":"主城失守");
-            int recruited=0;
-            if(_realm.Local.Drilled!=null)foreach(int count in _realm.Local.Drilled) recruited+=count;
-            int alive=0;
-            foreach(var power in _realm.Powers)if(power.Active&&!power.Minor)alive++;
-            Hero(won?0:8,_realm.Local.Name+" · 第 "+(_realm.CalendarSeconds/86400+1)+" 日",won?"已统一万里山河":"敌军攻破了主城",
-                "占领据点",_realm.DistrictsHeld()+" 处","存续势力",alive+" 家","累计征募",recruited+" 人");
-            if(First("返回首页")){Leave();return;}
-            if(Second(won?"查看全图":"读取存档")||close)
+            if(watchMode)
             {
-                if(!won&&!close){OpenShelf(false);return;}
-                _realm.EndSeen=true;
-                if(!AtWorldOverview)ToggleWorldOverview();
-                if(won)Paused=false;
-                else {_realm.WatchWorld=true;_watchClean=false;}
+                if(EB(58,386,284,56,"继续观战")||close){_manualOutcome=false;Paused=false;return;}
+                if(EB(358,386,284,56,"返回首页",true)){Leave();return;}
+                if(EB(658,386,284,56,"退出应用")){Application.Quit();return;}
+                return;
             }
+            if(retired)
+            {
+                if(EB(58,386,212,56,"继续征战")||close){_manualOutcome=false;Paused=false;return;}
+                if(EB(282,386,212,56,"旁观余局"))
+                {
+                    _manualOutcome=false;
+                    ClearWorldSelection(); CancelAtlasInput();
+                    _realm.WatchWorld=true; _watchClean=false;
+                    if(!AtWorldOverview) ToggleWorldOverview();
+                    Paused=false;
+                    return;
+                }
+                if(EB(506,386,212,56,"返回首页",true)){AutoSave();Leave();return;}
+                if(EB(730,386,212,56,"退出应用")){AutoSave();Application.Quit();return;}
+                return;
+            }
+            if(EB(58,386,212,56,won?"查看全图":"读取存档"))
+            {
+                if(!won){_manualOutcome=false;OpenShelf(false);return;}
+                _manualOutcome=false; _realm.EndSeen=true;
+                if(!AtWorldOverview) ToggleWorldOverview();
+                Paused=false;
+                return;
+            }
+            if(EB(282,386,212,56,won?"继续演武":"旁观余局")||close)
+            {
+                _manualOutcome=false; _realm.EndSeen=true;
+                if(!AtWorldOverview) ToggleWorldOverview();
+                if(won) Paused=false;
+                else { _realm.WatchWorld=true; _watchClean=false; Paused=false; }
+                return;
+            }
+            if(EB(506,386,212,56,"返回首页",true)){Leave();return;}
+            if(EB(730,386,212,56,"退出应用")){Application.Quit();return;}
         }
     }
 }

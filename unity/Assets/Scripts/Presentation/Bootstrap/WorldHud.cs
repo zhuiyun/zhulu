@@ -553,6 +553,7 @@ namespace Zhulu.Presentation
                 TurnAtlas(-MapBearing.Degrees,_worldFrame.center-view.center);
                 ClampAtlas();
             }
+            if(_manualOutcome){WorldOutcome();return;}
             if(_realm.WatchWorld)
             {
                 if(_watchDirector && !Paused && Time.unscaledTime>=_directorNextAt)
