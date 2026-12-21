@@ -31,7 +31,7 @@ namespace Zhulu.Presentation
         private static bool Campaign(RealmState realm) => realm!=null && realm.Sandbox &&
             realm.WorldIndex==RealmState.CampaignWorld;
 
-        private bool WriteSlot(string key,int autoIndex=-1)
+        private bool WriteSlot(string key,int autoIndex=-1,bool asyncDisk=false)
         {
             if(IsSpectating || IsNetworked || !Campaign(_realm)) return false;
             bool automatic=autoIndex>=0;
@@ -45,24 +45,27 @@ namespace Zhulu.Presentation
                     Background=automatic ? _sleepStart : 0
                 };
                 string context=$"{_realm.Local.Name} · {RealmState.WorldNames[RealmState.CampaignWorld]} · {_realm.Time/3600}时{_realm.Time/60%60}分";
-                _store.Write(key,DateTime.Now.ToString("MM-dd HH:mm")+"    "+context,JsonUtility.ToJson(data));
+                string stamp=DateTime.Now.ToString("MM-dd HH:mm")+"    "+context;
+                string json=JsonUtility.ToJson(data);
+                if(asyncDisk) _store.WriteAsync(key,stamp,json);
+                else _store.Write(key,stamp,json);
                 if(automatic)
                 {
                     PlayerPrefs.SetString(LatestKey,key);
                     PlayerPrefs.SetInt(Prefix+".next",(autoIndex+1)%3);
-                    PlayerPrefs.Save();
+                    if(!asyncDisk) PlayerPrefs.Save();
                 }
                 return true;
             }
             catch(Exception e) { _notice="保存失败 · "+e.Message; return false; }
         }
 
-        private bool AutoSave()
+        private bool AutoSave(bool asyncDisk=false)
         {
             if (IsSpectating || IsNetworked) return false;
             _autoAt=Time.realtimeSinceStartup+90;
             int n=PlayerPrefs.GetInt(Prefix+".next",0)%3;
-            return WriteSlot(Prefix+"A"+n,n);
+            return WriteSlot(Prefix+"A"+n,n,asyncDisk);
         }
 
         private void StageSave(RealmState realm) => WriteSlot(CampaignPrefix+"D"+((realm.CalendarSeconds/86400-1)%7));

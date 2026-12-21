@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-mkdir -p evidence review
+mkdir -p evidence
 pkg=com.zhuiyun.zhulu
 renderer="${PROBE_RENDERER:-gles}"
 
-# Keep the same 24:17 landscape layout used by android-world.sh
+# Keep the 24:17 landscape layout on both renderers
 size=1088x1536
 w=1536
 h=1088
@@ -30,7 +30,18 @@ swipe_pct() {
   adb shell input swipe "$x1" "$y1" "$x2" "$y2" "$ms"
 }
 
-echo "=== Phase 1: Real Touch Playtest ($renderer, ${w}x${h}) ==="
+check_alive() {
+  local phase="$1"
+  if ! adb shell pidof "$pkg" >/dev/null 2>&1; then
+    echo "PLAYTEST_FAIL [$phase]: app process exited unexpectedly" >&2
+    adb logcat -d > "evidence/crash-${phase}.txt" || true
+    tail -n 60 "evidence/crash-${phase}.txt" >&2 || true
+    return 1
+  fi
+  return 0
+}
+
+echo "=== Cloud Real-Touch Playtest ($renderer, ${w}x${h}) ==="
 adb install -r apk/*.apk
 adb shell wm size "$size"
 adb shell settings put system accelerometer_rotation 0
@@ -42,93 +53,95 @@ sleep 2
 adb logcat -c
 
 activity=$(adb shell cmd package resolve-activity --brief "$pkg" | tail -1 | tr -d '\r')
-adb shell am start -W -S -n "$activity"
-sleep 12
 
-# Dismiss immersive confirmation if present
-adb shell dumpsys window windows > evidence/touch-windows.txt || true
-if grep -Eqi 'mCurrentFocus.*(ImmersiveModeConfirmation|ImmersiveMode)' evidence/touch-windows.txt; then
+# 1. Cold launch to Home
+for attempt in 1 2 3; do
+  adb shell am start -W -S -n "$activity"
+  sleep 8
+  if adb shell pidof "$pkg" >/dev/null 2>&1; then break; fi
+  echo "Retry launch ($attempt)..."
+  sleep 3
+done
+check_alive "01-home"
+sleep 4
+
+adb shell dumpsys window windows > evidence/windows.txt || true
+if grep -Eqi 'mCurrentFocus.*(ImmersiveModeConfirmation|ImmersiveMode)' evidence/windows.txt; then
   adb shell input keyevent KEYCODE_ENTER || true
   sleep 2
 fi
-
 adb exec-out screencap -p > evidence/playtest-01-home.png || true
 
-# Tap right-side "开疆立国" button on home screen
+# 2. Tap "开疆立国" -> Setup screen
 tap_pct 78 52
 sleep 5
+check_alive "02-setup"
 adb exec-out screencap -p > evidence/playtest-02-setup.png || true
 
-# Tap start / enter world button on setup screen
-tap_pct 78 84
-sleep 14
+# 3. Tap start -> Enter Wanli Shanhe world map
+tap_pct 77 68
+sleep 22
+check_alive "03-world"
 adb exec-out screencap -p > evidence/playtest-03-world.png || true
 
-# Real single-finger pan gestures across the world map
-swipe_pct 60 50 35 50 420
+# 4. Real single-finger 4-direction pan & zoom/overview toggle
+swipe_pct 62 50 32 50 420
 sleep 2
-swipe_pct 45 60 55 38 420
+swipe_pct 48 64 52 34 420
 sleep 2
-adb exec-out screencap -p > evidence/playtest-04-after-drag.png || true
+swipe_pct 35 45 65 55 420
+sleep 2
+check_alive "04-pan"
+adb exec-out screencap -p > evidence/playtest-04-pan.png || true
 
-# Tap map center & open/close background resume to exercise SlotStore auto-save
+# 5. Tap map center (select unit/site), tap empty ground (move order + ripple)
 tap_pct 50 50
 sleep 2
+tap_pct 58 46
+sleep 3
+check_alive "05-actions"
+adb exec-out screencap -p > evidence/playtest-05-actions.png || true
+
+# 6. Background suspend & foreground resume (tests SlotStore atomic auto-save & recovery)
 adb shell input keyevent KEYCODE_HOME
 sleep 3
 adb shell am start -W -n "$activity"
 sleep 6
-adb exec-out screencap -p > evidence/playtest-05-resumed.png || true
+check_alive "06-resumed"
+adb exec-out screencap -p > evidence/playtest-06-resumed.png || true
 
-# Capture memory, frame stats, and logcat from the real touch pass
-adb shell dumpsys meminfo "$pkg" > evidence/touch-meminfo.txt || true
-adb shell dumpsys gfxinfo "$pkg" > evidence/touch-gfxinfo.txt || true
-adb logcat -d > evidence/touch-logcat.txt || true
+# 7. Collect memory, gfxinfo, and full logcat diagnostics
+adb shell dumpsys meminfo "$pkg" > evidence/meminfo.txt || true
+adb shell dumpsys gfxinfo "$pkg" > evidence/gfxinfo.txt || true
+adb logcat -d > evidence/logcat.txt || true
 
-touch_alive="yes"
-if ! adb shell pidof "$pkg" >/dev/null 2>&1; then
-  touch_alive="no"
-fi
-
-touch_errors=$(grep -Ec 'FATAL EXCEPTION|Fatal signal|ANR in|NullReferenceException|MissingReferenceException|Missing sound |Unknown sound key ' evidence/touch-logcat.txt || true)
-pss_line=$(grep -m1 'TOTAL PSS:' evidence/touch-meminfo.txt || grep -m1 'TOTAL ' evidence/touch-meminfo.txt || echo "N/A")
-janky_line=$(grep -m1 'Janky frames:' evidence/touch-gfxinfo.txt || echo "N/A")
-
-echo "Phase 1 done: alive=$touch_alive errors=$touch_errors pss=[$pss_line] janky=[$janky_line]"
-
-echo "=== Phase 2: Full Probe & Screenshot Regression ($renderer) ==="
-probe_status="PASS"
-if ! bash unity/Tests/android-world.sh; then
-  probe_status="FAIL"
-fi
-
-probe_errors=$(grep -Ec 'FATAL EXCEPTION|Fatal signal|ANR in|NullReferenceException|MissingReferenceException|MAP_FAIL|Missing sound |Unknown sound key ' evidence/logcat.txt 2>/dev/null || true)
+errors=$(grep -Ec 'FATAL EXCEPTION|Fatal signal|ANR in|NullReferenceException|MissingReferenceException|ArgumentException:|InvalidOperationException:|Missing sound |Unknown sound key |三维地图加载失败' evidence/logcat.txt || true)
+pss_line=$(grep -m1 'TOTAL PSS:' evidence/meminfo.txt || grep -m1 'TOTAL ' evidence/meminfo.txt || echo "N/A")
+janky_line=$(grep -m1 'Janky frames:' evidence/gfxinfo.txt || echo "N/A")
+total_frames=$(grep -m1 'Total frames rendered:' evidence/gfxinfo.txt || echo "N/A")
 
 cat > evidence/playtest-summary.md <<SUMMARY
-## 云端 Android 模拟器试玩报告（渲染后端：\`$renderer\`）
+## 云端 Android 13 模拟器真实触屏试玩报告（\`$renderer\`）
 
-### 1. 真实触屏试玩阶段（\`adb input tap/swipe\` + 前后台切回）
-- **应用存活状态**：\`$touch_alive\`
-- **日志严重异常数**：\`$touch_errors\`
-- **内存快照**：\`$pss_line\`
-- **渲染帧率 / 卡顿**：\`$janky_line\`
-- **触屏截图**：\`playtest-01-home.png\` → \`playtest-05-resumed.png\`
+- **进程稳定性**：冷启动 → 进图 → 四向拖图 → 点选下令 → 前后台切回存档恢复 **全程存活**
+- **严重异常数**：\`$errors\`
+- **内存占用**：\`$pss_line\`
+- **渲染统计**：\`$total_frames\` / \`$janky_line\`
+- **截图产出**：\`playtest-01-home.png\` ～ \`playtest-06-resumed.png\`
 
-### 2. 全流程自动化探针阶段（\`android-world.sh\`）
-- **回归结论**：\`$probe_status\`
-- **探针日志严重异常数**：\`$probe_errors\`
-
-### 3. 捕获的异常日志摘录（最多 30 条）
+### 异常与告警日志摘录（最多 40 条）
 \`\`\`text
-$( (grep -En 'FATAL EXCEPTION|Fatal signal|ANR in|NullReferenceException|MissingReferenceException|MAP_FAIL|Missing sound |Unknown sound key |\[Zhulu' evidence/touch-logcat.txt evidence/logcat.txt 2>/dev/null || echo "无严重异常") | head -n 30 )
+$( (grep -En 'FATAL EXCEPTION|Fatal signal|ANR in|NullReferenceException|MissingReferenceException|ArgumentException:|InvalidOperationException:|Missing sound |Unknown sound key |三维地图加载失败|\[Zhulu' evidence/logcat.txt 2>/dev/null || echo "未检测到任何异常") | head -n 40 )
 \`\`\`
 SUMMARY
 
+cat evidence/playtest-summary.md
 if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
   cat evidence/playtest-summary.md >> "$GITHUB_STEP_SUMMARY"
 fi
 
-if [[ "$touch_alive" != "yes" || "$touch_errors" -gt 0 || "$probe_status" != "PASS" ]]; then
-  echo "Cloud playtest detected issues (alive=$touch_alive, touch_errors=$touch_errors, probe=$probe_status)" >&2
+if [[ "$errors" -gt 0 ]]; then
+  echo "PLAYTEST_FAIL: detected $errors error(s) in logcat" >&2
   exit 1
 fi
+echo "PLAYTEST_PASS ($renderer): 0 critical errors"

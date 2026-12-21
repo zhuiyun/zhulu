@@ -278,9 +278,9 @@ namespace Zhulu.Presentation
                 y+=40;
             }
             int tier=_realm.Local.Tier;
-            if(_realm.Local.Founded && tier<_realm.MaxTownTier && _realm.Local.Coins>=RealmState.UpgradePrice(tier))
+            if(_realm.Time>=60 && _realm.Local.Founded && tier<_realm.MaxTownTier && _realm.Local.Coins>=RealmState.UpgradePrice(tier))
             {
-                if(JewelButton(x,y,138,34,"主城可升级"))
+                if(JewelButton(W-124,y,114,30,"主城可升级"))
                 {
                     _panelId=-1;_detailStep=DetailStep.Upgrade;
                 }

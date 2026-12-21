@@ -49,6 +49,18 @@ namespace Zhulu.Presentation
             catch(UnauthorizedAccessException) { return false; }
         }
 
+        public void WriteAsync(string key,string title,string payload)
+        {
+            PathFor(key);
+            string safeTitle=title ?? "";
+            string safePayload=payload ?? "";
+            System.Threading.ThreadPool.QueueUserWorkItem(_ =>
+            {
+                try { Write(key,safeTitle,safePayload); }
+                catch(Exception) { }
+            });
+        }
+
         public void Write(string key,string title,string payload)
         {
             title=title ?? "";

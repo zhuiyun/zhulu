@@ -142,7 +142,7 @@ namespace Zhulu.Presentation
             {
                 _sleepStart=Running ? DateTime.UtcNow.Ticks : 0;
                 _sleepClock=Time.realtimeSinceStartupAsDouble;
-                if(InRealm) AutoSave();
+                if(InRealm) AutoSave(true);
             }
             else if(_sleepStart>0)
             {
@@ -151,7 +151,7 @@ namespace Zhulu.Presentation
                 AddAbsence(_sleepStart,Time.realtimeSinceStartupAsDouble-_sleepClock);
                 OfferRecoveryChoice();
                 _sleepStart=0;
-                AutoSave();
+                AutoSave(true);
             }
         }
 
