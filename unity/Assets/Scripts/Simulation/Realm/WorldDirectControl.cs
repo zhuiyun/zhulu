@@ -443,14 +443,14 @@ namespace Zhulu.Simulation
                     int u = Array.IndexOf(Units, p.Troop ?? "guard");
                     ourRoster.Add(Soldier(u) ? u : 0);
                 }
-                var terrain = (uint)job.To < Cells.Count ? Cells[job.To].Terrain : MapKind.Plain;
+                var terrain = (uint)job.To < Cells.Count ? Cells[job.To].Terrain : default(MapKind);
                 var us = MeasureLine(ourRoster, ourRoster.Count, ourRoster.Count, engagers[0].Formation, terrain, false);
                 var them = MeasureLine(job.Units, job.Number, job.Number, job.Formation, terrain, false);
                 int w1 = 0, w2 = 0;
                 int enemyLoss = Math.Max(1, Volley(us, them, Player, 2, ref w1));
                 int ourLoss = Volley(them, us, job.Side, 2, ref w2);
                 enemyLoss = Math.Min(job.Number, enemyLoss);
-                DropAttackUnits(job, enemyLoss);
+                DropAttackUnits(job.Units, job.Number, enemyLoss);
                 job.Number -= enemyLoss;
                 if (job.Number <= 0)
                 {
