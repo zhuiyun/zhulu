@@ -26,6 +26,7 @@ namespace Zhulu.Presentation
             public bool Hold;
         }
         private LanLink _link;
+        private LanBeacon _beacon;
         private int _epoch;
         private bool _started,_ready,_otherReady;
         private string _ip="", _pin="", _addresses="";
@@ -46,6 +47,8 @@ namespace Zhulu.Presentation
                     _atlasId=Guid.NewGuid().ToString("N");
                 }
                 _link=new LanLink(server,server ? "" : _ip.Trim(),_pin);
+                _beacon?.Dispose();
+                _beacon=server ? new LanBeacon(true,"万里山河") : null;
                 if(server && _plannedWatch!=WatchClosed) OpenAudience(_plannedWatch,_room);
                 _notice="";
                 _page=Page.Lobby;
@@ -55,6 +58,8 @@ namespace Zhulu.Presentation
 
         private void CloseNetwork()
         {
+            _beacon?.Dispose();
+            _beacon=null;
             _link?.Dispose();
             _link=null;
             _epoch=0;
@@ -122,7 +127,7 @@ namespace Zhulu.Presentation
                 }
                 if(observer){_watchRule=WatchAll;_watchCount=packet.Viewers;}
             }
-            catch(Exception){_notice="地图同步失败，等待下一帧";}
+            catch(Exception ex){Debug.LogWarning("[Zhulu LAN] 地图同步失败: "+ex.Message);_notice="地图同步失败，等待下一帧";}
         }
 
         void PumpNetwork()
@@ -159,7 +164,7 @@ namespace Zhulu.Presentation
                     }
                     if(!_link.Server && raw[0]=='E' && raw.Length<=256)_notice=raw.Substring(1);
                 }
-                catch(Exception){_notice="忽略无效房间消息";}
+                catch(Exception ex){Debug.LogWarning("[Zhulu LAN] 忽略无效房间消息: "+ex.Message);_notice="忽略无效房间消息";}
             }
             if(_link.Server)
             {
@@ -210,12 +215,24 @@ namespace Zhulu.Presentation
                 _pin=Field(x+375,252,225,_pin,6);
                 if(Btn(x,323,292,48,"加入参战")) Connect(false);
                 if(Btn(x+308,323,292,48,"仅观战",true)) { _watchOpening=true; _page=Page.Watch;return; }
-                Txt(x,376,650,32,"双方使用同版本。对局不加密，玩家断线时暂停并重连。",15);
+                _beacon??=new LanBeacon(false);
+                var found=_beacon.Discovered();
+                if(found.Count>0)
+                {
+                    Txt(x,374,600,26,"发现同 Wi-Fi 房间（点击填入 IP）：",14);
+                    int count=Math.Min(found.Count,2);
+                    for(int i=0;i<count;i++)
+                        if(Btn(x+i*306,402,294,40,found[i].Label+" · "+found[i].Ip,true))
+                        { _ip=found[i].Ip; _notice="已填入房主 IP，请输入六位房间码"; }
+                }
+                else Txt(x,376,650,32,"双方使用同版本。对局不加密，玩家断线时暂停并重连。",15);
             }
             else
             {
                 Txt(x,120,650,46,(_link.Server ? _addresses : _ip)+"     房间码 "+_pin,22);
-                Txt(x,167,650,44,_link.Status);
+                Txt(x,167,430,44,_link.Status);
+                if(_link.Server && !_link.Online && _link.Epoch>0 && Btn(x+436,168,164,40,"允许新设备加入"))
+                    _link.ResetGuestSlot();
                 string audience=WatchRuleName(_watchRule);
                 if(Broadcasting) audience+=_watchLink.Online ?
                     $"    观战码 {_watchPin}    观众 {_watchLink.Count}/{SpectatorLink.Capacity}" : "    "+_watchLink.Status;

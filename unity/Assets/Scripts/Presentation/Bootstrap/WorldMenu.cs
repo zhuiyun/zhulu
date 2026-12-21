@@ -328,8 +328,8 @@ namespace Zhulu.Presentation
                         b.RallyX=raw.x;b.RallyY=raw.y;b.RallyEnabled=true;_realm.ReportOrder("rally",b.Id,1,raw.x,raw.y);changed++;
                     }
                 _rallyFacilities=null;
-                _notice=changed>0?"已设置集结点 · "+changed+" 座":"集结点无效";
-                if(changed>0)AutoSave();
+                _notice=changed>0?"已插旗设置集结点 · "+changed+" 座":"集结点无效";
+                if(changed>0){_worldView?.PushRipple(raw,Gold);WorldAck("rally");AutoSave();}
                 return;
             }
             if (_placingCapital)
@@ -480,6 +480,7 @@ namespace Zhulu.Presentation
                     _realm.ReportOrder("formation",id,_formationKind);
                 }
             }
+            if(_acceptedOrders.Count>0) _worldView?.PushRipple(point,site<0?new Color32(78,224,168,255):new Color32(238,94,76,255));
             WorldAck(site<0?"move":"attack",_acceptedOrders);
         }
 

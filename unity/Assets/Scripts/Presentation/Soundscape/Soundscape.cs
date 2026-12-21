@@ -238,6 +238,6 @@ namespace Zhulu.Presentation
         void OnApplicationPause(bool p){suspended=p;if(p)Suspend();}
         void OnApplicationFocus(bool f){focused=f;if(!f)Suspend();}
         void OnDisable(){Suspend();}
-        void OnDestroy(){if(current==this)current=null;clips.Clear();recent.Clear();}
+        void OnDestroy(){if(current==this)current=null;foreach(var clip in clips.Values)if(clip!=null)Resources.UnloadAsset(clip);clips.Clear();recent.Clear();}
     }
 }

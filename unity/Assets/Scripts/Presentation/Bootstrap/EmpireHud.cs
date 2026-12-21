@@ -14,6 +14,11 @@ namespace Zhulu.Presentation
             _batchMode=false;
             _refundOrders.Clear();
         }
+        void ReleaseEmpireTextures()
+        {
+            if(_empireAtlas!=null) { UnityEngine.Object.Destroy(_empireAtlas); _empireAtlas=null; }
+            if(_empirePanel!=null) { UnityEngine.Object.Destroy(_empirePanel); _empirePanel=null; }
+        }
         static readonly Color Brown=new Color32(87,47,17,255);
         static Texture2D EmpireTexture(string name)
         {
@@ -49,7 +54,8 @@ namespace Zhulu.Presentation
         {
             if(_page==Page.World&&Event.current.type==EventType.Repaint)_overlayBlock=WorldBuildPanel;
             if(!_empirePanel)_empirePanel=EmpireTexture("EmpirePanel");
-            GUI.DrawTexture(ER(0,0,1000,470),_empirePanel);
+            if(_empirePanel) GUI.DrawTexture(ER(0,0,1000,470),_empirePanel);
+            else ChibiTheme.Panel(ER(0,0,1000,470));
             HomeCaption(ER(312,24,376,55),n,Mathf.RoundToInt(30*FitEmpire));
             if(!ChibiTheme.Tap(ER(895,13,95,89),true,out _))return false;
             MenuCue("close");
@@ -74,7 +80,14 @@ namespace Zhulu.Presentation
                 var r=new Rect(x,34-sz/2,sz,sz);
                 if(j==1)ChibiTheme.Icon(r,3);else EmpirePicture(r,j==0?22:23);
                 var v=j==0?_realm.Local.Food.ToString():j==1?_realm.Local.Coins.ToString():_realm.Population+"/"+_realm.Capacity(_realm.Player);
-                HomeCaption(new Rect(x+sz,14,step-sz,41),v,Mathf.Clamp((int)((step-sz)*1.5f/v.Length),10,18));
+                HomeCaption(new Rect(x+sz,j==0?9:14,step-sz,j==0?28:41),v,Mathf.Clamp((int)((step-sz)*1.5f/v.Length),10,18));
+                if(j==0)
+                {
+                    int net=_realm.EstimateDailyGrainNet(_realm.Player);
+                    string trend=net>=0?$"+{net}/日":$"{net}/日";
+                    if(net<0 && _realm.Local.Food>0 && _realm.Local.Food/-net<=3) trend+="·缺粮";
+                    Label(new Rect(x+sz,35,step-sz,18),trend,10,net<0?new Color32(255,134,116,255):new Color32(166,244,186,255),TextAnchor.MiddleCenter,true,true);
+                }
             }
         }
         void EmpireGrid()
@@ -149,7 +162,7 @@ namespace Zhulu.Presentation
                         foreach(var b in _realm.Buildings)if(Array.IndexOf(ids,b.Id)>=0){ b.RallyEnabled=false;_realm.ReportOrder("rally",b.Id,0); }
                         AutoSave();
                     }else{
-                        EmpireClose();_rallyFacilities=ids;_notice="点击地图指定新兵集结点";return;
+                        EmpireClose();_rallyFacilities=ids;_notice="点击地图插旗指定新兵集结点";return;
                     }
                 }
                 if(EB(490,354,130,51,source.RallyGroup==0?"不入队":"入 "+source.RallyGroup+" 队")){

@@ -331,6 +331,9 @@ namespace Zhulu.Presentation
 
         // Compute normals on the welded surface first. Vertices shared by two
         // renderers must retain exactly the same lighting at a culling boundary.
+        const float MaxRoadSlope = .364f;   // ~20 deg max road slab pitch
+        const float MinRoadNormalY = .906f; // ~25 deg max road surface tilt
+
         static void SplitRoads(Relief result,Part road,float x0,float y0)
         {
             const int cols=4,rows=3;
@@ -343,6 +346,9 @@ namespace Zhulu.Presentation
                 int a=f[j],b=f[j+1],c=f[j+2];
                 var p=pos[a];var u=pos[b]-p;var v=pos[c]-p;
                 var cross=new Vector3(u.y*v.z-u.z*v.y,u.z*v.x-u.x*v.z,u.x*v.y-u.y*v.x);
+                float len=(float)Math.Sqrt(cross.x*cross.x+cross.y*cross.y+cross.z*cross.z);
+                // Reject overly steep road triangles so large-angle road surfaces never render.
+                if(len<=1e-9f || Math.Abs(cross.y)/len<MinRoadNormalY) continue;
                 normal[a]+=cross;normal[b]+=cross;normal[c]+=cross;
                 int x=Math.Clamp((int)((p.x-x0)*cols/600),0,cols-1);
                 int y=Math.Clamp((int)((-p.z-y0)*rows/400),0,rows-1);
@@ -412,7 +418,7 @@ namespace Zhulu.Presentation
                 !ReadyAt(x-r,y) || !ReadyAt(x+r,y) || !ReadyAt(x,y-r) || !ReadyAt(x,y+r))return;
             float dx=Height(x+r,y,height)-Height(x-r,y,height);
             float dz=Height(x,y-r,height)-Height(x,y+r,height);
-            if(Math.Abs(dx)+Math.Abs(dz)>.095f)return;
+            if(Math.Abs(dx)+Math.Abs(dz)>.095f || dx*dx+dz*dz>MaxRoadSlope*MaxRoadSlope*size*size)return;
             _garden.Paver(new Vector3(x,height,-y),size,seed,dx/size,dz/size,angle);
         }
 
@@ -521,6 +527,9 @@ namespace Zhulu.Presentation
                     // The cap follows the centre sample. Still reject sharp
                     // discontinuities where the road meets a different deck.
                     if(Math.Abs(h-(a+b+c+d)*.25f)>.055f) continue;
+                    float slopeX=Math.Abs(((c+d)-(a+b))*.5f)/(2f*dx);
+                    float slopeZ=Math.Abs(((a+d)-(b+c))*.5f)/(2f*dz);
+                    if(slopeX*slopeX+slopeZ*slopeZ>MaxRoadSlope*MaxRoadSlope) continue;
                     _garden.RoadStone(x,y,h,a,b,c,d,LandscapeDetail.Hash(i,j),dx,dz);
                 }
             }
@@ -643,7 +652,7 @@ namespace Zhulu.Presentation
                     }
                 }
                 if(p.depth<=0)continue;
-                float angle=(p.facing&7)*(float)(Math.PI/4);
+                float angle=(p.facing%360)*(float)(Math.PI/180.0);
                 float sn=(float)Math.Sin(angle),cs=(float)Math.Cos(angle);
                 for(int j=0;j<3;j++)
                 for(int i=-1;i<=1;i++)

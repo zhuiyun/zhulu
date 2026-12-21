@@ -168,6 +168,8 @@ namespace Zhulu.Presentation
             EndMobilePower();
             ClearWorldCards(true);
             ReleaseWorldView();
+            ReleaseEmpireTextures();
+            ChibiActionIcons.Release();
             CloseNetwork();
             ResetWatch();
         }

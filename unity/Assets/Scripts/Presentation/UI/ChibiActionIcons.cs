@@ -10,6 +10,11 @@ namespace Zhulu.Presentation
         const int Outline = 0x622B14, Shadow = 0x9E4613;
         static Texture2D _atlas;
 
+        internal static void Release()
+        {
+            if (_atlas != null) { Object.Destroy(_atlas); _atlas = null; }
+        }
+
         internal static void Draw(Rect r, int index)
         {
             int tile = index - First;

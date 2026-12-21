@@ -22,6 +22,7 @@ namespace Zhulu.Presentation
         private int _worldWorker=-1, _worldPawn=-1, _worldBuilding=-1;
         private bool _worldBuildOpen, _worldSiteSelected;
         private int _buildFacing;
+        private bool _buildRotating;
         private string _worldBlueprint="base";
         private Rect WorldBuildPanel => new Rect(0,0,W,H);
         private Rect WorldContext => _placingCapital
@@ -145,7 +146,7 @@ namespace Zhulu.Presentation
             _worldPawn=_worldWorker=_worldBuilding=-1;
             _worldSelectedPawns.Clear(); _worldSelectedBuildings.Clear(); _worldSiteSelected=false;
             _groups=_wallChain=false;_panelId=-99;_detailStep=DetailStep.Summary;
-            _repeatBuild=false;_buildFacing=0;_worldBlueprint=kind; _worldBuildOpen=false; _placingCapital=true;
+            _repeatBuild=false;_buildFacing=0;_buildRotating=false;_worldBlueprint=kind; _worldBuildOpen=false; _placingCapital=true;
             var c=_realm.Cells[_realm.Local.Capital];
             if(_realm.FreePlacement)
             {
@@ -224,7 +225,10 @@ namespace Zhulu.Presentation
         }
 
         private int _watchSideIndex, _marchIndex;
-        private bool _watchClean;
+        private bool _watchClean, _watchDirector;
+        private float _directorNextAt;
+        private int _hintStage;
+        private bool _hintDismissed;
         private void InspectWatchPoint(Vector2 point)
         {
             if(_watchClean) { _watchClean=false; return; }
@@ -248,6 +252,60 @@ namespace Zhulu.Presentation
             }
             string name=found.Owner>=0 ? _realm.Powers[found.Owner].Name : "中立";
             _notice=$"{name} · {found.Name}   驻军 {found.Garrison}   等级 {found.Level}";
+        }
+
+        private void DrawQuickAlerts()
+        {
+            if(_placingCapital || _worldBuildOpen || _panelId>=-1 || _ordersOpen || _planning) return;
+            float y=64, x=W-148;
+            if(_realm.AlertUntil>_realm.Time && _realm.AlertUntil!=_dismissedAlert)
+            {
+                if(JewelButton(x,y,138,36,"敌军来袭 · 定位",true)) LocateThreat();
+                y+=42;
+            }
+            int idleFarmers=0;
+            WorldPawn firstIdle=null;
+            if(_realm.DirectControl)
+                foreach(var p in _realm.Pawns)
+                    if(p.Kind==WorldPawnKind.Farmer && p.Order==WorldPawnOrder.Idle){ idleFarmers++; firstIdle??=p; }
+            if(idleFarmers>0)
+            {
+                if(JewelButton(x,y,138,34,$"空闲农民 {idleFarmers}"))
+                {
+                    SelectWorldPawn(firstIdle.Id);
+                    FocusWorldPoint(_worldView.PreviewFoot(new Vector2(firstIdle.X,firstIdle.Y)));
+                }
+                y+=40;
+            }
+            int tier=_realm.Local.Tier;
+            if(_realm.Local.Founded && tier<_realm.MaxTownTier && _realm.Local.Coins>=RealmState.UpgradePrice(tier))
+            {
+                if(JewelButton(x,y,138,34,"主城可升级"))
+                {
+                    _panelId=-1;_detailStep=DetailStep.Upgrade;
+                }
+            }
+        }
+
+        private void DrawContextualHint()
+        {
+            if(!TutorialEnabled || _hintDismissed || _panelId>=-1 || _worldBuildOpen || _ordersOpen) return;
+            string hint=null;
+            if(_hintStage==0 && _worldSelectedPawns.Count>0)
+                hint="指引：点空地行军、点敌据点进攻；双击选同类，长按地面呼出 8 向轮盘";
+            else if(_hintStage==1 && _placingCapital)
+                hint="指引：点「旋转」或拖动金色箭头可任意调角，兵营建成后可插旗设集结点";
+            else if(_hintStage==2 && _realm.EstimateDailyGrainNet(_realm.Player)<0)
+                hint="指引：粮食净收支为负，可增建农田或在主城调高采粮比例";
+            if(hint==null) return;
+            Rect bar=new Rect(Mathf.Max(16,W/2-270),H-186,Mathf.Min(540,W-32),36);
+            ChibiTheme.Info(bar);
+            Label(new Rect(bar.x+12,bar.y,bar.width-92,bar.height),hint,13,ChibiTheme.Porcelain,TextAnchor.MiddleLeft,true,true);
+            if(JewelButton(bar.xMax-76,bar.y+4,68,28,"知道了"))
+            {
+                _hintStage++;
+                if(_hintStage>2) _hintDismissed=true;
+            }
         }
 
         private void WatchNextConflict()
@@ -319,7 +377,7 @@ namespace Zhulu.Presentation
                 _realm.EnableEmpire();
                 if(!_realm.AllAI && !_realm.LinkedWorld) _realm.EnableDirectControl();
                 ResetWorldCommands(); ClearWorldSelection();
-                _following=null;_watchFollow=false;_overlayBlock=default;_panelId=-99;_dismissedAlert=0;
+                _following=null;_watchFollow=false;_watchDirector=false;_directorNextAt=0;_overlayBlock=default;_panelId=-99;_dismissedAlert=0;
                 _watchClean=false; _marchIndex=0; _watchSideIndex=_realm.Player;
                 if(_realm.LivingWorld&&_realm.Time==0&&!_realm.AllAI)
                 {
@@ -358,7 +416,23 @@ namespace Zhulu.Presentation
                 TurnAtlas(-MapBearing.Degrees,_worldFrame.center-view.center);
                 ClampAtlas();
             }
-            if(_realm.WatchWorld) { WatchPanel();return; }
+            if(_realm.WatchWorld)
+            {
+                if(_watchDirector && !Paused && Time.unscaledTime>=_directorNextAt)
+                {
+                    _directorNextAt=Time.unscaledTime+6f;
+                    var active=_realm.Jobs.Find(j=>j.Kind=="move" && j.ContactTime>0);
+                    if(active!=null && active.To>=0 && active.To<_realm.Cells.Count)
+                    {
+                        var site=_realm.Cells[active.To];
+                        _land=site.Id;
+                        FocusWorldPoint(WorldPoint(site));
+                        _notice=$"追战 · {_realm.Powers[active.Side].Name} 激战 {site.Name}";
+                    }
+                    else if(_realm.Clashes.Count>0) WatchNextConflict();
+                }
+                WatchPanel();return;
+            }
             if(!_realm.EndSeen&&(!_realm.Local.Active||_realm.WonEmpire)){WorldOutcome();return;}
             if(Paused&&!IsNetworked)
             {
@@ -381,6 +455,8 @@ namespace Zhulu.Presentation
                 return;
             }
             EmpireBar();
+            DrawQuickAlerts();
+            DrawContextualHint();
             float x=W-240;
             if (WorldIconButton(x-59,AtWorldOverview?13:12,AtWorldOverview?"返回":"全图",selected:AtWorldOverview))
             {

@@ -252,7 +252,7 @@ namespace Zhulu.Presentation
                 if (!OnScreen(ScreenPoint(Project(new Vector2(b.X,b.Y),at.y)),padding)) continue;
                 int first=_used;
                 float size=BuildingScale(b.Kind);
-                Instance(BuildingModel(b.Kind),at,size*(b.Ready || palace ? 1 : .78f),(PreviewFacing>=0&&b.Kind=="stakes"&&_selectedBuildingIds.Contains(b.Id)?PreviewFacing:b.Facing)*45);
+                Instance(BuildingModel(b.Kind),at,size*(b.Ready || palace ? 1 : .78f),PreviewFacing>=0&&b.Kind=="stakes"&&_selectedBuildingIds.Contains(b.Id)?PreviewFacing:b.Facing);
                 if (_used>first) _buildingHits.Add(ModelHit(b.Id,_instances[_used-1]));
             }
             foreach (var p in _realm.Pawns)
@@ -293,10 +293,56 @@ namespace Zhulu.Presentation
                     GroundRing(ScreenPoint(hit.Foot),16*_scale,Jade,2);
                     GroundRing(ScreenPoint(hit.Foot),8*_scale,Gold,2);
                 }
+                if(PreviewFacing>=0 && b.Kind=="stakes" && _selectedBuildingIds.Contains(b.Id))
+                    DrawRotationGuides(new Vector2(b.X,b.Y),PreviewFacing,Mathf.Max(18,_scale*(_art?.Scale??1)*4),Gold);
                 if(b.Ready && _realm.Empire && (ShowBuildingNames || _selectedBuildingIds.Contains(b.Id)))Label(ScreenPoint(hit.Foot)+Vector2.up*42,RealmState.WorldBuildName(b.Kind),Gold,true);
                 if (b.Ready) continue;
                 Label(ScreenPoint(hit.Foot)+Vector2.down*16,"施工 "+Math.Max(0,b.Due-_realm.Time)+"秒",Gold);
             }
+            DrawRallyFlags();
+        }
+
+        void DrawRallyFlags()
+        {
+            if(!_realm.Empire || _realm.WatchWorld || Overview) return;
+            foreach(var b in _realm.Buildings)
+            {
+                if(!b.Ready || !b.RallyEnabled) continue;
+                var flagPos=ScreenPoint(PreviewFoot(new Vector2(b.RallyX,b.RallyY)));
+                if(!OnScreen(flagPos,48)) continue;
+                bool focused=_selectedBuildingIds.Contains(b.Id);
+                if(focused)
+                {
+                    var homePos=ScreenPoint(PreviewFoot(new Vector2(b.X,b.Y)));
+                    Line(homePos,flagPos,2f,new Color(Gold.r,Gold.g,Gold.b,.72f));
+                }
+                DrawRallyFlag(flagPos,focused,b.RallyGroup);
+            }
+        }
+
+        void DrawRallyFlag(Vector2 foot,bool focused,int group)
+        {
+            float ring=Mathf.Clamp(_scale*.9f,7f,15f);
+            GroundRing(foot,ring,focused?Gold:new Color(Gold.r,Gold.g,Gold.b,.75f),focused?2.2f:1.6f);
+            float poleH=focused?34f:27f;
+            Vector2 top=foot+Vector2.down*poleH;
+            Line(foot,top,focused?3f:2.4f,new Color32(106,56,22,255));
+            float wave=Mathf.Sin(Time.unscaledTime*4.2f+foot.x*.05f)*2.2f;
+            float fw=focused?20f:16f, fh=focused?13f:11f;
+            Vector2 tip=new Vector2(top.x+fw,top.y+fh*.5f+wave);
+            Vector2 low=new Vector2(top.x,top.y+fh);
+            Color cloth=new Color32(218,52,32,245);
+            for(int i=0;i<=5;i++)
+            {
+                float t=i/5f;
+                Vector2 left=Vector2.Lerp(top+Vector2.up*1,low,t);
+                Vector2 right=Vector2.Lerp(top+Vector2.up*1,tip,t<.5f?t*2:1-(t-.5f)*2);
+                Line(left,new Vector2(Mathf.Lerp(left.x,tip.x,1-Mathf.Abs(t-.5f)*1.9f),Mathf.Lerp(left.y,tip.y,.4f)),2.6f,cloth);
+            }
+            Line(top+Vector2.up*1,tip,1.8f,Gold);
+            Line(tip,low,1.8f,Gold);
+            Circle(top,focused?3.4f:2.6f,Gold,0);
+            if(focused) Label(top+Vector2.down*14,group>0?$"集结点 · {group}队":"集结点",Gold,true);
         }
     }
 }

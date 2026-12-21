@@ -64,7 +64,7 @@ namespace Zhulu.Presentation
         }
 
         // The preview is the only movable target. Buildings never enter this state.
-        private bool _dragPreview;
+        private bool _dragPreview, _dragRotate;
         private Vector2 _previewAnchor;
         private void BeginAtlasDrag(Rect viewport,Vector2 p)
         {
@@ -73,6 +73,13 @@ namespace Zhulu.Presentation
             _initialCenter=_atlasCenter;
             _moving=false;
             _dragPreview=false;
+            _dragRotate=false;
+            if (_realm.Sandbox && !StrategicView && _worldView!=null &&
+                (_placingCapital || _detailStep==DetailStep.Facing) && _worldView.HitRotationHandle(p))
+            {
+                _dragRotate=true;
+                return;
+            }
             if (!_placingCapital || !_realm.Sandbox || StrategicView || _worldView==null) return;
             var point=_atlasCenter+AtlasBearing.Units(p-viewport.center,_cellSize);
             _previewAnchor=_worldView.PreviewFoot(_candidate);
@@ -84,6 +91,13 @@ namespace Zhulu.Presentation
             if(TraceDrag(p))return;
             if ((p-_pointerStart).sqrMagnitude>36) _moving=true;
             if (!_moving) return;
+            if (_dragRotate && _worldView!=null)
+            {
+                int deg=_worldView.DragRotationDegrees(p);
+                if(_detailStep==DetailStep.Facing) _facingPreview=deg;
+                else { _buildFacing=deg; _buildRotating=true; }
+                return;
+            }
             if (!_dragPreview)
             {
                 _atlasCenter=_initialCenter-(_realm.Sandbox ? AtlasBearing.Units(p-_pointerStart,_cellSize) : (p-_pointerStart)/_cellSize);
@@ -360,8 +374,9 @@ namespace Zhulu.Presentation
                 _grabbed = false;
                 ContinueAtlasDrag(viewport,p);
                 FinishTrace(viewport);
-                bool grabbedPreview=_dragPreview;
+                bool grabbedPreview=_dragPreview || _dragRotate;
                 _dragPreview=false;
+                _dragRotate=false;
                 if (!_moving && !grabbedPreview && AtlasAccepts(viewport,p))
                 {
                     SelectAtlasPosition(viewport, p);
@@ -390,6 +405,7 @@ namespace Zhulu.Presentation
                 _worldView.HideWatchLabels=_watchClean;
                 _worldView.ShowBuildingNames=_buildingNames;
                 _worldView.BuildFacing=_buildFacing;
+                _worldView.ShowRotationGuide=_placingCapital&&(_buildRotating||_buildFacing!=0);
                 _worldView.PreviewFacing=_detailStep==DetailStep.Facing&&_panelId==_worldBuilding?_facingPreview:-1;
                 _worldView.SetSelections(_worldSelectedPawns,_worldSelectedBuildings);
                 _worldView.Draw(viewport, _atlasCenter, _cellSize, _land, _originLand, _placingCapital && !StrategicView, _candidate, _worldPawn, _realm.Time+_accumulator, _worldBlueprint);

@@ -81,6 +81,12 @@ namespace Zhulu.Presentation
             return true;
         }
 
+        public void ResetGuestSlot()
+        {
+            if(!Server || Online) return;
+            _ticket="";
+            Status="已解锁席位，等待新设备加入";
+        }
         public bool Read(out string message) => _incoming.TryDequeue(out message);
         public void Publish(string json) => Interlocked.Exchange(ref _snapshot,json);
         public string Latest() => Interlocked.Exchange(ref _received,null);
@@ -217,6 +223,68 @@ namespace Zhulu.Presentation
             Online=false;
             _socket?.Client?.Close();
             _listener?.Stop();
+        }
+    }
+
+    // Lightweight same-Wi-Fi UDP room discovery (port 39269). Pure .NET, no UnityEngine dependency.
+    public sealed class LanBeacon : IDisposable
+    {
+        public const int BeaconPort = 39269;
+        private readonly ConcurrentDictionary<string,(string Label,long Seen)> _rooms = new ConcurrentDictionary<string,(string,long)>();
+        private volatile bool _quit;
+        private readonly bool _host;
+        private readonly string _label;
+        private UdpClient _udp;
+        public LanBeacon(bool host,string label="")
+        {
+            _host=host; _label=string.IsNullOrWhiteSpace(label)?"逐鹿房间":label;
+            new Thread(Run){IsBackground=true,Name="Zhulu Beacon"}.Start();
+        }
+        public System.Collections.Generic.List<(string Ip,string Label)> Discovered()
+        {
+            var list=new System.Collections.Generic.List<(string,string)>();
+            long now=DateTime.UtcNow.Ticks;
+            foreach(var kv in _rooms)
+                if(now-kv.Value.Seen<TimeSpan.TicksPerSecond*6) list.Add((kv.Key,kv.Value.Label));
+            return list;
+        }
+        private void Run()
+        {
+            try
+            {
+                _udp=_host ? new UdpClient { EnableBroadcast=true } : new UdpClient(BeaconPort);
+                _udp.Client.ReceiveTimeout=1000;
+                byte[] payload=Encoding.UTF8.GetBytes("ZLB1|"+LanLink.Protocol+"|"+_label);
+                var target=new IPEndPoint(IPAddress.Broadcast,BeaconPort);
+                while(!_quit)
+                {
+                    if(_host)
+                    {
+                        try { _udp.Send(payload,payload.Length,target); } catch { }
+                        Thread.Sleep(1500);
+                    }
+                    else
+                    {
+                        try
+                        {
+                            IPEndPoint from=null;
+                            byte[] data=_udp.Receive(ref from);
+                            if(from==null || !LanLink.Local(from.Address)) continue;
+                            string text=Encoding.UTF8.GetString(data);
+                            if(!text.StartsWith("ZLB1|"+LanLink.Protocol+"|",StringComparison.Ordinal)) continue;
+                            string name=text.Substring(("ZLB1|"+LanLink.Protocol+"|").Length);
+                            _rooms[from.Address.ToString()]=(name,DateTime.UtcNow.Ticks);
+                        }
+                        catch(SocketException) { }
+                    }
+                }
+            }
+            catch { }
+        }
+        public void Dispose()
+        {
+            _quit=true;
+            try { _udp?.Close(); } catch { }
         }
     }
 }

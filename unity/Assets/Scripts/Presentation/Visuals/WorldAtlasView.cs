@@ -101,6 +101,26 @@ namespace Zhulu.Presentation
         private GUIStyle _style;
         internal bool HideWatchLabels,ShowBuildingNames;
         internal int PreviewFacing=-1, BuildFacing;
+        internal bool ShowRotationGuide;
+        struct Ripple { public Vector2 Map; public Color Tint; public float Start; }
+        readonly List<Ripple> _ripples=new List<Ripple>();
+        Vector2 _rotateHandleScreen, _rotateCenterScreen;
+        int _rotateGuideFrame=-1;
+        internal void PushRipple(Vector2 mapPos,Color tint)
+        {
+            if(_ripples.Count>=12) _ripples.RemoveAt(0);
+            _ripples.Add(new Ripple{Map=mapPos,Tint=tint,Start=Time.unscaledTime});
+        }
+        internal bool HitRotationHandle(Vector2 screenPos)
+            => Time.frameCount-_rotateGuideFrame<=2 && (screenPos-_rotateHandleScreen).sqrMagnitude<=34f*34f;
+        internal int DragRotationDegrees(Vector2 screenPos)
+        {
+            Vector2 delta=screenPos-_rotateCenterScreen;
+            if(delta.sqrMagnitude<4f) return BuildFacing;
+            Vector2 mapDir=AtlasBearing.Units(delta,Mathf.Max(_scale,1f));
+            float deg=Mathf.Atan2(-mapDir.x,mapDir.y)*Mathf.Rad2Deg;
+            return ((Mathf.RoundToInt(deg)%360)+360)%360;
+        }
         private double _watchMotion;
         private int _used, _signature, _selected, _origin;
         private int _worker = -1;
@@ -457,7 +477,7 @@ namespace Zhulu.Presentation
                 {
                     model=palace ? BuildingModel("base") : "City";
                     size=palace ? BuildingScale("base") : CapitalSize[_realm.WorldIndex];
-                    yaw=palace?(Founder(c)?.HomeFacing??0)*45:0;
+                    yaw=palace?(Founder(c)?.HomeFacing??0):0;
                 }
                 else
                 {
@@ -566,7 +586,7 @@ namespace Zhulu.Presentation
             _cityPreview.GetComponent<MeshFilter>().sharedMesh=model;
             _previewTint.SetColor("_BaseColor",_valid ? (_realm.Survey(_blueprint,x,y).Count>0 ? Gold : new Color(.56f,1f,.95f)) : new Color(1f,.51f,.38f));
             _cityPreview.transform.localPosition=new Vector3(x,Height(x,y,c.Elevation),-y);
-            _cityPreview.transform.localRotation=Quaternion.Euler(0,45*BuildFacing,0);
+            _cityPreview.transform.localRotation=Quaternion.Euler(0,BuildFacing,0);
             _cityPreview.transform.localScale=ModelSize(BuildingModel(_blueprint),BuildingScale(_blueprint));
             _cityPreview.SetActive(true);
         }
@@ -783,6 +803,72 @@ namespace Zhulu.Presentation
                 Matrix4x4.Rotate(Quaternion.Euler(0,0,degrees))*Matrix4x4.Translate(-pivot);
         }
 
+        private void DrawRotationGuides(Vector2 mapCenter,float degrees,float footprintPx,Color accent)
+        {
+            float elev=Height(mapCenter.x,mapCenter.y,0);
+            Vector2 center=ScreenPoint(Project(mapCenter,elev));
+            if(!OnScreen(center,120)) return;
+            float r=Mathf.Max(22,footprintPx*1.35f);
+            float worldR=Mathf.Max(2.6f,r/Mathf.Max(_scale,1f));
+            Color guideSoft=new Color(1f,.94f,.68f,.45f);
+            Color guideMain=new Color(1f,.96f,.52f,.95f);
+            GroundRing(center,r,guideSoft,1.5f);
+            // Cardinal & 45-degree reference ticks in map space so they follow camera rotation and tilt.
+            for(int deg=0;deg<360;deg+=45)
+            {
+                float a=deg*Mathf.Deg2Rad;
+                Vector2 dir=new Vector2(-Mathf.Sin(a),Mathf.Cos(a));
+                bool cardinal=deg%90==0;
+                Vector2 inner=ScreenPoint(Project(mapCenter+dir*(worldR*(cardinal?.78f:.88f)),elev));
+                Vector2 outer=ScreenPoint(Project(mapCenter+dir*(worldR*(cardinal?1.12f:1.04f)),elev));
+                Line(inner,outer,cardinal?2f:1.2f,deg==0?Jade:guideSoft);
+            }
+            // 0-degree baseline reference ray.
+            Vector2 baseEnd=ScreenPoint(Project(mapCenter+new Vector2(0,worldR),elev));
+            Line(center,baseEnd,1.2f,new Color(Jade.r,Jade.g,Jade.b,.45f));
+            // Active facing axis + perpendicular alignment line + arrowhead.
+            float rad=degrees*Mathf.Deg2Rad;
+            Vector2 fwd=new Vector2(-Mathf.Sin(rad),Mathf.Cos(rad));
+            Vector2 right=new Vector2(Mathf.Cos(rad),Mathf.Sin(rad));
+            Vector2 leftPt=ScreenPoint(Project(mapCenter-right*(worldR*.92f),elev));
+            Vector2 rightPt=ScreenPoint(Project(mapCenter+right*(worldR*.92f),elev));
+            Line(leftPt,rightPt,1.5f,new Color(accent.r,accent.g,accent.b,.55f));
+            Vector2 backPt=ScreenPoint(Project(mapCenter-fwd*(worldR*.65f),elev));
+            Vector2 tip=ScreenPoint(Project(mapCenter+fwd*(worldR*1.32f),elev));
+            Line(backPt,tip,2.6f,guideMain);
+            Vector2 screenDir=(tip-center).normalized;
+            if(screenDir.sqrMagnitude>.01f)
+            {
+                Vector2 perp=new Vector2(-screenDir.y,screenDir.x);
+                Line(tip,tip-screenDir*10+perp*5.5f,2.4f,guideMain);
+                Line(tip,tip-screenDir*10-perp*5.5f,2.4f,guideMain);
+                // Draggable golden handle at the tip of the facing ray.
+                Circle(tip,8.5f,Ink,0);
+                Circle(tip,6.2f,guideMain,0);
+                _rotateCenterScreen=center;
+                _rotateHandleScreen=tip;
+                _rotateGuideFrame=Time.frameCount;
+                Label(tip+screenDir*20,$"{Mathf.RoundToInt(degrees)%360}°",guideMain,true);
+            }
+        }
+
+        private void DrawRipples()
+        {
+            if(_ripples.Count==0) return;
+            float now=Time.unscaledTime;
+            for(int i=_ripples.Count-1;i>=0;i--)
+            {
+                float age=now-_ripples[i].Start;
+                if(age>.48f){ _ripples.RemoveAt(i); continue; }
+                float t=age/.48f;
+                var p=ScreenPoint(PreviewFoot(_ripples[i].Map));
+                if(!OnScreen(p,40)) continue;
+                Color c=_ripples[i].Tint;
+                c.a=(1-t)*.92f;
+                GroundRing(p,Mathf.Lerp(6f,30f,t),c,Mathf.Lerp(3f,1.1f,t));
+            }
+        }
+
         private void GroundRing(Vector2 center,float radius,Color tint,float stroke)
         {
             var old=GUI.matrix;
@@ -864,10 +950,12 @@ namespace Zhulu.Presentation
             if (kind==WorldSite.Clearing && own && IsHome(c) && _realm.Buildings.Exists(b=>b.Kind=="base")) return;
             bool outlaws=kind==WorldSite.Mountain || kind==WorldSite.Bandits || kind==WorldSite.Stronghold ||
                 kind==WorldSite.Pirates;
+            bool stale=Fog && !c.Visible && c.Known;
             Color color=_realm.WatchWorld ? WatchColor(owner) : own ? Jade : (outlaws || owner>=0) ? Hostile : Neutral;
             if (!_realm.WatchWorld && owner>=0 && !own && _realm.Allied(_realm.Player,owner))
                 color=AlliedBlue;
             if(owner>=0&&Layer!=MapLayer.Natural)color=WatchColor(owner);
+            if(stale) color=Color.Lerp(color,Neutral,.62f);
             if (!_realm.DirectControl && c.Id==_realm.Topic) Circle(p,8,Gold,1.25f);
             if ((focus || c.Id==_origin) && !_realm.DirectControl)
             {
@@ -893,7 +981,8 @@ namespace Zhulu.Presentation
             string title=kind==WorldSite.Clearing && own && !isSeat ? "出生地" : c.Name;
             if(c.Borough>0)title+=" · "+c.Borough+"级分城";
             if (!_realm.DirectControl && c.Id==_realm.Topic) title="议题 · "+title;
-            if (_scale>=3f && c.Garrison>0) title+=" · 驻军 "+c.Garrison;
+            if (_scale>=3f && c.Garrison>0 && !stale) title+=" · 驻军 "+c.Garrison;
+            if (stale) title+=" · 旧报";
             if (_realm.HasCampaignPlots && isSeat && (IsHome(c) || Founder(c)!=null) && _detail[c.Id])
             {
                 // Leave the golden roof and the archway visible. Keep the title above
@@ -971,7 +1060,17 @@ namespace Zhulu.Presentation
                 }
                 else if(!Fog&&!Overview&&(job.Track==null||job.Track.Length==0)) Line(point,b,1.5f,color);
                 Circle(point,Overview ? 2.5f : 4,color,0);
-                if(!Overview) Label(point+Vector2.down*15,_realm.Powers[job.Side].Name+" · 兵力 "+job.Number,color);
+                if(!Overview)
+                {
+                    long eta=Math.Max(0,job.Due-_realm.Time);
+                    string tag=_realm.Powers[job.Side].Name+" · 兵力 "+job.Number+(job.ContactTime>0?"":eta>0?" · "+eta+"秒":"");
+                    Label(point+Vector2.down*15,tag,color);
+                    if(job.ContactTime>0 && Exists(job.To))
+                    {
+                        string cue=_realm.CombatSummary(job,_realm.Cells[job.To]);
+                        if(cue!="") Label(point+Vector2.down*35,cue,Gold,true);
+                    }
+                }
             }
             for(int i=_realm.Clashes.Count-1;i>=0;i--)
             {
@@ -1020,6 +1119,7 @@ namespace Zhulu.Presentation
                 return;
             }
             if (!_placing && !_realm.DirectControl && !_realm.WatchWorld) Connections();
+            DrawRipples();
             if (_realm.DirectControl) DirectOverlay();
             if (home!=null && IsHome(home) && home.ResourceXY!=null && home.ResourceXY.Length>=6)
             {
@@ -1067,6 +1167,7 @@ namespace Zhulu.Presentation
                         ? (_realm.HasCampaignPlots ? 10f : CapitalSize[_realm.WorldIndex]*5)
                         : _realm.SiteRadius*.22f)*_scale;
                     GroundRing(b,Mathf.Max(8,footprint),tint,2.5f);
+                    if(!clear && ShowRotationGuide) DrawRotationGuides(_candidate,BuildFacing,Mathf.Max(14,footprint),tint);
                     Line(b-Vector2.right*7,b+Vector2.right*7,2,tint);
                     Line(b-Vector2.up*7,b+Vector2.up*7,2,tint);
                     Label(b-Vector2.up*Mathf.Clamp(footprint+26,34,115),_valid?(clear?"开垦范围":occupied?"先清障再建造":"拖动选址"):"拖动调整",tint,true);

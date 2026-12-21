@@ -157,6 +157,36 @@ namespace Zhulu.Simulation
             }
         }
 
+        // Read-only estimate of net food change per simulated day (1440s ≈ 5 upkeep ticks).
+        public int EstimateDailyGrainNet(int side)
+        {
+            if(side<0 || side>=Powers.Count) return 0;
+            var f=Powers[side];
+            if(!f.Active || (Sandbox && !f.Founded)) return 0;
+            int head=0, incomePerTick=0, upkeepCarry=0;
+            foreach(var c in Cells)
+            {
+                if(c.Owner!=side) continue;
+                head+=c.Garrison;
+            }
+            foreach(var c in Cells)
+            {
+                if(c.Owner!=side) continue;
+                int food=c.Capital ? 18 : 2+c.Level*2+(c.Good==0 ? 2 : 0);
+                if(Sandbox && !c.Capital) food=0;
+                incomePerTick+=c.Crisis==1 ? food/2 : food;
+                upkeepCarry+=EconomyTuning.UpkeepCost(head,c.Garrison);
+            }
+            foreach(var job in Jobs)
+                if(job.Side==side && (job.Kind=="move" || job.Kind=="aid")) upkeepCarry+=job.Number*4;
+            if(DirectControl && side==Player) foreach(var p in Pawns) upkeepCarry+=p.Soldiers*4;
+            if(LinkedWorld && side==Peer && PeerPawns!=null) foreach(var p in PeerPawns) upkeepCarry+=p.Soldiers*4;
+            foreach(var p in Pacts) if(p.Trade>=Time && (p.A==side || p.B==side)) incomePerTick+=3;
+            // Each upkeep tick runs every 300s; 1 simulated day is 1440s (~4.8 ticks).
+            int netPerTick=incomePerTick-(upkeepCarry+50)/100;
+            return (int)Math.Round(netPerTick*4.8);
+        }
+
         private void Strategy()
         {
             // Build a stable per-power chain once instead of repeatedly scanning

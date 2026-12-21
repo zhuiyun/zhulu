@@ -561,7 +561,7 @@ namespace Zhulu.Simulation
                 var error=PlaceWorldBuilding("wall",x+i*dx*WallStep,y+i*dy*WallStep);
                 if(error=="")
                 {
-                    if(dy!=0) Buildings[Buildings.Count-1].Facing=2;
+                    if(dy!=0) Buildings[Buildings.Count-1].Facing=90;
                     continue;
                 }
                 for(int j=first;j<NextBuildingId;j++)CancelWorldBuilding(j);

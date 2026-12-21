@@ -73,7 +73,7 @@ namespace Zhulu.Presentation
                 ReadAtlas(data,ref accepted);
                 if(accepted)return;
             }
-            catch (ArgumentException) { }
+            catch (ArgumentException ex) { Debug.LogWarning("[Zhulu Watch] 观战快照解析失败: " + ex.Message); }
             _notice = "观战数据不匹配，请重新加入";
         }
     }

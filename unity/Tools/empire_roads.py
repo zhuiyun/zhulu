@@ -363,6 +363,13 @@ def build_roads(tile_id, lanes, height, emit, camps=()):
                 pave(i, mid, k, rgb, depth+1)
                 pave(mid, j, k, rgb, depth+1)
                 return
+        va, vb, vc = vertices[a], vertices[b], vertices[c]
+        ux, uy, uz = vb[0]-va[0], vb[1]-va[1], vb[2]-va[2]
+        vx, vy, vz = vc[0]-va[0], vc[1]-va[1], vc[2]-va[2]
+        nx, ny, nz = uy*vz-uz*vy, uz*vx-ux*vz, ux*vy-uy*vx
+        nlen = (nx*nx + ny*ny + nz*nz) ** .5
+        if nlen <= 1e-9 or abs(nz) / nlen < .906:
+            return
         triangles.append((a, b, c) if area > 0 else (a, c, b))
         colors.append(rgb)
 

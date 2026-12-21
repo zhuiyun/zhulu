@@ -7,11 +7,16 @@ namespace Zhulu.Presentation
 {
     public sealed class SlotStore
     {
+        private static readonly char[] InvalidKeyChars = Path.GetInvalidFileNameChars();
+        private static readonly string[] ReadOrder = { "", ".bak", ".tmp" };
+        private readonly object _gate = new object();
         private readonly string _folder;
         public SlotStore(string folder) { _folder=folder; }
         private string PathFor(string key)
         {
-            if (string.IsNullOrWhiteSpace(key) || key.IndexOfAny(new[]{'.','/','\\',':'})>=0)
+            if (string.IsNullOrWhiteSpace(key) ||
+                key.IndexOfAny(new[]{'.','/','\\',':'})>=0 ||
+                key.IndexOfAny(InvalidKeyChars)>=0)
                 throw new ArgumentException("无效存档位");
             return Path.Combine(_folder,key+".zl");
         }
@@ -21,64 +26,82 @@ namespace Zhulu.Presentation
             using(var sha=SHA256.Create()) return Convert.ToBase64String(sha.ComputeHash(data));
         }
 
+        private static bool TryLoad(string file,out string title,out string payload)
+        {
+            title=""; payload=null;
+            if(!File.Exists(file)) return false;
+            try
+            {
+                byte[] bytes=File.ReadAllBytes(file);
+                int nl=Array.IndexOf(bytes,(byte)10);
+                if(nl<49) return false;
+                string header=Encoding.UTF8.GetString(bytes,0,nl);
+                int start=nl+1;
+                byte[] data=new byte[bytes.Length-start];
+                Buffer.BlockCopy(bytes,start,data,0,data.Length);
+                string prefix="ZL1 "+Sum(data)+" ";
+                if(!header.StartsWith(prefix,StringComparison.Ordinal)) return false;
+                title=header.Length>prefix.Length ? header.Substring(prefix.Length) : "";
+                payload=Encoding.UTF8.GetString(data);
+                return true;
+            }
+            catch(IOException) { return false; }
+            catch(UnauthorizedAccessException) { return false; }
+        }
+
         public void Write(string key,string title,string payload)
         {
-            Directory.CreateDirectory(_folder);
+            title=title ?? "";
+            payload=payload ?? "";
             string file=PathFor(key);
+            string tmp=file+".tmp";
+            string bak=file+".bak";
             byte[] data=Encoding.UTF8.GetBytes(payload);
             byte[] header=Encoding.UTF8.GetBytes("ZL1 "+Sum(data)+" "+title.Replace('\n',' ').Replace('\r',' ')+"\n");
-            using(var stream=new FileStream(file+".tmp",FileMode.Create,FileAccess.Write,FileShare.None))
+            lock(_gate)
             {
-                stream.Write(header,0,header.Length);
-                stream.Write(data,0,data.Length);
-                stream.Flush(true);
+                Directory.CreateDirectory(_folder);
+                using(var stream=new FileStream(tmp,FileMode.Create,FileAccess.Write,FileShare.None))
+                {
+                    stream.Write(header,0,header.Length);
+                    stream.Write(data,0,data.Length);
+                    stream.Flush(true);
+                }
+                if(File.Exists(file))
+                {
+                    try { File.Replace(tmp,file,bak,true); }
+                    catch(Exception ex) when (ex is PlatformNotSupportedException || ex is IOException)
+                    {
+                        File.Copy(file,bak,true);
+                        File.Delete(file);
+                        File.Move(tmp,file);
+                    }
+                }
+                else
+                {
+                    File.Move(tmp,file);
+                }
             }
-            if(File.Exists(file))
-            {
-                if(File.Exists(file+".bak")) File.Delete(file+".bak");
-                File.Move(file,file+".bak");
-            }
-            File.Move(file+".tmp",file);
         }
 
         public string Title(string key)
         {
-            foreach(var ext in new[]{"",".tmp",".bak"})
+            string basePath=PathFor(key);
+            lock(_gate)
             {
-                string file=PathFor(key)+ext;
-                if(!File.Exists(file)) continue;
-                try
-                {
-                    using(var reader=File.OpenText(file))
-                    {
-                        var header=reader.ReadLine();
-                        if(header!=null && header.StartsWith("ZL1 ",StringComparison.Ordinal) && header.Length>49)
-                            return header.Substring(49);
-                    }
-                }
-                catch(IOException) {}
+                foreach(var ext in ReadOrder)
+                    if(TryLoad(basePath+ext,out string title,out _)) return title;
             }
             return "";
         }
 
         public string Read(string key)
         {
-            foreach(var ext in new[]{"",".tmp",".bak"})
+            string basePath=PathFor(key);
+            lock(_gate)
             {
-                string file=PathFor(key)+ext;
-                if(!File.Exists(file)) continue;
-                try
-                {
-                    byte[] bytes=File.ReadAllBytes(file);
-                    int start=Array.IndexOf(bytes,(byte)10)+1;
-                    if(start<50) continue;
-                    string header=Encoding.UTF8.GetString(bytes,0,start-1);
-                    byte[] data=new byte[bytes.Length-start];
-                    Buffer.BlockCopy(bytes,start,data,0,data.Length);
-                    if(header.StartsWith("ZL1 "+Sum(data)+" ",StringComparison.Ordinal))
-                        return Encoding.UTF8.GetString(data);
-                }
-                catch(IOException) {}
+                foreach(var ext in ReadOrder)
+                    if(TryLoad(basePath+ext,out _,out string payload)) return payload;
             }
             throw new InvalidDataException("存档缺失或校验失败，试试其他自动档");
         }

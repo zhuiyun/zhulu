@@ -122,7 +122,7 @@ namespace Zhulu.Simulation
 
         public string PlaceWorldBuilding(string kind, int x, int y, int facing=0)
         {
-            if((uint)facing>=8)return "无效朝向";
+            if((uint)facing>=360)return "无效朝向";
             string error = CanBuildWorld(kind, x, y);
             if (error != "") return error;
             var keys=new List<int>();

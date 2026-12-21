@@ -172,7 +172,7 @@ namespace Zhulu.Simulation
                     site.RallyEnabled=n==1;site.RallyX=order.X;site.RallyY=order.Y;break;
                 case "priority" when k==9 && (uint)n<=2:site.Priority=n;break;
                 case "silent" when k==9:site.Silent=n==1;break;
-                case "facing" when k==10 && (uint)n<=7:site.Facing=n;break;
+                case "facing" when k==10 && (uint)n<360:site.Facing=n;break;
                 case "shut" when k==8:site.Shut=n==1;break;
                 case "reset" when k==11 && site.Spent && Local.Coins>=15:site.Spent=false;Local.Coins-=15;break;
                 case "remove" when k==11:Buildings.Remove(site);break;

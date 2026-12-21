@@ -1,4 +1,4 @@
-using namespace Microsoft.CodeAnalysis.CSharp
+﻿using namespace Microsoft.CodeAnalysis.CSharp
 using namespace Microsoft.CodeAnalysis.CSharp.Syntax
 $ErrorActionPreference='Stop'
 $scripts=Join-Path $PSScriptRoot '../Assets/Scripts'
@@ -530,15 +530,15 @@ namespace Zhulu.Presentation {
             Event.current=new Event{type=EventType.Repaint};
             var c=_realm.Cells[_realm.Local.Capital];
             Check(!_realm.Local.Founded && !WorldCardsVisible,"cards covered workers");
-            Check(_realm.PlaceWorldBuilding("base",c.X,c.Y,8)!="","invalid facing accepted");
-            Check(_realm.PlaceWorldBuilding("base",c.X,c.Y,3)=="","cannot place test city");
+            Check(_realm.PlaceWorldBuilding("base",c.X,c.Y,360)!="","invalid facing accepted");
+            Check(_realm.PlaceWorldBuilding("base",c.X,c.Y,137)=="","cannot place test city");
             _worldBuilding=_realm.Buildings.Find(b=>b.Kind=="base").Id;
             _worldSelectedBuildings.Add(_worldBuilding);
             RefreshWorldRoster();
             Check(_worldBuilding>=0 && !WorldCardsVisible,"construction panel lost selection");
             _realm.Advance(30);
             RefreshWorldRoster();
-            Check(_realm.Local.HomeFacing==3,"lost base facing");
+            Check(_realm.Local.HomeFacing==137,"lost base facing");
             Check(_worldBuilding<0 && _worldSelectedBuildings.Count==0,"completed scaffold hides army cards");
             _layerBar=new Rect(12,76,100,44);
             _layerInfo=new Rect(12,126,330,240);
