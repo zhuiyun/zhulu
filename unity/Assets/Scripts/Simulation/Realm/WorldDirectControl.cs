@@ -40,8 +40,8 @@ namespace Zhulu.Simulation
             get
             {
                 int n = Local.Workers + Local.Scouts;
-                foreach (var c in Cells) if (c.Owner == Player) n += c.Garrison;
-                foreach (var j in Jobs) if (j.Side == Player && (j.Kind == "move" || j.Kind == "aid" || j.Kind == "deploy")) n += j.Number;
+                foreach (var c in Cells) if (c.Owner == Player) n += RosterPopulation(c.Roster, c.Garrison);
+                foreach (var j in Jobs) if (j.Side == Player && (j.Kind == "move" || j.Kind == "aid" || j.Kind == "deploy")) n += RosterPopulation(j.Units, j.Number);
                 if (Pawns != null) foreach (var p in Pawns) n += p.Soldiers * UnitPopulation(p.Troop);
                 return n;
             }
@@ -502,13 +502,15 @@ namespace Zhulu.Simulation
                 var us = MeasureLine(ourRoster, ourRoster.Count, ourRoster.Count, nearby[0].Formation, c.Terrain, false);
                 var them = MeasureLine(c.Roster, c.Garrison, c.Garrison, 0, c.Terrain, false);
                 int w1 = 0, w2 = 0;
-                int ourLoss = Math.Max(1, Volley(them, us, -1, 1, ref w1));
+                int ourLoss = Volley(them, us, -1, 1, ref w1);
                 int neutralLoss = Volley(us, them, Player, 1, ref w2);
+                if (ourLoss == 0 && neutralLoss == 0) neutralLoss = 1;
                 neutralLoss = Math.Min(c.Garrison, neutralLoss);
                 if (neutralLoss > 0)
                 {
                     RemoveCasualties(c.Roster, neutralLoss);
                     c.Garrison -= neutralLoss;
+                    if (c.Garrison == 0) Note($"已肃清 {c.Name} 守军，点击据点即可占领");
                 }
                 int drop = Math.Min(nearby.Count, ourLoss);
                 for (int k = 0; k < drop; k++)
@@ -559,6 +561,19 @@ namespace Zhulu.Simulation
                     { a.X = a.FromX = a.ToX = ax; a.Y = a.FromY = a.ToY = ay; moved = true; }
                     if (bx > 2 && by > 2 && bx < Width - 2 && by < WorldHeight - 2 && WorkPathClear(bx, by))
                     { b.X = b.FromX = b.ToX = bx; b.Y = b.FromY = b.ToY = by; moved = true; }
+                }
+                // Keep idle soldiers outside neutral/enemy site cores (collision volume without blocking attack routing)
+                foreach (var c in Cells)
+                {
+                    if (c.Owner == Player || c.Capital || c.Site == WorldSite.Clearing) continue;
+                    float dx = a.X - c.X, dy = a.Y - c.Y, d2 = dx * dx + dy * dy;
+                    if (d2 >= 4.84f) continue; // 2.2 unit core radius
+                    float dist = (float)Math.Sqrt(d2);
+                    float nx = dist > 0.01f ? dx / dist : 1f, ny = dist > 0.01f ? dy / dist : 0f;
+                    float tx = c.X + nx * 2.3f, ty = c.Y + ny * 2.3f;
+                    if (tx > 2 && ty > 2 && tx < Width - 2 && ty < WorldHeight - 2 && WorkPathClear(tx, ty))
+                    { a.X = a.FromX = a.ToX = tx; a.Y = a.FromY = a.ToY = ty; moved = true; }
+                    break;
                 }
             }
             return moved;

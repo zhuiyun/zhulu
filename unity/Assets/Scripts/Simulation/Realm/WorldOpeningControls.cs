@@ -128,11 +128,6 @@ namespace Zhulu.Simulation
                 float r=BuildingRadius(b.Kind);
                 if(Math.Abs(x-b.X)<r && Math.Abs(y-b.Y)<r) return false;
             }
-            foreach(var c in Cells)
-            {
-                if(c.Owner==Player || c.Capital || c.Site==WorldSite.Clearing) continue;
-                if(Math.Abs(x-c.X)<1.8f && Math.Abs(y-c.Y)<1.8f) return false;
-            }
             return true;
         }
 

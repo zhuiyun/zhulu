@@ -400,7 +400,7 @@ namespace Zhulu.Presentation
             {
                 if(c.Owner==_realm.Player || c.Garrison<=0 || !c.Visible || c.Site==WorldSite.Clearing) continue;
                 var sp=_worldViewport.center+AtlasBearing.Pixels(_worldView.PreviewFoot(new Vector2(c.X,c.Y))-_atlasCenter,_cellSize);
-                float maxG=Math.Max(10f,c.Level*8f);
+                float maxG=Math.Max(4f,c.Level*5f);
                 Color32 col=c.Owner<0?new Color32(248,186,74,235):new Color32(238,82,72,240);
                 Bar(new Vector2(sp.x,sp.y-28f),40f,5f,Math.Min(1f,c.Garrison/maxG),col);
             }

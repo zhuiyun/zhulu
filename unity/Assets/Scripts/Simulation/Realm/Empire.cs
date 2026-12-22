@@ -87,6 +87,15 @@ namespace Zhulu.Simulation
             return kind switch { "cavalry" or "lightHorse" or "courier"=>2, "ram"=>3, "breaker" or "gunboat"=>4, _=>1 };
         }
         public static int UnitPopulation(int unitId)=>Soldier(unitId)?UnitPopulation(Units[unitId]):1;
+        public static int RosterPopulation(IList<int> roster,int count)
+        {
+            if(count<=0) return 0;
+            if(roster==null||roster.Count==0) return count;
+            int n=Math.Min(count,roster.Count), sum=0;
+            for(int i=0;i<n;i++) sum+=UnitPopulation(roster[i]);
+            if(count>n) sum+=count-n;
+            return sum;
+        }
         public static bool InTradition(int side,int u)=>u<21 || (u-21)/2==side%4;
         public static readonly int[] TroopIcon={0,1,2,3,4,5,6,7,3,1,3,6,0,6,4,4,5,6,2,3,5,0,6,4,1,2,6,3,3};
         public static int Price(string k)=>Prices[Array.IndexOf(Sites,k)];
@@ -159,8 +168,8 @@ namespace Zhulu.Simulation
             var f=Powers[a];
             if(!LivingWorld)return f.Workers+f.Scouts+f.FieldCount;
             int number=f.Workers+f.Scouts;
-            foreach(var c in Cells)if(c.Owner==a)number+=c.Garrison;
-            foreach(var j in Jobs)if(j.Side==a&&(j.Kind=="move"||j.Kind=="aid"||j.Kind=="deploy"))number+=j.Number;
+            foreach(var c in Cells)if(c.Owner==a)number+=RosterPopulation(c.Roster,c.Garrison);
+            foreach(var j in Jobs)if(j.Side==a&&(j.Kind=="move"||j.Kind=="aid"||j.Kind=="deploy"))number+=RosterPopulation(j.Units,j.Number);
             return number;
         }
         public string UpgradeTown(int a)
@@ -224,7 +233,7 @@ namespace Zhulu.Simulation
             var sites=Buildings.FindAll(b=>ids.Contains(b.Id)&&b.Ready&&b.Health>0&&b.Kind==Sites[Facility[unit]]);
             if(sites.Count==0)return "生产建筑不可用";
             var price=TrainingCost(unit);
-            if(count>AffordableAt(price))return "资源或人口不足";
+            if(count>AffordableAt(price,unit))return "资源或人口不足";
             var ends=new long[sites.Count];
             var batch=new int[sites.Count];
             for(int i=0;i<sites.Count;i++){
