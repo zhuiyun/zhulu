@@ -80,6 +80,13 @@ namespace Zhulu.Simulation
         public static readonly int[] Grain={30,25,25,50,20,30,40,30,25,25,35,35,40,40,30,28,32,48,42,38,60,45,42,42,36,40,48,62,44}, Cash={10,15,20,40,100,150,30,0,8,12,20,24,25,16,20,22,35,32,28,28,70,24,30,34,22,32,28,48,27},
             Seconds={8,8,10,15,25,35,12,8,7,9,11,13,14,12,12,12,15,16,14,12,24,15,15,16,12,14,16,19,14},Unlock={1,1,1,2,2,3,2,1,1,2,2,2,2,2,2,2,2,3,2,2,3,2,2,2,2,2,2,3,2},Facility={4,4,4,4,5,5,6,0,4,4,4,6,6,6,5,5,5,6,4,4,5,4,6,5,4,4,6,4,4};
         public static bool Soldier(int u)=>(uint)u<Units.Length && u!=7;
+        public static int UnitPopulation(string troop)
+        {
+            if(string.IsNullOrEmpty(troop)) return 1;
+            string kind=RealmRules.Catalog.TryGetValue(troop,out var spec)?spec.BaseKind:troop;
+            return kind switch { "cavalry" or "lightHorse" or "courier"=>2, "ram"=>3, "breaker" or "gunboat"=>4, _=>1 };
+        }
+        public static int UnitPopulation(int unitId)=>Soldier(unitId)?UnitPopulation(Units[unitId]):1;
         public static bool InTradition(int side,int u)=>u<21 || (u-21)/2==side%4;
         public static readonly int[] TroopIcon={0,1,2,3,4,5,6,7,3,1,3,6,0,6,4,4,5,6,2,3,5,0,6,4,1,2,6,3,3};
         public static int Price(string k)=>Prices[Array.IndexOf(Sites,k)];
@@ -142,7 +149,7 @@ namespace Zhulu.Simulation
         public int Reserved(int a)
         {
             int n=0;
-            foreach(var o in Orders)if(o.Side==a)n+=o.Count;
+            foreach(var o in Orders)if(o.Side==a)n+=o.Count*UnitPopulation(o.Unit);
             if(LivingWorld)foreach(var j in Jobs)if(j.Side==a&&j.Kind=="levy")n+=j.Number;
             return n;
         }
@@ -187,7 +194,7 @@ namespace Zhulu.Simulation
                 if(k!=0 && facility<0)return "生产建筑不可用";
             }
             else if(Built(a,k)==0||facility!=-k-1)return "生产建筑不可用";
-            if(Headcount(a)+Reserved(a)+count>Capacity(a))return "人口不足，请增建民居";
+            if(Headcount(a)+Reserved(a)+count*UnitPopulation(u)>Capacity(a))return "人口不足，请增建民居";
             var price=quoted??new TrainingQuote(u,SupplyEfficiency(a));
             if(f.Food<price.Food*count||f.Coins<price.Coins*count)return "粮食或铜钱不足";
             long start=Time;
@@ -197,10 +204,12 @@ namespace Zhulu.Simulation
                 PaidFood=price.Food,PaidCoins=price.Coins,UnitSeconds=price.Duration,End=start+price.Duration*count});
             f.Food-=price.Food*count;f.Coins-=price.Coins*count;return "";
         }
-        public int Affordable(int unit) => AffordableAt(TrainingCost(unit));
-        private int AffordableAt(TrainingQuote price)
+        public int Affordable(int unit) => AffordableAt(TrainingCost(unit),unit);
+        private int AffordableAt(TrainingQuote price,int unit=0)
         {
-            int n=Math.Min(99,Capacity(Player)-Headcount(Player)-Reserved(Player));
+            int pop=Math.Max(1,UnitPopulation(unit));
+            int free=Math.Max(0,Capacity(Player)-Headcount(Player)-Reserved(Player));
+            int n=Math.Min(99,free/pop);
             if(price.Food>0)n=Math.Min(n,Local.Food/price.Food);
             if(price.Coins>0)n=Math.Min(n,Local.Coins/price.Coins);
             return Math.Max(0,n);

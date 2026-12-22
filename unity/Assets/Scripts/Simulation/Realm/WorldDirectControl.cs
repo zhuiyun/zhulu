@@ -42,7 +42,7 @@ namespace Zhulu.Simulation
                 int n = Local.Workers + Local.Scouts;
                 foreach (var c in Cells) if (c.Owner == Player) n += c.Garrison;
                 foreach (var j in Jobs) if (j.Side == Player && (j.Kind == "move" || j.Kind == "aid" || j.Kind == "deploy")) n += j.Number;
-                if (Pawns != null) foreach (var p in Pawns) n += p.Soldiers;
+                if (Pawns != null) foreach (var p in Pawns) n += p.Soldiers * UnitPopulation(p.Troop);
                 return n;
             }
         }
@@ -297,7 +297,7 @@ namespace Zhulu.Simulation
         {
             if (!DirectControl) return false;
             bool changed = false;
-            if (Time % 2 == 0) changed |= UpdateFieldIntercepts();
+            if (Time % 2 == 0) { changed |= UpdateFieldIntercepts(); changed |= SeparateIdlePawns(); }
             foreach (var p in Pawns)
             {
                 PawnPosition(p, Time, out p.X, out p.Y);
@@ -477,7 +477,91 @@ namespace Zhulu.Simulation
                 }
                 changed = true;
             }
+            // 3. Hostile neutral camps actively attack nearby player soldiers within 10 units
+            foreach (var c in Cells)
+            {
+                if (c.Owner >= 0 || c.Garrison <= 0) continue;
+                bool hostile = c.Site is WorldSite.Bandits or WorldSite.Pirates or WorldSite.Nomads or WorldSite.Stronghold or WorldSite.Uprising or WorldSite.Revolt or WorldSite.Remnants;
+                if (!hostile) continue;
+                var nearby = new List<WorldPawn>();
+                foreach (var p in Pawns)
+                {
+                    if (p.Kind != WorldPawnKind.Army || p.Soldiers <= 0) continue;
+                    PawnPosition(p, Time, out float px, out float py);
+                    float dx = px - c.X, dy = py - c.Y;
+                    if (dx * dx + dy * dy <= 100f) nearby.Add(p);
+                }
+                if (nearby.Count == 0) continue;
+                var ourRoster = new List<int>(nearby.Count);
+                foreach (var p in nearby)
+                {
+                    int u = Array.IndexOf(Units, p.Troop ?? "guard");
+                    ourRoster.Add(Soldier(u) ? u : 0);
+                }
+                FitRoster(c);
+                var us = MeasureLine(ourRoster, ourRoster.Count, ourRoster.Count, nearby[0].Formation, c.Terrain, false);
+                var them = MeasureLine(c.Roster, c.Garrison, c.Garrison, 0, c.Terrain, false);
+                int w1 = 0, w2 = 0;
+                int ourLoss = Math.Max(1, Volley(them, us, -1, 1, ref w1));
+                int neutralLoss = Volley(us, them, Player, 1, ref w2);
+                neutralLoss = Math.Min(c.Garrison, neutralLoss);
+                if (neutralLoss > 0)
+                {
+                    RemoveCasualties(c.Roster, neutralLoss);
+                    c.Garrison -= neutralLoss;
+                }
+                int drop = Math.Min(nearby.Count, ourLoss);
+                for (int k = 0; k < drop; k++)
+                {
+                    int pick = nearby.Count - 1, bestTier = CasualtyTier(ourRoster[pick]);
+                    for (int m = 0; m < nearby.Count - 1; m++)
+                    {
+                        int t = CasualtyTier(ourRoster[m]);
+                        if (t < bestTier) { bestTier = t; pick = m; }
+                    }
+                    Pawns.Remove(nearby[pick]);
+                    nearby.RemoveAt(pick);
+                    ourRoster.RemoveAt(pick);
+                }
+                if (AlertUntil <= Time)
+                {
+                    AlertCount = c.Garrison; AlertUntil = Time + 8;
+                    Note($"中立守军（{c.Name}）主动迎击我方部队！");
+                }
+                changed = true;
+            }
             return changed;
+        }
+
+        private bool SeparateIdlePawns()
+        {
+            if (!DirectControl || Pawns == null || Pawns.Count < 2) return false;
+            bool moved = false;
+            const float minDist = 0.9f, minSq = minDist * minDist;
+            int n = Math.Min(Pawns.Count, 120);
+            for (int i = 0; i < n; i++)
+            {
+                var a = Pawns[i];
+                if (a.Kind != WorldPawnKind.Army || a.Order != WorldPawnOrder.Idle || a.Soldiers <= 0) continue;
+                for (int j = i + 1; j < n; j++)
+                {
+                    var b = Pawns[j];
+                    if (b.Kind != WorldPawnKind.Army || b.Order != WorldPawnOrder.Idle || b.Soldiers <= 0) continue;
+                    float dx = b.X - a.X, dy = b.Y - a.Y, d2 = dx * dx + dy * dy;
+                    if (d2 >= minSq) continue;
+                    float dist = (float)Math.Sqrt(d2);
+                    float nx = dist > 0.01f ? dx / dist : ((i + j) % 2 == 0 ? 1f : -1f);
+                    float ny = dist > 0.01f ? dy / dist : 0.4f;
+                    float push = (minDist - dist) * 0.52f;
+                    float ax = a.X - nx * push, ay = a.Y - ny * push;
+                    float bx = b.X + nx * push, by = b.Y + ny * push;
+                    if (ax > 2 && ay > 2 && ax < Width - 2 && ay < WorldHeight - 2 && WorkPathClear(ax, ay))
+                    { a.X = a.FromX = a.ToX = ax; a.Y = a.FromY = a.ToY = ay; moved = true; }
+                    if (bx > 2 && by > 2 && bx < Width - 2 && by < WorldHeight - 2 && WorkPathClear(bx, by))
+                    { b.X = b.FromX = b.ToX = bx; b.Y = b.FromY = b.ToY = by; moved = true; }
+                }
+            }
+            return moved;
         }
 
         static bool Finite(float n) => !float.IsNaN(n) && !float.IsInfinity(n);

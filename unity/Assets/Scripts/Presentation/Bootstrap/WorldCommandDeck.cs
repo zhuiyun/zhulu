@@ -28,6 +28,8 @@ namespace Zhulu.Presentation
         private int _formationKind,_pendingSite=-1;
         private bool _formation,_groups,_gatherPick,_wallChain;
         private Rect _overlayBlock;
+        private readonly List<Rect> _hudBlocks=new List<Rect>();
+        private void BlockHud(Rect r){ if(Event.current.type==EventType.Repaint) _hudBlocks.Add(r); }
         private bool _ordersOpen;
         private Rect CancelSelectionArea => new Rect(LeftHanded?14:W-134,H-181,120,46);
         private Rect WorldOrderToggle => new Rect(LeftHanded?12:W-100,H-66,88,52);
@@ -77,12 +79,13 @@ namespace Zhulu.Presentation
                     _peekSince=now;
             }
             // Sliding off, extra touches and system cancellation own the whole
-            // press. A later mouse-up on the same button must not jump to town.
-            if(interrupted || (!down && !click && _peekSince>=0)) _homeInterrupted=true;
-            if(interrupted || !down)
+            // press. Only treat pointer-cancel or multi-touch as an interruption;
+            // do not let intermediate Layout/Repaint frames cancel a valid short tap.
+            if(interrupted) _homeInterrupted=true;
+            if(interrupted || (!down && !click))
             {
-                _peekSince=-1;
-                if(_peekScale>0)
+                if(interrupted || Event.current.type==EventType.MouseUp) _peekSince=-1;
+                if(_peekScale>0 && (interrupted || !down))
                 {
                     _cellSize=_peekScale;
                     WorldFocus=_peekFocus;
@@ -92,6 +95,16 @@ namespace Zhulu.Presentation
                     return false;
                 }
             }
+            if(click && _peekScale>0)
+            {
+                _cellSize=_peekScale;
+                WorldFocus=_peekFocus;
+                _peekScale=0;
+                _peekSince=-1;
+                CancelAtlasInput();
+                ClampAtlas();
+                return false;
+            }
             if(_homeInterrupted) return false;
             if(down && _peekSince>=0 && now-_peekSince>=.60 && _peekScale==0)
             {
@@ -100,6 +113,7 @@ namespace Zhulu.Presentation
                 FrameHome(_realm.Cells[_realm.Local.Capital]);
             }
             if(!click) return false;
+            _peekSince=-1;
             CollapseWorldOrders();
             return true;
         }

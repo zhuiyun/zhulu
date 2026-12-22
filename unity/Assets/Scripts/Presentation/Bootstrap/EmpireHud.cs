@@ -98,7 +98,7 @@ namespace Zhulu.Presentation
             if(_economyDetail)
             {
                 Rect card=new Rect(Mathf.Max(10,step),60,Mathf.Min(386,W-20),176);
-                if(Event.current.type==EventType.Repaint && _overlayBlock.width<=0) _overlayBlock=card;
+                BlockHud(card);
                 ChibiTheme.ResourcePlate(card);
                 int net=_realm.EstimateDailyGrainNet(_realm.Player);
                 _realm.EconomySummary(_realm.Player,out int fpm,out int cpm,out int tierPm,out int coinUp5m);
@@ -218,13 +218,15 @@ namespace Zhulu.Presentation
             ET(694,182,87,39,(price.Food*q).ToString());
             ChibiTheme.Icon(ER(793,183,38,38),3);
             ET(835,182,87,39,(price.Coins*q).ToString());
-            ET(641,286,295,31,price.Duration+"秒/名 · "+RealmState.UnitUpkeepHint(u),14);
+            int uPop=RealmState.UnitPopulation(u);
+            int uHp=u==7?60:(RealmRules.Catalog.TryGetValue(RealmState.Units[u],out var uSpec)?uSpec.MaxHp:100);
+            ET(641,286,295,31,$"血{uHp} · 占{uPop}口 · {price.Duration}秒 · {RealmState.UnitUpkeepHint(u)}",13);
             if(EB(656,231,60,51,"−"))_trainCount=Math.Max(1,q-1);
             ET(716,229,142,55,q.ToString(),28);
             if(EB(858,231,60,51,"+"))_trainCount=Math.Min(99,q+1);
             bool locked=_realm.Local.Tier<RealmState.Unlock[u];
             string problem=locked?"主城 "+RealmState.Unlock[u]+" 级解锁":
-                _realm.Population+_realm.Reserved(_realm.Player)+q>_realm.Capacity(_realm.Player)?"人口不足，增建民居":
+                _realm.Population+_realm.Reserved(_realm.Player)+q*uPop>_realm.Capacity(_realm.Player)?"人口不足，增建民居":
                 _realm.Local.Coins<price.Coins*q||_realm.Local.Food<price.Food*q?"粮食或铜钱不足":"";
             bool full=problem=="人口不足，增建民居";
             if(EB(654,320,268,54,problem!=""?problem:k==5?"确认制造":k==4?"确认训练":"确认招募",true,!full&&problem!=""))

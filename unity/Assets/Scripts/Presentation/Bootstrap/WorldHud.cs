@@ -43,6 +43,7 @@ namespace Zhulu.Presentation
         private bool AtlasAccepts(Rect viewport,Vector2 point)
         {
             if (!viewport.Contains(point)||_overlayBlock.Contains(point)||_layerBar.Contains(point)||_layerInfo.Contains(point)) return false;
+            for(int i=0;i<_hudBlocks.Count;i++) if(_hudBlocks[i].Contains(point)) return false;
             if (!_realm.Sandbox) return true;
             if (ShowNorth && !_atlasPinch && NorthButton.Contains(point)) return false;
             if (_realm.WatchWorld)
@@ -258,14 +259,16 @@ namespace Zhulu.Presentation
         private void DrawMiniRadar()
         {
             if(_placingCapital || _worldBuildOpen || _panelId>=-1 || _planning || AtWorldOverview || _layerMenu) return;
-            if(JewelButton(136,76,68,44,_radarOpen?"收雷达":"雷达",_radarOpen))
+            Rect radarBtn=new Rect(136,76,68,44);
+            BlockHud(radarBtn);
+            if(JewelButton(radarBtn.x,radarBtn.y,radarBtn.width,radarBtn.height,_radarOpen?"收雷达":"雷达",_radarOpen))
             {
                 _radarOpen=!_radarOpen;
                 if(_radarOpen){ _economyDetail=false; if(_worldView!=null) _worldView.Highlight=-1; }
             }
             if(!_radarOpen) return;
             Rect box=new Rect(12,126,176,116);
-            if(Event.current.type==EventType.Repaint && _overlayBlock.width<=0) _overlayBlock=box;
+            BlockHud(box);
             ChibiTheme.ResourcePlate(box);
             ChibiTheme.Fill(new Rect(box.x+4,box.y+4,box.width-8,box.height-8),new Color32(48,96,78,225),10);
             foreach(var c in _realm.Cells)
@@ -300,6 +303,7 @@ namespace Zhulu.Presentation
             float baseY=H-50;
             float cursor=LeftHanded?108:W-108;
             float boxX=LeftHanded?cursor:cursor-54;
+            BlockHud(new Rect(boxX,baseY,54,34));
             if(JewelButton(boxX,baseY,54,34,"框选",_mapTool==MapTool.Box))
             {
                 _mapTool=_mapTool==MapTool.Box?MapTool.Pan:MapTool.Box;
@@ -311,6 +315,7 @@ namespace Zhulu.Presentation
             if(totalArmy>0)
             {
                 float allX=LeftHanded?cursor:cursor-56;
+                BlockHud(new Rect(allX,baseY,56,34));
                 if(JewelButton(allX,baseY,56,34,"全军"))
                 {
                     ChooseIdleArmy();
@@ -329,19 +334,83 @@ namespace Zhulu.Presentation
                 float bx=LeftHanded?cursor:cursor-58;
                 if(bx<14 || bx+58>W-14) break;
                 bool active=lead!=null && _worldSelectedPawns.Contains(lead.Id);
+                BlockHud(new Rect(bx,baseY,58,34));
                 if(JewelButton(bx,baseY,58,34,$"{g}队·{count}",active))
                 {
-                    if(active && lead!=null) FocusWorldPoint(_worldView.PreviewFoot(new Vector2(lead.X,lead.Y)));
-                    else
+                    ClearWorldSelection();
+                    foreach(var p in _realm.Pawns)
+                        if(p.Kind==WorldPawnKind.Army && p.CommandGroup==g) _worldSelectedPawns.Add(p.Id);
+                    if(lead!=null)
                     {
-                        ClearWorldSelection();
-                        foreach(var p in _realm.Pawns)
-                            if(p.Kind==WorldPawnKind.Army && p.CommandGroup==g) _worldSelectedPawns.Add(p.Id);
-                        if(lead!=null) _worldPawn=lead.Id;
+                        _worldPawn=lead.Id;
+                        _realm.PawnPosition(lead,_realm.Time,out float lx,out float ly);
+                        FocusWorldPoint(_worldView.PreviewFoot(new Vector2(lx,ly)));
                     }
                 }
                 cursor+=LeftHanded?62:-62;
                 shown++;
+            }
+        }
+
+        private void DrawHealthBars()
+        {
+            if(Event.current.type!=EventType.Repaint || _worldView==null || AtWorldOverview) return;
+            void Bar(Vector2 pos,float w,float h,float ratio,Color32 fill)
+            {
+                if(pos.x<10||pos.x>W-10||pos.y<68||pos.y>H-10) return;
+                float x=pos.x-w*.5f, y=pos.y-h*.5f;
+                ChibiTheme.Fill(new Rect(x-1,y-1,w+2,h+2),new Color32(34,24,18,215),2);
+                ChibiTheme.Fill(new Rect(x,y,w,h),new Color32(62,48,40,190),1.5f);
+                float fw=Mathf.Clamp01(ratio)*w;
+                if(fw>0.5f) ChibiTheme.Fill(new Rect(x,y,fw,h),fill,1.5f);
+            }
+            // 1. Player soldiers (selected, in combat/chasing, or zoomed close)
+            bool showAllPawns=_cellSize>=9.5f;
+            if(_realm.Pawns!=null)
+            {
+                int drawn=0;
+                foreach(var p in _realm.Pawns)
+                {
+                    if(p.Kind!=WorldPawnKind.Army || p.Soldiers<=0) continue;
+                    bool sel=_worldSelectedPawns.Contains(p.Id);
+                    if(!sel && !showAllPawns && p.ChaseSide<0 && p.Order!=WorldPawnOrder.Attack) continue;
+                    if(++drawn>60) break;
+                    _realm.PawnPosition(p,_realm.Time,out float px,out float py);
+                    var sp=_worldViewport.center+AtlasBearing.Pixels(_worldView.PreviewFoot(new Vector2(px,py))-_atlasCenter,_cellSize);
+                    int maxHp=RealmRules.Catalog.TryGetValue(p.Troop??"guard",out var spec)?spec.MaxHp:100;
+                    float bw=Mathf.Clamp(16f+maxHp*0.045f,18f,30f);
+                    Bar(new Vector2(sp.x,sp.y-18f),bw,4f,1f,sel?new Color32(94,244,162,245):new Color32(72,210,136,215));
+                }
+            }
+            // 2. Player buildings (damaged or selected)
+            if(_realm.Buildings!=null)
+            {
+                foreach(var b in _realm.Buildings)
+                {
+                    if(!b.Ready || b.Health<=0) continue;
+                    if(b.Health>=100 && b.Id!=_worldBuilding) continue;
+                    var sp=_worldViewport.center+AtlasBearing.Pixels(_worldView.PreviewFoot(new Vector2(b.X,b.Y))-_atlasCenter,_cellSize);
+                    float ratio=b.Health/100f;
+                    Color32 col=ratio>0.6f?new Color32(92,232,148,240):ratio>0.3f?new Color32(252,196,72,240):new Color32(238,84,72,245);
+                    Bar(new Vector2(sp.x,sp.y-24f),36f,5f,ratio,col);
+                }
+            }
+            // 3. Visible neutral & enemy sites with garrison
+            foreach(var c in _realm.Cells)
+            {
+                if(c.Owner==_realm.Player || c.Garrison<=0 || !c.Visible || c.Site==WorldSite.Clearing) continue;
+                var sp=_worldViewport.center+AtlasBearing.Pixels(_worldView.PreviewFoot(new Vector2(c.X,c.Y))-_atlasCenter,_cellSize);
+                float maxG=Math.Max(10f,c.Level*8f);
+                Color32 col=c.Owner<0?new Color32(248,186,74,235):new Color32(238,82,72,240);
+                Bar(new Vector2(sp.x,sp.y-28f),40f,5f,Math.Min(1f,c.Garrison/maxG),col);
+            }
+            // 4. Visible enemy marching armies
+            foreach(var j in _realm.Jobs)
+            {
+                if(j.Side==_realm.Player || (j.Kind!="move" && j.Kind!="aid") || j.Number<=0) continue;
+                _realm.FieldPosition(j,_realm.Time,out float mx,out float my);
+                var sp=_worldViewport.center+AtlasBearing.Pixels(_worldView.PreviewFoot(new Vector2(mx,my))-_atlasCenter,_cellSize);
+                Bar(new Vector2(sp.x,sp.y-22f),32f,5f,Math.Min(1f,j.Number/15f),new Color32(242,84,72,240));
             }
         }
 
@@ -435,6 +504,7 @@ namespace Zhulu.Presentation
         {
             if(_placingCapital || _worldBuildOpen || _panelId>=-1 || _ordersOpen || _planning || AtWorldOverview || _worldSiteSelected || _worldSelectedPawns.Count>0 || !_realm.CanOpenLand) return;
             float bx=LeftHanded?14:W-96;
+            BlockHud(new Rect(bx,H-106,82,38));
             if(JewelButton(bx,H-106,82,38,"清障")) ChooseWorldBlueprint("clear");
         }
 
@@ -444,6 +514,7 @@ namespace Zhulu.Presentation
             float y=ShowNorth?124:68, x=W-148;
             if(_realm.AlertUntil>_realm.Time && _realm.AlertUntil!=_dismissedAlert)
             {
+                BlockHud(new Rect(x,y,138,36));
                 if(JewelButton(x,y,138,36,"敌军来袭 · 定位",true)) LocateThreat();
                 y+=42;
             }
@@ -463,6 +534,7 @@ namespace Zhulu.Presentation
                 }
                 if(ownedCount<=1 && bestTarget!=null)
                 {
+                    BlockHud(new Rect(W-148,y,138,32));
                     if(JewelButton(W-148,y,138,32,$"首夺 · {bestTarget.Name}",true))
                     {
                         _land=bestTarget.Id;_worldSiteSelected=true;
@@ -474,6 +546,7 @@ namespace Zhulu.Presentation
             int tier=_realm.Local.Tier;
             if(_realm.Time>=60 && _realm.Local.Founded && tier<_realm.MaxTownTier && _realm.Local.Coins>=RealmState.UpgradePrice(tier))
             {
+                BlockHud(new Rect(W-124,y,114,30));
                 if(JewelButton(W-124,y,114,30,"主城可升级"))
                 {
                     _panelId=-1;_detailStep=DetailStep.Upgrade;
@@ -494,12 +567,14 @@ namespace Zhulu.Presentation
                 hint="指引：粮食净收支为负，可增建农田或点顶部资源条调高采粮比例";
             if(hint==null) return;
             Rect bar=new Rect(Mathf.Max(16,W/2-270),H-148,Mathf.Min(540,W-32),38);
+            BlockHud(bar);
             ChibiTheme.ResourcePlate(bar);
             Label(new Rect(bar.x+12,bar.y,bar.width-92,bar.height),hint,13,ChibiTheme.Porcelain,TextAnchor.MiddleLeft,true,true);
-            if(JewelButton(bar.xMax-76,bar.y+4,68,28,"知道了"))
+            if(JewelButton(bar.xMax-76,bar.y+4,68,28,"知道了") || ChibiTheme.Tap(bar,true,out _))
             {
                 _hintStage++;
                 if(_hintStage>2) _hintDismissed=true;
+                CancelAtlasInput();
             }
         }
 
@@ -599,7 +674,8 @@ namespace Zhulu.Presentation
             ClampAtlas();
             DrawAtlas(view);
             DrawCommandLines();
-            if(Event.current.type==EventType.Repaint)_overlayBlock=default;
+            DrawHealthBars();
+            if(Event.current.type==EventType.Repaint){ _overlayBlock=default; _hudBlocks.Clear(); }
             if(!_realm.WatchWorld && !Paused && (_groups||_formation))
             {
                 if(_groups)GroupsPage();
@@ -668,6 +744,7 @@ namespace Zhulu.Presentation
             }
             if (WorldIconButton(x,6,"主城",home:true))
             {
+                _economyDetail=_radarOpen=_layerMenu=false;
                 ClearWorldSelection(); WorldHome();
                 if(_realm.Local.Founded) _worldSiteSelected=false;
                 else

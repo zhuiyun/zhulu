@@ -298,9 +298,10 @@ namespace Zhulu.Presentation
             int capacity=_realm.Capacity(_realm.Player);
             int total=_realm.Population+_realm.Reserved(_realm.Player);
             if(EmpireHeader("人口不足")) { _needHouse=false;return; }
-            Hero(1,"民居","还缺 "+Math.Max(0,total+_trainCount-capacity)+" 个空位",
-                "含排队人口",total+" / "+capacity,"本次训练",RealmState.UnitLabels[unit]+" × "+_trainCount,"新建民居","增加 12 人");
-            if(First("减少数量")) { _trainCount=Math.Max(1,Math.Min(_trainCount,capacity-total));_needHouse=false; }
+            int uPop=RealmState.UnitPopulation(unit);
+            Hero(1,"民居","还缺 "+Math.Max(0,total+_trainCount*uPop-capacity)+" 个空位",
+                "含排队人口",total+" / "+capacity,"本次训练",RealmState.UnitLabels[unit]+" × "+_trainCount+"（占 "+(_trainCount*uPop)+" 口）","新建民居","增加 12 人");
+            if(First("减少数量")) { _trainCount=Math.Max(1,Math.Min(_trainCount,Math.Max(1,(capacity-total)/uPop)));_needHouse=false; }
             if(Second("建造民居")) ChooseWorldBlueprint("house");
         }
 
@@ -706,12 +707,25 @@ namespace Zhulu.Presentation
                             if(p.CommandGroup==i&&!p.Detached&&p.Kind==WorldPawnKind.Army&&(p.Troop??"guard")==RealmState.Units[u]) count++;
                         if(count>0) summary+=RealmState.UnitLabels[u]+" "+count+"  ";
                     }
-                    JadeText(374,y,330,50,summary==""?"外派 "+_worldAway[i]+" 人":summary,summary.Length>19?13:16);
+                    bool canAdd=_worldSelectedPawns.Count>0;
+                    JadeText(374,y,canAdd?236:330,50,summary==""?"外派 "+_worldAway[i]+" 人":summary,summary.Length>16?13:16);
                     Rule(y+54);
                     bool replenishing=_realm.Replenishing(i);
+                    if(canAdd && EB(616,y+2,92,46,"加入",true))
+                    {
+                        string err=_realm.SaveWorldGroup(i,_worldSelectedPawns,true);
+                        _notice=err==""?$"已将 {_worldSelectedPawns.Count} 人加入 {i} 队":err;
+                        if(err==""){ AutoSave(); _groups=false; }
+                        return;
+                    }
                     if(EB(715,y+2,106,46,replenishing?"停补":"补兵",replenishing,!replenishing&&_worldCounts[i]==0)){_realm.ToggleMuster(i);_realm.ReportOrder("muster",i,_realm.Replenishing(i)?1:0);AutoSave();}
                     if(EB(827,y+2,92,46,"选中",false,_worldCounts[i]==0))
-                    {PickWorldGroup(i);_groups=false;return;}
+                    {
+                        PickWorldGroup(i);
+                        FocusWorldLeader();
+                        _groups=false;
+                        return;
+                    }
                 }
                 if(pages>1)
                 {
@@ -791,7 +805,9 @@ namespace Zhulu.Presentation
                         if(!RealmState.Soldier(u)||_typeCount[u]<=0) continue;
                         string lbl=RealmState.UnitLabels[u];
                         if(lbl.Length>2) lbl=lbl.Substring(0,2);
-                        if(JewelButton(sx+idx*(pw+4),dock.y-34,pw,28,$"{lbl}×{_typeCount[u]}"))
+                        var pr=new Rect(sx+idx*(pw+4),dock.y-34,pw,28);
+                        BlockHud(pr);
+                        if(JewelButton(pr.x,pr.y,pr.width,pr.height,$"{lbl}×{_typeCount[u]}"))
                         { FilterArmy(u,true); return; }
                         idx++;
                     }
