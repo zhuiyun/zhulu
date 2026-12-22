@@ -404,6 +404,20 @@ namespace Zhulu.Presentation
                 Color32 col=c.Owner<0?new Color32(248,186,74,235):new Color32(238,82,72,240);
                 Bar(new Vector2(sp.x,sp.y-28f),40f,5f,Math.Min(1f,c.Garrison/maxG),col);
             }
+            // 3b. Visible enemy buildings (damaged or targeted by selected soldiers)
+            for(int pi=0;pi<_realm.Powers.Count;pi++)
+            {
+                var f=_realm.Powers[pi];
+                if(pi==_realm.Player || !f.Active || f.Town==null || !_worldView.InSight(f.Capital)) continue;
+                foreach(var b in f.Town)
+                {
+                    if(!b.Ready || b.Health<=0 || b.Kind=="base") continue;
+                    bool targeted=_worldSelectedPawns.Exists(id=>{var p=_realm.Pawn(id);return p!=null&&p.TargetPower==pi&&p.TargetBuilding==b.Id;});
+                    if(b.Health>=100 && !targeted) continue;
+                    var sp=_worldViewport.center+AtlasBearing.Pixels(_worldView.PreviewFoot(new Vector2(b.X,b.Y))-_atlasCenter,_cellSize);
+                    Bar(new Vector2(sp.x,sp.y-24f),34f,5f,b.Health/100f,new Color32(242,84,72,245));
+                }
+            }
             // 4. Visible enemy marching armies
             foreach(var j in _realm.Jobs)
             {
@@ -421,11 +435,16 @@ namespace Zhulu.Presentation
             {
                 var p=_realm.Pawn(_worldSelectedPawns[i]);
                 if(p==null || p.Kind!=WorldPawnKind.Army) continue;
-                if(p.Order!=WorldPawnOrder.Move && p.Order!=WorldPawnOrder.Attack) continue;
+                if(p.Order!=WorldPawnOrder.Move && p.Order!=WorldPawnOrder.Attack && p.TargetBuilding<0) continue;
                 _realm.PawnPosition(p,_realm.Time,out float sx,out float sy);
                 float tx=p.ToX, ty=p.ToY;
                 bool chasing=false;
-                if(p.ChaseSide>=0)
+                if(p.TargetPower>=0 && p.TargetPower<_realm.Powers.Count && p.TargetBuilding>=0)
+                {
+                    var tb=_realm.Powers[p.TargetPower].Town?.Find(q=>q.Id==p.TargetBuilding&&q.Health>0);
+                    if(tb!=null){ tx=tb.X; ty=tb.Y; chasing=true; }
+                }
+                else if(p.ChaseSide>=0)
                 {
                     var job=_realm.Jobs.Find(j=>j.Side==p.ChaseSide&&j.From==p.ChaseFrom&&j.To==p.ChaseTo&&(j.Kind=="move"||j.Kind=="aid")&&j.Number>0);
                     if(job!=null){ _realm.FieldPosition(job,_realm.Time,out tx,out ty); chasing=true; }

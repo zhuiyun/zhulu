@@ -141,6 +141,26 @@ namespace Zhulu.Presentation
             return best;
         }
 
+        public bool PickEnemyBuilding(Vector2 point,out int powerIdx,out int buildingId)
+        {
+            powerIdx=buildingId=-1;
+            if(_placing || _realm==null || _realm.Powers==null) return false;
+            float bestD=36f*36f;
+            for(int i=0;i<_realm.Powers.Count;i++)
+            {
+                var f=_realm.Powers[i];
+                if(i==_realm.Player || !f.Active || f.Town==null || !InSight(f.Capital)) continue;
+                foreach(var b in f.Town)
+                {
+                    if(!b.Ready || b.Health<=0 || b.Kind=="base" || RealmState.IsClearing(b.Kind)) continue;
+                    var sp=ScreenPoint(PreviewFoot(new Vector2(b.X,b.Y)));
+                    float d=(sp-point).sqrMagnitude;
+                    if(d<bestD){ bestD=d; powerIdx=i; buildingId=b.Id; }
+                }
+            }
+            return powerIdx>=0;
+        }
+
         public int PickBuilding(Vector2 point)
         {
             if (_placing) return -1;

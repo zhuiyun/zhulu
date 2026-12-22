@@ -360,6 +360,11 @@ namespace Zhulu.Presentation
                     ChaseEnemyWorldParty(enemyJob);
                     return;
                 }
+                if(_worldView!=null && _worldView.PickEnemyBuilding(point,out int ep,out int eb))
+                {
+                    AttackEnemyBuilding(ep,eb);
+                    return;
+                }
                 if(site>=0 && _realm.Cells[site].Owner!=_realm.Player &&
                     _worldView.InSight(site) && _worldView.PickSiteTarget(point)==site)
                 {
@@ -518,6 +523,36 @@ namespace Zhulu.Presentation
                 PlayChargeAudio();
                 _worldView?.PushRipple(target,new Color32(238,94,76,255));
                 _notice=$"追击拦截 · 已派 {_acceptedOrders.Count} 人追击 {_realm.Powers[j.Side].Name} 部队（{j.Number} 人）";
+            }
+        }
+
+        private void AttackEnemyBuilding(int powerIdx,int buildingId)
+        {
+            if(powerIdx<0 || powerIdx>=_realm.Powers.Count) return;
+            var foe=_realm.Powers[powerIdx];
+            var b=foe.Town?.Find(q=>q.Id==buildingId && q.Ready && q.Health>0);
+            if(b==null) return;
+            _acceptedOrders.Clear();
+            int count=_worldSelectedPawns.Count;
+            for(int i=0;i<count;i++)
+            {
+                int id=_worldSelectedPawns[i];
+                var p=_realm.Pawn(id);
+                if(p==null || p.Kind!=WorldPawnKind.Army) continue;
+                _realm.PawnPosition(p,_realm.Time,out float px,out float py);
+                float dx=px-b.X, dy=py-b.Y, dist=Mathf.Sqrt(dx*dx+dy*dy);
+                float stand=Mathf.Max(1.8f,RealmState.UnitSiegeRange(p.Troop)+RealmState.BuildingRadius(b.Kind)-0.7f);
+                float ang=dist>0.1f?Mathf.Atan2(dy,dx):(i*0.9f);
+                var goal=new Vector2(b.X+Mathf.Cos(ang)*stand,b.Y+Mathf.Sin(ang)*stand);
+                if(!MoveWorldPawn(id,goal,-1)) continue;
+                _realm.SetPawnTargetBuilding(id,powerIdx,buildingId);
+                _acceptedOrders.Add(id);
+            }
+            if(_acceptedOrders.Count>0)
+            {
+                PlayChargeAudio();
+                _worldView?.PushRipple(new Vector2(b.X,b.Y),new Color32(238,94,76,255));
+                _notice=$"攻拆建筑 · 已派 {_acceptedOrders.Count} 人攻击 {foe.Name} 的{RealmState.WorldBuildName(b.Kind)}";
             }
         }
 

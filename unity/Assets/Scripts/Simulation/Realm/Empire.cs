@@ -87,6 +87,23 @@ namespace Zhulu.Simulation
             return kind switch { "cavalry" or "lightHorse" or "courier"=>2, "ram"=>3, "breaker" or "gunboat"=>4, _=>1 };
         }
         public static int UnitPopulation(int unitId)=>Soldier(unitId)?UnitPopulation(Units[unitId]):1;
+        public static int BuildingDamageTakenPct(string kind)=>kind switch {
+            "farm" or "market" or "house" or "trap"=>150,
+            "wall" or "gate" or "tower"=>45,
+            _=>100
+        };
+        public static int UnitSiegeDamage(string troop)
+        {
+            if(string.IsNullOrEmpty(troop)) return 6;
+            string kind=RealmRules.Catalog.TryGetValue(troop,out var spec)?spec.BaseKind:troop;
+            return kind switch { "breaker" or "gunboat"=>24, "ram"=>21, "bow" or "crossbow"=>3, "medic"=>0, _=>6 };
+        }
+        public static float UnitSiegeRange(string troop)
+        {
+            if(string.IsNullOrEmpty(troop)) return 3.0f;
+            string kind=RealmRules.Catalog.TryGetValue(troop,out var spec)?spec.BaseKind:troop;
+            return kind switch { "breaker" or "gunboat"=>8.5f, "bow" or "crossbow"=>5.5f, _=>3.0f };
+        }
         public static int RosterPopulation(IList<int> roster,int count)
         {
             if(count<=0) return 0;
@@ -515,12 +532,18 @@ namespace Zhulu.Simulation
                     int tradeHands=f.Workers-farmHands;
                     f.Food+=farmHands*(10+Math.Min(6,farms*2));
                     f.Coins+=tradeHands*(5+Math.Min(4,markets));
-                    // Civic workers also quietly repair damaged defenses for free.
+                    // Civic workers quietly repair damaged defenses first, then any other damaged player building.
                     if(a==Player && DirectControl)
                     {
+                        WorldBuilding fix=null;
                         foreach(var site in Buildings)
-                            if(site.Ready && site.Health>0 && site.Health<100 && (site.Kind=="wall"||site.Kind=="tower"||site.Kind=="stakes"||site.Kind=="gate"))
-                            { site.Health=Math.Min(100,site.Health+8); break; }
+                        {
+                            if(!site.Ready || site.Health<=0 || site.Health>=100 || IsClearing(site.Kind)) continue;
+                            bool def=site.Kind=="wall"||site.Kind=="tower"||site.Kind=="stakes"||site.Kind=="gate";
+                            if(def){ fix=site; break; }
+                            fix??=site;
+                        }
+                        if(fix!=null) fix.Health=Math.Min(100,fix.Health+8);
                     }
                 }
                 if(CalendarSeconds%86400==0)f.Coins+=40*f.Tier;

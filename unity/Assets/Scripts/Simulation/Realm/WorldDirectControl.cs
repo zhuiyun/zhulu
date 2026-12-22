@@ -21,7 +21,7 @@ namespace Zhulu.Simulation
         public bool Patrol, AttackMove;
         public float[] Route;
         public float RouteLength;
-        [NonSerialized] public int ChaseSide = -1, ChaseFrom = -1, ChaseTo = -1;
+        [NonSerialized] public int ChaseSide = -1, ChaseFrom = -1, ChaseTo = -1, TargetPower = -1, TargetBuilding = -1;
     }
 
     public sealed partial class RealmState
@@ -136,7 +136,7 @@ namespace Zhulu.Simulation
         void StopPawnMotion(WorldPawn p)
         {
             PawnPosition(p, Time, out p.X, out p.Y);
-            p.Patrol=false; p.AttackMove=false; p.ChaseSide=p.ChaseFrom=p.ChaseTo=-1;
+            p.Patrol=false; p.AttackMove=false; p.ChaseSide=p.ChaseFrom=p.ChaseTo=-1; p.TargetPower=p.TargetBuilding=-1;
             p.Route=null; p.RouteLength=0;
             p.FromX = p.ToX = p.X; p.FromY = p.ToY = p.Y;
             p.Started = p.Arrives = Time; p.Order = WorldPawnOrder.Idle; p.TargetSite = -1;
@@ -153,13 +153,23 @@ namespace Zhulu.Simulation
             var p = Pawn(id);
             if (p == null || p.Kind != WorldPawnKind.Army) return;
             p.ChaseSide = side; p.ChaseFrom = from; p.ChaseTo = to;
+            p.TargetPower = p.TargetBuilding = -1;
+            p.AttackMove = false;
+        }
+
+        public void SetPawnTargetBuilding(int id, int power, int buildingId)
+        {
+            var p = Pawn(id);
+            if (p == null || p.Kind != WorldPawnKind.Army) return;
+            p.TargetPower = power; p.TargetBuilding = buildingId;
+            p.ChaseSide = p.ChaseFrom = p.ChaseTo = -1;
             p.AttackMove = false;
         }
 
         void SendPawn(WorldPawn p, float x, float y, WorldPawnOrder order, int site = -1)
         {
             PawnPosition(p, Time, out p.X, out p.Y);
-            p.Patrol=false; p.AttackMove=false; p.ChaseSide=p.ChaseFrom=p.ChaseTo=-1;
+            p.Patrol=false; p.AttackMove=false; p.ChaseSide=p.ChaseFrom=p.ChaseTo=-1; p.TargetPower=p.TargetBuilding=-1;
             p.Route=null; p.RouteLength=0;
             CapitalApproach(ref x,ref y);
             p.FromX = p.X; p.FromY = p.Y; p.ToX = x; p.ToY = y;
@@ -294,7 +304,7 @@ namespace Zhulu.Simulation
             foreach (var p in Pawns)
             {
                 if (p.Arrives > Time) next = Math.Min(next, p.Arrives);
-                if (p.Kind == WorldPawnKind.Army && (p.AttackMove || p.ChaseSide >= 0))
+                if (p.Kind == WorldPawnKind.Army && (p.AttackMove || p.ChaseSide >= 0 || p.TargetBuilding >= 0))
                     next = Math.Min(next, Time - Time % 2 + 2);
             }
             return next;
@@ -539,6 +549,93 @@ namespace Zhulu.Simulation
                     Note($"中立守军（{c.Name}）主动迎击我方部队！");
                 }
                 changed = true;
+            }
+            // 4. Player soldiers demolishing targeted enemy buildings (or AttackMove auto-acquiring nearby enemy buildings)
+            foreach (var p in Pawns)
+            {
+                if (p.Kind != WorldPawnKind.Army || p.Soldiers <= 0) continue;
+                int siegeDmg = UnitSiegeDamage(p.Troop);
+                if (siegeDmg <= 0) continue;
+                PawnPosition(p, Time, out float px, out float py);
+                if (p.TargetBuilding < 0 && p.AttackMove && p.ChaseSide < 0 && p.Order == WorldPawnOrder.Move)
+                {
+                    float bestD = 196f;
+                    int bp = -1, bb = -1;
+                    for (int pi = 0; pi < Powers.Count; pi++)
+                    {
+                        var pw = Powers[pi];
+                        if (pi == Player || !pw.Active || pw.Town == null) continue;
+                        foreach (var tb in pw.Town)
+                        {
+                            if (!tb.Ready || tb.Health <= 0 || tb.Kind == "base" || IsClearing(tb.Kind)) continue;
+                            float d = (tb.X - px) * (tb.X - px) + (tb.Y - py) * (tb.Y - py);
+                            if (d < bestD) { bestD = d; bp = pi; bb = tb.Id; }
+                        }
+                    }
+                    if (bp >= 0) { p.TargetPower = bp; p.TargetBuilding = bb; }
+                }
+                if (p.TargetPower < 0 || p.TargetPower >= Powers.Count || p.TargetBuilding < 0) continue;
+                var foe = Powers[p.TargetPower];
+                var b = foe.Active && foe.Town != null ? foe.Town.Find(q => q.Id == p.TargetBuilding && q.Ready && q.Health > 0) : null;
+                if (b == null) { p.TargetPower = p.TargetBuilding = -1; continue; }
+                float reach = UnitSiegeRange(p.Troop) + BuildingRadius(b.Kind);
+                float dx = b.X - px, dy = b.Y - py;
+                if (dx * dx + dy * dy > reach * reach) continue;
+                if (p.Order == WorldPawnOrder.Move)
+                {
+                    int tp = p.TargetPower, tb = p.TargetBuilding;
+                    StopPawnMotion(p);
+                    p.TargetPower = tp; p.TargetBuilding = tb;
+                }
+                int dmg = Math.Max(1, siegeDmg * BuildingDamageTakenPct(b.Kind) / 100);
+                b.Health = Math.Max(0, b.Health - dmg);
+                changed = true;
+                if (b.Health == 0)
+                {
+                    int si = Array.IndexOf(Sites, b.Kind);
+                    if (si > 0 && foe.Infrastructure != null && si < foe.Infrastructure.Length && foe.Infrastructure[si] > 0)
+                        foe.Infrastructure[si]--;
+                    Orders.RemoveAll(o => o.Side == p.TargetPower && o.Facility == b.Id);
+                    if (b.Kind == "farm") { Local.Food += 25; Note($"烧毁 {foe.Name} 农田 · 缴获 25 粮"); }
+                    else if (b.Kind == "market") { Local.Coins += 25; Note($"洗劫 {foe.Name} 市集 · 缴获 25 铜钱"); }
+                    else Note($"摧毁 {foe.Name} 的{WorldBuildName(b.Kind)}");
+                    int doneP = p.TargetPower, doneB = b.Id;
+                    foreach (var q in Pawns) if (q.TargetPower == doneP && q.TargetBuilding == doneB) q.TargetPower = q.TargetBuilding = -1;
+                }
+            }
+            // 5. AI raiding / besieging player buildings along enemy march paths
+            if (Empire && Buildings != null && Buildings.Count > 0)
+            {
+                foreach (var job in Jobs)
+                {
+                    if (job.Side == Player || (job.Kind != "move" && job.Kind != "aid") || job.Number <= 0) continue;
+                    FieldPosition(job, Time, out float ex, out float ey);
+                    WorldBuilding hit = null;
+                    float bestD = 42.25f;
+                    foreach (var b in Buildings)
+                    {
+                        if (!b.Ready || b.Health <= 0 || b.Kind == "base" || IsClearing(b.Kind)) continue;
+                        float d = (b.X - ex) * (b.X - ex) + (b.Y - ey) * (b.Y - ey);
+                        if (d > bestD) continue;
+                        bool isDef = b.Kind == "tower" || b.Kind == "gate" || b.Kind == "wall";
+                        if (hit == null || isDef || d < bestD) { bestD = d; hit = b; if (isDef) break; }
+                    }
+                    if (hit == null) continue;
+                    int aiDmg = Math.Max(2, Math.Min(14, job.Number * 2) * BuildingDamageTakenPct(hit.Kind) / 100);
+                    hit.Health = Math.Max(0, hit.Health - aiDmg);
+                    changed = true;
+                    if (hit.Health == 0)
+                    {
+                        Orders.RemoveAll(o => o.Side == Player && o.Facility == hit.Id);
+                        Buildings.Remove(hit);
+                        Note($"敌军摧毁了我方{WorldBuildName(hit.Kind)}！");
+                    }
+                    else if (AlertUntil <= Time)
+                    {
+                        AlertCount = job.Number; AlertUntil = Time + 8;
+                        Note($"敌军正在攻击我方{WorldBuildName(hit.Kind)}！");
+                    }
+                }
             }
             return changed;
         }
