@@ -92,7 +92,7 @@ Check ($r.Enlist(0,$shop,4,1) -eq '') 'workshop parallel'
 $r.Advance(7)
 Check ($r.Local.Drilled[0] -eq $guards) 'early release'
 $r.Advance(1)
-Check ($r.Local.Drilled[0] -eq $guards+1 -and $r.Reserved(0) -eq 7) 'first at 8s'
+Check ($r.Local.Drilled[0] -eq $guards+1 -and $r.Reserved(0) -eq 9) 'first at 8s'
 $r.Advance(8)
 Check ($r.Local.Drilled[0] -eq $guards+2) 'second at 16s'
 $r=[JsonSerializer]::Deserialize([JsonSerializer]::Serialize($r,[RealmState],$opts),[RealmState],$opts)

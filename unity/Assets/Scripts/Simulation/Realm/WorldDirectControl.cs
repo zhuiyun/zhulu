@@ -292,7 +292,11 @@ namespace Zhulu.Simulation
         {
             if (!DirectControl) return next;
             foreach (var p in Pawns)
+            {
                 if (p.Arrives > Time) next = Math.Min(next, p.Arrives);
+                if (p.Kind == WorldPawnKind.Army && (p.AttackMove || p.ChaseSide >= 0))
+                    next = Math.Min(next, Time - Time % 2 + 2);
+            }
             return next;
         }
 
@@ -300,7 +304,7 @@ namespace Zhulu.Simulation
         {
             if (!DirectControl) return false;
             bool changed = false;
-            if (Time % 2 == 0) { changed |= UpdateFieldIntercepts(); changed |= SeparateIdlePawns(); }
+            if (Time % 2 == 0) changed |= UpdateFieldIntercepts();
             foreach (var p in Pawns)
             {
                 PawnPosition(p, Time, out p.X, out p.Y);
@@ -348,6 +352,7 @@ namespace Zhulu.Simulation
                 p.ChaseSide = p.ChaseFrom = p.ChaseTo = -1;
                 changed = true;
             }
+            if (changed) SeparateIdlePawns();
             return changed;
         }
 
