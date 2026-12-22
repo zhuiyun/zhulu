@@ -33,7 +33,7 @@ namespace Zhulu.Simulation
         public WorldPawn Pawn(int id) => Pawns?.Find(p => p.Id == id);
         public int PawnSoldiers(WorldPawn p) => p == null || p.Kind != WorldPawnKind.Army ? 0 :
             p.Soldiers > 0 ? p.Soldiers : (uint)p.Site < Cells.Count && Cells[p.Site].Owner == Player
-                ? Math.Min(1, Math.Max(0, Cells[p.Site].Garrison - 1)) : 0;
+                ? Math.Min(1, Math.Max(0, Cells[p.Site].Garrison - (Cells[p.Site].Capital ? 1 : 0))) : 0;
 
         public int Population
         {
@@ -93,11 +93,12 @@ namespace Zhulu.Simulation
         {
             if (!DirectControl) return;
             Pawns.RemoveAll(p => p.Kind == WorldPawnKind.Army && p.Soldiers == 0 &&
-                ((uint)p.Site >= Cells.Count || Cells[p.Site].Owner != Player || Cells[p.Site].Garrison <= 1));
+                ((uint)p.Site >= Cells.Count || Cells[p.Site].Owner != Player || Cells[p.Site].Garrison <= (Cells[p.Site].Capital ? 1 : 0)));
             foreach (var c in Cells)
             {
-                if (c.Owner != Player || c.Garrison <= 1) continue;
-                int wanted=c.Garrison-1;
+                int reserve=c.Capital?1:0;
+                if (c.Owner != Player || c.Garrison <= reserve) continue;
+                int wanted=c.Garrison-reserve;
                 var idle=Pawns.FindAll(p=>p.Kind==WorldPawnKind.Army && p.Site==c.Id && p.Soldiers==0);
                 for (int i=idle.Count-1;i>=wanted;i--) Pawns.Remove(idle[i]);
                 float x=c.Capital?Local.HomeX:c.X, y=c.Capital?Local.HomeY:c.Y, s=SiteRadius/8f;
@@ -105,6 +106,8 @@ namespace Zhulu.Simulation
                 {
                     if(HasCampaignPlots && c.Id==Local.Capital && Local.Founded)
                         AddPawn(WorldPawnKind.Army,c.Id,x+(i%5-2)*.86f,y+11.05f+i/5*.86f);
+                    else if(!c.Capital)
+                        AddPawn(WorldPawnKind.Army,c.Id,x+((i%4)-1.5f)*1.15f,y+2.6f+(i/4)*1.15f);
                     else AddPawn(WorldPawnKind.Army,c.Id,x+(8+(i%4)*2.3f)*s,y+(8+(i/4)*2.5f)*s);
                 }
             }

@@ -485,7 +485,7 @@ namespace Zhulu.Presentation
                     string authored=_art.SiteModel(c.Id);
                     if (site==WorldSite.Ferry && authored=="Harbor") model=authored;
                     bool original=authored==model;
-                    size=original ? _art.SiteScale(c.Id) : sc*1.65f;
+                    size=original ? _art.SiteScale(c.Id)*1.45f : sc*2.15f;
                     yaw=original ? _art.SiteYaw(c.Id) : 0;
                 }
                 if (size<=0) continue;

@@ -7,10 +7,10 @@ import struct
 import numpy as np
 from q_world import Shape, ROOT, read, write
 
-GOLD, HONEY, RED, CORAL = 'f7c644','e6a13c','d1422c','eb7d38'
-TEAL, JADE, BLUE, INK = '2e8b7d','3da388','4a709a','2e415e'
-STONE, ROCK, MILK, SAND = 'c7c0b8','9e948c','f7ecd4','f4cb8c'
-WOOD, OAK, DARK, LEAF = 'b26835','d48746','6d3621','84b53e'
+GOLD, HONEY, RED, CORAL = 'ffd24c','f0ad3e','e24329','f27f30'
+TEAL, JADE, BLUE, INK = '1e9a8a','2eb08a','3b6eb0','293b58'
+STONE, ROCK, MILK, SAND = 'd5cfc4','a89e94','fff4dc','fad496'
+WOOD, OAK, DARK, LEAF = 'bd6e36','de9048','66331e','80c435'
 ROSE, PLUM = 'df5670','7c5698'
 
 # The plot and the strategic settlement deliberately use different silhouettes.
@@ -345,16 +345,16 @@ def build(k):
     elif k in ('Village','Infirmary','Stable','Lumber'):
         H(0,0,.28,4.18,3.44,2.71,dict(Village=CORAL,Infirmary=JADE,Stable=HONEY,Lumber=LEAF)[k])
         if k=='Village':
-            m.lathe((-1.65,0,-1.97),(.46,.84,.46),WOOD,[(0,.69),(.27,1),(.74,.94),(.91,.71),(1,.83)],10)
-            m.greens(-1.65,.72,-1.97,.96)
-            B(1.36,1.28,-1.52,.82,.78,.14,WOOD)
-            B(1.36,1.28,-1.56,.62,.58,.1,GOLD)
-            B(1.36,1.28,-1.59,.64,.09,.08,WOOD)
-            B(1.36,1.28,-1.59,.09,.60,.08,WOOD)
+            m.lathe((-1.65,0,-1.97),(.54,.92,.54),CORAL,[(0,.69),(.27,1),(.74,.94),(.91,.71),(1,.83)],10)
+            m.greens(-1.65,.82,-1.97,1.18)
+            B(1.32,1.28,-1.52,.96,.90,.16,WOOD)
+            B(1.32,1.28,-1.57,.74,.68,.12,GOLD)
+            B(1.32,1.28,-1.61,.76,.10,.09,WOOD)
+            B(1.32,1.28,-1.61,.10,.70,.09,WOOD)
         if k=='Infirmary':
             m.rod((1.72,2.42,-1.65),(2.95,2.42,-1.65),.113,WOOD)
             T(2.64,1.73,-1.65,.065,.71,RED)
-            for y,r in ((.94,.53),(1.57,.37)): m.ball(2.64,y,-1.65,r,GOLD)
+            for y,r in ((.92,.66),(1.66,.46)): m.ball(2.64,y,-1.65,r,GOLD)
             B(0,2.05,-2.14,1.54,.87,.22,SAND)
             for s in (-1,0,1):
                 m.leaf((0,1.77,-2.29),(s*.48,2.36-.25*abs(s),-2.31),.171,LEAF)
@@ -394,7 +394,7 @@ def build(k):
         a=len(m.p)
         B(0,.87,-2.42,1.89,1.82,.17,DARK)
         for p in m.p[a:]: p[2]+=.18*p[1]
-        m.crest(0,2.29,-2.08,.51)
+        m.crest(0,2.29,-2.08,.66)
         for sign in (-1,1):
             m.rod((sign*.71,2.98,-1.98),(sign*1.46,.03,-2.22),.072,SAND)
         for x in (-2.32,-1.71):
@@ -405,8 +405,8 @@ def build(k):
         for x in (1.2,2.19):
             m.rod((x-.19,0,-2.87),(x+.13,.81,-2.41),.117,RED)
         B(1.7,.38,-2.64,1.62,.21,.24,RED)
-        m.rod((1.7,1.13,-2.14),(1.7,1.13,-3.1),.76,RED)
-        for z in (-2.23,-2.99): m.drum(1.7,1.13,z,.78,SAND)
+        m.rod((1.7,1.16,-2.12),(1.7,1.16,-3.14),.88,RED)
+        for z in (-2.21,-3.02): m.drum(1.7,1.16,z,.90,SAND)
         for i in range(8):
             m.ball(1.7+.7*math.sin(i*math.pi/4),1.13+.7*math.cos(i*math.pi/4),-3.17,.059,GOLD)
     elif k=='Arsenal':
@@ -416,7 +416,7 @@ def build(k):
                 B(x,.24,z,.63,.48,.62,STONE)
         B(0,2.62,0,4.58,.39,3.47,OAK)
         m.roof(0,2.76,0,4.54,3.97,1.04,BLUE,False,False)
-        m.wheel(.44,1.16,-1.73,1.19)
+        m.wheel(.44,1.24,-1.73,1.38)
         for i in range(3):
             for j in range(2 if i<2 else 1):
                 z=j*.7-.35
@@ -492,8 +492,8 @@ def build(k):
             for s in (-1,1):
                 m.rod((x-s*.67,0,s*.63),(x+s*.64,2.35,-s*.63),.291,WOOD)
                 m.rod((x+s*.64,2.35,-s*.63),(x+s*.88,2.8,-s*.89),.284,SAND,.05)
-                for j in (-.082,.082):
-                    m.rod((x-.41,1.22-s*.29+j,-.36),(x+.41,1.22+s*.29+j,-.36),.096,SAND)
+                for j in (-.095,.095):
+                    m.rod((x-.44,1.22-s*.29+j,-.38),(x+.44,1.22+s*.29+j,-.38),.135,GOLD)
     elif k=='Pitfall':
         B(0,.12,0,5.58,.24,4.23,DARK)
         for s in (-1,1):
@@ -503,9 +503,9 @@ def build(k):
                 B(2.64*s,.22,(j-2)*.73,.64,.36,.72,WOOD)
             for z in (-2,2): m.greens(s*2.56,.38,z,1.04)
         for i in range(4):
-            T((i-1.5)*1.11,.23,-1.19,.27,.69,SAND,.05)
-        for i in range(10): B(0,.56,.17+i*.24,5.55,.22,.236,OAK if i%3 else SAND)
-        for x in (-2,-.68,.68,2): B(x,.69,1.21,.124,.15,2.58,HONEY)
+            T((i-1.5)*1.11,.23,-1.19,.34,.96,HONEY,.05)
+        for i in range(10): B(0,.56,.17+i*.24,5.55,.24,.236,HONEY if i%2 else GOLD)
+        for x in (-2,-.68,.68,2): B(x,.71,1.21,.14,.16,2.58,OAK)
     elif k=='Granary':
         T(0,0,0,2.28,3.07,MILK)
         for y in (.21,1.18,2.74): T(0,y,0,2.38,.23,WOOD)
@@ -537,14 +537,14 @@ def build(k):
                 m.leaf((x,.32,z),(x-.28,h*.99,z+.31),.185,'a4ae23')
                 for l in range(4):
                     for s in (-1,1):
-                        m.puff((x+.08+l*.154,h+l*.22-.043*l*l,z+s*.106),(.198,.181,.152),
-                               GOLD if s==1 else 'ffcc39',8)
+                        m.puff((x+.08+l*.154,h+l*.22-.043*l*l,z+s*.106),(.255,.230,.195),
+                               GOLD if s==1 else 'ffe055',8)
         T(-1.64,.19,1.31,.101,2.19,WOOD)
         m.rod((-2.61,1.91,1.31),(-.67,1.91,1.31),.132,WOOD)
         T(-1.64,1.42,1.31,.374,.74,MILK,.78)
         T(-1.64,2.08,1.31,.311,.13,RED)
         m.ball(-1.64,2.48,1.31,.347,'8b4e26')
-        T(-1.64,2.61,1.31,.763,.524,HONEY,.16)
+        T(-1.64,2.61,1.31,.94,.62,GOLD,.14)
         for s in (-1,1):
             m.ball(-1.64+s*.127,2.45,.993,.039,DARK)
             m.rod((-1.64,1.9,1.31),(-1.64+s*.68,1.9,1.31),.22,MILK)
@@ -558,7 +558,7 @@ def build(k):
         B(0,3.88,0,5.38,.35,.38,OAK)
         B(0,2.61,-1.89,5.64,.35,.37,OAK)
         for i in range(7):
-            col=MILK if i%2 else (CORAL if k=='Market' else RED)
+            col=MILK if i%2 else RED
             x=(i-3)*.72
             for s in (-1,1):
                 a=len(m.p)
@@ -572,9 +572,9 @@ def build(k):
             T(x,1.14,-1.72,.677,.45,OAK,1.27)
             T(x,1.44,-1.72,.89,.12,SAND)
             for i in range(6):
-                m.ball(x+.482*math.cos(i*math.pi/3),1.66,-1.72+.463*math.sin(i*math.pi/3),.285,
+                m.ball(x+.482*math.cos(i*math.pi/3),1.68,-1.72+.463*math.sin(i*math.pi/3),.34,
                        GOLD if s<0 else RED)
-            m.ball(x,1.92,-1.72,.341,GOLD if s<0 else RED)
+            m.ball(x,1.98,-1.72,.40,GOLD if s<0 else RED)
             m.leaf((x,2.12,-1.76),(x+.48,2.34,-1.69),.173,LEAF)
         B(-2.88,2.47,-.89,1.67,.14,.17,WOOD)
         B(-3.02,1.76,-.89,.99,1.41,.15,RED if k=='Market' else PLUM)
