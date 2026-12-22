@@ -404,14 +404,17 @@ namespace Zhulu.Presentation
                 Color32 col=c.Owner<0?new Color32(248,186,74,235):new Color32(238,82,72,240);
                 Bar(new Vector2(sp.x,sp.y-28f),40f,5f,Math.Min(1f,c.Garrison/maxG),col);
             }
-            // 3b. Visible enemy buildings (damaged or targeted by selected soldiers)
+            // 3b. Visible enemy buildings (damaged or targeted by selected soldiers, viewport pre-culled)
+            float bCull=Mathf.Max(90f,(W+H)/Mathf.Max(1f,_cellSize));
             for(int pi=0;pi<_realm.Powers.Count;pi++)
             {
                 var f=_realm.Powers[pi];
                 if(pi==_realm.Player || !f.Active || f.Town==null || !_worldView.InSight(f.Capital)) continue;
+                if(Mathf.Abs(f.HomeX-_atlasCenter.x)>bCull+40f || Mathf.Abs(f.HomeY-_atlasCenter.y)>bCull+40f) continue;
                 foreach(var b in f.Town)
                 {
                     if(!b.Ready || b.Health<=0 || b.Kind=="base") continue;
+                    if(Mathf.Abs(b.X-_atlasCenter.x)>bCull || Mathf.Abs(b.Y-_atlasCenter.y)>bCull) continue;
                     bool targeted=_worldSelectedPawns.Exists(id=>{var p=_realm.Pawn(id);return p!=null&&p.TargetPower==pi&&p.TargetBuilding==b.Id;});
                     if(b.Health>=100 && !targeted) continue;
                     var sp=_worldViewport.center+AtlasBearing.Pixels(_worldView.PreviewFoot(new Vector2(b.X,b.Y))-_atlasCenter,_cellSize);

@@ -19,9 +19,11 @@ namespace Zhulu.Presentation
                         if(_realm.GatherLeftAt(c.Id,j)>0&&_art.ReadyAt(x,y))
                             Instance(Resources3D[j],new Vector3(x,Height(x,y,0),-y),LocalScale*(j==1?1.78f:1.93f),0);
                     }
+                float cullR=Mathf.Max(90f,(_viewport.width+_viewport.height)/Mathf.Max(1f,_scale));
                 foreach(var b in f.Town)
                 {
-                    if(b.Health<=0||b.ClearDue>0||!_art.ReadyAt(b.X,b.Y))continue;
+                    if(b.Health<=0||b.ClearDue>0)continue;
+                    if(Mathf.Abs(b.X-_center.x)>cullR||Mathf.Abs(b.Y-_center.y)>cullR||!_art.ReadyAt(b.X,b.Y))continue;
                     float h=Height(b.X,b.Y,0);
                     if(!OnScreen(ScreenPoint(Project(new Vector2(b.X,b.Y),h)),Mathf.Max(80,7*_scale)))continue;
                     float progress=b.Ready?1:Mathf.Lerp(.32f,.98f,Mathf.Clamp01(1-(float)(b.Due-_clock)/20));
@@ -56,13 +58,28 @@ namespace Zhulu.Presentation
             Paint(frame,Color.Lerp(Clouds[last],Clouds[current],t));
             if(!Overview&&night>.02f&&_scale>2)
             {
+                int lanterns=0;
+                float lCull=Mathf.Max(75f,(_viewport.width+_viewport.height)/Mathf.Max(1f,_scale));
+                bool HasLamp(string kind)=>kind!="wall"&&kind!="stakes"&&kind!="trap"&&kind!="farm"&&!RealmState.IsClearing(kind);
                 foreach(var c in _window)
                 {
+                    if(lanterns>=28)break;
                     var f=Founder(c);if(f==null)continue;
-                    Lantern(f.HomeX-1.6f,f.HomeY+6,night);Lantern(f.HomeX+1.6f,f.HomeY+6,night);
-                    if(f.Town!=null)foreach(var b in f.Town)if(b.Ready)Lantern(b.X,b.Y+1,night);
+                    if(Mathf.Abs(f.HomeX-_center.x)<=lCull&&Mathf.Abs(f.HomeY-_center.y)<=lCull)
+                    { Lantern(f.HomeX-1.6f,f.HomeY+6,night);Lantern(f.HomeX+1.6f,f.HomeY+6,night);lanterns+=2; }
+                    if(f.Town!=null)foreach(var b in f.Town)
+                    {
+                        if(lanterns>=28)break;
+                        if(!b.Ready||!HasLamp(b.Kind)||Mathf.Abs(b.X-_center.x)>lCull||Mathf.Abs(b.Y-_center.y)>lCull)continue;
+                        Lantern(b.X,b.Y+1,night);lanterns++;
+                    }
                 }
-                foreach(var b in _realm.Buildings)if(b.Ready)Lantern(b.X,b.Y+1,night);
+                foreach(var b in _realm.Buildings)
+                {
+                    if(lanterns>=28)break;
+                    if(!b.Ready||!HasLamp(b.Kind)||Mathf.Abs(b.X-_center.x)>lCull||Mathf.Abs(b.Y-_center.y)>lCull)continue;
+                    Lantern(b.X,b.Y+1,night);lanterns++;
+                }
             }
             if(!Overview)
             {

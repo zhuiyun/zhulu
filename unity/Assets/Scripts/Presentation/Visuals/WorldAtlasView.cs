@@ -254,12 +254,16 @@ namespace Zhulu.Presentation
             var paint=_art.MaterialFor(mesh);
             if (_renderers[_used].sharedMaterial!=paint) _renderers[_used].sharedMaterial=paint;
             _used++;
-            slot.sharedMesh=mesh;
-            slot.transform.localPosition=point;
-            slot.transform.localRotation=Quaternion.Euler(0,yaw,0);
-            slot.transform.localScale=ModelSize(name,size);
+            if (slot.sharedMesh!=mesh) slot.sharedMesh=mesh;
+            var tr=slot.transform;
+            if (tr.localPosition!=point) tr.localPosition=point;
+            var rot=Quaternion.Euler(0,yaw,0);
+            if (tr.localRotation!=rot) tr.localRotation=rot;
+            var sc=ModelSize(name,size);
+            if (tr.localScale!=sc) tr.localScale=sc;
             if (!slot.gameObject.activeSelf) slot.gameObject.SetActive(true);
-            Contact(slot);
+            if (_contactCount<72 && name!="Rampart" && name!="Pitfall" && name!="Chevaux" && name!="Farm")
+                Contact(slot);
         }
 
         private bool IsHome(Province c) => c.Owner==_realm.Player && _realm.Local.Capital==c.Id;

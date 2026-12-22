@@ -102,9 +102,9 @@ namespace Zhulu.Presentation
                 ChibiTheme.ResourcePlate(card);
                 int net=_realm.EstimateDailyGrainNet(_realm.Player);
                 _realm.EconomySummary(_realm.Player,out int fpm,out int cpm,out int tierPm,out int coinUp5m);
-                int farms=_realm.Buildings.FindAll(b=>b.Ready&&b.Kind=="farm").Count;
-                int markets=_realm.Buildings.FindAll(b=>b.Ready&&b.Kind=="market").Count;
-                int owned=_realm.Cells.FindAll(c=>c.Owner==_realm.Player).Count;
+                int farms=0, markets=0, owned=0;
+                foreach(var b in _realm.Buildings) if(b.Ready){ if(b.Kind=="farm")farms++; else if(b.Kind=="market")markets++; }
+                foreach(var c in _realm.Cells) if(c.Owner==_realm.Player) owned++;
                 int eff=Mathf.RoundToInt((float)_realm.SupplyEfficiency(_realm.Player)*100);
                 var warmGold=new Color32(255,222,126,255);
                 Label(new Rect(card.x+14,card.y+8,card.width-88,24),$"国库与内政明细 · 居民 {_realm.Local.Workers} 人",14,warmGold,TextAnchor.MiddleLeft,true,true);

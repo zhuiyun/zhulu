@@ -48,10 +48,13 @@ namespace Zhulu.Presentation
             }
             var go=_contacts[_contactCount++];
             var size=Vector3.Scale(b.size,t.localScale);
-            go.transform.localPosition=t.localPosition+new Vector3(0,b.min.y*t.localScale.y+.015f,0);
-            go.transform.localRotation=t.localRotation;
-            go.transform.localScale=new Vector3(Mathf.Max(.7f*_realm.WorldUnit,size.x*.7f),1,Mathf.Max(.6f*_realm.WorldUnit,size.z*.65f));
-            go.SetActive(true);
+            var gt=go.transform;
+            var lp=t.localPosition+new Vector3(0,b.min.y*t.localScale.y+.015f,0);
+            if (gt.localPosition!=lp) gt.localPosition=lp;
+            if (gt.localRotation!=t.localRotation) gt.localRotation=t.localRotation;
+            var ls=new Vector3(Mathf.Max(.7f*_realm.WorldUnit,size.x*.7f),1,Mathf.Max(.6f*_realm.WorldUnit,size.z*.65f));
+            if (gt.localScale!=ls) gt.localScale=ls;
+            if (!go.activeSelf) go.SetActive(true);
         }
 
         readonly List<Hit> _pawnHits=new List<Hit>();
@@ -281,9 +284,11 @@ namespace Zhulu.Presentation
         {
             BeginActors();
             if (!_realm.DirectControl || !_art.Detailed || Overview) return;
+            float cullR=Mathf.Max(90f,(_viewport.width+_viewport.height)/Mathf.Max(1f,_scale));
             foreach (var b in _realm.Buildings)
             {
                 if(b.ClearDue>0) continue;
+                if(Mathf.Abs(b.X-_center.x)>cullR || Mathf.Abs(b.Y-_center.y)>cullR) continue;
                 var at=new Vector3(b.X,Height(b.X,b.Y,0),-b.Y);
                 bool palace=b.Kind=="base" && _realm.HasCampaignPlots;
                 float padding=Mathf.Max(80,(palace?18:7)*_scale);
