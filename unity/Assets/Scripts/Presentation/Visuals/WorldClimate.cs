@@ -19,7 +19,7 @@ namespace Zhulu.Presentation
                         if(_realm.GatherLeftAt(c.Id,j)>0&&_art.ReadyAt(x,y))
                             Instance(Resources3D[j],new Vector3(x,Height(x,y,0),-y),LocalScale*(j==1?1.78f:1.93f),0);
                     }
-                float cullR=Mathf.Max(90f,(_viewport.width+_viewport.height)/Mathf.Max(1f,_scale));
+                float cullR=Mathf.Max(90f,(_drawn.width+_drawn.height)/Mathf.Max(1f,_scale));
                 foreach(var b in f.Town)
                 {
                     if(b.Health<=0||b.ClearDue>0)continue;
@@ -59,7 +59,7 @@ namespace Zhulu.Presentation
             if(!Overview&&night>.02f&&_scale>2)
             {
                 int lanterns=0;
-                float lCull=Mathf.Max(75f,(_viewport.width+_viewport.height)/Mathf.Max(1f,_scale));
+                float lCull=Mathf.Max(75f,(_drawn.width+_drawn.height)/Mathf.Max(1f,_scale));
                 bool HasLamp(string kind)=>kind!="wall"&&kind!="stakes"&&kind!="trap"&&kind!="farm"&&!RealmState.IsClearing(kind);
                 foreach(var c in _window)
                 {

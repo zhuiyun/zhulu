@@ -284,7 +284,7 @@ namespace Zhulu.Presentation
         {
             BeginActors();
             if (!_realm.DirectControl || !_art.Detailed || Overview) return;
-            float cullR=Mathf.Max(90f,(_viewport.width+_viewport.height)/Mathf.Max(1f,_scale));
+            float cullR=Mathf.Max(90f,(_drawn.width+_drawn.height)/Mathf.Max(1f,_scale));
             foreach (var b in _realm.Buildings)
             {
                 if(b.ClearDue>0) continue;
