@@ -109,7 +109,7 @@ class CampaignPackets(unittest.TestCase):
                     self.assertTrue(18_000 < triangles < 32_000)
                     near_bounds = lo + hi
                     self.assertTrue(-9.5 < lo[0] < -9 and 9 < hi[0] < 9.5)
-                    self.assertAlmostEqual(hi[1], 12.9114, places=3)
+                    self.assertAlmostEqual(hi[1], 17.45402, places=3)
                     self.assertTrue(-11 < lo[2] < -10)
                 elif group == 'Avenue':
                     triangles, lo, hi = meshes[group]
@@ -117,7 +117,7 @@ class CampaignPackets(unittest.TestCase):
                     self.assertTrue(-3 < lo[0] < -2.8 and 2.8 < hi[0] < 3)
                     self.assertTrue(-31 < lo[2] < -30 and -10 < hi[2] < -9)
                 elif group == 'Village':
-                    self.assertAlmostEqual(meshes['VillageFar'][2][1], 5.4206, places=3)
+                    self.assertAlmostEqual(meshes['VillageFar'][2][1], 6.42674, places=3)
                     faces, lo, hi = meshes['baseFar']
                     self.assertTrue(1_000 < faces < 2_000)
                     self.assertEqual(lo + hi, near_bounds)

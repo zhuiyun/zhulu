@@ -52,6 +52,37 @@ def skyline(verts, indices, axis, columns=12):
     return tops
 
 
+def roof_samples(verts, indices, pixels=48):
+    """Topmost colour per pixel, ignoring overlaid faces below the roof."""
+    left = min(v[0] for v in verts)
+    back = min(v[2] for v in verts)
+    sx = pixels/(max(v[0] for v in verts)-left)
+    sz = pixels/(max(v[2] for v in verts)-back)
+    mid = (max(v[1] for v in verts)+min(v[1] for v in verts))/2
+    points = [((v[0]-left)*sx-.5, (v[2]-back)*sz-.5, v[1], v[6:9]) for v in verts]
+    image = {}
+    for i in range(0,len(indices),3):
+        (x,z,h,c),(u,v,k,d),(s,t,peak,e) = (points[j] for j in indices[i:i+3])
+        if max(h,k,peak)<mid:
+            continue
+        u0,v0,s0,t0 = u-x,v-z,s-x,t-z
+        area = v0*s0-u0*t0
+        if area<=0:
+            continue
+        for px in range(math.ceil(min(x,u,s)),math.floor(max(x,u,s))+1):
+            for pz in range(math.ceil(min(z,v,t)),math.floor(max(z,v,t))+1):
+                beta = (s0*(pz-z)-t0*(px-x))/area
+                gamma = (v0*(px-x)-u0*(pz-z))/area
+                alpha = 1-beta-gamma
+                if min(alpha,beta,gamma)<-1e-7:
+                    continue
+                top = alpha*h+beta*k+gamma*peak
+                if top>=mid and ((px,pz) not in image or image[px,pz][0]<top):
+                    rgb = tuple(a*alpha+b*beta+g*gamma for a,b,g in zip(c,d,e))
+                    image[px,pz] = top,rgb
+    return [rgb for _,rgb in image.values()]
+
+
 class Buildings(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -116,9 +147,7 @@ class Buildings(unittest.TestCase):
             self.assertLess(delta, .10, key)
 
     def test_landmarks_from_a_distance(self):
-        # Projected front and side contours, independent of colours and details.
-        # The hall has low flanks, the gables dip between house and tree, and the
-        # covered stall keeps its broad parasol on both levels of detail.
+        # Sample the projected front silhouette at both levels of detail.
         for key, verts, indices in self.items:
             name = key.removesuffix('Far')
             if name not in ('base','Village','Infirmary','Market','Barracks'):
@@ -126,46 +155,50 @@ class Buildings(unittest.TestCase):
             profile = skyline(verts, indices, 0)
             with self.subTest(key=key):
                 if name == 'base':
-                    self.assertGreater(min(profile[3:9]) - max(profile[0],profile[-1]), .25)
+                    # Low courtyard walls, with two upturned ridge ends.
+                    self.assertGreater(min(profile[3:9]) - max(profile[0],profile[-1]), .50)
+                    self.assertGreater(min(profile[3],profile[8]) - max(profile[5:7]), .04)
                 elif name == 'Village':
-                    self.assertGreater(min(max(profile[:5]), max(profile[7:])) - profile[6], .24)
+                    # The main tiled roof sits above the lower right-hand wing.
+                    self.assertGreater(min(profile[1:7]), .90)
+                    self.assertGreater(min(profile[1:7]) - profile[-1], .24)
                 elif name == 'Infirmary':
-                    self.assertGreater(min(profile[3:8]) - max(profile[1],profile[-2]), .36)
+                    # The hanging gourd is well below the upper storey.
+                    self.assertGreater(min(profile[4:9]) - max(profile[1],profile[-1]), .36)
                 elif name == 'Market':
-                    self.assertGreater(min(profile[1:10]), .79)
+                    self.assertGreater(min(profile[1:10]), .88)
+                    self.assertGreater(min(profile[1:10]) - profile[-1], .22)
                 else:
                     self.assertGreater(max(profile[3:8]) - max(profile[0],profile[-1]), .37)
 
     def test_roof_colours(self):
-        # Compare the upper faces by projected area. A flag or a handle can
-        # have many vertices yet occupy just a few pixels when zoomed out.
+        # Count the topmost surface only. Hidden rafters and lower storeys
+        # otherwise bias the more detailed mesh in the two-level comparison.
+        def teal(r, g, b):
+            return g-r > 29 and b-r > 20 and abs(g-b) < 34
+
+        def red(r, g, b):
+            return r-g > 67 and r-b > 67
+
         palette = {
-            'base': lambda r, g, b: r-g > 19 and g-b > 39,       # golden central hall
-            'Village': lambda r, g, b: b-r > 16 and b-g > 8,    # blue-black gables
-            'Infirmary': lambda r, g, b: g-b > 32 and r > g+5 and g > 117,
-            'Barracks': lambda r, g, b: b-g > 38 and b-r > 42,
-            'Market': lambda r, g, b: r-g > 77 and r-b > 80,    # red parasol
-            'Farm': lambda r, g, b: g-b > 65 and r-b > 32,
+            'base': teal, 'Pass': teal,
+            'Village': red,                                     # terracotta
+            'Infirmary': lambda r,g,b: g-b>23 and g-r>29,         # jade
+            'Barracks': lambda r,g,b: b-g>18 and b-r>32,          # indigo
+            'Market': lambda r,g,b: b-r>15 and b-g>6,             # slate
+            'Farm': lambda r,g,b: g>b+54 and r>b+32,              # grain
         }
         coverage = {}
         for key, verts, indices in self.items:
-            matches = palette.get(key.removesuffix('Far'))
-            if not matches:
+            name = key.removesuffix('Far')
+            if name not in palette:
                 continue
-            heights = [v[1] for v in verts]
-            mid = (max(heights) + min(heights)) / 2
-            coloured = total = 0.
-            for i in range(0, len(indices), 3):
-                p, q, t = (verts[k] for k in indices[i:i+3])
-                if p[1] + q[1] + t[1] < 3 * mid:
-                    continue
-                area = (q[2]-p[2])*(t[0]-p[0]) - (q[0]-p[0])*(t[2]-p[2])
-                if area > 0:
-                    total += area
-                    if matches(*p[6:9]):
-                        coloured += area
-            self.assertGreater(coloured, .35 * total, key)
-            coverage[key] = coloured / total
+            samples = roof_samples(verts, indices)
+            self.assertGreater(len(samples), 200, key)
+            coverage[key] = sum(palette[name](*rgb) for rgb in samples)/len(samples)
+            self.assertGreater(coverage[key], .53, key)
+            if name == 'Market':
+                self.assertGreater(sum(red(*rgb) for rgb in samples), .10*len(samples), key)
         for key in palette:
             self.assertAlmostEqual(coverage[key], coverage[key+'Far'], delta=.12, msg=key)
 
@@ -197,9 +230,9 @@ class Buildings(unittest.TestCase):
         for name, lo, hi in [('base',18000,32000), ('baseFar',1000,2000),
                              ('Barracks',4000,8000)]:
             self.assertTrue(lo < triangles[name] < hi, (name, triangles[name]))
-        for key, target in {'base':.715,'Village':.67,'Farm':.53,'Barracks':.915,
-                            'Beacon':1.49,'Rampart':.56,'Pass':.63,'Market':.84,
-                            'Infirmary':1.13,'Arsenal':.98,'Pitfall':.35,'Chevaux':.54}.items():
+        for key, target in {'base':.959,'Village':.793,'Farm':.618,'Barracks':.907,
+                            'Beacon':1.326,'Rampart':.618,'Pass':.753,'Market':.824,
+                            'Infirmary':.884,'Arsenal':.922,'Pitfall':.436,'Chevaux':.603}.items():
             x,y,_=sizes[key]
             self.assertAlmostEqual((y[1]-y[0])/(x[1]-x[0]),target,places=5)
         for key, bounds in sizes.items():
