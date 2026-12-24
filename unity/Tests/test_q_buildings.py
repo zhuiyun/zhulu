@@ -31,6 +31,27 @@ def packet(name):
             raise ValueError('Trailing data')
 
 
+def skyline(verts, indices, axis, columns=12):
+    """Upper silhouette sampled across the front or side view, relative to height."""
+    low = min(v[1] for v in verts)
+    height = max(v[1] for v in verts) - low
+    left = min(v[axis] for v in verts)
+    scale = columns / (max(v[axis] for v in verts) - left)
+    points = [((v[axis]-left)*scale, (v[1]-low)/height) for v in verts]
+    tops = [0.0] * columns
+    for i in range(0, len(indices), 3):
+        a, b, c = indices[i:i+3]
+        for start, end in ((a,b),(b,c),(c,a)):
+            x, y = points[start]
+            u, v = points[end]
+            if x >= u:
+                continue  # Every solid edge has two opposite incident triangles.
+            for col in range(int(x + .5), int(u + .5)):
+                h = y + (col + .5 - x) * (v - y) / (u - x)
+                tops[col] = max(tops[col], h)
+    return tops
+
+
 class Buildings(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -47,6 +68,52 @@ class Buildings(unittest.TestCase):
         atlas = (VIS/'WorldAtlasView.cs').read_text(encoding='utf-8')
         for src, dst in zip('Village Farm Market Pass'.split(), 'Hamlet Granary Bazaar Checkpoint'.split()):
             self.assertIn(f'"{src}"=>"{dst}"', re.sub(r'\s+', '', atlas))
+
+    def test_outward_winding(self):
+        for key, verts, indices in self.items:
+            # Group faces by connected solid. Checking the whole building together would
+            # hide small inside-out components, such as the rear trim on the watchtower.
+            adjacent = [[] for _ in verts]
+            volume = [0.] * len(verts)
+            for i in range(0, len(indices), 3):
+                a, b, c = indices[i:i+3]
+                adjacent[a].append(b)
+                adjacent[b].append(c)
+                adjacent[c].append(a)
+                x, y, z = verts[a][:3]
+                u, v, w = verts[b][:3]
+                r, s, t = verts[c][:3]
+                volume[a] += x*(v*t-w*s) + y*(w*r-u*t) + z*(u*s-v*r)
+            for start, neighbors in enumerate(adjacent):
+                if not neighbors:
+                    continue
+                stack = [start]
+                total = 0.
+                while stack:
+                    a = stack.pop()
+                    if adjacent[a]:
+                        total += volume[a]
+                        stack.extend(adjacent[a])
+                        adjacent[a].clear()
+                self.assertGreater(total, 0, (key, start))
+
+    def test_silhouettes(self):
+        profiles = {key: skyline(verts, indices, 0) + skyline(verts, indices, 2)
+                    for key, verts, indices in self.items}
+        # Even without colour, plot and site variants should remain distinct.
+        catalogue = (PLOTS + ' ' + SITES).split()
+        for suffix in ('', 'Far'):
+            seen = {}
+            for name in catalogue:
+                key = name + suffix
+                outline = tuple(round(h * 8) for h in profiles[key])
+                self.assertNotIn(outline, seen, (key, seen.get(outline)))
+                seen[outline] = key
+        for key in catalogue:
+            near, far = profiles[key], profiles[key + 'Far']
+            # Small props can disappear, but the body should not jump on a LOD switch.
+            delta = sum(abs(a - b) for a, b in zip(near, far)) / len(near)
+            self.assertLess(delta, .10, key)
 
     def test_geometry(self):
         sizes = {}
@@ -68,6 +135,7 @@ class Buildings(unittest.TestCase):
             self.assertLess(triangles[far],2600,key)
             far_faces+=triangles[far]
         self.assertLess(far_faces,34000)
+        self.assertLess(sum(triangles.values()) - far_faces, 300000)
         self.assertEqual(sizes['Rampart'][0], (-3,3))
         for i in (0,2):
             self.assertEqual(sizes['Village'][i], sizes['Hamlet'][i])
