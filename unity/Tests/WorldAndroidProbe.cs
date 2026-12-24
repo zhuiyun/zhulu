@@ -48,16 +48,22 @@ namespace Zhulu.Presentation
         internal bool ProbeReady => _ready && _art!=null && _art.ProbeBounded && _art.VisibleScenery>=3 && _art.DetailFaces>0 &&
             _actorsSeen.Count>=5 && _actorsSeen.Contains(0) && _pawnHits.Exists(h=>h.Id==0) &&
             _siteHits.Exists(h=>h.Id==_realm.Local.Capital) && _resourceHits.Count==3 && _campLabels.Count==0 && _realm.Local.Founded;
-        private bool ProbeKeep(Mesh mesh) => mesh!=null &&
-            (_scale>=5f ? mesh.name=="base" && mesh.GetIndexCount(0)>900000 :
-                           mesh.name=="baseFar" && mesh.GetIndexCount(0)<105000);
+        private bool ProbeKeep(Mesh mesh)
+        {
+            if(mesh==null) return false;
+            float width=_scale*BuildingScale("base")*18.62f;
+            uint indices=mesh.GetIndexCount(0);
+            if(width<58) return mesh.name=="baseLow" && indices>0 && indices<9000;
+            if(width<112) return mesh.name=="baseFar" && indices>8700 && indices<12000;
+            return mesh.name=="base" && indices>54000 && indices<96000;
+        }
         internal bool ProbePreview => _placing && _valid && _cityPreview!=null && _cityPreview.activeSelf &&
             _cityPreview.GetComponent<MeshFilter>().sharedMesh is Mesh preview && ProbeKeep(preview);
         internal bool ProbeCampPlan => _placing && _valid && _cityPreview!=null && _cityPreview.activeSelf &&
             _cityPreview.GetComponent<MeshFilter>().sharedMesh?.name=="Barracks";
         internal bool ProbeBarracks => ProbeRendered && !_placing && _instances.Exists(slot=>
             slot.gameObject.activeSelf && slot.sharedMesh?.name=="Barracks" &&
-            slot.sharedMesh.GetIndexCount(0)>30000 && Mathf.Abs(slot.transform.localScale.x-RealmState.SiteScale("camp"))<.001f);
+            slot.sharedMesh.GetIndexCount(0)>18000 && slot.sharedMesh.GetIndexCount(0)<30000 && Mathf.Abs(slot.transform.localScale.x-RealmState.SiteScale("camp"))<.001f);
         internal bool ProbeBuiltSite(WorldBuilding site)
         {
             if(!ProbeRendered || _placing || !site.Ready || !BuildingVisible(site.Id)) return false;
@@ -421,7 +427,7 @@ namespace Zhulu.Presentation
             if(_page!=Page.World || IsNetworked || !InRealm || !_realm.Sandbox || !_realm.DirectControl ||
                 _realm.WorldIndex!=map || _realm.Powers.Count!=72 || _realm.PowerLimit!=108 ||
                 _realm.Width!=2400 || _realm.WorldHeight!=1600 || _realm.FoundRadius!=14 ||
-                _realm.SiteRadius!=5 || _realm.LayoutIndex!=6 || PlayerSide!=0 ||
+                _realm.SiteRadius!=5 || _realm.LayoutIndex!=6 || _realm.Player!=0 ||
                 !_realm.HasCampaignPlots || _realm.Cells.Exists(c=>!c.Known || !c.Visible))
             { Debug.LogError("MAP_FAIL campaign "+_notice); yield break; }
             Debug.Log($"MAP_ENTRY {map} name={RealmState.WorldNames[map]} powers={_realm.Powers.Count} limit={_realm.PowerLimit}");
@@ -736,7 +742,7 @@ namespace Zhulu.Presentation
             { Debug.LogError("MAP_FAIL mixed troop training"); yield break; }
             barracks.RallyGroup=2;
             _realm.Advance(RealmState.Seconds[0]);
-            var saved=JsonUtility.ToJson(new SaveGame { World=true,Realm=_realm,Side=PlayerSide });
+            var saved=JsonUtility.ToJson(new SaveGame { World=true,Realm=_realm,Side=_realm.Player });
             var copy=JsonUtility.FromJson<SaveGame>(saved).Realm;
             LoadOpenPlots(copy);
             if(!copy.ValidWorld() || copy.Reserved(copy.Player)!=2 ||

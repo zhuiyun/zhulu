@@ -112,7 +112,7 @@ jobs:
                       'CampaignPlots.bytes', 'OpenPlots.bytes', 'Stream/CampaignOverview.bytes'}
           for layer in ('Tile', 'Relief', 'CampaignGround', 'CampaignProps'):
               expected.update(f'Stream/{layer}4_{tile}.bytes' for tile in range(16))
-          for model in ('base', 'Avenue', 'Village', 'Canopy', 'Ridges', 'Bridges', 'Herbs'):
+          for model in ('base', 'Avenue', 'Village', 'Distant', 'Canopy', 'Ridges', 'Bridges', 'Herbs'):
               expected.add(f'Stream/CampaignModel_{model}.bytes')
           actual = {path.relative_to(root).as_posix() for path in root.rglob('*.bytes')
                     if path.name.startswith(('Map', 'Card', 'Overview', 'Roads', 'Tile', 'Relief', 'Campaign', 'OpenPlots'))}

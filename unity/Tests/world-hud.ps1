@@ -21,7 +21,7 @@ $project=@($atlasTree.GetRoot().DescendantNodes() | Where-Object {
 } | ForEach-Object { $_.ToString() })
 $project+=Members 'Visuals/WorldAtlasView' @('Project','PreviewFoot','WatchFoot','WatchInView','OnScreen','ScreenPoint')
 $project+=Members 'Visuals/WorldPawnView' @('GroundPoint')
-$pick=Members 'Visuals/WorldPawnView' @('Pick','PickPawn')
+$pick=Members 'Visuals/WorldPawnView' @('Pick','PickPawn','PickStructure','BuildingTarget','PickBuilding','PickSite','PickSiteTarget')
 $source=@'
 #define ENABLE_INPUT_SYSTEM
 using WorldPhase=UnityEngine.TouchPhase;
@@ -233,7 +233,7 @@ namespace Zhulu.Presentation {
         struct Hit {public int Id; public Rect Bounds,Body;}
         bool _placing;
         float _scale=8;
-        List<Hit> _pawnHits=new(),_buildingHits=new(),_siteHits=new(),_resourceHits=new(),_campLabels=new(),_resourceLabels=new();
+        List<Hit> _pawnHits=new(),_buildingHits=new(),_buildingLabels=new(),_siteHits=new(),_resourceHits=new(),_campLabels=new(),_resourceLabels=new();
         /* controls */
         /* pick */
         static void Check(bool ok,string why) {if(!ok) throw new Exception(why);}
@@ -767,6 +767,23 @@ namespace Zhulu.Presentation {
             t._siteHits.Add(new Hit{Id=9,Body=new Rect(20,15,50,50),Bounds=new Rect(20,15,50,50)});
             Check(t.PickPawn(new Vector2(25,25))==-1,"farmer padded hit steals a visible main city tap");
             Check(t.PickPawn(new Vector2(4,4))==4,"actual farmer body is not selectable");
+            foreach(float zoom in new[]{2f,8f,40f,120f})
+            {
+                var rect=BuildingTarget(new Rect(0,0,1,1),zoom);
+                var px=AtlasBearing.Pixels(new Vector2(rect.width,rect.height),zoom);
+                Check(px.x>=63.99f && px.y>=63.99f && px.x>=zoom+23.99f,"building touch size");
+            }
+            t._scale=2;
+            var near=new Rect(10,13,6,5);
+            t._buildingHits.Add(new Hit{Id=7,Body=near,Bounds=BuildingTarget(near,2)});
+            Check(t.PickBuilding(new Vector2(17,23))==7,"building rim lost");
+            Check(t.PickBuilding(new Vector2(4,4))<0,"building stole unit");
+            Check(t.PickBuilding(new Vector2(23,17))<0 && t.PickSiteTarget(new Vector2(23,17))==9,"building rim stole site");
+            t._campLabels.Add(new Hit{Id=9,Bounds=near});
+            Check(t.PickSite(near.center)==9 && t.PickBuilding(near.center)<0,"label priority");
+            t._buildingLabels.Add(new Hit{Id=7,Bounds=near});
+            Check(t.PickBuilding(near.center)==7 && t.PickSite(near.center)<0,"building name priority");
+            t._buildingLabels.Clear(); t._campLabels.Clear(); t._buildingHits.Clear(); t._scale=8;
             t._worldBuildOpen=false;
             t._realm.Empire=true;
             t.ClearWorldSelection();

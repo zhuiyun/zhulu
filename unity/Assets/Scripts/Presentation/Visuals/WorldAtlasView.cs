@@ -235,7 +235,7 @@ namespace Zhulu.Presentation
         private void Instance(string name,Vector3 point,float size,float yaw=0)
         {
             if (!_art.ReadyAt(point.x,-point.z)) return;
-            Mesh mesh = _art.MeshFor(name);
+            Mesh mesh = _art.MeshFor(name,size);
             if (mesh==null) return;
             MeshFilter slot;
             if (_used == _instances.Count)
@@ -434,8 +434,9 @@ namespace Zhulu.Presentation
             }
             UpdatePreview();
             _neutralSites.Clear();
+            int priorUsed=_used, priorContacts=_contactCount;
             _used=0; _contactCount=0;
-            _pawnHits.Clear(); _buildingHits.Clear(); _siteHits.Clear(); _resourceHits.Clear();
+            _pawnHits.Clear(); _buildingHits.Clear(); _enemyBuildings.Clear(); _siteHits.Clear(); _resourceHits.Clear();
             Array.Clear(_workersDrawn,0,_workersDrawn.Length);
             Array.Clear(_detail,0,_detail.Length);
             // Deposits remain at their original coordinates after remote founding.
@@ -470,7 +471,7 @@ namespace Zhulu.Presentation
                         if (_used>start)
                         {
                             _detail[c.Id]=true;
-                            _siteHits.Add(ModelHit(c.Id,_instances[_used-1]));
+                            _siteHits.Add(BuildingHit(c.Id,_instances[_used-1]));
                         }
                     }
                     continue;
@@ -501,7 +502,7 @@ namespace Zhulu.Presentation
                 } : model;
                 Instance(meshId,pos,size,yaw);
                 _detail[c.Id]=_used>before;
-                if (_used>before) _siteHits.Add(ModelHit(c.Id,_instances[_used-1]));
+                if (_used>before) _siteHits.Add(BuildingHit(c.Id,_instances[_used-1]));
                 if(_used>before && c.Owner<0 && _realm.Sandbox && !founding && _scale*LocalScale>=3)
                     _neutralSites[c.Id]=_instances[_used-1];
                 if (_scale*size>5f && c.Owner>=0 && _used<144 && !c.Capital)
@@ -519,7 +520,7 @@ namespace Zhulu.Presentation
             }
             NeutralModels();
             EndActors();
-            for(int i=_used;i<_instances.Count;i++)
+            for(int i=_used;i<priorUsed;i++)
             {
                 _instances[i].gameObject.SetActive(false);
                 _instances[i].sharedMesh=null;
@@ -527,8 +528,8 @@ namespace Zhulu.Presentation
 
             _art.PrepareGardens(_realm.Buildings,ShowCamp);
             _art.EndView();
-            UpdateCanopyShade();
-            for(int i=_contactCount;i<_contacts.Count;i++) _contacts[i].SetActive(false);
+            if(!_art.SceneryReused) UpdateCanopyShade();
+            for(int i=_contactCount;i<priorContacts;i++) _contacts[i].SetActive(false);
         }
 
         // Render the actual city footprint on the sampled relief. Grid feedback uses
@@ -569,7 +570,7 @@ namespace Zhulu.Presentation
             var c=_realm.Cells[_realm.Local.Capital];
             int x=(int)_candidate.x, y=(int)_candidate.y;
             if (!IsHome(c) || !_art.ReadyAt(x,y)) return;
-            var model=_art.MeshFor(BuildingModel(_blueprint));
+            var model=_art.MeshFor(BuildingModel(_blueprint),BuildingScale(_blueprint));
             if (model==null) return;
             if (_cityPreview==null)
             {
@@ -890,7 +891,7 @@ namespace Zhulu.Presentation
             GUI.DrawTexture(r,Texture2D.whiteTexture,ScaleMode.StretchToFill,true,0,color,thickness,radius);
         }
 
-        private void Label(Vector2 center,string name,Color color,bool necessary=false,int siteId=-1)
+        private void Label(Vector2 center,string name,Color color,bool necessary=false,int siteId=-1,int buildingId=-1)
         {
             if (string.IsNullOrEmpty(name) || !OnScreen(center,0)) return;
             int fontSize=14;
@@ -906,6 +907,7 @@ namespace Zhulu.Presentation
             }
             _captions.Add(rect);
             if(siteId>=0)AddLabelHit(_campLabels,siteId,center,width);
+            if(buildingId>=0)AddLabelHit(_buildingLabels,buildingId,center,width);
             Paint(rect,labelCloth,5);
             Paint(new Rect(rect.x+6,rect.y+5,10,10),color,3);
             _style??=new GUIStyle(GUI.skin.label)
@@ -1090,7 +1092,7 @@ namespace Zhulu.Presentation
 
         private void Overlay()
         {
-            _captions.Clear(); _resourceLabels.Clear(); _campLabels.Clear();countryNames.Clear();
+            _captions.Clear(); _resourceLabels.Clear(); _campLabels.Clear(); _buildingLabels.Clear();countryNames.Clear();
             if (_realm.WatchWorld && HideWatchLabels) return;
             StrategicLabels();
             if(!_placing&&Map!=null)

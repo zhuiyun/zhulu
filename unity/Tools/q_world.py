@@ -101,13 +101,13 @@ def crown(m,x,y,z,r,c,lod,shape=1):
 
 
 def tree(m,k,lod):
-    bark='94512b'
+    bark='86502e'
     if k=='Bamboo':
         for i in range(3+lod):
             u=i*2.4
             x,z=math.cos(u)*1.06,math.sin(u)*1.06
             h=[5.4,6.4,4.7,5.9,4.2][i]
-            m.rod((x*.57,0,z*.57),(x,h,z),.145,'689432')
+            m.rod((x*.57,0,z*.57),(x,h,z),.145,'769747')
             if lod:
                 for j in range(1,5):
                     a=.57+.086*j
@@ -118,11 +118,11 @@ def tree(m,k,lod):
         return
     m.tub(0,-.14,0,.48,3.92,bark,.61)
     if k in ('Evergreen','Pine','OldPine'):
-        colors=('217968','2c9a71','69b747') if k!='OldPine' else ('30674b','4d934a','88b942')
+        colors=('397151','598e45','93b648') if k!='OldPine' else ('315f47','527d43','809d39')
         for i in range(3):
             r=2.33-.39*i
             m.lathe((0,1.32+i*1.55,0),(r,3.08,r),colors[i],
-                    [(0,.81),(.068,.99),(.18,1),(.68,.45),(1,.095)],(7,10,14)[lod],.94)
+                    [(0,.71),(.068,.96),(.18,1),(.58,.66),(.92,.24),(1,.08)],(7,10,14)[lod],.94)
         if lod==2:
             for tier in range(3):
                 for j in range(7):
@@ -134,40 +134,39 @@ def tree(m,k,lod):
                             [(-.12,.76),(.08,1),(.7,.55),(1,.09)],7)
             for i in range(4): m.ball(1.02*math.cos(i*1.57),3.02,1.06*math.sin(i*1.57),.21,'c68843')
         return
-    palette={'Birch':('bd5925','e99731','ffd064'),'Elm':('975137','d26730','f4a147'),
-             'Maple':('bf4621','eb6022','ff9830'),'Gold':('d58b14','ffa918','ffd13b'),
-             'Willow':('537953','8f9c55','c6bc62'),'Green':('29635c','477f62','8ba650'),
-             'Sapling':('995235','dc7d34','ffc258')}
+    palette={'Birch':('bf752f','f19b3a','ffd26b'),'Elm':('668332','97ad38','c1ce49'),
+             'Maple':('cb5927','f28237','ffae52'),'Gold':('d78d1b','f6b424','ffdd57'),
+             'Willow':('527637','80a944','acc947'),'Green':('396445','548b43','8db946'),
+             'Sapling':('628338','95b741','c8d953')}
     colors=palette[k]
-    lobes=3 if not lod else 5
+    # Overlapping flattened lobes form one scalloped, cloud-like silhouette.
+    # Use the same branch directions at all distances.
+    lobes=5 if lod else 3
     for i in range(lobes):
         a=i*math.tau/lobes+.42
-        x,z=math.cos(a)*1.22,math.sin(a)*1.22
-        y=3.61+.43*math.cos(a*2)
-        if lod: m.rod((0,1.39,0),(x,y,z),.235,bark,.59)
-        crown(m,x,y,z,1.37,colors[i%2],lod,1.16 if k=='Birch' else .98)
+        x,z=math.cos(a)*1.35,math.sin(a)*1.35
+        y=3.72+.28*math.cos(a*2)
+        if lod: m.rod((0,1.39,0),(x,y,z),.26,bark,.59)
+        crown(m,x,y,z,1.47,colors[0],lod,.81 if k=='Birch' else .64)
+        if lod:
+            crown(m,x*1.09,y+.54,z*1.09,1.37,colors[1],lod-1,.68)
         if lod==2:
-            for j in range(3):
-                u=a+(j-1)*.66
-                xx,zz=x+math.cos(u)*.98,z+math.sin(u)*.98
-                crown(m,xx,y+.43+.25*(j%2),zz,.55+.09*j,colors[1+j%2],1,.86)
-                m.leaf((xx,y+.95,zz),(xx+.53*math.cos(u),y+1.34,zz+.53*math.sin(u)),.23,colors[2])
+            for j in (-1,1):
+                u=a+j*.47
+                crown(m,x+1.15*math.cos(u),y+.21+.13*j,z+1.15*math.sin(u),.73,colors[1],1,.61)
         if k=='Willow' and lod:
             for j in (-1,1):
                 m.leaf((x,y+.38,z),(x*1.71+j*.23,1.35,z*1.71+j*.23),.43,colors[1])
-    crown(m,.04,4.88,-.05,1.56,colors[2],lod,1.17 if k=='Birch' else .91)
-    if lod:
+    crown(m,.04,4.89,-.05,1.65,colors[2],lod,.81 if k=='Birch' else .62)
+    if lod==2:
         for j in range(5):
             u=j*math.tau/5+.24
-            crown(m,1.23*math.cos(u),5.13+.32*math.sin(2*u),1.23*math.sin(u),
-                  .84+.17*math.cos(u),colors[1+j%2],lod-1,.95)
+            crown(m,1.19*math.cos(u),5.01+.13*math.sin(2*u),1.19*math.sin(u),
+                  1.01+.16*math.cos(u),colors[2],1,.68)
     if lod==2:
         for i in range(4):
             u=i*1.57
             m.rod((0,.56,0),(.86*math.cos(u),.08,.86*math.sin(u)),.207,bark,.47)
-        for j in range(3):
-            a=j*2.09
-            m.leaf((0,6.26,0),(.82*math.cos(a),6.69,.82*math.sin(a)),.21,colors[1])
 
 
 def ridge(m,k,lod,rng):
@@ -179,7 +178,7 @@ def ridge(m,k,lod,rng):
     for j,(x,z,scale) in enumerate(parts):
         h=(1.23 if small else 1.83 if wall else 3.45)*scale
         r=scale*(1.21 if small else 1)
-        col=('827276','967968','b59171') if not snow else ('71889b','657688','8b9bab')
+        col=('91837e','aa9990','c2ab93') if not snow else ('71889b','657688','8b9bab')
         tint=col[(j+ord(k[-1]))%3]
         start=len(m.p)
         m.lathe((x,-.32,z),(r,h,r),tint,
@@ -191,7 +190,7 @@ def ridge(m,k,lod,rng):
                         (.42*r,h*(.32+.13*t),.47*r),('b1957e','88756a','be9d79')[t],
                         [(0,.91),(.39,1),(.85,.74),(1,.48)],7,.57)
         if not small:
-            cap='fff8e6' if snow else ('bc853d' if wall else '9e8348')
+            cap='fff8e6' if snow else ('90ab44' if wall else '799743')
             m.lathe((x,-.32,z),(r,h,r),cap,
                     [(.80,.72),(.85,.764),(.977,.59),(1.031,.36)],n,.73)
         elif k.startswith('Boulder'):
@@ -201,17 +200,19 @@ def ridge(m,k,lod,rng):
                 angle=t*2.4+j
                 px,pz=x+.79*r*math.sin(angle),z+.79*r*math.cos(angle)
                 m.lathe((px,-.32,pz),(.37*r,h*(.39+.13*(t%4)),.4*r),
-                        ('aa8979','826b62','ceb093')[t%3],
+                        ('ad988b','92837f','c9ad99')[t%3],
                         [(0,1),(.53,.97),(.92,.75),(1,.47)],7,.52)
                 if lod==2 and t%2==0:
-                    m.pine(px,h*(.39+.13*(t%4))-.35,pz,.54*scale)
+                    crown(m,px,h*(.39+.13*(t%4))-.35,pz,.31*scale,'97af42',1,.67)
         lean=rng.uniform(-.17,.17)
         for p in m.p[start:]:
             p[0]+=lean*(p[1]+.32)
             p[1]+=.043*math.sin(p[0]*4+p[2]*3)
         if lod and not small and not snow:
-            crown(m,x+.19,h*.99-.32,z,.23,'d68c37',lod)
-            if lod==2: crown(m,x-.17,h*.97-.32,z-.13,.18,'fcc464',1)
+            for i in range(3+lod):
+                a=i*math.tau/(3+lod)
+                crown(m,x+lean*h+.43*r*math.cos(a),h*.956-.32,z+.43*r*math.sin(a),
+                      .33*r,'93ad3d' if i%2 else '87a339',lod-1,.72)
 
 
 def garden(m,k,lod,rng):
@@ -247,7 +248,7 @@ def garden(m,k,lod,rng):
             if lod==0:
                 m.box(0,.71,z,7.14,1,1.15,color)
                 continue
-            m.box(0,.47,z,7.14,.52,1.15,'b77a33' if not tea else '397f3e')
+            m.box(0,.47,z,7.14,.52,1.15,'bf832e' if not tea else '47753e')
             for i in range(7):
                 x=i-3
                 if k=='FieldFarm' and i<2 and j==2:continue
@@ -258,16 +259,13 @@ def garden(m,k,lod,rng):
                             a=t*1.57+i
                             m.leaf((x,1.32,z),(x+.42*math.sin(a),1.65,z+.42*math.cos(a)),.16,"c2cc63" if t%2 else "508950")
                 else:
+                    if lod==2:
+                        m.wheat(x,z,1.23+rng.random()*.24)
+                        continue
                     h=1.06+rng.random()*.24
                     m.leaf((x,.42,z),(x+.35,h,z+.24),.21,'63912c')
                     m.leaf((x,.42,z),(x-.28,h,z-.23),.22,'a4bc2d')
-                    if lod==2:
-                        for sign in (-1,1):
-                            tip=(x+.26*sign,h+.27,z+.29*sign)
-                            m.rod((x,.62,z),tip,.034,'e8ad36')
-                            m.puff(tip,(.124,.32,.113),'ffdf75',6)
-                    for a in range(3 if lod==2 else 1):
-                        m.puff((x+.183*a,h+.094*a,z),(.244,.245,.21),color,6)
+                    m.puff((x,h,z),(.46,.62,.41),color,6)
         if k=='FieldFarm':
             m.tub(-2.52,.45,1.43,.86,1.16,'fbd89c')
             if lod==2:
@@ -282,7 +280,7 @@ def garden(m,k,lod,rng):
         return
     if k in ('Brush','Shrub'):
         for j in range(3): crown(m,.48*math.cos(j*2.1),.4,.49*math.sin(j*2.1),.68,
-                                ['7f453a','b65430','ef9946'][j],lod)
+                                ['567f39','7d9f3d','aabe4c'][j],lod)
         return
     for i in range((3,5,8)[lod]):
         a=i*2.4
@@ -355,9 +353,9 @@ def avenue(m):
     for i in range(28):
         z=-9.82-i*.743
         for j in range(3):
-            m.box((j-1)*1.33,.016,z,1.318,.146,.73,'e7c499' if (i+j)%3 else 'dab386')
+            m.box((j-1)*1.33,.016,z,1.318,.146,.73,'ead6be' if (i+j)%3 else 'e0cbb8')
         for side in (-1,1):
-            m.box(side*2.13,.046,z,.26,.228,.743,'b67d52')
+            m.box(side*2.13,.046,z,.26,.228,.743,'baa18b')
     for j in range(4):
         for side in (-1,1):
             x,z=side*2.49,-11.1-j*5.88
@@ -394,7 +392,8 @@ def bridge_scale(x):
 def deck_widths():
     for tile in range(16):
         path=ROOT/f'CampaignProps4_{tile}.bytes'
-        data=bytearray(gzip.decompress(path.read_bytes()))
+        original=gzip.decompress(path.read_bytes())
+        data=bytearray(original)
         _,_,groups,count=struct.unpack_from('<4sBHH',data)
         off=9
         straight=[]
@@ -422,7 +421,7 @@ def deck_widths():
                     struct.pack_into('<f',data,j+12,w*bridge_scale(math.hypot(a-x,b-y)/sx))
             off+=16*n
         assert not straight and off==len(data)
-        if count:path.write_bytes(gzip.compress(data,6,mtime=0))
+        if data!=original: path.write_bytes(gzip.compress(data,6,mtime=0))
 
 
 def crossings():
@@ -450,7 +449,7 @@ def crossings():
             continue
         stone=k=='ArchBridge'
         height=_arch if stone else _road
-        c='b8aca1' if stone else 'a04e23'
+        c='d6cabc' if stone else 'a04e23'
         m=Shape()
         # Warp a continuous slab and separate stone courses onto the surveyed profile.
         for i in range(40):
@@ -463,17 +462,18 @@ def crossings():
             for j in range(11):
                 x=j-5
                 if j<10:
-                    m.beam((x+.5,.56,z),(.54,.134,.12),RED if stone else WOOD,0)
+                    m.beam((x+.5,.56,z),(.54,.114,.146),'f3e5ce' if stone else WOOD,0)
                     if not stone:
                         m.link((x,.06,z),(x+1,.51,z),.055,'884225')
                         m.link((x,.51,z),(x+1,.06,z),.055,'884225')
                     if stone:
                         m.beam((x+.5,.24,z),(.49,.26,.105),
-                               ('c28c60','ddb17f','efca99')[j%3])
+                               ('d9c9bf','cdbeb4','dfd2c3')[j%3])
                 if j%2==0:
                     x=max(-4.82,min(4.82,x))
                     m.beam((x,.37,z),(.14,.46,.135),c)
-                    m.puff((x,.89,z),(.193,.19,.193),GOLD)
+                    if stone: m.beam((x,.83,z),(.19,.1,.18),'f7e8d5')
+                    else: m.puff((x,.89,z),(.193,.19,.193),GOLD)
         if stone:
             # Radial voussoirs on each face follow the measured deck.
             for side in (-1,1):
@@ -497,8 +497,9 @@ def crossings():
                     x=-4.75+j*.5
                     m.beam((x,.015,side*1.035),(.249,.028,.078),'edb366',0)
                     m.puff((x,.047,side*1.035),(.036,.019,.036),'694032',6)
-        # Raised, tiled lantern posts flank the landings. Keep the lane clear.
-        for side in (-1,1):
+        # Low alabaster parapets keep the arch clear. Timber crossings
+        # retain the lanterns so the two types read differently at a distance.
+        for side in (() if stone else (-1,1)):
             z=1.32*side
             for x in (-4.32,4.32):
                 m.beam((x,.28,z),(.22,.34,.23),'978179')
@@ -517,15 +518,12 @@ def crossings():
                 m.puff((x,.97,z),(.15,.17,.13),TILE)
             for j in range(10):
                 m.beam((j-4.5,.708,z),(.515,.031,.095),GOLD,0)
-                if stone:
-                    m.puff((j-4.5,.28,z+side*.114),(.142,.181,.034),RED)
-                    m.puff((j-4.5,.28,z+side*.145),(.075,.096,.026),GOLD)
         if stone:
             for j in range(20):
                 for row in range(-2,3):
                     x=-4.75+j*.5
                     m.beam((x,-.028,row*.452),(.248,.045,.223),
-                           ('ecd4ae','e2c29c','f2dbb9')[(j+row)%3])
+                           ('ebdccb','e7d3bf','f1dfcc')[(j+row)%3])
         for xyz in m.p:
             xyz[1]+=height(xyz[0])
         for x in ([-4.3,4.3] if stone else [-4.45,-2.5,0,2.5,4.45]):

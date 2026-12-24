@@ -47,6 +47,24 @@ class Buildings(unittest.TestCase):
         for src, dst in zip('Village Farm Market Pass'.split(), 'Hamlet Granary Bazaar Checkpoint'.split()):
             self.assertIn(f'"{src}"=>"{dst}"', re.sub(r'\s+', '', atlas))
 
+    def test_distant_structures(self):
+        low = {k: (v, f) for k, v, f in packet('Distant')}
+        self.assertCountEqual(low, [k+'Low' for k in (PLOTS+' '+SITES).split()])
+        total = reduced = 0
+        for name, verts, faces in self.items:
+            if name=='baseFar':
+                continue
+            with self.subTest(model=name):
+                v, f = low[name+'Low']
+                self.assertTrue(0 < len(f)*2 < len(faces))
+                self.assertTrue(all(.999 < math.hypot(*p[3:6]) < 1.001 and p[9]==255 for p in v))
+                for dim in range(3):
+                    self.assertEqual((min(p[dim] for p in verts), max(p[dim] for p in verts)),
+                                     (min(p[dim] for p in v), max(p[dim] for p in v)))
+                reduced += len(f)
+                total += len(faces)
+        self.assertLess(reduced*6,total)
+
     def test_geometry(self):
         sizes = {}
         triangles = {}

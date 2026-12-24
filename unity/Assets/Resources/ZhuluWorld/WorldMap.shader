@@ -141,8 +141,8 @@ Shader "Zhulu/URP/WorldMap"
                         // Apply the same palette to both sides of each shared tile edge.
                         half grass=smoothstep(.62h,.94h,n.y)*(1-smoothstep(4,9,profile));
                         half snow=smoothstep(.50h,.82h,pigment.b);
-                        half3 lime=half3(.238h,.465h,.085h);
-                        half3 granite=half3(.295h,.326h,.18h);
+                        half3 lime=half3(.41h,.55h,.092h);
+                        half3 granite=half3(.385h,.312h,.252h);
                         #if defined(UNITY_COLORSPACE_GAMMA)
                             lime=sqrt(lime); granite=sqrt(granite);
                         #endif
@@ -150,7 +150,7 @@ Shader "Zhulu/URP/WorldMap"
                     }
                     if (_QSurface>2.5h && _QSurface<3.5h)
                     {
-                        half3 sand=half3(.854h,.49h,.202h);
+                        half3 sand=half3(.895h,.565h,.285h);
                         #if defined(UNITY_COLORSPACE_GAMMA)
                             sand=sqrt(sand);
                         #endif
@@ -263,7 +263,7 @@ Shader "Zhulu/URP/WorldMap"
                             rgb*=lerp(half3(1,1,1),tint*(1+relief),localWeight);
                         }
                     }
-                    rgb*=lerp(detail,1.0h,_QSurface>0.5h ? .53h-.29h*nearWeight : 0.0h);
+                    rgb*=lerp(detail,1.0h,_QSurface>0.5h ? .62h-.25h*nearWeight : 0.0h);
                 }
                 else if (_GroundDetail>.5h)
                 {
@@ -314,8 +314,8 @@ Shader "Zhulu/URP/WorldMap"
                     {
                         // Match the overview's lit Blender riverbed and silt gradient.
                         // Depth is interpolated on the welded water vertices.
-                        deep=half3(.014h,.258h,.414h);
-                        shoal=half3(.106h,.674h,.624h);
+                        deep=half3(.013h,.309h,.278h);
+                        shoal=half3(.128h,.721h,.566h);
                         shallow=1-smoothstep(.02,1.65,depth+.12*(ripple-.5h));
                     }
                     #if defined(UNITY_COLORSPACE_GAMMA)

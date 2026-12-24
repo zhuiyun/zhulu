@@ -7,7 +7,7 @@ from q_world import ROOT
 def palette(x,y):
     wave=np.sin(x*.027+y*.012)+.72*np.cos(y*.039-x*.011)+.41*np.sin(x*.092+y*.063)
     t=np.clip(.48+wave*.36,0,1)[...,None]
-    return (1-t)*[157,161,109]+t*[227,185,116]
+    return (1-t)*[151,179,91]+t*[218,190,103]
 
 def bake(source):
     assert source.resolve()!=ROOT.resolve()

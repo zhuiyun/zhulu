@@ -1,4 +1,4 @@
-"""Rebake the campaign strategy view from game packets. Requires NumPy, SciPy and Pillow."""
+"""Rebake the campaign strategy view from game packets. Requires NumPy and Pillow."""
 from pathlib import Path
 import numpy as np, gzip,struct
 root=Path(__file__).resolve().parents[1]/'Assets/Resources/ZhuluWorld'
@@ -16,7 +16,7 @@ def props(i):
 def key(x,y):return round(y*4)*9600+round(x*4)
 rows=np.frombuffer((root/'Clearance.bytes').read_bytes(),dtype=[('idx','<i4'),('v','<f4')],offset=480004)
 
-from scipy.spatial import cKDTree
+
 delta=np.frombuffer(gzip.decompress((root/'LivingPlains.bytes').read_bytes()),'<i2',641*961,4).reshape(641,961)/512
 def sample(arr,x,y):
  u=np.clip(np.array(x)*.4,0,959.99999);v=np.clip(np.array(y)*.4,0,639.99999)
@@ -42,10 +42,17 @@ def terrain():
   a[y:y+161,x:x+241]=np.frombuffer(d,'<i2',243*163,6).reshape(163,243)[1:-1,1:-1]/512
  return a+delta
 def hidden():
- t=rows['idx'][rows['v']>0];p=np.stack((t%9600,t//9600),1)
- groups=cKDTree(p).query_ball_point(p,24)
- keep={int(t[j]) for a in groups if len(a)>=3 for j in a}
- hide=set(t)-keep
+ # Match RealmState.GroveMask, including neighbours across tile edges.
+ trees=set(map(int,rows['idx'][rows['v']>0]))
+ bins={}
+ for k in trees:
+  bins.setdefault((k%9600//32,k//9600//32),[]).append(k)
+ hide=trees.copy()
+ for (a,b),items in bins.items():
+  near=[k for i in range(a-1,a+2) for j in range(b-1,b+2) for k in bins.get((i,j),())]
+  for k in items:
+   group=[n for n in near if (n%9600-k%9600)**2+(n//9600-k//9600)**2<=576]
+   if len(group)>=3: hide.difference_update(group)
  b=rows['idx'][rows['v']<0]
  hide.update(k for k in map(int,b) if ((k*2654435761)&0xffffffff)>>30!=0)
  return hide
@@ -86,7 +93,7 @@ def overview():
                 if j==2:
                     draw.polygon([points[a],points[b],points[c]],'#f8dab0')
                 else:
-                    draw.polygon([points[a],points[b],points[c]],'#459fae')
+                    draw.polygon([points[a],points[b],points[c]],'#279e98')
     omit=hidden()
     def dot(x,y,r,c):
         draw.ellipse((x-r,y-r,x+r,y+r),c)
@@ -97,20 +104,22 @@ def overview():
             x,y=x*scale,y*scale
             if g=='Canopy':
                 r=max(1,s*3.5)
-                dot(x+1,y+1,r,'#514535')
-                dot(x,y,r,'#396957' if k not in ('Gold','Maple') else '#cd782d')
-                dot(x-r*.23,y-r*.25,r*.67,'#75936b' if k not in ('Gold','Maple') else '#ffbf34')
+                dot(x+1,y+1,r,'#66613c')
+                dot(x,y,r,'#437445' if k not in ('Gold','Maple','Birch') else '#cd782d')
+                warm=k in ('Gold','Maple','Birch')
+                dot(x-r*.30,y-r*.15,r*.65,'#81a23c' if not warm else '#ed9234')
+                dot(x+r*.24,y-r*.24,r*.54,'#a2bd4b' if not warm else '#ffc34b')
             elif g=='Ridges' and not k.startswith('Boulder'):
                 r=max(2,s*(6 if k.startswith('Cliff') else 9))
-                dot(x,y,r,'#72605b')
-                dot(x-r*.18,y-r*.16,r*.76,'#a98c73')
-                dot(x-r*.25,y-r*.25,r*.51,'#f7f7ea' if k.startswith('Snow') else '#cba15d')
+                dot(x,y,r,'#847771')
+                dot(x-r*.18,y-r*.16,r*.76,'#bfab98')
+                dot(x-r*.25,y-r*.25,r*.51,'#f7f7ea' if k.startswith('Snow') else '#96aa4b')
             elif k.startswith('Field'):
                 draw.rounded_rectangle((x-s*6,y-u*4,x+s*6,y+u*4),2,'#f4c342','#ab712e')
             elif k in ('ArchBridge','Bridge','BridgeCreek'):
                 a=np.deg2rad(yaw)
                 dx,dy=np.cos(a)*s*8,np.sin(a)*s*8
-                for w,c in [(9,'#99472a'),(6,'#ffce81')]:
+                for w,c in [(9,'#927d64'),(6,'#eedbc2' if k=='ArchBridge' else '#e8ac64')]:
                     draw.line((x-dx,y-dy,x+dx,y+dy),c,w)
     target=stream/'CampaignOverview.bytes'
     image.quantize(colors=224,dither=Image.Dither.NONE).save(target,'PNG',optimize=True)

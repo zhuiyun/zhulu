@@ -11,7 +11,7 @@ $pawns=Get-Content "$code/Presentation/Visuals/WorldPawnView.cs" -Raw
 if($scene -notmatch 'catalog\.Buildings\s*=\s*HanBuildingAssets\.Load\(catalog\)' -or
    !$catalog.Contains('HanBuildings Buildings') -or
    !$atlas.Contains('RealmState.WorldBuildModel(kind)') -or
-   !$atlas.Contains('_art.MeshFor(BuildingModel(_blueprint))') -or
+   !$atlas.Contains('_art.MeshFor(BuildingModel(_blueprint),BuildingScale(_blueprint))') -or
    !$pawns.Contains('Instance(BuildingModel(b.Kind)')) { throw 'Building selection is disconnected' }
 $entries=Get-Content "$dir/Sources.json" -Raw | ConvertFrom-Json
 $assets=Get-ChildItem "$dir/Resources/ZhuluStructures" -File -Filter *.glb

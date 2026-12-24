@@ -353,18 +353,29 @@ namespace Zhulu.Presentation
         }
 
         // Player, candidate and strategic sites get first claim on the model budget.
-        public Mesh MeshFor(string id)
+        readonly Dictionary<string,string> _lowKeys=new Dictionary<string,string>();
+        Mesh StructureMesh(string id,string pack,string key,bool low)
+        {
+            if(!_lowKeys.TryGetValue(id,out string small)) _lowKeys[id]=small=id+"Low";
+            var selected=low?CampaignMesh("Distant",small):CampaignMesh(pack,key);
+            if(selected!=null) return selected;
+            // Keep the previous level visible while the new pack streams.
+            if(_campaignMeshes.TryGetValue(low?key:small,out var previous)) return previous;
+            if(id=="base" && _campaignMeshes.TryGetValue(key=="base"?"baseFar":"base",out previous))
+                return previous;
+            return low && _missing.Contains(Folder+"CampaignModel_Distant")?CampaignMesh(pack,key):null;
+        }
+
+        public Mesh MeshFor(string id,float size=1)
         {
             if (!Detailed || string.IsNullOrEmpty(id)) return null;
             if (Campaign && id=="base")
             {
                 // Keep the tiered palace, gate towers and roof details at close range.
                 // While a zoom requests another bundle, keep the current silhouette on screen.
-                bool near=_scale>=5f;
-                var keep=near ? CampaignMesh("base","base") : CampaignMesh("Village","baseFar");
-                if (keep!=null) return keep;
-                _campaignMeshes.TryGetValue(near ? "baseFar" : "base",out var previous);
-                return previous;
+                float width=_scale*size*18.62f;
+                bool near=width>=112f;
+                return StructureMesh(id,near?"base":"Village",near?"base":"baseFar",width<58f);
             }
             if (Campaign && (id is "Village" or "Barracks" or "Farm" or "Market" or "Infirmary" or
                 "Arsenal" or "Rampart" or "Pass" or "Beacon" or "Chevaux" or "Pitfall" or
@@ -372,7 +383,7 @@ namespace Zhulu.Presentation
                 "Mine" or "Lumber" or "Ferry" or "Harbor" or "Ruins" or "Mountain" or
                 "Bandits" or "Stronghold" or "Pirates" or "Nomads" or "Refugees" or
                 "Uprising" or "Revolt" or "Remnants"))
-                return CampaignMesh("Village",id);
+                return StructureMesh(id,"Village",id,_scale*size<9f);
             // Deposits are dynamic. Reuse the plant bundle without baking them into tile scatter.
             if (Campaign && (id=="Food" || id=="Wood" || id=="Ore")) return CampaignMesh("Herbs",id);
             bool first=!_wanted.Contains(id);
@@ -390,6 +401,7 @@ namespace Zhulu.Presentation
             return null;
         }
 
+        int _activeProps;
         public void EndView()
         {
             if (Campaign) { DrawCampaign(); UpdateMeadow(); }
@@ -426,11 +438,12 @@ namespace Zhulu.Presentation
                     slot.gameObject.SetActive(true);
                 }
             }
-            for (int i=_used;i<_props.Count;i++)
+            for (int i=_used;i<_activeProps;i++)
             {
                 _props[i].gameObject.SetActive(false);
                 _props[i].sharedMesh=null;
             }
+            _activeProps=_used;
             if (!Detailed) TrimInactive();
         }
 
@@ -888,6 +901,7 @@ namespace Zhulu.Presentation
             _wanted.Clear();
             TrimInactive();
             Free(_permanent);
+            _activeProps=0;
             _props.Clear();
             ModelMaterial=null;
         }

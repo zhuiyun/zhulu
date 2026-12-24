@@ -31,6 +31,27 @@ namespace Zhulu.Presentation
             public string Pack,Key,Mid,Far;
             public Decoration[] Items;
             public int Priority;
+            public float HeightMargin;
+
+            // Sorted once by the background decoder, never during a pan.
+            public void IndexPositions()
+            {
+                if(Items.Length<128) return;
+                Array.Sort(Items,(a,b)=>a.Position.x.CompareTo(b.Position.x));
+                foreach(var item in Items)
+                    HeightMargin=Math.Max(HeightMargin,Math.Abs(item.Position.y)*WorldAtlasView.ProjectionSlope);
+            }
+
+            public int LowerBound(float x)
+            {
+                int lo=0,hi=Items.Length;
+                while(lo<hi)
+                {
+                    int mid=(lo+hi)/2;
+                    if(Items[mid].Position.x<x)lo=mid+1;else hi=mid;
+                }
+                return lo;
+            }
         }
 
         static readonly VertexAttributeDescriptor[] Layout={
@@ -55,6 +76,7 @@ namespace Zhulu.Presentation
             if (!Campaign) return;
             if (built!=CapitalBuilt || x!=_capitalX || y!=_capitalY || length!=_avenueLength)
             {
+                _sceneryValid=false;
                 CapitalBuilt=built;
                 _capitalX=x;_capitalY=y;_avenueLength=length;
                 _avenueFitted=false;
@@ -216,6 +238,7 @@ namespace Zhulu.Presentation
                     _painted.Add(mesh);
                     if(avenue) _avenueSource=item.Vertices;
                 }
+                _sceneryValid=false;
                 _loadedPacks.Add(pack);
             }
             catch
@@ -237,6 +260,7 @@ namespace Zhulu.Presentation
                 _avenue=null;
             }
             foreach(var mesh in _campaignMeshes.Values) Object.Destroy(mesh);
+            _sceneryValid=false; _sceneryLand=null;
             _campaignMeshes.Clear();_painted.Clear();_loadedPacks.Clear();
             _avenueSource=null;_avenueFitted=false;
         }
@@ -311,6 +335,7 @@ namespace Zhulu.Presentation
                     group.Items[j]=item;
                 }
             }
+            foreach(var group in relief.Groups) group.IndexPositions();
             if(bridges>0) ReadDecks(input,bridges,tile,relief);
             if(input.BaseStream.Position!=input.BaseStream.Length) throw new InvalidDataException("景物包长度不符");
         }
@@ -413,10 +438,41 @@ namespace Zhulu.Presentation
         readonly bool[] _canopySlots=new bool[InstanceLimit];
         internal bool IsCanopy(int index)=>_canopySlots[index];
 
+        bool _sceneryValid;
+        Rect _sceneryView;
+        AtlasBearing _sceneryBearing;
+        float _sceneryScale;
+        int _sceneryTiles,_sceneryCleared;
+        Zhulu.Simulation.RealmState _sceneryLand;
+        internal bool SceneryReused { get; private set; }
+
         void DrawCampaign()
         {
-            if (!Detailed) return;
+            SceneryReused=false;
+            if (!Detailed) { _sceneryValid=false; return; }
             DrawAvenue();
+            int loaded=0;
+            for(int j=0;j<_detailCount;j++)
+            {
+                int tile=_ordered[j];
+                if(_tiles[tile]!=null && _tiles[tile].Root.activeSelf)loaded|=1<<tile;
+            }
+            int cleared=LandState?.ClearedProps?.Count??0;
+            // Actors keep animating without re-projecting all static scenery.
+            // ClearedProps is append-only within a realm. Loading a save
+            // replaces LandState. Incomplete packs must re-declare demand.
+            if(_sceneryValid && _sceneryView==_projectedView && _sceneryScale==_scale &&
+               _sceneryBearing.Degrees==_bearing.Degrees && _sceneryTiles==loaded &&
+               _sceneryBearing.Forward(Vector2.zero)==_bearing.Forward(Vector2.zero) &&
+               _sceneryLand==LandState && _sceneryCleared==cleared)
+            {
+                _used=_activeProps;
+                SceneryReused=true;
+                return;
+            }
+            _sceneryView=_projectedView; _sceneryScale=_scale; _sceneryBearing=_bearing;
+            _sceneryLand=LandState; _sceneryTiles=loaded; _sceneryCleared=cleared;
+            _sceneryValid=true;
             // Bridges are guaranteed a slot before distant scenery. Detail is
             // chosen by projected object size, never by whether a finger is down.
             for(int pass=0;pass<5 && _used<InstanceLimit;pass++)
@@ -448,9 +504,18 @@ namespace Zhulu.Presentation
             float x0=_projectedView.xMin-pad,x1=_projectedView.xMax+pad;
             float y0=_projectedView.yMin-pad,y1=_projectedView.yMax+pad;
             bool ridge=pass==1 && !group.Key.StartsWith("Boulder",StringComparison.Ordinal);
-            foreach(var d in group.Items)
+            int first=0,end=group.Items.Length;
+            if(end>=128)
             {
-                if(_used>=InstanceLimit) break;
+                // Inverse projection of the padded viewport including elevation.
+                float extra=pad*(Math.Abs(_bearing.Cos)+Math.Abs(_bearing.Sin))
+                           +group.HeightMargin*Math.Abs(_bearing.Sin)+.01f;
+                first=group.LowerBound(_view.xMin-extra);
+                end=group.LowerBound(_view.xMax+extra);
+            }
+            for(int j=first;j<end && _used<InstanceLimit;j++)
+            {
+                var d=group.Items[j];
                 if(d.Scale.x<=0)continue;
                 float x=d.Position.x,y=-d.Position.z;
                 var planar=_bearing.Forward(new Vector2(x,y));
@@ -469,21 +534,23 @@ namespace Zhulu.Presentation
                 }
                 if(!ready)
                 {
+                    _sceneryValid=false;
                     CampaignMesh(group.Pack,group.Key);
                     break;
                 }
                 Mesh mesh=full;
-                if(far!=null && pixels<(ridge?1.6f:pass==3?2.2f:3.2f)) mesh=far;
-                else if(middle!=null && pixels<(ridge?4.6f:pass==2?9f:12f)) mesh=middle;
+                if(far!=null && pixels<(ridge?2.4f:pass==3?3.4f:4.8f)) mesh=far;
+                else if(middle!=null && pixels<(ridge?6.8f:pass==2?13f:16f)) mesh=middle;
                 if(_used==_props.Count)
                     _props.Add(Place(_root,mesh,_stonePaint).GetComponent<MeshFilter>());
                 _canopySlots[_used]=pass==2;
                 var slot=_props[_used++];
                 if(slot.sharedMesh!=mesh) slot.sharedMesh=mesh;
                 var t=slot.transform;
-                t.localPosition=d.Position;
-                t.localRotation=Quaternion.Euler(0,d.Yaw,0);
-                t.localScale=d.Scale;
+                if(t.localPosition!=d.Position)t.localPosition=d.Position;
+                var rotation=Quaternion.Euler(0,d.Yaw,0);
+                if(t.localRotation!=rotation)t.localRotation=rotation;
+                if(t.localScale!=d.Scale)t.localScale=d.Scale;
                 if(!slot.gameObject.activeSelf) slot.gameObject.SetActive(true);
             }
         }

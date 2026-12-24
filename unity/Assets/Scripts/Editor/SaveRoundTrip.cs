@@ -79,7 +79,7 @@ namespace Zhulu.Editor
                     throw new InvalidOperationException($"万里山河全图尺寸错误 {full.width}×{full.height}，应为 {OverviewWidth}×{OverviewHeight}");
             }
             finally { UnityEngine.Object.DestroyImmediate(full); }
-            foreach(string pack in new[]{"base","Avenue","Village","Canopy","Ridges","Bridges","Herbs"})
+            foreach(string pack in new[]{"base","Avenue","Village","Distant","Canopy","Ridges","Bridges","Herbs"})
                 VerifyWorldArchive("CampaignModel_"+pack,"ZCM1");
             for(int tile=0;tile<16;tile++)
             {

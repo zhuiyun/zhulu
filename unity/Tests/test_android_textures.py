@@ -112,7 +112,7 @@ class AndroidTexturesTest(unittest.TestCase):
         kept = {root / "Stream/Model_Road.bytes", root / "WorldMap.shader",
                 root / "CampaignPlots.bytes", root / "Stream/CampaignOverview.bytes",
                 Path("Assets/Resources/Other/Map0.bytes")}
-        for model in ("base", "Avenue", "Village", "Canopy", "Ridges", "Bridges", "Herbs"):
+        for model in ("base", "Avenue", "Village", "Distant", "Canopy", "Ridges", "Bridges", "Herbs"):
             kept.add(root / f"Stream/CampaignModel_{model}.bytes")
         for tile in range(16):
             for kind in ("CampaignGround", "CampaignProps"):
