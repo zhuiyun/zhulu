@@ -163,13 +163,13 @@ class Kit(Shape):
 
 # The atlas buildings use a small palette of fired clay, lacquer, limestone
 # and copper. Keep the shared scenery primitives above independent of this kit.
-BRASS, GILT, GOLDEN = 'f8ac32', 'ffca55', 'ffe5a0'
-LACQUER, VERMILION, RUBY = 'a63425', 'ce4028', 'e33c24'
-CEDAR, CHESTNUT, OCHRE = '733818', 'a95324', 'c77632'
-GLAZE, INDIGO, CELADON = '246173', '34547d', '318476'
-CREAM, IVORY, BLACK = 'ffdb99', 'fff0cb', '412124'
-ASH, GRANITE, CHALK = '908788', 'b1a8a0', 'd2c3af'
-MOSS, BUD, STRAW = '75972a', 'adc83c', 'ffbf33'
+BRASS, GILT = 'f89a20', 'ffcc44'
+LACQUER, VERMILION, RUBY = '8e2427', 'cd3122', 'f43224'
+CEDAR, CHESTNUT, OCHRE = '582632', '944331', 'e08334'
+GLAZE, INDIGO, CELADON = '157d87', '2858a4', '2bb581'
+CREAM, IVORY, BLACK = 'ffda88', 'fff0c7', '301b28'
+ASH, GRANITE, CHALK = '666282', '9290a6', 'd5c9bd'
+MOSS, BUD, STRAW = '45983e', 'acce2c', 'ffb219'
 
 
 def tone(colour, factor):
@@ -197,7 +197,7 @@ class House(Kit):
                 f = 1 + (p[1]-y)/h * (taper-1)
                 p[0], p[2] = x + (p[0]-x)*f, z + (p[2]-z)*f
 
-    def band(self, a, b, r, c, tip=1, sides=10):
+    def band(self, a, b, r, c, tip=1, sides=8):
         # Short end bevels keep the flat ends of long logs and poles.
         v = np.subtract(b, a)
         length = np.linalg.norm(v)
@@ -235,116 +235,96 @@ class House(Kit):
         if flipped:
             self.f[first:] = [(a,c,b) for a,b,c in self.f[first:]]
 
-    def roof(self, x, y, z, w, d, h, colour, *, count=7, hip=.53, rise=.27,
-             edge=BRASS, thickness=.34, ends=True):
-        # Each roll is a single swept volume, with a round nose, flat belly
-        # and a shallow crown. The four faces share the same hip curve.
+    def roof(self, x, y, z, w, d, h, colour, *, count=5, hip=.53, rise=.26,
+             edge=None, thickness=.45, ends=True):
+        """Continuous pitched roof with a rounded eave and a shallow upsweep."""
         gable = hip == 1
-        cap = thickness / 2
+        cap = thickness*.5
+        edge = edge or tone(colour,.76)
 
-        def surface(face, t, u, lift=0):
-            a = .5*w*(1-(1-hip)*t)
-            b = .5*d*(1-t)
-            xx, zz = ((u*a,-b),(a,u*b),(-u*a,b),(-a,-u*b))[face]
-            ridge = (.12 if not gable else .015)*t*t
-            curl = rise * (1-t)**2 + ridge
-            yy = h * (.33*t+.67*t*t+curl*u**4)
-            return (x+xx, y+yy+lift, z+zz)
+        def surface(face,t,u,lift):
+            a, b = w*.5*(1-(1-hip)*t), d*.5*(1-t)
+            i,j = ((a*u,-b),(a,u*b),(-a*u,b),(-a,-u*b))[face]
+            curve = .096*t*t + rise*(1-t)**2
+            top = .31*t + .69*t*t + curve*u**4
+            return (x+i,y+h*top+cap*lift,z+j)
 
         for face in ([0,2] if gable else range(4)):
-            side = face % 2 == 1
-            n = max(3, round(count*d/w*.86)) if side else count
-            if self.coarse:
-                # One continuous shell per face at distance. The diagonal
-                # trim and raised corners remain readable even at 20 px.
-                strips = 3 if side else 5
-                for i in range(strips):
-                    u = i*2/strips-1
-                    v = (i+1)*2/strips-1
-                    self.ribbon([[surface(face,t,u,-cap),surface(face,t,v,-cap),
-                                  surface(face,t,v,cap),surface(face,t,u,cap)]
-                                 for t in (0,.52,.976 if side else 1)], colour)
-                continue
-            section = [(-.82,-1),(.82,-1),(.975,-.74),(1,.4),(.91,.84),(.64,1),
-                       (0,1.085),(-.64,1),(-.91,.84),(-1,.4),(-.975,-.74)]
-            for i in range(n):
-                rows = []
-                # Recede at the ends of the splay to avoid clipping the hip.
-                for t, f in ((-.018,.64),(-.011,.89),(.016,1),(.18,1),
-                             (.4,1),(.63,1),(.82,1),(.978 if side else 1,.99)):
-                    row = []
-                    for u, v in section:
-                        s = (2*i+1+u*f*1.005)/n-1
-                        row.append(surface(face,t,s,cap*v*f))
-                    rows.append(row)
-                self.ribbon(rows, tone(colour, (1,.955,1.045,.987)[i%4]))
-        end = w*hip*.5
-        radius = cap*1.25
-        # A bowed ridge with two broad, rounded end-stops.
-        mark = len(self.p)
-        self.band((x-end-.06,y+h+cap*.43,z),(x+end+.06,y+h+cap*.43,z),
-                  radius,edge,sides=14)
-        if not gable:
-            for p in self.p[mark:]:
-                p[1] += ((p[0]-x)/end)**2 * .115*h
+            side = face%2
+            n = max(3,round(count*d/w*.84)) if side else count
+            end = .994 if side else 1
+            rows = []
+            section = ((0,-.84),(0,.91),(.44,.91),(end,.91),(end,-.5),(.42,-.72))
+            if not self.coarse:
+                section = ((.006,-.87),(-.067,-.59),(-.083,.09),(-.054,.727),
+                           (.024,.953),(.21,.877),(.46,.845),(.73,.804),
+                           (end,.754),(end,-.541),(.57,-.736),(.23,-.844))
+            # The keep occupies the largest close-up footprint. Sample its
+            # tile crowns more finely to smooth the long front and side eaves.
+            relief = (0,.826,1,.826)
+            if edge == BRASS:
+                relief = (0,.436,.792,.957,1,.957,.792,.436)
+                if not self.coarse:
+                    section = ((.006,-.87),(-.067,-.59),(-.083,.09),(-.054,.727),
+                               (.024,.953),(.107,.929),(.21,.877),(.337,.859),
+                               (.46,.845),(.591,.823),(.73,.804),(.863,.777),
+                               (end,.754),(end,-.541),(.57,-.736),(.23,-.844))
+            steps = 4 if self.coarse else len(relief)*n
+            for i in range(steps+1):
+                u = i*2/steps-1
+                hump = 0 if self.coarse else relief[i%len(relief)]
+                rows.append([surface(face, t-hump*.026*max(0,1-5*t),u,
+                             v+.318*hump*max(0,1-t)) for t,v in section])
+            first=len(self.p)
+            self.ribbon(rows,colour)
+            if not self.coarse:
+                shades = (.63,.718,.88,1.053,1.09,1.01,.969,.899,.866,.67,.61,.617)
+                if edge == BRASS:
+                    shades = (.63,.718,.88,1.053,1.09,1.062,1.01,.987,
+                              .969,.944,.899,.876,.866,.67,.61,.617)
+                for i in range(len(rows)):
+                    f = min(1., .87+.16*relief[i%len(relief)])
+                    for j,b in enumerate(shades):
+                        self.c[first+i*len(section)+j] = bytes.fromhex(tone(colour,b*f))
+
+        half = w*hip/2
+        # A single low ridge with soft end caps.
+        if ends:
+            start = len(self.p)
+            self.band((x-half-.094,y+h+.494*cap,z),(x+half+.094,y+h+.494*cap,z),
+                      1.364*cap,edge,sides=12)
+            for p in self.p[start:]:
+                p[1] += .104*h*((p[0]-x)/half)**2
+        if gable:
+            return
         for sign in (-1,1):
-            if ends:
-                if gable:
-                    self.band((x+sign*(end-.42),y+h+.07,z),(x+sign*(end+.045),y+h+.07,z),
-                              thickness*.98,edge, sides=16)
-                else:
-                    self.block(x+sign*end,y+h*.99-.085,z,.43,.56,.56,edge)
-            if gable:
-                continue
             for face in (0,2):
-                rows = []
-                # Upturned gilded tile over the junction of two slopes.
-                for t, r, curve in ([(-.02,1,0),(.43,1,0),(1,1,0)] if self.coarse else
-                        [(-.062,.63,.115),(-.052,.94,.085),(-.03,1.06,.04),
-                         (.02,1,0),(.16,1,0),(.34,1,0),(.55,1,0),(.76,1,0),(.98,1,0)]):
-                    xx, yy, zz = surface(face,t,sign,curve*h+.025)
-                    # Horizontal tangent perpendicular to the line of tiles.
-                    # Rotate both axes on the back slope to keep the normals outwards.
-                    direction = 1 if face == 0 else -1
-                    dx = direction*d
-                    dz = direction*sign*w*(1-hip)
-                    length = math.hypot(dx,dz)
-                    ring = []
-                    samples = 5 if self.coarse else 12
-                    for i in range(samples):
-                        a = math.tau*i/samples
-                        along = math.cos(a)*cap*1.12*r/length
-                        ring.append((xx+dx*along,yy+math.sin(a)*cap*1.36*r,zz+dz*along))
+                direction = 1 if face==0 else -1
+                dx, dz = direction*d, direction*sign*w*(1-hip)
+                rows=[]
+                # Only the main hall uses gold trim along the hips.
+                profile = ((-.071,.79),(.04,1.08),(.46,.914),(.997,.91)) if self.coarse else (
+                    (-.093,.327),(-.079,.846),(-.052,1.087),(.006,1.198),
+                    (.166,1.107),(.394,.992),(.602,.914),(.82,.902),(.997,.931))
+                for t,r in profile:
+                    # Lift the gold moulding clear of both adjoining tile
+                    # crowns so the colour stays solid at grazing angles.
+                    xx,yy,zz = surface(face,t,sign,.536 if edge==BRASS else .232)
+                    if edge==BRASS:
+                        r *= 1.105
+                    sides = 4 if self.coarse else (12 if edge == BRASS else 8)
+                    ring=[]
+                    for j in range(sides):
+                        a = j*math.tau/sides
+                        f = math.cos(a)*cap*r/math.hypot(dx,dz)
+                        ring.append((xx+dx*f,yy+math.sin(a)*cap*r*1.045,zz+dz*f))
                     rows.append(ring)
-                self.ribbon(rows,edge)
+                self.ribbon(rows,edge if edge==BRASS else tone(colour,.93))
 
     def handle(self, x, y, z, r=.15):
         if not self.coarse:
             self.ball(x,y+r*.87,z,.58*r,GILT)
         self.ring(x,y,z-.043,r,r*.29,BRASS)
-
-    def window(self, x, y, z, w, h, side=False):
-        a = len(self.p)
-        self.block(0,0,0,w,h,.19,CEDAR)
-        self.block(0,h*.14,-.075,.75*w,h*.72,.08,'ffb832')
-        if not self.coarse:
-            self.block(0,h*.09,-.12,.115*w,h*.82,.075,CHESTNUT)
-            self.block(0,h*.438,-.13,.82*w,.124*h,.075,CHESTNUT)
-        self.move(a,x,y,z,math.pi/2 if side else 0)
-
-    def emblem(self,x,y,z,r):
-        # Embossed antlers on a single circular plaque.
-        self.band((x,y,z+.07),(x,y,z-.10),r,BRASS,sides=24)
-        if self.coarse:
-            return
-        self.band((x,y,z-.10),(x,y,z-.125),r*.82,CEDAR,sides=24)
-        self.ring(x,y,z-.11,r*.865,r*.093,GILT)
-        for s in (-1,1):
-            line = [(0,-.44),(.14,-.16),(.42,.12),(.49,.41)]
-            for (u,v),(q,t) in zip(line,line[1:]):
-                self.band((x+s*u*r,y+v*r,z-.15),(x+s*q*r,y+t*r,z-.15),.09*r,GOLDEN)
-            self.band((x+s*.32*r,y+.012*r,z-.15),(x+s*.22*r,y+.36*r,z-.15),r*.09,GOLDEN)
-        self.ball(x,y-r*.36,z-.15,r*.17,GILT)
 
     def twin_door(self,x,y,z,w,h,trim=True):
         self.block(x,y,z,w+.23,h+.14,.26,CEDAR)
@@ -360,71 +340,92 @@ class House(Kit):
                 u = abs(p[0]-x)/(w*.5+.26)
                 p[1] += .13*(1-u*u)
 
+    def lantern(self,x,y,z,r):
+        """Red silk with brass collars and a short tassel, centred at y."""
+        profile = [(-1,.58),(-.41,1),(.42,1),(1,.58)] if self.coarse else [
+            (-1,.503),(-.801,.824),(-.44,.978),(0,1.03),(.44,.978),(.801,.824),(1,.503)]
+        self.lathe((x,y,z),(r,1.14*r,r),'f62914',profile,12)
+        self.tub(x,y+r,z,r*.56,r*.356,GILT)
+        if not self.coarse:
+            self.tub(x,y-1.301*r,z,r*.552,r*.266,BRASS)
+            self.tub(x,y-1.862*r,z,r*.162,r*.559,GILT,.82)
+            self.tub(x,y+1.22*r,z,.102*r,1.043*r,BRASS)
+
+    def bush(self,x,z,r):
+        self.puff((x,r*.51,z),(r*.826,r*.741,r*.784),MOSS,10)
+        self.puff((x+.701*r,r*.41,z-.049*r),(r*.67,r*.621,r*.612),'8bc435',9)
+
+    def arch(self,x,y,z,r,straight,depth,c):
+        # Round-headed doors with a continuous timber arch.
+        n = 6 if self.coarse else 16
+        rows = []
+        for a,scale in ([(-.5,1),(.5,1)] if self.coarse else
+                        [(-.5,.94),(-.32,1),(.32,1),(.5,.94)]):
+            w = r*scale
+            line = [(x-w,y,z+a*depth),(x+w,y,z+a*depth)]
+            for j in range(n+1):
+                t = j*math.pi/n
+                line.append((x+w*math.cos(t),y+straight+w*math.sin(t),z+a*depth))
+            rows.append(line)
+        self.ribbon(rows,c)
+
+    def round_window(self,x,y,z,r):
+        mark = len(self.p)
+        self.band((0,0,-.099),(0,0,.08),r,CEDAR,sides=12)
+        self.band((0,0,-.14),(0,0,-.066),.846*r,'ffb827',sides=12)
+        if not self.coarse:
+            self.ring(0,0,-.11,r*.936,r*.119,CHESTNUT)
+            for a in (0,math.pi*.5):
+                u,v = r*.91*math.cos(a),r*.91*math.sin(a)
+                self.band((-u,-v,-.162),(u,v,-.162),r*.087,CEDAR)
+        self.move(mark,x,y,z)
 
     def palace(self):
-        # A continuous terrace with a recessed, flared staircase and a
-        # central timber hall. No towers in front of the doorway.
         B = self.block
-        B(0,0,.04,5.3,.87,4.32,GRANITE,.951)
+        # Low marble terrace, grand opening and an overhanging pair of roofs.
+        B(0,0,.17,5.05,.768,4.034,GRANITE,.896)
+        B(0,.62,.17,4.893,.26,3.992,CHALK)
+        B(0,.798,.171,4.373,1.988,3.46,IVORY)
+        B(0,.866,.143,4.55,.236,3.603,LACQUER)
+        B(0,2.382,.153,4.875,.38,3.961,LACQUER)
+        B(0,2.605,.15,5.326,.279,4.346,BRASS)
         for s in (-1,1):
-            for back in (-1,1):
-                x, z = s*2.13,back*1.85
-                B(x,0,z,1.21,1.05,1.18,CHALK,.82)
-                B(x,.98,z,.77,.44,.76,BRASS)
-                B(x,1.35,z,.53,1.57,.53,VERMILION)
-                if not self.coarse:
-                    B(x,2.65,z,.68,.28,.69,LACQUER)
-            for j in range(3):
-                B(s*2.19,0,(j-1)*.92,1.15,.89,.907,GRANITE if j==1 else 'c2b7ac',.9)
-            B(s*2.3,.85,0,.68,.9,3.52,LACQUER)
-            B(s*2.3,1.68,0,.76,.16,3.52,BRASS)
-            for z in (-.82,.82):
-                B(s*2.38,.84,z,.71,1.04,.48,VERMILION)
-                B(s*2.38,1.76,z,.79,.25,.61,BRASS)
-            # Broad sloped stone cheeks on either side of the steps.
-            start = len(self.p)
-            B(s*1.22,0,-2.48,.42,.92,1.49,CHALK)
-            for p in self.p[start:]:
-                p[1] *= .27+.73*max(0,(p[2]+3.225)/1.49)
-        steps = 2 if self.coarse else 5
-        for i in range(steps):
-            B(0,0,-3.10+1.15*i/steps+.605/steps,2.17,.9*(i+1)/steps,1.22/steps,CHALK)
-        B(0,.84,.04,4.16,2.05,3.56,IVORY)
-        B(0,1.86,.04,4.27,.15,3.71,VERMILION)
-        B(0,2.54,.04,4.59,.39,4.07,LACQUER)
-        B(0,.84,.04,4.35,.19,3.71,VERMILION)
-        self.twin_door(0,.89,-1.79,1.8,1.64)
-        for side in (-1,1):
-            B(side*1.15,.86,-1.86,.33,1.99,.45,LACQUER)
-            B(side*1.15,.88,-1.87,.46,.34,.55,BRASS)
-            if not self.coarse:
-                B(side*1.15,2.36,-1.88,.42,.28,.53,BRASS)
-                self.window(side*2.068,1.95,.04,1.09,.71,True)
-        self.roof(0,2.95,0,5.47,4.94,1.13,GLAZE,hip=.56,rise=.375,count=9)
-        B(0,3.55,0,3.78,1.12,3.12,LACQUER)
-        for s in (-1,1):
-            B(0,4.04,s*1.525,3.44,.39,.14,'ffc464')
-            B(s*1.87,4.04,0,.14,.39,2.9,'ffc464')
             for t in (-1,1):
-                B(s*1.7,3.69,t*1.47,.46,.97,.45,VERMILION)
+                x,z = 2.077*s,1.687*t+.139
+                B(x,0,z,1.043,.827,1.122,CHALK,.87)
+                self.tub(x,.719,z,.464,.367,BRASS,.897)
+                self.tub(x,.962,z,.342,1.765,VERMILION,.86)
                 if not self.coarse:
-                    B(s*.85,3.95,t*1.63,.16,.67,.18,VERMILION)
-                    B(s*1.92,3.95,t*.59,.17,.67,.18,VERMILION)
-                    B(s*1.93,4.22,t*.72,.14,.064,1.32,CHESTNUT)
-        B(0,4.36,0,4.33,.23,3.68,LACQUER)
-        self.roof(0,4.59,0,4.51,4.07,1.09,GLAZE,hip=.57,rise=.37,count=7)
-        self.emblem(0,4.39,-2.12,.52)
-
-    def pot(self,x,z,size=1,y=0):
-        a = len(self.p)
-        self.lathe((0,0,0),(.45,.73,.45),'b65721',
-                   [(0,.67),(.13,.85),(.52,1),(.82,.86),(1,.74)],12)
-        self.tub(0,.611,0,.399,.142,OCHRE)
-        for j in range(3 if self.coarse else 7):
-            t = j*2.399
-            self.sprout((0,.67,0),(.57*math.cos(t),1.11+.255*(j%2),.57*math.sin(t)),.18,
-                        BUD if j%2 else MOSS)
-        self.move(a,x,y,z,scale=size)
+                    self.tub(x,2.221,z,.394,.299,BRASS)
+                    B(x,2.406,z,1.019,.287,.816,LACQUER)
+            for t in (-1,1):
+                B(s*2.175,1.16,.163+t*.716,.184,1.004,1.293,CEDAR)
+                B(s*2.188,1.24,.163+t*.716,.191,.796,1.032,'ffba34')
+                if not self.coarse:
+                    B(s*2.261,1.213,.163+t*.716,.113,.873,.118,VERMILION)
+            self.lantern(s*1.986,1.949,-2.049,.397)
+            # Flared cheeks at the foot of the stairs.
+            self.band((s*1.353,.172,-3.105),(s*1.35,.934,-1.652),.183,CHALK)
+            B(s*1.464,0,-1.994,.497,1.043,.561,CHALK,.918)
+            self.ball(s*1.464,1.072,-1.994,.223,GILT)
+        steps = 2 if self.coarse else 4
+        for j in range(steps):
+            B(0,0,-3.246+(j+.5)*1.782/steps,2.601-j*.39/steps,
+              (j+1)*.814/steps,1.919/steps,CHALK)
+        self.arch(0,.731,-1.578,1.21,.894,.421,CEDAR)
+        self.arch(0,.744,-1.806,1.074,.827,.227,BRASS)
+        self.arch(0,.759,-1.872,.977,.816,.227,VERMILION)
+        B(0,.771,-1.99,.063,1.773,.041,LACQUER)
+        for s in (-1,1):
+            self.handle(s*.291,1.491,-2.041,.146)
+        self.roof(0,2.954,.212,5.752,4.883,1.087,GLAZE,hip=.5,count=6,thickness=.494,edge=BRASS,rise=.351)
+        B(0,3.307,.12,3.504,1.335,3.087,LACQUER)
+        B(0,3.888,.105,3.673,.59,3.172,'ffbf38')
+        for s in (-1,1):
+            for t in (-1,1):
+                self.tub(s*1.663,3.457,t*1.414+.079,.277,1.246,VERMILION)
+        B(0,4.455,.112,4.042,.306,3.482,LACQUER)
+        self.roof(0,4.794,.146,4.711,3.942,1.284,GLAZE,hip=.47,count=5,thickness=.508,edge=BRASS,rise=.386)
 
     def sprout(self, a, b, r, c):
         if self.coarse:
@@ -444,33 +445,24 @@ class House(Kit):
             rows.append([pt+r*f*(u*side+v*up*.628) for u,v in section])
         self.ribbon(rows,c)
 
-    def cottage(self):
+    def cottage(self, small=False):
         B = self.block
-        B(0,0,0,4.02,.54,3.41,GRANITE,.93)
-        B(0,.36,0,3.68,2.1,3.08,IVORY)
+        B(0,0,.032,3.923,.518,3.589,GRANITE,.882)
+        B(0,.284,.055,3.747,2.171,3.222,IVORY,.931)
+        B(0,2.159,.084,4.025,.39,3.687,CHESTNUT)
         for s in (-1,1):
             for t in (-1,1):
-                B(s*1.75,0,t*1.49,.66,.57,.68,CHALK,.9)
-                B(s*1.75,.52,t*1.49,.32,1.89,.31,CHESTNUT)
-            self.window(s*1.85,1.01,.03,1.13,1.03,True)
-        B(0,2.10,0,3.98,.31,3.42,CEDAR)
-        # Plastered gable between the two banks of fired clay tiles.
-        for s in (-1,1):
-            a=len(self.p)
-            B(0,2.26,s*.72,3.73,1.23,1.47,CREAM)
-            for p in self.p[a:]:
-                p[1]=2.26+(p[1]-2.26)*(1-abs(p[2])*.61)
-        B(0,2.32,0,3.92,1.26,.25,CHESTNUT)
-        B(-.4,.12,-1.61,1.76,1.83,.25,CEDAR)
-        B(-.4,.13,-1.73,1.37,1.55,.19,'c77032')
-        if not self.coarse:
-            for i in range(3):
-                B(-.4+(i-1)*.435,.15,-1.816,.427,1.51,.052,'c6702c' if i==1 else 'd47c32')
-        self.handle(-.03,.94,-1.92,.151)
-        B(-.4,0,-1.9,1.53,.24,.58,CHALK)
-        self.roof(0,2.47,0,4.43,3.92,1.35,'e9762e',count=6,hip=1,rise=.045,
-                  edge='c55a21',thickness=.49)
-        self.pot(1.14,-1.89)
+                self.tub(s*1.675,.208,1.521*t+.082,.186,2.184,CHESTNUT,.91)
+                B(s*1.699,0,1.484*t+.087,.629,.514,.658,CHALK,.793)
+        self.round_window(.918,1.286,-1.53,.544)
+        self.arch(-.578,.107,-1.537,.867,1.079,.383,CEDAR)
+        self.arch(-.578,.115,-1.731,.697,1.023,.233,'dc702a')
+        self.handle(-.228,.845,-1.913,.128)
+        B(-.578,0,-1.959,1.93,.282,.756,CHALK,.86)
+        self.roof(0,2.39,.104,4.661,4.035,1.272,'f5752f',count=5,hip=.62,
+                  rise=.138,edge='c14a22',thickness=.552)
+        if not small:
+            self.bush(1.064,-1.823,.596)
 
     def standard(self,x,y,z,r,colour=RUBY):
         a = len(self.p)
@@ -511,94 +503,70 @@ class House(Kit):
             for v in (-.32,.32):
                 self.band((u*1.38,0,v),(u*.75,.87,v),.124,LACQUER)
         self.block(0,.31,0,1.31,.17,.85,LACQUER)
-        self.band((0,1,-.49),(0,1,.49),.722,RUBY,sides=20)
+        self.band((0,1,-.49),(0,1,.49),.722,RUBY,sides=12)
         for s in (-1,1):
-            self.band((0,1,s*.29),(0,1,s*.524),.75,CREAM,sides=20)
-            if not self.coarse:
-                for j in range(8):
-                    t=j*math.pi/4
-                    self.ball(.746*math.cos(t),1+.746*math.sin(t),s*.33,.055,BRASS)
-        self.move(a,x,0,z,1.093,size)
+            self.band((0,1,s*.29),(0,1,s*.524),.75,CREAM,sides=12)
+        self.move(a,x,0,z,.674,size)
 
-    def tent(self,colour):
-        # An octagonal command tent with a taut peak, open fly and gathered silk.
-        panels = [(-1.58,-1.78),(1.58,-1.78),(2.35,-.82),(2.35,.82),
-                  (1.58,1.78),(-1.58,1.78),(-2.35,.82),(-2.35,-.82)]
-        for i,(u,v) in enumerate(panels):
-            q,t=panels[(i+1)%8]
-            for lower in (True,False):
-                rows=[]
-                top = [(0,1.16),(.11,1.155),(1.29,1.04),(2.35,.92)] if lower else [
-                    (2.26,.965),(2.46,.965),(2.63,.704),(3.17,.16)]
-                if self.coarse:
-                    # Preserve the upright canvas edge under the gold cord.
-                    top = [top[0],top[-1]] if lower else [top[0],top[1],top[-1]]
-                for h,r in top:
-                    rows.append([(xx*f,h,zz*f) for f,xx,zz in
-                                 ((r,u,v),(r,q,t),(r-.045,q,t),(r-.045,u,v))])
-                self.ribbon(rows,'592914' if lower and i==0 else tone(colour,1 if i%2 else 1.07),True)
-            self.band((u*.96,2.405,v*.96),(q*.96,2.405,t*.96),.098,CREAM)
-            if i in (0,1,4,5):
-                self.band((u*1.16,.015,v*1.16),(u*.96,2.42,v*.96),.067,CREAM)
-                self.block(u*.96,2.235,v*.96,.27,.32,.27,BRASS)
-        a=len(self.p)
-        self.block(0,1.40,-1.84,3.03,.946,.18,colour)
-        for p in self.p[a:]:
-            p[2] += (p[1]-1.40)*.165
-        for s in (-1,1):
-            self.band((s*1.237,0,-2.1),(s*1.2,.565,-2.066),.345,IVORY,.62)
-            first = len(self.p)
-            self.band((s*1.22,.53,-2.107),(s*.726,1.538,-2.021),.206,IVORY,3)
-            for p in self.p[first:]:
-                p[2] = -2.03 + .49*(p[2]+2.03)
-                p[1] = min(p[1], 1.477-.013*abs(p[0]))
-            self.tub(s*1.223,.43,-2.084,.257,.192,LACQUER)
-        self.tub(0,3.098,0,.443,.178,BRASS,.73)
-        self.standard(0,3.18,0,.95)
-        self.emblem(0,1.884,-1.886,.407)
+    def tent(self,colour,side_flag=False):
+        # Plump campaign pavilion. The lower canvas flares to meet the ground.
+        n = 8 if self.coarse else 24
+        self.lathe((0,0,0),(2.616,1,2.065),colour,[(0,1),(.531,.962),(2.388,.824)],n,.738)
+        self.lathe((0,0,0),(2.629,.227,2.073),tone(colour,.614),[(0,1),(1,.992)],n,.738)
+        self.lathe((0,2.321,0),(2.614,1.519,2.197),colour,
+                   [(0,1),(.282,.666),(1,.124)] if self.coarse else [
+                    (-.142,.91),(-.013,1),(.107,.924),(.273,.685),(.45,.498),(.692,.312),(1,.114)],
+                   n,.839)
+        self.lathe((0,2.214,0),(2.689,.201,2.261),GILT,[(0,.989),(.661,1),(1,.979)],n,.837)
+        self.tub(0,3.677,0,.464,.255,BRASS,.729)
+        if side_flag:
+            # Offset the uprising banner so its skyline never matches the barracks.
+            self.tub(-2.227,0,.396,.116,3.27,CHESTNUT)
+            self.standard(-2.227,3.19,.396,1.149,'e45322')
+        else:
+            self.standard(.01,3.794,0,.842)
+        # Dark opening, ivory curtain rolls, knotted crimson bands.
+        self.arch(0,0,-1.964,1.109,.844,.361,BLACK)
+        for side in (-1,1):
+            self.band((side*1.193,.027,-2.103),(side*1.093,.641,-2.098),.337,IVORY,.592)
+            self.band((side*1.093,.594,-2.103),(side*.801,1.424,-2.093),.219,CREAM,1.572)
+            self.band((side*.811,1.267,-2.112),(side*.307,1.892,-2.062),.33,IVORY,1.383)
+            self.tub(side*1.11,.489,-2.11,.263,.21,RUBY)
+            self.band((side*1.644,.016,-1.818),(side*1.36,2.315,-1.668),.072,GILT)
 
     def barracks(self):
         self.tent(INDIGO)
-        self.war_drum(-1.62,-2.32,1.09)
-        self.spear_rack(2.13,-2.28,.929)
-
+        self.war_drum(-1.923,-2.072,.912)
+        self.spear_rack(1.956,-2.042,.832)
 
     def shop(self):
+        # Green glazed dispensary with a single hanging gourd.
         B = self.block
-        # The apothecary has a single curled jade roof, framed herb sign
-        # and a suspended double gourd, leaving the ridge clear.
-        B(0,0,0,4.07,.5,3.44,GRANITE,.94)
-        B(0,.41,0,3.77,2.6,3.11,IVORY)
-        B(0,2.63,0,4.28,.39,3.77,CEDAR)
+        B(0,0,0,4.518,.472,3.76,GRANITE,.911)
+        B(0,.268,0,4.12,2.254,3.406,IVORY,.931)
         for s in (-1,1):
-            for v in (-1,1):
-                B(s*1.83,0,v*1.52,.71,.6,.73,CHALK,.89)
-                B(s*1.83,.48,v*1.52,.414,2.41,.414,LACQUER)
-            B(s*1.91,2.31,0,.168,.19,2.98,CHESTNUT)
-            if not self.coarse:
-                for u in (-.71,.47):
-                    self.tub(s*2.005,1.985,u,.061,.455,CEDAR)
-                    self.tub(s*2.005,1.909,u,.134,.226,MOSS)
-                    for j in (-1,0,1):
-                        self.sprout((s*2.02,1.944,u),(s*2.26,1.087+abs(j)*.14,u+j*.346),
-                                    .199,MOSS if j else BUD)
-        self.twin_door(0,.21,-1.569,2.014,2.06,False)
-        B(0,0,-1.78,2.4,.259,.538,CHALK)
-        B(0,1.733,-1.94,1.821,.945,.167,CREAM)
-        if not self.coarse:
-            B(0,1.76,-2.027,.049,.855,.024,CHESTNUT)
-        for i in (-1,0,1):
-            self.sprout((0,1.851,-2.063),(.546*i,2.42-.222*abs(i),-2.067),.133,MOSS)
-        self.roof(0,2.984,0,4.808,4.16,1.072,CELADON,hip=.72,rise=.385,thickness=.39)
-        self.band((-1.688,2.56,-1.69),(-1.688,2.56,-2.932),.128,CHESTNUT)
-        self.tub(-1.688,1.654,-2.660,.065,.925,RUBY)
-        # Two plump unequal lobes in one lathed profile.
-        self.lathe((-1.688,1.34,-2.66),(.586,.706,.586),'f6a823',
-                   [(-1,.58),(-.82,.93),(-.43,1),(-.18,.89),(.036,.56),(.29,.71),
-                    (.64,.704),(.951,.44),(1,.18)],16)
-        self.tub(-1.688,2.015,-2.66,.112,.146,BRASS)
+            for t in (-1,1):
+                self.tub(s*1.888,.237,t*1.557,.239,2.35,'863227')
+                self.tub(s*1.888,.203,t*1.557,.322,.319,'f0b048')
+            B(0,2.247,1.617*s,4.364,.286,.453,CHESTNUT)
+        self.arch(-.53,.123,-1.682,1.019,1.177,.307,CEDAR)
+        self.arch(-.53,.175,-1.822,.874,1.116,.219,'198678')
+        B(-.53,.199,-1.941,.078,1.906,.051,'123f49')
+        for s in (-1,1):
+            self.handle(-.53+s*.194,.998,-1.969,.119)
+        B(-.53,0,-1.95,2.13,.266,.761,CHALK)
+        self.round_window(1.148,1.297,-1.641,.516)
+        self.roof(0,2.591,0,4.941,4.152,1.286,'259b72',hip=.326,
+                  rise=.282,thickness=.48,count=5)
+        # A short red binding separates the two lobes of the hanging bottle.
+        self.band((-1.941,2.475,-1.57),(-1.941,2.475,-2.473),.123,CHESTNUT)
+        self.tub(-1.941,1.712,-2.339,.061,.801,GILT)
+        self.lathe((-1.941,1.364,-2.339),(.62,.812,.62),'ffae19',
+                   [(-1,.451),(-.832,.824),(-.453,1),(-.149,.849),(.103,.447),
+                    (.391,.703),(.633,.712),(.886,.467),(1,.161)],14)
+        self.tub(-1.941,1.363,-2.339,.404,.151,RUBY)
 
-    def produce(self,x,z,col,scale=1):
+    def produce(self,x,z,col):
         a=len(self.p)
         self.tub(0,0,0,.525,.408,OCHRE,1.32)
         self.tub(0,.298,0,.719,.17,'f1a737')
@@ -610,50 +578,56 @@ class House(Kit):
         self.ball(-.064,.836,.016,.288,col)
         for s in (-1,1):
             self.sprout((s*.288,.722,0),(s*.69,1,.087),.123,MOSS)
-        self.move(a,x,.676,z,scale=scale)
+        self.move(a,x,.676,z)
 
-    def market(self):
-        B=self.block
-        B(0,0,0,3.94,.54,3.16,CHESTNUT)
-        B(0,.46,-.14,4.21,.289,3.38,OCHRE)
+    def market(self, stall=False):
+        # A travelling fruit cart with a curved canopy and two baskets.
+        B = self.block
+        for x in (-1.894,1.894):
+            for z in (-.922,.946):
+                self.tub(x,.115,z,.169,2.645,CHESTNUT)
+        B(0,.275,0,4.162,.49,2.711,CHESTNUT,.959)
+        B(0,.663,0,4.338,.244,2.845,OCHRE)
+        if not stall:
+            for sign in (-1,1):
+                start = len(self.p)
+                self.wheel(0,0,0,.812)
+                self.move(start,sign*2.165,.813,.015,sign*math.pi/2)
+        else:
+            B(0,0,0,3.971,.41,2.634,CEDAR)
+        self.band((-2.293,3.488,.231),(2.293,3.488,.231),.119,CHESTNUT)
         for s in (-1,1):
-            for t in (-1,1):
-                B(s*1.87,0,t*1.284,.674,.487,.657,GRANITE,.84)
-                B(s*1.87,.379,t*1.284,.411,2.31,.411,CHESTNUT)
-            self.band((-2.347,2.381,s*1.34),(2.347,2.381,s*1.34),.222,OCHRE)
-            B(s*1.854,2.441,0,.34,.275,2.97,CHESTNUT)
-            self.band((s*1.881,2.59,1.382),(s*1.881,3.376,.89),.154,CHESTNUT)
-        B(0,2.99,.93,4.22,.348,1.041,CHESTNUT)
-        self.band((-2.076,3.46,.856),(2.076,3.46,.856),.183,OCHRE)
-        for s in (-1,1):
-            self.band((s*1.84,3.46,.856),(s*2.194,3.46,.856),.278,CHESTNUT)
-        # Five broad cloth panels, continuous from ridge to scalloped hem.
-        for i in range(5):
-            c=RUBY if i%2==0 else CREAM
-            rows=[]
-            for u in ([0,.29,.39,1] if self.coarse else
-                      [0,.055,.21,.27,.325,.374,.435,.609,.803,1]):
-                if u<.325:
-                    h=1.984+u*1.993
-                    z=-1.851+.091*(u/.325)**3
-                else:
-                    t=(u-.325)/.675
-                    h=2.631+.243*t+.60*t*t
-                    z=-1.76+t*2.616
-                section=((-1,-1),(1,-1),(1,1),(-1,1)) if self.coarse else [
-                    (-.92,-1),(.92,-1),(1,-.47),(1,.47),(.9,1),(0,1),(-.9,1),(-1,.47),(-1,-.47)]
-                rows.append([((i-2)*.856+v*.429,h+.113*v**4*max(0,1-u*4)+b*.078*min(1,u*3.08),
-                              z-b*.071*max(0,1-u*2.7)) for v,b in section])
-            self.ribbon(rows,c)
-        self.produce(-.826,-1.194,'e43324')
-        self.produce(.753,-1.194,'ffb425')
-        self.band((1.871,2.393,-.644),(3.128,2.393,-.644),.12,CHESTNUT)
-        B(2.605,1.044,-.644,.892,1.352,.117,RUBY)
-        B(2.605,1.338,-.719,.553,.968,.066,GILT)
-        for side in (-1,1):
-            self.band((2.605+side*.27,2.393,-.644),(2.605+side*.43,2.393,-.644),.159,BRASS)
+            self.band((-2.491,2.676,1.539*s),(2.491,2.676,1.539*s),.135,BRASS)
+            self.band((1.902*s,2.569,-.901),(1.902*s,3.497,.207),.121,CHESTNUT)
+            if not self.coarse:
+                self.band((1.902*s,2.598,.918),(1.902*s,3.497,.207),.143,CHESTNUT)
+        # Soft, bell-shaped hems are part of the same closed canopy.
+        for j in range(5):
+            rows = []
+            for i in range(3 if self.coarse else 7):
+                x = i/(1 if self.coarse else 3)-1
+                edge = 2.437 + .208*x*x
+                profile = [(-1.652,edge),(-1.629,2.86),(-.34,3.648),
+                           (.36,3.688),(1.632,2.806),(1.651,edge)]
+                if not self.coarse:
+                    profile = [(-1.693,edge),(-1.723,2.704),(-1.592,2.932),
+                               (-.679,3.523),(-.191,3.725),(.312,3.773),
+                               (.749,3.596),(1.553,2.975),(1.707,2.771),(1.671,edge)]
+                section = [(z,h-.183) for z,h in reversed(profile)]+profile
+                row = [((j-2)*.914+.459*x,h+.062*(1-x*x),z*(
+                       .928 if k<len(profile) else 1)) for k,(z,h) in enumerate(section)]
+                rows.append(row)
+            self.ribbon(rows,'ef4632' if j%2==0 else IVORY)
+        for x,c in ((-.866,'e33020'),(.859,'ffb215')):
+            a=len(self.p)
+            self.produce(0,0,c)
+            self.move(a,x,.153,-.911,scale=1.071)
 
     def wheel(self,x,y,z,r):
+        if self.coarse:
+            self.band((x,y,z-r*.17),(x,y,z+r*.17),r,CHESTNUT)
+            self.band((x,y,z-r*.372),(x,y,z+r*.372),r*.241,BRASS)
+            return
         for j in range(4):
             a=j*math.pi/4
             u,v=.848*r*math.cos(a),.848*r*math.sin(a)
@@ -661,12 +635,10 @@ class House(Kit):
         # Blocks of the felloe with rounded outside edges and separate spokes.
         for j in range(10):
             rows=[]
-            for t in ([0,1] if self.coarse else [0,.07,.34,.68,.93,1]):
+            for t in (0,.111,.5,.889,1):
                 a=(j+t*.995)*math.tau/10
-                section=[(.738,-.178),(1,-.178),(1,.178),(.738,.178)]
-                if not self.coarse:
-                    section=[(.753,-.21),(.958,-.21),(1,-.168),(1,.168),(.958,.21),
-                             (.753,.21),(.72,.169),(.72,-.169)]
+                section=[(.753,-.21),(.958,-.21),(1,-.168),(1,.168),(.958,.21),
+                         (.753,.21),(.72,.169),(.72,-.169)]
                 rows.append([(x+r*u*math.cos(a),y+r*u*math.sin(a),z+r*v) for u,v in section])
             self.ribbon(rows,OCHRE if j%3 else 'be682e',True)
         self.band((x,y,z-.339*r),(x,y,z+.32*r),.25*r,CEDAR)
@@ -679,205 +651,154 @@ class House(Kit):
             self.band((u,v,z-.067),(u,v,z+.024),.248,'f1af59')
 
     def workshop(self):
-        B=self.block
+        B = self.block
+        B(-.478,0,.19,4.481,.494,3.81,GRANITE,.891)
+        B(-.573,.273,.287,3.823,2.317,2.794,CEDAR)
         for s in (-1,1):
-            for t in (-1,1):
-                B(s*1.556,0,t*1.263,.659,.49,.657,GRANITE,.879)
-                B(s*1.556,.345,t*1.263,.411,2.328,.411,CHESTNUT)
-                self.band((s*1.556,1.653,t*1.266),(s*.706,2.518,t*1.266),.15,CHESTNUT)
-            self.band((-2.033,2.433,s*1.476),(2.03,2.433,s*1.476),.214,OCHRE)
-            B(s*1.616,2.36,0,.32,.33,3.09,CHESTNUT)
-        self.roof(-.26,2.602,0,3.377,3.638,.915,'435f7d',count=5,
-                  hip=1,edge=CHESTNUT,rise=.01,thickness=.416,ends=False)
-        self.wheel(-.284,1.26,-1.64,1.265)
-        mark=len(self.p)
-        self.lumber(0,0,5)
-        self.move(mark,2.426,0,-.74,math.pi/2,.934)
-        B(1.54,2.443,0,.467,1.745,.465,OCHRE)
-        self.band((1.542,3.081,0),(2.728,4.175,0),.152,CHESTNUT)
-        self.band((1.526,3.841,0),(3.63,4.575,0),.217,OCHRE)
-        self.band((3.526,4.503,-.33),(3.526,4.503,.33),.318,CHESTNUT)
-        self.band((3.526,4.503,-.372),(3.526,4.503,-.274),.178,BRASS)
-        self.tub(3.522,2.92,0,.075,1.616,'eeaa48')
-        self.tub(3.522,2.99,0,.14,.198,BRASS)
-        for s in (-1,1):
-            self.band((3.522,3.05,0),(3.522+s*.304,2.6,0),.046,CEDAR)
-            for i in range(2):
-                B(3.522+s*.22,1.944+.341*i,0,.438,.34,.694,'79737a')
+            x = -.58+s*1.721
+            for z in (-1.081,1.538):
+                B(x,.328,z,.494,2.029,.482,CHESTNUT,.816)
+                B(x,.23,z,.652,.518,.666,CHALK)
+                B(x,2.042,z,.533,.273,.529,BRASS)
+        B(-.453,2.235,.156,4.371,.336,3.617,OCHRE)
+        self.roof(-.504,2.662,.179,4.865,3.966,1.252,'375883',count=5,hip=.598,
+                  rise=.21,thickness=.462)
+        self.wheel(-.705,1.227,-1.698,1.242)
+        self.lumber(1.286,-1.613,3)
+        # Pulley and sling with a single heavy stone counterweight.
+        self.tub(1.797,0,.058,.303,3.949,CHESTNUT,.834)
+        self.tub(1.797,3.412,.058,.349,.345,BRASS)
+        self.band((1.796,2.677,.058),(3.185,4.124,.058),.16,CHESTNUT)
+        self.band((1.517,3.699,.058),(3.723,4.36,.058),.239,OCHRE)
+        self.band((3.583,4.302,-.297),(3.583,4.302,.396),.374,CHESTNUT)
+        self.band((3.583,4.302,-.381),(3.583,4.302,-.244),.177,GILT)
+        self.tub(3.583,2.43,.036,.078,1.856,CREAM)
+        self.tub(3.583,2.481,.036,.142,.212,BRASS)
+        self.puff((3.583,2.014,.036),(.552,.548,.532),ASH,10,.682)
 
-
-    def stonework(self, x, width, n, merlons, *, z=0, scale=1):
-        B=self.block
-        mark=len(self.p)
-        B(0,.015,0,width-.04,2.976,1.581,ASH)
-        for row in range(4):
-            if self.coarse and row in (1,2): continue
-            count=n if row%2==0 else max(1,n-1)
-            stride=width/count
-            for i in range(count):
-                c=['c5bdb4','afa9a7','bab4ae','cbc0b6'][(i*3+row*7)%4]
-                B((i+.5-count/2)*stride,row*.728,0,stride-.009,.73,
-                  2.04 if row==0 else 1.712,c,.963 if row==0 else 1)
-        B(0,2.835,0,width,.51,1.978,CHALK)
+    def stonework(self,x,width,n,merlons,*,z=0,scale=1):
+        # Large, lightly battered courses. The end faces meet at WallStep.
+        B = self.block
+        a = len(self.p)
+        B(0,.029,0,width-.046,2.764,1.749,'98919b')
+        for row in range(3):
+            if self.coarse and row == 1:
+                continue
+            cols = n if row != 1 else max(n-1,1)
+            for j in range(cols):
+                stride = width/cols
+                c = ('bab4b2','cec6b9','c1bbb7')[(row+j)%3]
+                B((j+.5-cols/2)*stride,row*.895,0,stride-.01,.908,
+                  2.175-.163*row,c,.957 if row==0 else 1)
+        B(0,2.646,0,width,.499,1.979,CHALK)
         for j in range(merlons):
-            B((j+.5-merlons/2)*width/merlons,3.287,-.106,width/merlons*.555,.712,1.416,'b6b1b0',.939)
-        self.move(mark,x,0,z,scale=scale)
+            span = width/merlons
+            B((j+.5-merlons/2)*span,3.094,-.091,span*.607,.841,1.474,'bbb4ae',.921)
+        self.move(a,x,0,z,scale=scale)
 
     def rampart(self):
-        self.stonework(0,6,5,4)
+        self.stonework(0,6,4,3)
 
-    def archway(self, x, z, radius):
-        a=len(self.p)
-        B=self.block
-        r=1.36
-        B(0,0,0,2.92,1.658,.383,LACQUER)
-        self.band((0,1.55,-.183),(0,1.55,.183),r,LACQUER,sides=26)
-        splits = 2 if self.coarse else 6
-        for j in range(splits):
-            u = r*(2*(j+.5)/splits-1)
-            height=1.579+math.sqrt(max(0,r*r-u*u))
-            B(u,0,-.216,2*r/splits-.003,height,.197,VERMILION if j%2 else 'b9331f')
+    def archway(self,x,z,radius):
+        # A pale arched surround reads clearly even below the LOD threshold.
+        a = len(self.p)
+        self.arch(0,0,-.134,1.951,1.574,.827,CHALK)
+        self.arch(0,0,-.426,1.493,1.452,.367,CEDAR)
+        self.arch(0,0,-.557,1.355,1.385,.302,VERMILION)
+        self.block(0,0,-.718,.075,2.697,.046,LACQUER)
         for sign in (-1,1):
-            for j in range(2):
-                B(sign*1.603,j*.805,-.149,.529,.803,.754,CHALK)
-            B(sign*1.628,0,-.128,.729,.717,.966,'c4b4a8',.916)
-            self.handle(sign*.31,1.157,-.405,.181)
+            self.block(sign*1.748,0,-.228,.716,.741,1.015,'b7aaa3',.872)
+            self.handle(sign*.358,1.224,-.764,.201)
             if not self.coarse:
-                for h in (.546,1.973):
-                    for u in (.28,.899):
-                        self.ball(sign*u,h,-.318,.071,BRASS)
-        # Separate bevelled voussoirs with an oversized central keystone.
-        for j in range(7):
-            rows=[]
-            outer = 1.996 if j==3 else 1.864
-            for t in ([0,1] if self.coarse else [0,.085,.45,.915,1]):
-                q=(j+.004+t*.992)*math.pi/7
-                lip=.044 if t in (0,1) else 0
-                sec = [(1.336,-.544),(outer,-.544),(outer,.239),(1.336,.239)]
-                if not self.coarse:
-                    sec=[(1.376,-.544+lip),(outer-.046,-.544+lip),(outer-lip,-.49),
-                         (outer-lip,.163),(outer-.045,.22),(1.382,.22),(1.325+lip,.162),(1.325+lip,-.49)]
-                rows.append([(u*math.cos(q),1.583+u*math.sin(q),v-(.068 if j==3 else 0)) for u,v in sec])
-            self.ribbon(rows,'dfcbb1' if j==3 else CHALK,True)
-        self.move(a,x,0,z,scale=radius/r)
+                for h in (.573,1.923):
+                    self.block(sign*1.125,h,-.721,.549,.134,.101,BRASS)
+        self.move(a,x,0,z,scale=radius/1.36)
 
     def gate(self, checkpoint=False):
         B=self.block
         for sign in (-1,1):
-            self.stonework(2.647*sign,2.076,2,2,scale=1)
+            self.stonework(2.647*sign,2.076,2,1,scale=1)
         B(0,0,0,3.926,3.687,1.89,GRANITE)
         self.archway(0,-.996,1.344)
         B(0,3.514,0,4.21,.29,2.207,CEDAR)
         B(0,3.741,0,3.593,.737,1.845,IVORY)
         for s in (-1,1):
             B(0,3.748,s*.915,3.786,.17,.233,LACQUER)
-            for u in (-1.688,-.585,.585,1.688):
+            for u in (-1.688,0,1.688):
                 B(u,3.722,s*.94,.196,.777,.214,VERMILION)
             if checkpoint:
-                self.standard(s*2.81,3.323,-.25,1.065,'873443')
+                self.standard(s*2.834,3.37,-.596,1.191,'873443')
         B(0,4.224,0,3.846,.29,2.106,LACQUER)
         self.roof(0,4.544,0,4.626,2.664,.987,INDIGO if checkpoint else GLAZE,
-                  hip=.581,rise=.34,count=7,thickness=.365)
-        if checkpoint:
-            self.emblem(0,4.257,-1.356,.402)
+                  hip=.581,rise=.29,count=5,thickness=.452)
 
-    def lookout(self, flag=True):
-        B=self.block
-        B(0,0,0,3.46,.694,3.018,GRANITE,.889)
+    def lookout(self,flag=True):
+        # Compact timber watch platform on a broad X-braced frame.
+        B = self.block
         for s in (-1,1):
             for t in (-1,1):
-                x,z=s*1.258,t*1.079
-                B(x,0,z,.983,.865,.921,CHALK,.824)
-                a=len(self.p)
-                B(x,.765,z,.511,1.839,.524,CHESTNUT)
-                for p in self.p[a:]:
-                    p[0]-=s*(p[1]-.762)*.109
-                    p[2]-=t*(p[1]-.762)*.107
-                B(x,.82,z,.609,.225,.609,BRASS)
-                B(s*1.14,2.453,t*.986,.291,1.764,.326,CHESTNUT)
-                self.band((x,.954,t*.885),(-s*1.038,2.36,t*.885),.154,OCHRE)
-                if not self.coarse:
-                    self.band((s*1.067,.935,z),(s*1.067,2.317,-t*.947),.133,CHESTNUT)
-            B(0,2.478,s*1.361,3.461,.624,.185,CHESTNUT)
-            B(s*1.575,2.478,0,.185,.624,2.724,CHESTNUT)
-            B(0,3.263,s*1.378,3.521,.214,.266,OCHRE)
-            B(s*1.609,3.263,0,.279,.214,2.784,OCHRE)
-            if not self.coarse:
-                for j in range(3):
-                    B((j-1)*1.346,2.737,s*1.36,.147,.594,.218,OCHRE)
-                    B(s*1.61,2.735,(j-1)*1.144,.173,.584,.155,OCHRE)
-        B(0,2.302,0,3.531,.368,2.969,CEDAR)
-        B(0,3.958,0,3.132,.293,2.559,CEDAR)
-        self.roof(0,4.209,0,4.311,3.611,1.073,'395e82',hip=.154,count=6,
-                  rise=.104,edge='395e82',thickness=.367,ends=False)
-        self.tub(0,5.479,0,.408,.209,BRASS)
-        self.ball(0,5.901,0,.281,GILT)
+                B(1.277*s,0,1.061*t,1.043,.719,1.063,CHALK,.786)
+                self.band((1.272*s,.57,1.061*t),(1.084*s,2.438,.891*t),
+                          .349,CHESTNUT,.872)
+                self.tub(1.116*s,2.421,.933*t,.192,1.652,CHESTNUT)
+                self.band((1.218*s,.657,.901*t),(-.953*s,2.346,.901*t),.162,OCHRE)
+            B(0,2.32,s*1.281,3.398,.76,.216,CHESTNUT)
+            B(s*1.575,2.32,0,.246,.76,2.472,CHESTNUT)
+            B(0,3.029,s*1.281,3.647,.187,.317,OCHRE)
+            B(s*1.645,3.029,0,.309,.187,2.737,OCHRE)
+        B(0,2.152,0,3.615,.396,2.955,CEDAR)
+        B(0,3.921,0,3.162,.269,2.645,CEDAR)
+        self.roof(0,4.232,0,4.378,3.862,1.086,'355e87',hip=.149,count=5,
+                  rise=.207,thickness=.43,ends=False)
+        self.tub(0,5.388,0,.411,.239,BRASS)
         if flag:
-            self.standard(.706,4.783,.28,.816)
-
-
-    def crop(self,x,z,s,angle):
-        # Bowed rice stalk, two golden rows of kernels and three long blades.
-        first=len(self.p)
-        if self.coarse:
-            self.band((0,0,0),(.19,1.456,0),.197,MOSS,.55)
-            self.band((.14,1.34,0),(.91,1.81,0),.234,STRAW,.47)
-            self.band((0,0,0),(-.509,1.26,0),.147,BUD,.16)
+            self.standard(0,5.534,0,.766)
         else:
-            for i in range(4):
-                u = 1.872*i
-                self.sprout((0,0,0),(.657*math.cos(u),1.13+i*.117,.521*math.sin(u)),
-                            .146,'afbc28' if i%2 else '82a021')
-            self.band((0,0,0),(.125,1.203,0),.081,'b0ba1f',.731)
-            self.band((.125,1.176,0),(.47,1.719,0),.062,'dcc030',.68)
-            for i in range(5):
-                u=i*.245
-                for side in (-1,1):
-                    ax=.245+.72*u
-                    ay=1.307+.51*math.sin(u*2.364)
-                    self.band((ax,ay,0),(ax+.197,ay+.24-.222*u,side*.128),
-                              .128,'ffdb43' if side>0 else STRAW,.647,7)
-        self.move(first,x,.312,z,angle,s)
+            self.ball(0,5.737,0,.278,BRASS)
+
+    def crop(self,x,z,size,angle):
+        # A single golden ear above two broad leaves.
+        start = len(self.p)
+        self.band((0,.015,0),(.183,1.217,0),.137,MOSS,.66)
+        for side in (-1,1):
+            self.sprout((0,0,0),(.708*side,.934+.146*side,.169*side),
+                        .204,MOSS if side<0 else BUD)
+        if self.coarse:
+            self.band((.112,1.071,0),(.721,1.708,0),.285,STRAW,.683)
+        else:
+            for i in range(3):
+                u = .151+.225*i
+                v = 1.213+.502*math.sin(.731*i)
+                for sign in (-1,1):
+                    self.puff((u,v,.132*sign),(.204,.324-.028*i,.157),
+                              STRAW if sign>0 else 'ffcf29',9)
+            self.ball(.853,1.739,0,.156,'ffdc42')
+        self.move(start,x,.42,z,angle,size)
 
     def farmer(self,x,z):
-        a=len(self.p)
-        self.tub(0,0,0,.102,1.882,CHESTNUT)
-        self.band((-.906,1.997,0),(.906,1.997,0),.113,CHESTNUT)
-        self.tub(0,1.355,0,.432,.946,IVORY,.727)
-        for s in (-1,1):
-            self.band((s*.196,1.996,0),(s*.634,1.996,0),.185,CREAM,1.22)
-            self.band((s*.042,2.138,-.345),(s*.113,1.813,-.413),.075,RUBY,.61)
-            if not self.coarse:
-                self.ball(s*.143,2.568,-.401,.046,BLACK)
-        self.tub(0,2.088,0,.375,.161,RUBY)
-        self.ball(0,2.645,0,.436,'c57632')
-        self.lathe((0,2.817,0),(.891,.641,.891),'ec9d2b',
-                   [(0,.972),(.112,1),(.816,.383),(.96,.229),(1,.109)],16)
-        self.move(a,x,.304,z,scale=.904)
+        a = len(self.p)
+        self.tub(0,0,0,.107,1.724,CHESTNUT)
+        self.band((-.978,1.745,0),(.978,1.745,0),.142,CHESTNUT)
+        self.tub(0,.962,0,.489,1.073,IVORY,.797)
+        self.ball(0,2.375,0,.583,'ffc060')
+        self.tub(0,1.781,0,.476,.252,RUBY)
+        if not self.coarse:
+            for s in (-1,1):
+                self.ball(.212*s,2.293,-.524,.071,BLACK)
+            self.band((.029,1.887,-.392),(.281,1.411,-.514),.121,RUBY,.697)
+        self.lathe((0,2.523,0),(.873,.623,.873),'e59723',
+                   [(0,.987),(.142,1),(.847,.473),(1,.237)],12)
+        self.move(a,x,.382,z,.39,1.011)
 
     def farm(self):
-        B=self.block
-        B(0,0,0,5.55,.351,4.573,'88431d')
-        for s in (-1,1):
-            if self.coarse:
-                B(0,0,s*2.09,5.78,.48,.535,WOOD)
-                B(s*2.606,0,0,.54,.48,4.104,WOOD)
-            else:
-                for i in range(9):
-                    B((i-4)*.636,0,s*2.09,.63,.485,.539,
-                      ['b0612a','a65725','b76a30'][i%3])
-                for i in range(6):
-                    B(s*2.611,0,(i-2.5)*.613,.549,.489,.613,
-                      'b2602b' if i%3 else 'b76a30')
-        self.farmer(1.79,1.274)
-        for i in range(4):
-            for j in range(3):
-                if j==2 and i==3:
-                    continue
-                if self.coarse and j==1 and i==1:
-                    continue
-                self.crop((i-1.5)*1.154-.196,(j-1)*1.247,
-                          .941+.113*((i*5+j*7)%4),.48*math.sin(i*3+j))
+        self.lathe((0,0,0),(2.822,.521,2.295),'b6692e',
+                   [(0,.913),(.201,1),(.804,1),(1,.921)],24,.32)
+        self.lathe((0,.341,0),(2.497,.205,1.971),'945327',[(0,.958),(1,1)],24,.329)
+        self.farmer(1.776,.941)
+        for j in range(2):
+            for i in range(4-j):
+                self.crop(-2.019+1.183*i+.133*j,(j-.5)*2.104,
+                          .922+.12*((i+j*2)%3),.436*math.sin(i*3+j))
 
     def stake(self,a,b,r):
         v=np.subtract(b,a)
@@ -886,84 +807,72 @@ class House(Kit):
         self.band(shoulder,b,r,'edaa55',.091,9)
 
     def chevaux(self):
-        self.band((-3.032,1.285,0),(3.032,1.285,0),.353,CHESTNUT,1,12)
-        for x in (-1.927,0,1.927):
+        self.band((-3,1.316,0),(3,1.316,0),.415,CHESTNUT,sides=12)
+        for side in (-1,1):
+            self.band((side*2.911,1.316,0),(side*3.037,1.316,0),.326,'efb766')
+            x = side*1.517
             for s in (-1,1):
-                u=x+s*.271
-                self.stake((u,.158,s*1.235),(u,2.962,-s*1.412),.294)
-                # A broad crossed binding over the beam, visible from both sides.
-                for side in (-1,1):
-                    self.band((x-.513,1.242+s*.371,side*.429),
-                              (x+.52,1.242-s*.371,side*.429),.132,'ffcb66',1,8)
+                u=x+s*.293
+                self.stake((u,.189,s*1.274),(u,3.183,-s*1.479),.357)
+                for t in (-1,1):
+                    self.band((x-.703,1.264+s*.474,t*.539),
+                              (x+.678,1.264-s*.474,t*.539),.186,CREAM)
             if not self.coarse:
-                for u,h in ((-.477,1.583),(.477,.997)):
-                    self.band((x+u,h,.422),(x+u,h,-.422),.117,'fabe57',1,8)
+                for d in (-1,1):
+                    self.band((x+d*.649,1.728,-.521),(x+d*.649,1.728,.521),.138,CREAM)
 
     def pitfall(self):
-        B=self.block
-        # Keep the soil and mouth above ground without changing the land mesh.
-        B(0,0,0,4.94,.243,3.887,'462015')
-        B(0,0,1.622,5.1,1.264,.841,CHESTNUT,.858)
+        # Raised rim and partly pulled-back slats keep the spikes above terrain.
+        B = self.block
+        B(0,0,0,4.966,.352,4.057,'522729')
+        B(0,0,1.609,5.017,1.215,.863,CHESTNUT,.95)
         for s in (-1,1):
-            start=len(self.p)
-            B(s*2.126,0,0,.879,1.163,4.014,'a55b2b')
+            start = len(self.p)
+            B(s*2.119,0,0,.924,1.151,4.034,'af5d28')
             for p in self.p[start:]:
-                p[1]*=.72+.221*p[2]
-            for t in (-1,1):
-                for i in (-1,0,1):
-                    self.sprout((s*2.125,.21 if t<0 else 1.013,t*1.35),
-                                (s*2.132+.53*i,1.327+t*.485-abs(i)*.174,t*1.55),.169,MOSS if i else BUD)
-        for i in range(5):
-            self.stake(((i-2)*.713,.121,-1.204),((i-2)*.713,1.133,-1.204),.179)
-        for i in range(7):
-            B((i-3)*.643,1.221,.617,.635,.236,2.797,STRAW if i%3 else 'eda234')
-        for z in (-.38,1.529):
-            self.band((-2.29,1.461,z),(2.29,1.461,z),.086,'b6742c')
-        if not self.coarse:
-            for i in range(6):
-                B((i-2.5)*.847,0,-1.961,.841,.317,.48,'bd7033')
-
+                p[1] *= .715+.235*p[2]
+            for j in (-1,0,1):
+                self.sprout((s*2.096,1.074,1.592),
+                            (s*2.18+.624*j,1.936-.434*abs(j),1.724),.222,BUD if j else MOSS)
+        B(0,0,-1.872,4.842,.456,.474,OCHRE)
+        for i in (-1,0,1):
+            self.stake((i*1.023,.287,-1.044),(i*1.023,1.395,-1.044),.261)
+        for i in (-2,-1,0,1,2):
+            B(i*.922,1.169,.861,.913,.247,2.446,STRAW if i%2 else 'fdbe38')
+        for z in (-.137,1.665):
+            self.band((-2.293,1.428,z),(2.293,1.428,z),.084,CHESTNUT)
 
     def city(self):
-        # A civic gate on a broad podium and a smaller, enclosed upper hall.
-        B=self.block
-        B(0,0,0,5.133,2.531,3.783,GRANITE,.94)
-        B(0,2.336,0,5.13,.354,3.901,CHALK)
+        # Outer fortifications frame a single blue gatehouse.
+        B = self.block
+        B(0,0,0,5.111,2.526,4.084,GRANITE,.938)
+        B(0,2.257,0,5.19,.496,4.167,CHALK)
         for side in (-1,1):
             for back in (-1,1):
-                B(side*2.062,0,back*1.639,1.352,2.83,1.107,'b9ad9d',.973)
-                B(side*2.062,2.711,back*1.639,1.372,.55,1.194,LACQUER)
-                if self.coarse:
-                    B(side*2.062,3.26,back*1.639,1.68,.542,1.513,INDIGO,.434)
-                    B(side*2.062,3.752,back*1.639,.769,.108,.182,BRASS)
-                else:
-                    self.roof(side*2.062,3.261,back*1.639,1.605,1.438,.48,INDIGO,
-                              hip=.456,rise=.24,thickness=.226,count=3,ends=False)
-                    for u in (-.295,.295):
-                        B(side*2.062+u,1.706,back*2.157,.114,.546,.107,BLACK)
-            for j in range(3):
-                B(side*2.448,2.619,(j-1)*.617,.461,.498,.362,CHALK)
-        self.archway(0,-1.94,.992)
-        B(0,2.563,0,3.171,1.186,2.782,LACQUER)
-        for side in (-1,1):
-            B(0,2.861,side*1.361,2.988,.448,.128,CREAM)
-            for j in (-1.284,-.418,.418,1.284):
-                B(j,2.705,side*1.427,.21,.852,.208,VERMILION)
-        self.roof(0,3.674,0,4.18,3.563,1.172,INDIGO,count=6)
-        self.standard(.314,4.829,0,.781)
+                x,z = side*2.203,back*1.614
+                B(x,0,z,1.508,2.847,1.489,'b9b2ae',.858)
+                B(x,2.596,z,1.593,.388,1.555,CHALK)
+                for s in (-1,1):
+                    B(x+s*.499,2.939,z,.525,.537,1.352,'bcb6b4')
+                B(x,1.45,back*2.314,.176,.618,.122,CEDAR)
+        self.archway(0,-2.021,1.071)
+        B(0,2.614,.096,3.603,1.296,2.963,LACQUER)
+        for s in (-1,1):
+            B(0,2.919,1.473*s+.096,3.109,.681,.159,CREAM)
+            for u in (-.624,.624):
+                B(u,2.804,s*1.557+.096,.222,.917,.157,VERMILION)
+        self.roof(0,3.931,.112,4.643,3.887,1.304,INDIGO,count=6)
+        self.standard(.066,5.469,.123,1.044)
 
     def hamlet(self):
-        for x,z,ang,r in ((-1.322,-.181,-.13,.638),(1.188,.257,.176,.757)):
+        # Stagger the cottages to leave a clear gap between the two ridges.
+        for x,z,ang,r in ((-1.606,-.227,-.208,.576),(1.433,.482,.198,.738)):
             start=len(self.p)
-            self.cottage()
+            self.cottage(small=True)
             self.move(start,x,0,z,ang,r)
-        self.tub(-.734,.01,1.174,.224,2.935,CHESTNUT)
-        for x,y,c in ((-.73,3.534,MOSS),(-1.487,3.142,BUD),(.035,3.173,'9db833')):
-            self.puff((x,y,1.174),(.962,.937,.942),c,10,.815)
-        if not self.coarse:
-            for i in range(4):
-                self.block((i-1.5)*.401,0,-1.926,.195,.742,.153,OCHRE)
-            self.block(0,.37,-2.036,1.628,.179,.114,CHESTNUT)
+        self.tub(-.707,0,1.432,.186,3.165,CHESTNUT)
+        self.puff((-.881,3.067,1.314),(1.283,1.125,1.114),MOSS,12,.842)
+        self.puff((-1.543,2.81,1.053),(.846,.849,.91),'8ebd31',10)
 
     def sack(self,x,y,z,r):
         self.lathe((x,y,z),(r,r*1.803,r),CREAM,
@@ -971,81 +880,73 @@ class House(Kit):
         self.tub(x,y+1.397*r,z,.57*r,.174*r,VERMILION)
 
     def roundhouse(self,nomad):
-        h=2.242 if nomad else 3.26
-        wall=IVORY if nomad else 'efaf53'
-        colour=INDIGO if nomad else CEDAR
-        self.tub(0,0,0,2.092,h,wall)
-        for q in (.036,.88):
-            self.tub(0,h*q,0,2.153,.208,colour)
-        for j in range(10):
-            a=math.tau*(j+.5)/10
-            if j not in (0,9):
-                self.tub(2.026*math.sin(a),.074,-2.026*math.cos(a),.092,h-.174,colour)
+        h = 2.059 if nomad else 2.774
+        wall = IVORY if nomad else 'eda144'
+        rim = GLAZE if nomad else CHESTNUT
+        self.lathe((0,0,0),(2.145,h,2.145),wall,
+                   [(0,.909),(.083,1),(.856,.967),(1,.901)],20)
+        for q in (.026,.861):
+            self.lathe((0,h*q,0),(2.194,.233,2.194),rim,[(0,.971),(.22,1),(.85,1),(1,.97)],20)
         if nomad:
-            self.lathe((0,h,0),(2.282,1.592,2.282),IVORY,
-                       [(0,.96),(.11,.996),(.446,.862),(.804,.617),(.974,.313),(1,.132)],22)
-            self.tub(0,h-.061,0,2.284,.226,GLAZE)
-            self.tub(0,h+1.464,0,.878,.221,GLAZE,.716)
-            self.ball(0,h+1.733,0,.205,RUBY)
-            self.twin_door(0,.041,-2.04,1.197,1.728,False)
-            self.standard(-1.968,1.773,-1.001,1.456,GLAZE)
-            self.wheel(1.482,.866,-1.684,.877)
+            self.lathe((0,h-.108,0),(2.286,1.663,2.286),IVORY,
+                       [(0,.962),(.171,.993),(.509,.869),(.861,.606),(1,.276)],20)
+            self.lathe((0,h+.07,0),(2.341,.231,2.341),GLAZE,
+                       [(0,.968),(.19,1),(.819,1),(1,.978)],20)
+            self.tub(0,h+1.408,0,.962,.254,GLAZE,.711)
+            self.standard(0,h+1.549,0,.842,GLAZE)
+            self.arch(0,.021,-2.109,.782,.976,.292,GLAZE)
+            self.arch(0,.041,-2.214,.611,.893,.203,VERMILION)
+            self.handle(.289,.83,-2.406)
         else:
-            # Radiating sheaves with a single bound cap.
-            if self.coarse:
-                self.lathe((0,h,0),(2.49,1.697,2.49),STRAW,[(0,.97),(.164,1),(.95,.143)],12)
-            else:
-                for j in range(20):
-                    a=j*math.tau/20
-                    self.band((.31*math.cos(a),h+1.524,.31*math.sin(a)),
-                              (2.241*math.cos(a),h+.132,2.241*math.sin(a)),.103,
-                              'f4aa36' if j%2 else 'ffbf48',3.69,10)
-            self.tub(0,h+1.413,0,.47,.342,CHESTNUT,.636)
-            self.ball(0,h+1.773,0,.239,BRASS)
-            self.block(0,.366,-2.047,1.552,1.907,.239,CHESTNUT)
-            self.block(0,1.051,-2.152,1.62,.169,.179,BRASS)
-            for x,z in ((-.943,-2.326),(-1.744,-1.852),(1.298,-2.149)):
-                self.sack(x,0,z,.524)
+            # A rounded bundle of thatch with a single cap.
+            start=len(self.p)
+            self.lathe((0,h-.143,0),(2.567,1.764,2.567),STRAW,
+                       [(0,.932),(.134,1),(.282,.871),(.951,.207),(1,.136)],32)
+            if not self.coarse:
+                for i,p in enumerate(self.p[start:]):
+                    if i%2==0:
+                        p[0]*=1.051
+                        p[2]*=1.051
+            self.tub(0,h+1.459,0,.495,.213,CHESTNUT,.859)
+            self.ball(0,h+1.752,0,.33,'f8b22f')
+            self.block(0,.33,-2.078,1.594,1.732,.256,CHESTNUT)
+            self.block(0,.911,-2.208,1.664,.169,.161,BRASS)
+            for x,z in ((-.981,-2.287),(1.243,-2.091)):
+                self.sack(x,0,z,.596)
 
     def bazaar(self):
-        # Open trading court with cloth counter and a separate roofed stall.
-        i=len(self.p)
-        self.market()
-        self.move(i,-1.075,0,-.416,-.102,.798)
-        i=len(self.p)
-        self.cottage()
-        self.move(i,1.47,0,.526,.174,.765)
-        for j in range(2):
-            self.lathe((1.148+j*.772,0,-1.71),(.404,1.07-.304*j,.404),
-                       '348889' if j==0 else 'd6783b',[(0,.71),(.521,1),(.85,.52),(1,.608)],10)
+        # A small shop and an awning form a single street-facing profile.
+        start=len(self.p)
+        self.cottage(small=True)
+        self.move(start,1.31,0,.701,.134,.841)
+        start=len(self.p)
+        self.market(stall=True)
+        self.move(start,-1.36,0,-.677,-.078,.762)
 
     def stable(self):
         B=self.block
         B(0,0,.404,4.48,.354,3.535,GRANITE)
         B(0,.244,1.735,4.137,2.475,.341,CHESTNUT)
-        for x in (-2,0,2):
+        for x in (-2,2):
             B(x,.191,-1.196,.341,2.375,.334,CHESTNUT)
             B(x,0,-1.196,.512,.468,.525,CHALK,.936)
         for s in (-1,1):
             B(s*1.97,.224,.285,.35,2.27,3.008,OCHRE)
-            B(s,.246,-1.137,1.672,1.056,.201,OCHRE)
-        B(0,2.289,.346,4.678,.302,3.47,CEDAR)
-        self.roof(0,2.641,.381,5.163,3.989,1.047,'c15d27',hip=1,
-                  edge=CEDAR,count=7,rise=.051)
+            B(s,.246,-1.137,2.053,1.056,.201,OCHRE)
+        B(0,2.327,.372,4.571,.366,3.256,CEDAR)
+        self.roof(0,2.806,.417,5.163,3.789,1.109,'cc6024',hip=.763,
+                  edge=CHESTNUT,count=5,rise=.087)
         for s in (-1,1):
             x=s*1.021
             c=CHESTNUT if s>0 else 'f0ad58'
             self.puff((x,1.611,-1.13),(.552,.819,.592),c,10)
-            self.puff((x,1.856,-1.669),(.513,.646,.517),c,10)
-            self.puff((x,1.559,-2.013),(.472,.303,.42),CREAM,10)
+            self.puff((x,1.837,-1.669),(.609,.689,.587),c,10)
+            self.puff((x,1.534,-2.109),(.529,.322,.424),CREAM,10)
             for sign in (-1,1):
-                self.ball(x+sign*.252,1.998,-2.061,.072,BLACK)
-                self.ball(x+sign*.171,1.569,-2.39,.046,CEDAR)
+                self.ball(x+sign*.285,1.975,-2.163,.075,BLACK)
+                self.ball(x+sign*.171,1.549,-2.506,.046,CEDAR)
                 self.band((x+sign*.234,2.18,-1.65),(x+sign*.407,2.708,-1.621),.144,c,.313)
             self.puff((x,2.316,-1.93),(.31,.222,.25),CEDAR)
-        B(0,.726,-1.877,4.231,.227,.239,CHESTNUT)
-        for s in (-1,1):
-            B(s*1.92,0,-1.872,.31,1.165,.317,CHESTNUT)
 
     def logging(self):
         B=self.block
@@ -1055,15 +956,14 @@ class House(Kit):
                 B(x,.346,z,.437,2.077,.433,CHESTNUT)
         B(-.223,2.186,.396,3.856,.285,2.996,CEDAR)
         self.roof(-.22,2.543,.384,4.245,3.257,.976,CELADON,
-                  count=5,hip=1,rise=.069,edge=CHESTNUT)
-        self.lumber(-1.253,-1.746,6)
-        self.lumber(-.043,-1.61,5)
-        self.pine(2.261,.01,.834,4.69)
-        self.tub(1.862,0,-1.236,.596,.705,CHESTNUT)
-        self.tub(1.862,.664,-1.236,.575,.09,CREAM)
-        self.band((1.594,.787,-1.236),(2.768,1.653,-1.236),.091,OCHRE)
-        B(1.713,.737,-1.236,.65,.413,.221,'84858c',.7)
-
+                  count=4,hip=.716,rise=.123)
+        self.lumber(-1.296,-1.675,4)
+        self.lumber(-.086,-1.675,3)
+        # One tall fir labels the log shed at overview scale.
+        self.tub(2.322,0,.212,.236,2.756,CHESTNUT)
+        for y,r,h,c in ((.981,1.279,2.23,MOSS),(2.549,1.038,2.306,'80bc31')):
+            self.lathe((2.322,y,.212),(r,h,r),c,
+                       [(0,.859),(.112,1),(.764,.428),(.987,.139),(1,.07)],12)
 
     def cliff(self,x,z,w,h,c,cap=False):
         profile = [(0,1),(.628,.827),(1,.328)] if self.coarse else [
@@ -1074,8 +974,8 @@ class House(Kit):
 
     def rocky_site(self, fort):
         B=self.block
-        for x,z,w,h,c in ((-.821,.325,1.54,4.886,'877a73'),(1.398,.249,1.302,3.412,'a29180'),
-                          (-2.087,-.455,.931,2.944,'b09c87'),(2.118,-.573,.922,1.893,'998677')):
+        for x,z,w,h,c in ((-.689,.365,1.698,4.561,'777384'),(1.342,.184,1.401,3.32,'858294'),
+                          (-1.957,-.346,1.107,2.861,'9994a2')):
             self.cliff(x,z,w,h,c,fort)
         if fort:
             B(-.211,0,-1.106,2.81,1.952,1.374,CEDAR)
@@ -1084,7 +984,7 @@ class House(Kit):
                       thickness=.274,count=6)
             self.standard(-1.571,2.366,-1.421,.991,RUBY)
             for side in (-1,1):
-                self.palisade(1.867*side,-1.678,3,1.617)
+                self.palisade(1.708*side,-1.678,2,1.443)
         else:
             # Mine entrance and two rails leading out to a small iron cart.
             B(0,0,-1.087,2.671,2.732,1.232,BLACK)
@@ -1096,13 +996,10 @@ class House(Kit):
                 if not self.coarse:
                     self.cliff(side*2,-1.566,.651,1.122,'777783')
             B(0,2.623,-1.738,3.429,.435,.491,OCHRE)
-            for i in (-1,0,1):
-                self.band((i*.323,3.043,-1.667),(i*.519,4.148-abs(i)*.376,-1.507),
-                          .238,'5e91ac',.356,6)
-            B(.161,.347,-2.566,1.473,.732,1.167,'7c4430',1.139)
+            B(.161,.347,-2.566,1.695,.783,1.304,'944923',1.177)
             for j in range(5):
                 self.puff((.209+math.cos(j*1.256)*.445,1.141,-2.566+math.sin(j*1.256)*.264),
-                          (.363,.382,.311),'687689',7,.784)
+                          (.409,.476,.39),'427697',7,.784)
             for i in (-1,1):
                 self.band((i*.346+.161,.355,-3.339),(i*.346+.161,.355,-3.052),.267,ASH)
 
@@ -1112,7 +1009,7 @@ class House(Kit):
         # and the mooring posts occupy the same footprint at both distances.
         sloop=kind=='Ferry'
         pirate=kind=='Pirates'
-        n=4 if self.coarse else 9
+        n=3 if self.coarse else 5
         for i in range(n):
             B(0,.172,((i+.5)/n-.5)*2.98+.926,5.068,.443,2.95/n,
               OCHRE if i%3 else 'b66631')
@@ -1125,7 +1022,7 @@ class House(Kit):
             self.lookout(False)
             self.move(start,-.361,.57,.889,scale=.737)
             self.standard(-1.639,3.014,1.343,1.451,'382637')
-            self.palisade(1.777,.161,3,1.816)
+            self.palisade(1.702,.441,2,1.861)
         elif sloop:
             for u in (-1.214,1.214):
                 for z in (-.063,1.709):
@@ -1133,7 +1030,7 @@ class House(Kit):
             B(0,2.236,.849,2.938,.223,2.332,CEDAR)
             self.roof(0,2.496,.849,3.517,2.774,.961,GLAZE,count=5,thickness=.271)
         else:
-            for u,z in ((-1.322,.258),(-1.462,1.378),(1.373,1.571)):
+            for u,z in ((-1.571,1.266),(1.643,1.281)):
                 B(u,.593,z,.988,.943,.951,CHESTNUT)
                 B(u,1.383,z,1.093,.206,.981,OCHRE)
         # A flat-bottomed boat cut to three coloured strakes.
@@ -1149,34 +1046,35 @@ class House(Kit):
             c=LACQUER if pirate else 'df9b4e'
             self.band((-.88,1.044,-1.592),(.468,1.044,-1.592),.716,c)
             if not self.coarse:
-                for u in (-.824,-.174,.396):
+                for u in (-.824,.396):
                     self.band((u-.075,1.044,-1.592),(u+.075,1.044,-1.592),.731,CREAM)
         else:
             self.tub(.218,.982,-1.593,.121,3.792,CEDAR)
-            for i in range(4):
-                w=2.683-i*.246
+            for i in range(3):
+                w=2.934-i*.373
                 a=len(self.p)
-                B(.218,1.284+i*.694,-1.58,w,.684,.173,RUBY if i in (0,3) else IVORY)
+                B(.218,1.307+i*.864,-1.781,w,.849,.244,RUBY if i!=1 else IVORY,.928)
                 for p in self.p[a:]:
-                    p[2]-=.33*(1-((p[0]-.218)/(w*.5))**2)
-                self.band((.218-w*.5,1.954+i*.694,-1.561),(.218+w*.5,1.954+i*.694,-1.561),.063,CHESTNUT)
+                    p[2]-=.422*(1-((p[0]-.218)/(w*.5))**2)
+                self.band((.218-w*.5,2.153+i*.864,-1.878),
+                          (.218+w*.5,2.153+i*.864,-1.878),.065,CHESTNUT)
             self.standard(.218,4.069,-1.59,.747)
 
     def ruins(self):
+        # Broken gateway, with a single fallen column and a tuft of growth.
         B=self.block
-        for x,z,h in ((-1.852,.744,4),(1.724,.732,2),(-1.411,-.936,1),(1.689,-1.124,1)):
+        for x,z,h in ((-1.371,.548,3),(1.281,.598,1)):
             for i in range(h):
-                B(x,i*.774,z,1.299,.768,1.304,GRANITE if i%2 else CHALK)
-            B(x,h*.774,z,1.316,.216,1.352,ASH)
-        self.block(-.137,0,.826,2.963,1.571,1.177,GRANITE)
-        self.block(-.751,1.476,.826,1.437,.659,1.175,CHALK)
+                B(x,i*.909,z,1.138,.914,1.216,GRANITE if i%2 else CHALK)
+            B(x,h*.909,z,1.346,.289,1.456,'777887')
+        B(-.697,2.931,.566,2.533,.512,1.359,CHALK)
+        B(-.042,0,.564,1.665,.667,.986,GRANITE)
+        self.bush(-1.264,-.187,.647)
         a=len(self.p)
-        self.roof(0,.09,0,2.947,1.863,.606,GLAZE,count=5,thickness=.233)
-        self.move(a,-.622,.043,-1.394,-.254)
-        for x,y,z in ((-2.275,3.212,.844),(.882,0,-1.166),(2.19,0,.005)):
-            self.puff((x,y+.169,z),(.484,.49,.448),MOSS)
-        self.tub(-1.826,3.24,.708,.219,.747,LACQUER)
-        self.tub(-1.826,3.824,.708,.251,.164,BRASS)
+        B(0,0,0,2.771,.861,.88,CHALK)
+        B(-1.083,0,0,.499,.929,1.044,GRANITE)
+        self.move(a,.596,.0,-1.083,-.271)
+        self.puff((-1.309,3.401,.677),(.784,.311,.591),MOSS,9)
 
     def palisade(self,x,z,n,height):
         for i in range(n):
@@ -1188,7 +1086,7 @@ class House(Kit):
         B=self.block
         B(0,0,0,5.25,2.107,3.677,ASH,.849)
         for s in (-1,1):
-            self.palisade(1.873*s,-1.767,4,2.677)
+            self.palisade(1.788*s,-1.767,3,2.737)
             B(s*1.616,1.786,0,.697,.784,3.367,CHESTNUT)
         self.archway(0,-1.864,.805)
         B(0,2.074,0,3.142,1.462,2.48,LACQUER)
@@ -1197,51 +1095,54 @@ class House(Kit):
             for u in (-.916,0,.916):
                 B(u,2.462,s*1.291,.204,.855,.162,CEDAR)
         self.roof(0,3.349,0,4.397,3.304,.979,'49466c',count=6)
-        self.standard(-.33,4.227,0,1.043,'ad3433')
-        self.emblem(0,3.142,-1.742,.344)
+        self.standard(-.217,4.391,0,.906,'853434')
 
     def encampment(self,kind):
-        B=self.block
         if kind in ('Uprising','Revolt'):
-            self.tent('ce7822' if kind=='Uprising' else 'a8312d')
+            self.tent('e08226' if kind=='Uprising' else 'b72d33',side_flag=kind=='Uprising')
             if kind=='Uprising':
-                self.war_drum(-1.515,-2.179,1.032)
-                for j in range(3):
-                    self.sack(1.205+j*.59,0,-1.887,.343)
+                self.war_drum(-1.864,-2.114,.971)
+                self.sack(1.866,0,-2.036,.544)
             else:
-                self.spear_rack(-1.874,-2.237,.962)
-                self.palisade(1.996,-2.039,4,1.706)
+                self.spear_rack(-1.912,-2.103,.966)
+                self.palisade(1.926,-2.061,3,1.738)
             return
-        c={'Bandits':'593849','Refugees':'eab963','Remnants':INDIGO}[kind]
-        # Simple ridge tent with solid canvas returns and timber stretchers.
-        for s in (-1,1):
-            a=len(self.p)
-            B(s*1.275,0,0,2.55,3.322,3.828,c)
-            for p in self.p[a:]:
-                p[1]*=max(.026,1-abs(p[0])/2.58)
-            self.band((s*2.59,.139,-1.944),(-s*.309,3.598,-1.944),.137,CHESTNUT)
-            self.band((s*2.59,.139,1.947),(-s*.309,3.598,1.947),.137,CHESTNUT)
-        self.band((0,3.27,-2.236),(0,3.27,2.236),.173,OCHRE)
-        a=len(self.p)
-        B(0,0,-1.936,2.251,2.193,.123,BLACK,.117)
-        for p in self.p[a:]:
-            p[0]*=1.027 if p[1]<.1 else 1
         if kind=='Refugees':
-            self.wheel(1.508,.701,-2.073,.707)
-            for i in range(3):
-                self.sack(-1.837+i*.652,0,-2.139,.447)
-            B(-1.126,.033,-2.383,1.846,.389,.438,OCHRE)
-        elif kind=='Bandits':
-            self.standard(-.379,2.978,0,1.216,'383344')
+            # A single covered cart with an open canvas arch.
+            self.block(0,.516,0,3.826,.687,4.133,CHESTNUT)
+            self.arch(0,1.061,0,1.804,.858,3.955,'ffd27b')
+            self.arch(0,1.089,-1.971,1.267,.654,.212,BLACK)
+            for side in (-1,1):
+                a = len(self.p)
+                for j in (-1,1):
+                    self.wheel(j*1.129,.913,0,.911)
+                self.move(a,side*1.914,0,0,side*math.pi/2)
+            self.sack(-.781,0,-2.387,.479)
+            self.sack(.054,0,-2.446,.388)
+            return
+        bandit = kind=='Bandits'
+        c = '643952' if bandit else '315a85'
+        # Bowed ridge tent with a single dark opening. The lower edge
+        # stays planted when the size of the overhang changes.
+        height = 3.507 if bandit else 3.061
+        for sign in (-1,1):
+            a = len(self.p)
+            self.block(sign*1.238,0,0,2.481,height,3.698,c)
+            for p in self.p[a:]:
+                p[1] *= (1-.206*(1-(p[2]/1.852)**2))*max(.044,1-abs(p[0])/2.545)
+            for back in (-1,1):
+                self.band((sign*2.513,.113,back*1.837),
+                          (-sign*.279,height+.307,back*1.837),.159,CHESTNUT)
+        self.arch(0,0,-1.854,.896,.785,.165,BLACK)
+        if bandit:
+            self.standard(-.261,2.642,.028,1.311,'382a3a')
             for s in (-1,1):
-                self.palisade(s*1.854,-1.987,3,1.335)
-                self.band((s*.443,1.881,-2.079),(-s*.526,2.821,-2.079),.099,CHALK,.515)
+                self.palisade(s*1.855,-1.92,3,1.507)
         else:
-            self.stonework(2.42,1.774,2,2,z=.24,scale=.812)
-            self.standard(-.328,3.051,.606,.977,INDIGO)
-            self.band((-1.697,.908,-2.147),(-1.697,.908,-1.83),.857,CHESTNUT)
-            self.ring(-1.697,.908,-2.157,.765,.094,ASH)
-            self.ball(-1.697,.908,-2.183,.234,BRASS)
+            self.stonework(2.062,1.935,2,2,z=.578,scale=.718)
+            self.band((-1.48,.936,-2.128),(-1.48,.936,-1.686),.914,CHESTNUT)
+            self.ring(-1.48,.936,-2.165,.816,.114,GRANITE)
+            self.ball(-1.48,.936,-2.17,.284,BRASS)
 
 
 # Keep the palette of 32 map identities explicit. Both LODs are generated

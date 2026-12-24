@@ -115,6 +115,37 @@ class Buildings(unittest.TestCase):
             delta = sum(abs(a - b) for a, b in zip(near, far)) / len(near)
             self.assertLess(delta, .10, key)
 
+    def test_roof_colours(self):
+        # Compare the upper faces by projected area. A flag or a handle can
+        # have many vertices yet occupy just a few pixels when zoomed out.
+        palette = {
+            'base': lambda r, g, b: g-r > 28 and 0 <= b-g < 25,
+            'Village': lambda r, g, b: r-g > 45 and g-b > 20,
+            'Infirmary': lambda r, g, b: g-b > 20 and g-r > 32,
+            'Barracks': lambda r, g, b: b-g > 31 and b-r > 52,
+        }
+        coverage = {}
+        for key, verts, indices in self.items:
+            matches = palette.get(key.removesuffix('Far'))
+            if not matches:
+                continue
+            heights = [v[1] for v in verts]
+            mid = (max(heights) + min(heights)) / 2
+            coloured = total = 0.
+            for i in range(0, len(indices), 3):
+                p, q, t = (verts[k] for k in indices[i:i+3])
+                if p[1] + q[1] + t[1] < 3 * mid:
+                    continue
+                area = (q[2]-p[2])*(t[0]-p[0]) - (q[0]-p[0])*(t[2]-p[2])
+                if area > 0:
+                    total += area
+                    if matches(*p[6:9]):
+                        coloured += area
+            self.assertGreater(coloured, .35 * total, key)
+            coverage[key] = coloured / total
+        for key in palette:
+            self.assertAlmostEqual(coverage[key], coverage[key+'Far'], delta=.12, msg=key)
+
     def test_geometry(self):
         sizes = {}
         triangles = {}
@@ -134,8 +165,8 @@ class Buildings(unittest.TestCase):
             self.assertLess(triangles[far]*3,triangles[key],key)
             self.assertLess(triangles[far],2600,key)
             far_faces+=triangles[far]
-        self.assertLess(far_faces,34000)
-        self.assertLess(sum(triangles.values()) - far_faces, 300000)
+        self.assertLess(far_faces, 28000)
+        self.assertLess(sum(triangles.values()) - far_faces, 180000)
         self.assertEqual(sizes['Rampart'][0], (-3,3))
         for i in (0,2):
             self.assertEqual(sizes['Village'][i], sizes['Hamlet'][i])
