@@ -1,7 +1,7 @@
 # Each module compiles its own source set using PowerShell 7's Roslyn compiler.
 $ErrorActionPreference = 'Stop'
 $failures=@()
-foreach ($test in 'orientation','fullscreen','mobile-power','art','fieldkit','chibi','building-art','unit-art','han-3d','environment-models','han-sprites','sound-prefs','world-sound','chibi-controls','recovery','realm-combat','realm','world-3d','world-opening-controls','world-hud','world-watch','living','world-neutrals','world-direct','empire','world-dispatch','world-strategy','world-clearance','world-start-spacing','world-capital','world-surface','lan','spectator-lan') {
+foreach ($test in 'orientation','fullscreen','mobile-power','art','fieldkit','chibi','building-art','unit-art','han-3d','environment-models','han-sprites','sound-prefs','world-sound','chibi-controls','recovery','realm-combat','realm','world-3d','world-opening-controls','world-hud','world-watch','living','world-neutrals','world-direct','empire','world-dispatch','world-strategy','world-clearance','world-start-spacing','world-capital','world-surface','world-stream','lan','spectator-lan') {
     Write-Host "Running $test"
     & pwsh -NoProfile -NonInteractive -File (Join-Path $PSScriptRoot "$test.ps1")
     if ($LASTEXITCODE -ne 0) { $failures+=$test; Write-Warning "Test failed: $test" }

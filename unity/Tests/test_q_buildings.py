@@ -38,10 +38,11 @@ class Buildings(unittest.TestCase):
 
     def test_catalogue(self):
         keys = [k for k, _, _ in self.items]
-        self.assertCountEqual(keys, (PLOTS + ' ' + SITES + ' baseFar').split())
+        catalogue=(PLOTS + ' ' + SITES).split()
+        self.assertCountEqual(keys, catalogue+[name+'Far' for name in catalogue])
         art = (VIS/'WorldArt.cs').read_text(encoding='utf-8')
         routing = art.split('public Mesh MeshFor', 1)[1].split('// Deposits', 1)[0]
-        for key in keys:
+        for key in catalogue:
             self.assertIn('"'+key+'"', routing)
         atlas = (VIS/'WorldAtlasView.cs').read_text(encoding='utf-8')
         for src, dst in zip('Village Farm Market Pass'.split(), 'Hamlet Granary Bazaar Checkpoint'.split()):
@@ -59,8 +60,14 @@ class Buildings(unittest.TestCase):
                                     for v in verts))
                 sizes[key] = [(min(axis),max(axis)) for axis in list(zip(*verts))[:3]]
                 self.assertTrue(all(a < b for a,b in sizes[key]))
-        self.assertEqual(sizes['baseFar'], sizes['base'])
-        self.assertLess(triangles['baseFar'] * 4, triangles['base'])
+        far_faces=0
+        for key in (PLOTS + ' ' + SITES).split():
+            far=key+'Far'
+            self.assertEqual(sizes[far],sizes[key],key)
+            self.assertLess(triangles[far]*3,triangles[key],key)
+            self.assertLess(triangles[far],2600,key)
+            far_faces+=triangles[far]
+        self.assertLess(far_faces,34000)
         self.assertEqual(sizes['Rampart'][0], (-3,3))
         for i in (0,2):
             self.assertEqual(sizes['Village'][i], sizes['Hamlet'][i])
@@ -69,6 +76,8 @@ class Buildings(unittest.TestCase):
             x,y,_=sizes[key]
             self.assertAlmostEqual((y[1]-y[0])/(x[1]-x[0]),target,places=5)
         for key, bounds in sizes.items():
+            if key.endswith('Far'):
+                continue
             name = {'Granary':'Farm','Bazaar':'Market','Checkpoint':'Pass'}.get(key,key)
             if name in ('base','baseFar','Village','Hamlet'):
                 continue

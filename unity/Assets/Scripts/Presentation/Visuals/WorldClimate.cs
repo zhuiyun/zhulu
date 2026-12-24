@@ -8,26 +8,43 @@ namespace Zhulu.Presentation
     {
         void DrawTowns()
         {
-            foreach(var c in _window)
+            // A house can be on screen with its capital off screen. Test each
+            // town independently of the visible site list, retaining fog rules.
+            for(int side=0;side<_realm.Powers.Count;side++)
             {
-                var f=Founder(c);
-                if(f==null||!f.Active||f.Town==null||c.Owner==_realm.Player&&_realm.DirectControl)continue;
-                if(!IsHome(c)&&c.ResourceXY!=null)
+                var f=_realm.Powers[side];
+                if(!f.Active || f.Town==null || !Exists(f.Capital) || !InSight(f.Capital) ||
+                    side==_realm.Player && _realm.DirectControl) continue;
+                var c=_realm.Cells[f.Capital];
+                if(Founder(c)!=f) continue;
+                if(!IsHome(c) && c.ResourceXY!=null)
                     for(int j=0;j<3;j++)
                     {
                         int x=c.ResourceXY[j*2],y=c.ResourceXY[j*2+1];
-                        if(_realm.GatherLeftAt(c.Id,j)>0&&_art.ReadyAt(x,y))
+                        if(AtlasVolume.MayOverlap(Bearing,_requested,x,y,12) && _realm.GatherLeftAt(c.Id,j)>0 && _art.ReadyAt(x,y))
                             Instance(Resources3D[j],new Vector3(x,Height(x,y,0),-y),LocalScale*(j==1?1.78f:1.93f),0);
                     }
-                float cullR=Mathf.Max(90f,(_drawn.width+_drawn.height)/Mathf.Max(1f,_scale));
                 foreach(var b in f.Town)
                 {
-                    if(b.Health<=0||b.ClearDue>0)continue;
-                    if(Mathf.Abs(b.X-_center.x)>cullR||Mathf.Abs(b.Y-_center.y)>cullR||!_art.ReadyAt(b.X,b.Y))continue;
+                    if(b.Health<=0 || b.ClearDue>0 || RealmState.IsClearing(b.Kind) ||
+                        !AtlasVolume.MayOverlap(Bearing,_requested,b.X,b.Y,24)) continue;
                     float h=Height(b.X,b.Y,0);
-                    if(!OnScreen(ScreenPoint(Project(new Vector2(b.X,b.Y),h)),Mathf.Max(80,7*_scale)))continue;
                     float progress=b.Ready?1:Mathf.Lerp(.32f,.98f,Mathf.Clamp01(1-(float)(b.Due-_clock)/20));
-                    Instance(BuildingModel(b.Kind),new Vector3(b.X,h,-b.Y),BuildingScale(b.Kind)*progress,b.Facing);
+                    int first=_used;
+                    Instance(BuildingModel(b.Kind),new Vector3(b.X,h,-b.Y),BuildingScale(b.Kind)*progress,b.Facing,true);
+                    if(_used<=first) continue;
+                    if(_realm.WatchWorld)
+                    {
+                        var hit=ModelHit(c.Id,_instances[first]);
+                        hit.Building=b;
+                        _siteHits.Add(hit);
+                    }
+                    else if(b.Ready && b.Kind!="base")
+                    {
+                        var hit=ModelHit(b.Id,_instances[first]);
+                        hit.Power=side; hit.Building=b;
+                        _townHits.Add(hit);
+                    }
                 }
             }
         }
@@ -59,27 +76,27 @@ namespace Zhulu.Presentation
             if(!Overview&&night>.02f&&_scale>2)
             {
                 int lanterns=0;
-                float lCull=Mathf.Max(75f,(_drawn.width+_drawn.height)/Mathf.Max(1f,_scale));
                 bool HasLamp(string kind)=>kind!="wall"&&kind!="stakes"&&kind!="trap"&&kind!="farm"&&!RealmState.IsClearing(kind);
                 foreach(var c in _window)
                 {
                     if(lanterns>=28)break;
                     var f=Founder(c);if(f==null)continue;
-                    if(Mathf.Abs(f.HomeX-_center.x)<=lCull&&Mathf.Abs(f.HomeY-_center.y)<=lCull)
+                    if(AtlasVolume.MayOverlap(Bearing,_requested,f.HomeX,f.HomeY,10))
                     { Lantern(f.HomeX-1.6f,f.HomeY+6,night);Lantern(f.HomeX+1.6f,f.HomeY+6,night);lanterns+=2; }
-                    if(f.Town!=null)foreach(var b in f.Town)
+                }
+                void LightBuildings(System.Collections.Generic.List<Hit> visible)
+                {
+                    foreach(var hit in visible)
                     {
-                        if(lanterns>=28)break;
-                        if(!b.Ready||!HasLamp(b.Kind)||Mathf.Abs(b.X-_center.x)>lCull||Mathf.Abs(b.Y-_center.y)>lCull)continue;
+                        if(lanterns>=28) break;
+                        var b=hit.Building;
+                        if(b==null || !b.Ready || !HasLamp(b.Kind))continue;
                         Lantern(b.X,b.Y+1,night);lanterns++;
                     }
                 }
-                foreach(var b in _realm.Buildings)
-                {
-                    if(lanterns>=28)break;
-                    if(!b.Ready||!HasLamp(b.Kind)||Mathf.Abs(b.X-_center.x)>lCull||Mathf.Abs(b.Y-_center.y)>lCull)continue;
-                    Lantern(b.X,b.Y+1,night);lanterns++;
-                }
+                LightBuildings(_buildingHits);
+                LightBuildings(_townHits);
+                if(_realm.WatchWorld) LightBuildings(_siteHits);
             }
             if(!Overview)
             {

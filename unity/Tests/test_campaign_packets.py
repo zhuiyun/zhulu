@@ -95,13 +95,13 @@ class CampaignPackets(unittest.TestCase):
                     meshes[key] = (indices//3, lo, hi)
                 self.assertEqual(pack.at, len(pack.data))
                 if group in UNIQUE:
-                    if group=='Village':
-                        # Current Q export packs the build menu and neutral sites together.
-                        expected = ('Barracks Village Farm Market Infirmary Arsenal Rampart Pass '
+                    if group in ('base','Village'):
+                        expected = ('base Barracks Village Farm Market Infirmary Arsenal Rampart Pass '
                                     'Beacon Chevaux Pitfall City Hamlet Granary Bazaar Checkpoint '
                                     'Stable Mine Lumber Ferry Harbor Ruins Mountain Bandits Stronghold '
-                                    'Pirates Nomads Refugees Uprising Revolt Remnants baseFar')
-                        self.assertCountEqual(meshes.keys(),expected.split())
+                                    'Pirates Nomads Refugees Uprising Revolt Remnants').split()
+                        suffix='Far' if group=='Village' else ''
+                        self.assertCountEqual(meshes.keys(),[k+suffix for k in expected])
                     else:
                         self.assertEqual(set(meshes),{group})
                 if group == 'base':
@@ -116,9 +116,9 @@ class CampaignPackets(unittest.TestCase):
                     self.assertTrue(-3 < lo[0] < -2.8 and 2.8 < hi[0] < 3)
                     self.assertTrue(-31 < lo[2] < -30 and -10 < hi[2] < -9)
                 elif group == 'Village':
-                    self.assertTrue(6.9 < meshes[group][2][1] < 7.1)
+                    self.assertTrue(6.9 < meshes['VillageFar'][2][1] < 7.1)
                     faces, lo, hi = meshes['baseFar']
-                    self.assertTrue(2_900 < faces < 4_000)
+                    self.assertTrue(1_000 < faces < 2_000)
                     self.assertEqual(lo + hi, near_bounds)
                 elif group in ('Canopy', 'Ridges'):
                     for key, (tris, lo, hi) in meshes.items():

@@ -21,7 +21,12 @@ $project=@($atlasTree.GetRoot().DescendantNodes() | Where-Object {
 } | ForEach-Object { $_.ToString() })
 $project+=Members 'Visuals/WorldAtlasView' @('Project','PreviewFoot','WatchFoot','WatchInView','OnScreen','ScreenPoint')
 $project+=Members 'Visuals/WorldPawnView' @('GroundPoint')
-$pick=Members 'Visuals/WorldPawnView' @('Pick','PickPawn')
+$pick=Members 'Visuals/WorldPawnView' @('Nearest','Pick','PickStructure','PickPawn','PickBuilding','PickResource','PickSite','PickSiteTarget','PickEnemyBuilding')
+$volume=($atlasTree.GetRoot().DescendantNodes() | Where-Object { $_ -is [StructDeclarationSyntax] -and $_.Identifier.ValueText -eq 'AtlasVolume' }).ToString()
+$actorTree=[CSharpSyntaxTree]::ParseText([IO.File]::ReadAllText("$scripts/Presentation/Visuals/WorldActorView.cs"))
+$motion=($actorTree.GetRoot().DescendantNodes() | Where-Object { $_ -is [StructDeclarationSyntax] -and $_.Identifier.ValueText -eq 'ActorMotion' }).ToString()
+$pawnTree=[CSharpSyntaxTree]::ParseText([IO.File]::ReadAllText("$scripts/Presentation/Visuals/WorldPawnView.cs"))
+$hit=($pawnTree.GetRoot().DescendantNodes() | Where-Object { $_ -is [StructDeclarationSyntax] -and $_.Identifier.ValueText -eq 'Hit' }).ToString()
 $source=@'
 #define ENABLE_INPUT_SYSTEM
 using WorldPhase=UnityEngine.TouchPhase;
@@ -76,8 +81,10 @@ namespace UnityEngine {
     }
     public struct Rect {
         public float x,y,width,height;
+        public Rect(Vector2 p,Vector2 size) : this(p.x,p.y,size.x,size.y) {}
         public Rect(float a,float b,float c,float d) {x=a;y=b;width=c;height=d;}
         public float xMax=>x+width;
+        public float yMax=>y+height;
         public Vector2 center=>new Vector2(x+width/2,y+height/2);
         public static bool operator ==(Rect a,Rect b)=>a.x==b.x && a.y==b.y && a.width==b.width && a.height==b.height;
         public static bool operator !=(Rect a,Rect b)=>!(a==b);
@@ -230,13 +237,107 @@ namespace Zhulu.Presentation {
         }
         void Label(Rect r,string label,int size,int color,TextAnchor align) {}
         void Result(string e,string ok) { _notice=e==""?ok:e; }
-        struct Hit {public int Id; public Rect Bounds,Body;}
+        /* hit */
+        /* volume */
+        /* motion */
+        bool covered;
+        bool InSight(int id)=>!covered;
         bool _placing;
         float _scale=8;
-        List<Hit> _pawnHits=new(),_buildingHits=new(),_siteHits=new(),_resourceHits=new(),_campLabels=new(),_resourceLabels=new();
+        List<Hit> _townHits=new(),_buildingLabels=new(),_pawnHits=new(),_buildingHits=new(),_siteHits=new(),_resourceHits=new(),_campLabels=new(),_resourceLabels=new();
         /* controls */
         /* pick */
         static void Check(bool ok,string why) {if(!ok) throw new Exception(why);}
+        void CheckActorMotion()
+        {
+            var step=new ActorMotion();
+            var at=new Vector2(1,2);
+            Check(step.Step(at,10,1.25f,1,0)==.25f,"initial travel");
+            Check(step.Step(at,10,1.25f,1,0)==.25f,"paused stride");
+            Check(step.Step(at,11,0,1,0)==.25f,"new route snaps foot");
+            Check(step.Step(at,11,2.5f,1,0)==.75f,"polyline distance after dropped frames");
+            Check(step.Step(at+new Vector2(.5f,0),12,.1f,1,0)==.25f,"stride at patrol turn");
+            step.Stop();
+            Check(step.Step(at,13,0,1,.125f)==.125f,"stationary restart");
+            Check(ActorMotion.Crowd(16,false,false) && ActorMotion.Crowd(22,false,true) &&
+                !ActorMotion.Crowd(22,false,false) && !ActorMotion.Crowd(26,false,true) &&
+                !ActorMotion.Crowd(8,true,true),"crowd hysteresis and selected actor detail");
+            var wall=new WorldBuilding {Id=13,Kind="wall",Ready=true,Health=100,X=20,Y=19};
+            var foe=new RealmPower {Active=true,Town=new List<WorldBuilding>{wall}};
+            var state=new RealmState {Powers=new List<RealmPower>{new RealmPower(),foe},Player=0};
+            var soldier=new WorldPawn {Kind=WorldPawnKind.Army,Order=WorldPawnOrder.Idle,Troop="guard",TargetBuilding=13,TargetPower=1,Soldiers=1};
+            Check(ActorMotion.SiegeTarget(state,soldier,18,20,out var aim) && aim.x==2 && aim.y==-1,"idle siege facing");
+            float d=RealmState.UnitSiegeRange("guard")+RealmState.BuildingRadius("wall")+.5f;
+            Check(!ActorMotion.SiegeTarget(state,soldier,20-d,19,out _),"out of reach");
+            soldier.Troop="bow";
+            Check(ActorMotion.SiegeTarget(state,soldier,20-d,19,out _),"archer reach");
+            soldier.Troop="medic";
+            Check(!ActorMotion.SiegeTarget(state,soldier,18,20,out _),"medic siege");
+            soldier.Troop="guard";
+            wall.Health=0;
+            Check(!ActorMotion.SiegeTarget(state,soldier,18,20,out _),"destroyed target");
+        }
+        void CheckBuildingTaps()
+        {
+            var center=new Vector2(1970,354);
+            var pivot=new Vector2(1200,800);
+            // On the old path the rotated centre was compared to raw world
+            // coordinates, and zoom was divided out twice.
+            foreach(float zoom in new[]{1.25f,2f,4.99f,5f,6.7f,10f,16f,36f,64f,96f})
+            for(int angle=0;angle<360;angle+=5)
+            {
+                var bearing=new AtlasBearing(angle,pivot);
+                var foot=bearing.Forward(center)-new Vector2(0,24*1.46f);
+                var span=AtlasBearing.Units(new Vector2(1620,720),zoom);
+                var view=new Rect(foot-span*.5f,span);
+                Check(AtlasVolume.MayOverlap(bearing,view,center.x,center.y,24),"rotated building clipped");
+                var nearEdge=bearing.Inverse(foot+new Vector2(span.x*.5f+2,0));
+                Check(AtlasVolume.MayOverlap(bearing,view,nearEdge.x,nearEdge.y,24),"visible roof at edge clipped");
+                var far=bearing.Inverse(foot+new Vector2(span.x*.5f+50,0));
+                Check(!AtlasVolume.MayOverlap(bearing,view,far.x,far.y,24),"distant building sampled");
+                float c=bearing.Cos,s=bearing.Sin;
+                var shape=new AtlasVolume(foot,c,s,2,.72f,1.9f,zoom);
+                var roof=foot+new Vector2(c*1.94f,s*1.94f-1.87f);
+                Check(shape.Contains(roof,true),"roof tap lost");
+                Check(shape.Bounds.width*zoom>=41.99f && shape.Bounds.height*AtlasBearing.VerticalScale(zoom)>=41.99f,"small touch target");
+            }
+            _scale=36;
+            Hit Wall(int id,Vector2 pos)
+            {
+                var v=new AtlasVolume(pos,.70710678f,.70710678f,2,.71f,1.9f,_scale);
+                return new Hit{Id=id,Foot=pos,Volume=v,Body=v.Body,Bounds=v.Bounds};
+            }
+            _pawnHits.Clear();_siteHits.Clear();
+            _buildingHits.Add(Wall(17,center));
+            var empty=center+new Vector2(-1.7f,3.3f);
+            Check(_buildingHits[0].Bounds.Contains(empty) && PickBuilding(empty)<0,"rotated wall claims empty corner");
+            Check(PickBuilding(center+new Vector2(1.2f,-.5f))==17,"angled wall roof");
+            var foe=new WorldBuilding {Id=18,Kind="wall",Ready=true};
+            var enemy=new RealmPower {Active=true,Capital=0,Town=new List<WorldBuilding>{foe}};
+            var saved=_realm;
+            _realm=new RealmState {Player=0,Powers=new List<RealmPower>{new RealmPower(),enemy}};
+            var other=Wall(18,center+new Vector2(4,0));
+            other.Power=1;other.Building=foe;
+            _townHits.Add(other);
+            Check(PickEnemyBuilding(other.Foot,out int side,out int id) && side==1 && id==18,"enemy projected tap");
+            covered=true;
+            Check(!PickEnemyBuilding(other.Foot,out _,out _),"hidden building attacked");
+            covered=false;foe.Health=0;
+            Check(!PickEnemyBuilding(other.Foot,out _,out _),"destroyed building attacked");
+            _townHits.Clear(); _realm=saved;
+            _scale=2;
+            var tiny=new AtlasVolume(center,1,0,1,1,1,_scale);
+            _resourceHits.Add(new Hit{Id=2,Body=tiny.Body,Bounds=tiny.Bounds,Volume=tiny});
+            _buildingHits.Clear();
+            var next=center+new Vector2(4,0);
+            _buildingHits.Add(Wall(19,next));
+            Check(PickResource(next)<0 && PickBuilding(next)==19,"resource padding steals a real building");
+            Check(PickResource(center)==2 && PickBuilding(center)<0,"building padding steals a real resource");
+            _buildingLabels.Add(new Hit{Id=19,Bounds=new Rect(center-new Vector2(2,2),new Vector2(4,4))});
+            Check(PickBuilding(center)==19 && PickResource(center)<0,"building label reach");
+            _placing=true;Check(PickBuilding(center)<0 && PickPawn(center)<0,"blueprint leaks taps");
+            _placing=false;_scale=36;_resourceHits.Clear();_buildingLabels.Clear();_buildingHits.Clear();
+        }
         void CheckEdges(int width,int height)
         {
             _worldView._realm=_realm;
@@ -767,6 +868,8 @@ namespace Zhulu.Presentation {
             t._siteHits.Add(new Hit{Id=9,Body=new Rect(20,15,50,50),Bounds=new Rect(20,15,50,50)});
             Check(t.PickPawn(new Vector2(25,25))==-1,"farmer padded hit steals a visible main city tap");
             Check(t.PickPawn(new Vector2(4,4))==4,"actual farmer body is not selectable");
+            t.CheckActorMotion();
+            t.CheckBuildingTaps();
             t._worldBuildOpen=false;
             t._realm.Empire=true;
             t.ClearWorldSelection();
@@ -808,7 +911,7 @@ namespace Zhulu.Presentation {
     }
 }
 '@
-$source=$source.Replace('/* controls */',($controls -join "`n")).Replace('/* pick */',($pick -join "`n")).Replace('/* projection */',($project -join "`n")).Replace('/* bearing */',$bearing)
+$source=$source.Replace('/* controls */',($controls -join "`n")).Replace('/* pick */',($pick -join "`n")).Replace('/* projection */',($project -join "`n")).Replace('/* bearing */',$bearing).Replace('/* hit */',$hit).Replace('/* volume */',$volume).Replace('/* motion */',$motion)
 $files=@((Get-ChildItem "$scripts/Simulation" -Recurse -Filter '*.cs').FullName)
 $files+="$scripts/Presentation/Visuals/WatchJobSlots.cs"
 $trees=@($files|ForEach-Object { [CSharpSyntaxTree]::ParseText([IO.File]::ReadAllText($_)) })
@@ -821,4 +924,4 @@ if (!$result.Success) { $result.Diagnostics|Where-Object Severity -eq 'Error'|Fo
 [void][Reflection.Assembly]::Load($buffer.ToArray()); $buffer.Dispose()
 [Zhulu.Presentation.WorldHudProbe]::Run([IO.File]::ReadAllBytes("$scripts/../Resources/ZhuluWorld/Map4.bytes"),
     [IO.File]::ReadAllBytes("$scripts/../Resources/ZhuluWorld/Stream/Overview4.bytes"))
-Write-Host 'PASS 360 zoom levels, 72 close rotations, tactical pause, simultaneous dispatch, subset, wheel, lasso, 3 group cards, merge/half, peek, regroup, rally controls, march, recruitment, picking, HUD input, 72 opening and placement views, 480 new/legacy drag destinations, pointer, touch, pinch, 72 bearings, elevated pivot, rotated blueprint, safe full map and march bounds'
+Write-Host 'PASS stride, siege facing, crowd detail, 720 building views, rotated hit volumes, attack visibility, 360 zoom levels, 72 close rotations, tactical pause, simultaneous dispatch, subset, wheel, lasso, 3 group cards, merge/half, peek, regroup, rally controls, march, recruitment, picking, HUD input, 72 opening and placement views, 480 new/legacy drag destinations, pointer, touch, pinch, 72 bearings, elevated pivot, rotated blueprint, safe full map and march bounds'

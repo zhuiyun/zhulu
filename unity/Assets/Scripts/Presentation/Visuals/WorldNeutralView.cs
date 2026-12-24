@@ -13,7 +13,7 @@ namespace Zhulu.Presentation
             public WorldSounds.Motion Sound;
             public string Voice;
             public Vector3 Position,Outward;
-            public float Travel;
+            public float Travel,LastVisible;
             public double Last;
             public bool Seen,Placed;
         }
@@ -21,6 +21,34 @@ namespace Zhulu.Presentation
         readonly Dictionary<int,LocalActor> _locals=new();
         readonly List<int> _unusedLocals=new();
         readonly List<Vector3> _occupiedLocal=new();
+        int _visibleLocals;
+
+        readonly struct GroundBox
+        {
+            readonly Vector3 center,axis;
+            readonly float width,depth,reach;
+            public GroundBox(MeshFilter model)
+            {
+                var t=model.transform;
+                var b=model.sharedMesh.bounds;
+                var scale=t.localScale;
+                var rotation=t.localRotation;
+                center=t.localPosition+rotation*Vector3.Scale(b.center,scale);
+                axis=rotation*Vector3.right;
+                width=b.extents.x*scale.x;
+                depth=b.extents.z*scale.z;
+                reach=width+depth;
+            }
+            public bool Blocks(Vector3 point,float radius)
+            {
+                float x=point.x-center.x,z=point.z-center.z;
+                if(Math.Abs(x)>reach+radius || Math.Abs(z)>reach+radius) return false;
+                float u=Mathf.Max(0,Math.Abs(x*axis.x+z*axis.z)-width);
+                float v=Mathf.Max(0,Math.Abs(z*axis.x-x*axis.z)-depth);
+                return u*u+v*v<radius*radius;
+            }
+        }
+        readonly List<GroundBox> _groundBoxes=new();
 
         // Support distance of the rotated building, including off-centre pivots.
         static float Perimeter(MeshFilter model,Vector3 direction)
@@ -41,16 +69,7 @@ namespace Zhulu.Presentation
                 float dx=x-other.x,dy=y+other.z;
                 if(dx*dx+dy*dy<4*radius*radius) return false;
             }
-            for(int i=0;i<_used;i++)
-            {
-                var model=_instances[i];
-                var tr=model.transform;
-                var d=(Quaternion.Inverse(tr.localRotation)*(point-tr.localPosition))/tr.localScale.x;
-                var bounds=model.sharedMesh.bounds;
-                d.y=bounds.center.y;
-                float margin=radius/tr.localScale.x;
-                if(bounds.SqrDistance(d)<margin*margin) return false;
-            }
+            foreach(var box in _groundBoxes) if(box.Blocks(point,radius)) return false;
             float h=_art.FootHeight(x,y,0);
             if(h<.12f) return false;
             for(int j=0;j<4;j++)
@@ -65,12 +84,22 @@ namespace Zhulu.Presentation
             return true;
         }
 
-        void NeutralModels()
+        void NeutralModels(bool sceneChanged)
         {
+            if(_neutralSites.Count>0)
+            {
+                // Static instances retain their indices between animation samples.
+                if(sceneChanged) _groundBoxes.Clear();
+                else if(_groundBoxes.Count>_staticModels)
+                    _groundBoxes.RemoveRange(_staticModels,_groundBoxes.Count-_staticModels);
+                for(int i=_groundBoxes.Count;i<_used;i++) _groundBoxes.Add(new GroundBox(_instances[i]));
+            }
+            else _groundBoxes.Clear();
             foreach(var a in _locals.Values) a.Seen=false;
             _occupiedLocal.Clear();
             foreach(int id in _actorsSeen) _occupiedLocal.Add(_actors[id].Model.Root.transform.localPosition);
             int shown=0;
+            float now=Time.unscaledTime;
             foreach(var pair in _neutralSites)
             {
                 var c=_realm.Cells[pair.Key];
@@ -146,6 +175,7 @@ namespace Zhulu.Presentation
                         Mathf.Pow(Perimeter(pair.Value,actor.Outward)+radius*3.5f,2) && Footing(ref next,radius);
                     if(moved) { here=next; actor.Travel+=step; }
                     var root=actor.Rig.Root.transform;
+                    if(!root.gameObject.activeSelf) root.gameObject.SetActive(true);
                     root.localPosition=here;
                     var facing=moved ? dir : danger ? threat.normalized : actor.Outward;
                     root.localRotation=actor.Placed ?
@@ -156,22 +186,29 @@ namespace Zhulu.Presentation
                     int clip=moved ? (danger ? NeutralRig.Run : NeutralRig.Walk) :
                         action ? NeutralRig.Action : NeutralRig.Idle;
                     if(dt>0 || !actor.Placed)
-                        actor.Rig.Sample(clip,action ? (danger ? Mathf.Repeat(time,length) : phase-3) : time,actor.Travel);
+                        actor.Rig.Sample(clip,action ? (danger ? Mathf.Repeat(time,length) : phase-3) : time,actor.Travel,dt);
                     Sounds?.Animate(ref actor.Sound,key,actor.Voice,here.x,-here.z,
                         moved?(danger?"Run":"Walk"):action?(civil?"Civil":"Attack"):"Idle",actor.Rig.SamplePhase,-1,false,danger);
                     actor.Placed=true;
                     root.localPosition=here+Vector3.up*actor.Rig.Support(here,root.localRotation,_art);
                     Contact(new Bounds(new Vector3(0,1,0),new Vector3(1.45f,2,1.03f)),root);
-                    actor.Last=_watchMotion; actor.Position=here; actor.Seen=true;
+                    actor.Last=_watchMotion; actor.Position=here; actor.Seen=true; actor.LastVisible=now;
                     _occupiedLocal.Add(here); shown++;
                 }
                 if(shown>=18) break;
             }
+            _visibleLocals=shown;
             _unusedLocals.Clear();
+            int hidden=0;
             foreach(var pair in _locals)
             {
-                if(pair.Value.Seen) continue;
-                pair.Value.Rig.Release();
+                var actor=pair.Value;
+                if(actor.Seen) continue;
+                // Crossing a viewport edge must not repeatedly inflate the same
+                // rig and re-upload both textures while the player is panning.
+                if(actor.Rig.Root.activeSelf) actor.Rig.Root.SetActive(false);
+                if(now-actor.LastVisible<1.5f && hidden++<8) continue;
+                actor.Rig.Release();
                 _unusedLocals.Add(pair.Key);
             }
             foreach(int key in _unusedLocals) _locals.Remove(key);
