@@ -115,14 +115,37 @@ class Buildings(unittest.TestCase):
             delta = sum(abs(a - b) for a, b in zip(near, far)) / len(near)
             self.assertLess(delta, .10, key)
 
+    def test_landmarks_from_a_distance(self):
+        # Projected front and side contours, independent of colours and details.
+        # The hall has low flanks, the gables dip between house and tree, and the
+        # covered stall keeps its broad parasol on both levels of detail.
+        for key, verts, indices in self.items:
+            name = key.removesuffix('Far')
+            if name not in ('base','Village','Infirmary','Market','Barracks'):
+                continue
+            profile = skyline(verts, indices, 0)
+            with self.subTest(key=key):
+                if name == 'base':
+                    self.assertGreater(min(profile[3:9]) - max(profile[0],profile[-1]), .25)
+                elif name == 'Village':
+                    self.assertGreater(min(max(profile[:5]), max(profile[7:])) - profile[6], .24)
+                elif name == 'Infirmary':
+                    self.assertGreater(min(profile[3:8]) - max(profile[1],profile[-2]), .36)
+                elif name == 'Market':
+                    self.assertGreater(min(profile[1:10]), .79)
+                else:
+                    self.assertGreater(max(profile[3:8]) - max(profile[0],profile[-1]), .37)
+
     def test_roof_colours(self):
         # Compare the upper faces by projected area. A flag or a handle can
         # have many vertices yet occupy just a few pixels when zoomed out.
         palette = {
-            'base': lambda r, g, b: g-r > 28 and 0 <= b-g < 25,
-            'Village': lambda r, g, b: r-g > 45 and g-b > 20,
-            'Infirmary': lambda r, g, b: g-b > 20 and g-r > 32,
-            'Barracks': lambda r, g, b: b-g > 31 and b-r > 52,
+            'base': lambda r, g, b: r-g > 19 and g-b > 39,       # golden central hall
+            'Village': lambda r, g, b: b-r > 16 and b-g > 8,    # blue-black gables
+            'Infirmary': lambda r, g, b: g-b > 32 and r > g+5 and g > 117,
+            'Barracks': lambda r, g, b: b-g > 38 and b-r > 42,
+            'Market': lambda r, g, b: r-g > 77 and r-b > 80,    # red parasol
+            'Farm': lambda r, g, b: g-b > 65 and r-b > 32,
         }
         coverage = {}
         for key, verts, indices in self.items:
@@ -165,13 +188,18 @@ class Buildings(unittest.TestCase):
             self.assertLess(triangles[far]*3,triangles[key],key)
             self.assertLess(triangles[far],2600,key)
             far_faces+=triangles[far]
-        self.assertLess(far_faces, 28000)
-        self.assertLess(sum(triangles.values()) - far_faces, 180000)
+        self.assertLess(far_faces, 21000)
+        self.assertLess(sum(triangles.values()) - far_faces, 145000)
         self.assertEqual(sizes['Rampart'][0], (-3,3))
         for i in (0,2):
             self.assertEqual(sizes['Village'][i], sizes['Hamlet'][i])
-        for key, target in {'base':.94,'Village':.86,'Farm':.62,'Barracks':.83,
-                            'Beacon':1.28,'Rampart':.65,'Pass':.69}.items():
+        # Keep the close-up meshes within the Android preview probe budgets.
+        for name, lo, hi in [('base',18000,32000), ('baseFar',1000,2000),
+                             ('Barracks',4000,8000)]:
+            self.assertTrue(lo < triangles[name] < hi, (name, triangles[name]))
+        for key, target in {'base':.715,'Village':.67,'Farm':.53,'Barracks':.915,
+                            'Beacon':1.49,'Rampart':.56,'Pass':.63,'Market':.84,
+                            'Infirmary':1.13,'Arsenal':.98,'Pitfall':.35,'Chevaux':.54}.items():
             x,y,_=sizes[key]
             self.assertAlmostEqual((y[1]-y[0])/(x[1]-x[0]),target,places=5)
         for key, bounds in sizes.items():
