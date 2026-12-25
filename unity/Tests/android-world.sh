@@ -66,6 +66,7 @@ for node in ET.parse('evidence/intro.xml').iter('node'):
         break
 PY
 fi
+declare -A taps
 while (( SECONDS < deadline )); do
   adb logcat -d >evidence/logcat.txt
   if grep -Eq 'MAP_FAIL|RenderPass: Attachment|FATAL EXCEPTION|Fatal signal|NullReferenceException|三维地图加载失败' evidence/logcat.txt; then
@@ -77,6 +78,20 @@ while (( SECONDS < deadline )); do
     tail -80 evidence/logcat.txt
     exit 1
   fi
+  # Use real Android touch dispatch on both emulators. Do not call a
+  # Unity click handler, or send a second tap to hide an input failure.
+  for key in capital barracks; do
+    if [[ -n ${taps[$key]:-} ]]; then continue; fi
+    pattern="MAP_TAP_REQUEST $key ([0-9]{1,4}) ([0-9]{1,4})"
+    event=$(grep -F "MAP_TAP_REQUEST $key " evidence/logcat.txt | tail -1 || true)
+    if [[ $event =~ $pattern ]]; then
+      x=$(( (10#${BASH_REMATCH[1]} * ${size#*x} + 5000) / 10000 ))
+      y=$(( (10#${BASH_REMATCH[2]} * ${size%x*} + 5000) / 10000 ))
+      echo "Android tap $key at $x $y"
+      adb shell input tap "$x" "$y"
+      taps[$key]=1
+    fi
+  done
   if grep -q MAP_DONE evidence/logcat.txt; then
     grep -E 'MAP_|WATCH_' evidence/logcat.txt
     collect
@@ -93,6 +108,8 @@ while (( SECONDS < deadline )); do
     grep -q 'MAP_LINK authority=host players=2 training=guest' evidence/logcat.txt
     grep -q 'MAP_STRIKE field-shot .*effects=[1-9]' evidence/logcat.txt
     grep -q 'MAP_FIELD capture=world host=none' evidence/logcat.txt
+    grep -q 'MAP_TAP_PASS capital zoom=16' evidence/logcat.txt
+    grep -q 'MAP_TAP_PASS barracks bearing=57' evidence/logcat.txt
     grep -q 'MAP_PASS 4 ' evidence/logcat.txt
     grep -q 'WATCH_PASS' evidence/logcat.txt
     if grep -E 'Missing sound |Unknown sound key |MissingReferenceException|ArgumentException:.*AudioClip' evidence/logcat.txt; then

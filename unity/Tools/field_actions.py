@@ -119,11 +119,14 @@ class Skeleton:
         elif kind=='pike':
             # Level the tip before extending. The forward hand tracks a point
             # on the actual shaft, so the two hands travel together.
-            keys['Spine','rotation']=mul(axis(7*snap,8*ready,0),keys['Spine','rotation'])
-            self.grip('R',(-.37+.17*snap,.94+.06*snap,.02+.30*snap),(-1,-1,-.2),ready)
-            self.orient('Hand_R',(-.04,1.48,.06),(.34-.15*snap,.16-.13*snap,1),ready)
+            twist=(-28+9*snap)*ready
+            keys['Spine','rotation']=mul(axis(7*snap,twist,0),keys['Spine','rotation'])
+            keys['Head','rotation']=mul(axis(-4*snap,-.75*twist,0),keys['Head','rotation'])
+            self.grip('R',(-.18+.07*snap,.935+.05*snap,.122+.205*snap),(-1,-1,-.2),ready)
+            shaft=(-.04,1.48,.06)
+            self.orient('Hand_R',shaft,(.33-.20*snap,.19-.15*snap,1),ready)
             rear,angle=self.pose('Hand_R')
-            front=add(rear,turn(angle,(-.012,.53-.23*snap,.024)))
+            front=add(rear,turn(angle,scale(unit(shaft),.32-.06*snap)))
             self.grip('L',front,(1,-1,.1),ready)
         elif kind=='bow':
             draw=smooth((t-.18)/.27)

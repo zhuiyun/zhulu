@@ -81,6 +81,8 @@ namespace Zhulu.Presentation
         readonly List<Hit> _pawnHits=new List<Hit>();
         readonly List<Hit> _buildingHits=new List<Hit>();
         readonly List<(Hit Model,int Owner)> _enemyBuildings=new List<(Hit,int)>();
+        readonly List<Hit> _marchHits=new();
+        readonly List<RealmJob> _marchOrders=new();
         readonly List<Hit> _siteHits=new List<Hit>();
         readonly List<Hit> _resourceHits=new List<Hit>();
         double _clock, _paintClock=-1;
@@ -147,7 +149,8 @@ namespace Zhulu.Presentation
 
         readonly List<Hit> _resourceLabels=new List<Hit>(3);
         readonly List<Hit> _buildingLabels=new List<Hit>();
-        readonly List<Hit> _campLabels=new List<Hit>(1);
+        readonly List<Hit> _campLabels=new List<Hit>(1); // Unfounded, legacy saves only.
+        readonly List<Hit> _siteLabels=new();
         void AddLabelHit(List<Hit> hits,int id,Vector2 screen,float width)
         {
             if(!OnScreen(screen,0)) return;
@@ -171,12 +174,17 @@ namespace Zhulu.Presentation
         }
         // Resolve once across all targets. A real body wins over any padding.
         // Between padded hits use distance to the nearest edge, then the center.
-        public (int Pawn,int Building,int Site,int Resource) PickTargets(Vector2 point)
+        public (int Pawn,int Building,int Site,int Resource) PickTargets(Vector2 point) =>
+            ResolveTargets(point,null,out _);
+
+        (int Pawn,int Building,int Site,int Resource) ResolveTargets(Vector2 point,List<Hit> marches,out int member)
         {
+            member=-1;
             if(_placing) return (-1,-1,-1,-1);
             int named=Pick(_buildingLabels,point);
             if(named>=0) return (-1,named,-1,-1);
             named=Pick(_campLabels,point);
+            if(named<0)named=Pick(_siteLabels,point);
             if(named>=0) return (-1,-1,named,-1);
             named=Pick(_resourceLabels,point);
             if(named>=0) return (-1,-1,-1,named);
@@ -209,6 +217,11 @@ namespace Zhulu.Presentation
             Consider(_buildingHits);
             Consider(_siteHits);
             Consider(_resourceHits);
+            if(marches!=null)
+            {
+                Consider(marches);
+                if(winner==marches)member=id;
+            }
             return (winner==_pawnHits?id:-1,winner==_buildingHits?id:-1,
                     winner==_siteHits?id:-1,winner==_resourceHits?id:-1);
         }
@@ -220,16 +233,27 @@ namespace Zhulu.Presentation
         public int PickEnemyMarch(Vector2 point)
         {
             if(_placing || _realm==null || _realm.Jobs==null) return -1;
-            if(Pick(_buildingLabels,point)>=0 || Pick(_campLabels,point)>=0 || Pick(_resourceLabels,point)>=0)return -1;
-            bool occupied=Pick(_siteHits,point,true)>=0 || Pick(_buildingHits,point,true)>=0 ||
-                Pick(_pawnHits,point,true)>=0 || Pick(_resourceHits,point,true)>=0;
+            var near=ResolveTargets(point,_marchHits,out int member);
+            if(near.Pawn>=0 || near.Building>=0 || near.Site>=0 || near.Resource>=0)return -1;
+            if(member<0 || !_marchHits[member].OnModel(point,_scale))
+                foreach(var building in _enemyBuildings)
+                    if(building.Model.OnModel(point,_scale))return -1;
+            // The job list can change between rendering and touch-up. Resolve
+            // by identity and recheck visibility instead of reusing its index.
+            if(member>=0)
+            {
+                var target=_marchOrders[member];
+                return target.Side!=_realm.Player && target.Number>0 && (target.Kind is "move" or "aid") &&
+                    MarchVisible(target)?_realm.Jobs.IndexOf(target):-1;
+            }
+            // Distant armies are represented by a single map symbol.
             int best=-1;
-            float radius=occupied?Math.Max(5f,Math.Min(17f,_scale*LocalScale)):38f;
-            float bestD=radius*radius;
+            float bestD=38f*38f;
             for(int i=0;i<_realm.Jobs.Count;i++)
             {
                 var j=_realm.Jobs[i];
-                if(j.Side==_realm.Player || (j.Kind!="move" && j.Kind!="aid") || j.Number<=0 || !MarchVisible(j)) continue;
+                if(j.Side==_realm.Player || (j.Kind!="move" && j.Kind!="aid") || j.Number<=0 ||
+                    !MarchVisible(j) || _marchOrders.Contains(j)) continue;
                 _realm.FieldPosition(j,_clock,out float mx,out float my);
                 var foot=WatchFoot(new Vector2(mx,my),out _);
                 float d=AtlasBearing.Pixels(foot-point,_scale).sqrMagnitude;
@@ -242,7 +266,8 @@ namespace Zhulu.Presentation
         {
             powerIdx=buildingId=-1;
             if(_placing || _realm==null || _realm.Powers==null) return false;
-            if(Pick(_buildingLabels,point)>=0 || Pick(_campLabels,point)>=0 || Pick(_resourceLabels,point)>=0) return false;
+            if(Pick(_buildingLabels,point)>=0 || Pick(_campLabels,point)>=0 ||
+                Pick(_siteLabels,point)>=0 || Pick(_resourceLabels,point)>=0) return false;
             bool exactOnly=Pick(_buildingHits,point,true)>=0 || Pick(_siteHits,point,true)>=0 ||
                            Pick(_pawnHits,point,true)>=0 || Pick(_resourceHits,point,true)>=0;
             float best=float.MaxValue;

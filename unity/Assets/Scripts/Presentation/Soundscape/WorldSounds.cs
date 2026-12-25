@@ -573,7 +573,7 @@ namespace Zhulu.Presentation
                 }
                 return;
             }
-            if(role=="farmer" || clip=="Build")return;
+            if(role=="farmer" || clip=="Build" || clip=="Hit" || clip=="Fall")return;
             if(now<nextAttack)return;
             if(Cross(old,phase,.18f) && (role=="bow"||role=="breaker"))
             {

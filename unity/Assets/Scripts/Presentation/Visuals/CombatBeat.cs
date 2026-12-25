@@ -3,11 +3,79 @@ using Zhulu.Simulation;
 
 namespace Zhulu.Presentation
 {
+    // Use the dimensions of the scaled skinned models in map units. Keep actor
+    // indices stable while forming a front line, support ranks and artillery.
+    internal struct CombatSlot
+    {
+        internal string Role;
+        internal float Across,Depth;
+        internal bool Ready;
+        internal static float Width(string role) => role switch
+        {
+            "ram"=>4.15f,"breaker"=>3.55f,"cavalry" or "lightHorse"=>1.95f,_=>1.65f
+        };
+        internal static float HalfLength(string role) => role switch
+        {
+            "ram"=>3.8f,"breaker"=>2.45f,"cavalry" or "lightHorse"=>1.32f,_=>.8f
+        };
+        static int Band(string role) => role=="breaker"?2:CombatBeat.Support(role)?1:0;
+
+        internal static void Arrange(CombatSlot[] slots,int count)
+        {
+            float behind=0;
+            for(int band=0;band<=2;band++)
+            {
+                int first=0;
+                for(int row=0;first<count;row++)
+                {
+                    int end=first,columns=0;
+                    float width=0;
+                    for(;end<count;end++)
+                    {
+                        string role=slots[end].Role;
+                        if(Band(role)!=band)continue;
+                        float space=Width(role);
+                        if(columns==3 || width+space>8.4f)break;
+                        width+=space;
+                        columns++;
+                    }
+                    float cursor=-width*.5f,next=behind;
+                    for(int i=first;i<end;i++)
+                    {
+                        ref var spot=ref slots[i];
+                        if(Band(spot.Role)!=band)continue;
+                        float space=Width(spot.Role);
+                        spot.Across=cursor+space*.5f;
+                        cursor+=space;
+                        float length=HalfLength(spot.Role);
+                        spot.Depth=Math.Max(CombatBeat.Distance(spot.Role),behind+length);
+                        spot.Ready=band>0 || row==0;
+                        next=Math.Max(next,spot.Depth+length+.12f);
+                    }
+                    first=end;
+                    behind=next;
+                }
+            }
+        }
+
+        internal static int Nearest(CombatSlot[] slots,int count,float offset)
+        {
+            int best=0;
+            float score=float.PositiveInfinity;
+            for(int i=0;i<count;i++)
+            {
+                float cost=Math.Abs(slots[i].Across-offset)+slots[i].Depth;
+                if(cost<score){best=i;score=cost;}
+            }
+            return best;
+        }
+    }
+
     // The simulation exchanges damage every two seconds. Sample against that
     // clock (including pause and speed changes), never against frame count.
     internal readonly struct CombatBeat
     {
-        public readonly float Phase,Flight,Recoil,Reach,Step;
+        public readonly float Phase,Flight,Reaction,Recoil,Reach,Step;
         public readonly bool Fired,Struck;
         public const float Release=.55f;
         public static bool Ranged(string role) => role is "bow" or "crossbow" or "lightHorse" or "breaker";
@@ -57,11 +125,23 @@ namespace Zhulu.Presentation
             Fired=shot && next>=-flight && next<0;
             float age=(float)(clock-last);
             Struck=last>0 && age>=0 && age<.32f && lane<casualties;
-            Recoil=Struck?(float)Math.Sin(Math.PI*age/.32):0;
+            Reaction=Struck?Clamp(age/.32f):0;
+            Recoil=Struck?(float)Math.Sin(Math.PI*Reaction):0;
             Reach=Distance(role);
             float urge=role switch { "ram"=>.20f, "cavalry"=>.40f, "pike"=>.19f, "guard"=>.12f, _=>0 };
             Step=urge*Smooth(Phase,.33f,.55f)*(1-Smooth(Phase,.58f,.85f))-.14f*Recoil;
         }
+        // Continue the last visible model only for a rank removed by this
+        // exchange. Old reports, new arrivals and residents never play a fall.
+        internal static bool Fall(double now,double seen,long tick,int rank,int left,int casualties,
+            out float phase)
+        {
+            double age=now-tick;
+            phase=Clamp((float)(age/.64));
+            return tick>0 && seen>=tick-.45 && seen<=tick && age>=0 && age<.64 &&
+                casualties>0 && rank>=left && rank<left+casualties;
+        }
+
         static float Clamp(float t)=>Math.Clamp(t,0,1);
         static float Smooth(float t,float a,float b)
         {

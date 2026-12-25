@@ -11,8 +11,42 @@ public static class CombatTimingProbe
     static void Check(bool ok,string why){if(!ok)throw new Exception(why);}
     public static void Run()
     {
+        var roles=new[]{"guard","pike","bow","cavalry","ram","breaker","medic"};
+        var spaces=new CombatSlot[12];
+        // Every four-unit combination as well as its full 12-unit formation.
+        int layouts=0;
+        for(int mask=0;mask<2401;mask++)
+        {
+            for(int i=0,bits=mask;i<4;i++,bits/=7)
+                spaces[i].Role=spaces[i+4].Role=spaces[i+8].Role=roles[bits%7];
+            foreach(int n in new[]{4,12})
+            {
+                CombatSlot.Arrange(spaces,n);
+                for(int i=0;i<n;i++)
+                {
+                    var a=spaces[i];
+                    Check(a.Depth>=CombatBeat.Distance(a.Role),"lost weapon reach");
+                    if(CombatBeat.Support(a.Role))Check(a.Ready,"blocked support");
+                    int near=CombatSlot.Nearest(spaces,n,a.Across);
+                    Check(near>=0 && near<n,"invalid target");
+                    for(int j=0;j<i;j++)
+                    {
+                        var b=spaces[j];
+                        float width=(CombatSlot.Width(a.Role)+CombatSlot.Width(b.Role))*.5f;
+                        float gap=CombatSlot.HalfLength(a.Role)+CombatSlot.HalfLength(b.Role);
+                        Check(Math.Abs(a.Across-b.Across)+.001>=width ||
+                            Math.Abs(a.Depth-b.Depth)+.001>=gap,"overlap in mixed formation");
+                    }
+                }
+                layouts++;
+            }
+        }
+        Check(spaces[0].Ready,"front rank inactive");
+        for(int i=0;i<12;i++)spaces[i].Role="guard";
+        CombatSlot.Arrange(spaces,12);
+        for(int i=0;i<12;i++)Check(spaces[i].Ready==(i<3),"back rank swinging");
         int cases=0;
-        foreach(string role in new[]{"guard","pike","bow","cavalry","ram","breaker","medic"})
+        foreach(string role in roles)
         for(int lane=0;lane<4;lane++)
         {
             var job=new RealmJob{LegStart=0,Due=100};
@@ -48,17 +82,25 @@ public static class CombatTimingProbe
             Check(!new CombatBeat(job,role,100.16,lane).Struck,"replayed after restore");
             Check(Math.Abs(new CombatBeat(job,role,102.0-flight,lane).Phase-.55f)<.0001,"wrong next volley");
         }
+        Check(CombatBeat.Fall(100.32,99.9,100,1,1,1,out float phase) && Math.Abs(phase-.5f)<.001,
+            "missing rank fall");
+        Check(!CombatBeat.Fall(100.32,99.9,100,0,1,1,out _) &&
+              !CombatBeat.Fall(100.32,99.9,100,2,1,1,out _) &&
+              !CombatBeat.Fall(100.32,100.1,100,1,1,1,out _) &&
+              !CombatBeat.Fall(100.8,99.9,100,1,1,1,out _) &&
+              !CombatBeat.Fall(100.32,98.8,100,1,1,1,out _) &&
+              !CombatBeat.Fall(.1,0,0,1,1,1,out _), "replayed or unrelated fall");
         var intercept=new FieldImpact(100,5,8,1,true);
         Check(!intercept.Active(99.9) && intercept.Active(100.2) && !intercept.Active(102),"stale interception");
         var reaction=new CombatBeat(intercept,"guard",100.16,0);
-        Check(reaction.Struck && reaction.Recoil>.99f && reaction.Phase>.55f,"intercept recoil");
+        Check(reaction.Struck && reaction.Recoil>.99f && Math.Abs(reaction.Reaction-.5f)<.001f && reaction.Phase>.55f,"intercept recoil");
         Check(new CombatBeat(intercept,"bow",101.85,0).Fired,"intercept did not return fire");
         var lastImpact=new FieldImpact(100,5,8,1,false);
         Check(!lastImpact.Active(100.48) && !new CombatBeat(lastImpact,"bow",101.85,0).Fired,"phantom return fire");
         Check(!default(FieldImpact).Active(0),"uninitialized exchange");
         Check(CombatBeat.Distance("pike")>CombatBeat.Distance("guard") &&
             CombatBeat.Distance("breaker")>CombatBeat.Distance("ram"),"weapon spacing");
-        Console.WriteLine($"PASS {cases} combat poses, 7 roles, release, projectile travel, casualties, pause and restore");
+        Console.WriteLine($"PASS {cases} combat poses, {layouts} formations, 7 roles, release, projectile travel, casualties, pause and restore");
     }
 }
 '@

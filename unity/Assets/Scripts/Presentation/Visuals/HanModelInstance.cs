@@ -224,7 +224,7 @@ namespace Zhulu.Presentation
             return y;
         }
 
-        struct Pose { public Vector3 Position; public Quaternion Rotation; }
+        struct Pose { public Vector3 Position,Scale; public Quaternion Rotation; }
         Pose[] _source;
         float _blendAge=1;
         string _previous;
@@ -238,7 +238,7 @@ namespace Zhulu.Presentation
             {
                 _source??=new Pose[_bones.Length];
                 for(int i=0;i<_bones.Length;i++)
-                    _source[i]=new Pose{Position=_bones[i].localPosition,Rotation=_bones[i].localRotation};
+                    _source[i]=new Pose{Position=_bones[i].localPosition,Scale=_bones[i].localScale,Rotation=_bones[i].localRotation};
                 _blendAge=0;
             }
             _previous=clip;
@@ -256,6 +256,7 @@ namespace Zhulu.Presentation
             {
                 var bone=_bones[i];
                 bone.localPosition=Vector3.Lerp(_source[i].Position,bone.localPosition,mix);
+                bone.localScale=Vector3.Lerp(_source[i].Scale,bone.localScale,mix);
                 bone.localRotation=Quaternion.Slerp(_source[i].Rotation,bone.localRotation,mix);
             }
         }

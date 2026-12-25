@@ -23,7 +23,7 @@ $project+=Members 'Visuals/WorldAtlasView' @('Project','PreviewFoot','WatchFoot'
 $project+=Members 'Visuals/WorldPawnView' @('GroundPoint')
 $pawnTree=[CSharpSyntaxTree]::ParseText([IO.File]::ReadAllText("$scripts/Presentation/Visuals/WorldPawnView.cs"))
 $hitType=($pawnTree.GetRoot().DescendantNodes() | Where-Object { $_ -is [StructDeclarationSyntax] -and $_.Identifier.ValueText -eq 'Hit' }).ToString()
-$pick=Members 'Visuals/WorldPawnView' @('Pick','PickPawn','PickTargets','BuildingTarget','PickBuilding','PickSite','PickResource')
+$pick=Members 'Visuals/WorldPawnView' @('Pick','PickPawn','PickTargets','ResolveTargets','BuildingTarget','PickBuilding','PickSite','PickResource')
 $source=@'
 #define ENABLE_INPUT_SYSTEM
 using WorldPhase=UnityEngine.TouchPhase;
@@ -236,7 +236,7 @@ namespace Zhulu.Presentation {
         // HIT_TYPE
         bool _placing;
         float _scale=8;
-        List<Hit> _pawnHits=new(),_buildingHits=new(),_buildingLabels=new(),_siteHits=new(),_resourceHits=new(),_campLabels=new(),_resourceLabels=new();
+        List<Hit> _pawnHits=new(),_buildingHits=new(),_buildingLabels=new(),_siteHits=new(),_resourceHits=new(),_campLabels=new(),_siteLabels=new(),_resourceLabels=new();
         /* controls */
         /* pick */
         static void Check(bool ok,string why) {if(!ok) throw new Exception(why);}
@@ -781,6 +781,22 @@ namespace Zhulu.Presentation {
             t._pawnHits.Add(new Hit{Id=5,Body=new Rect(36,-28,6,6),Bounds=new Rect(10,-50,52,52)});
             Check(t.PickPawn(new Vector2(38,-26))==5 && t.PickBuilding(new Vector2(42,22))==8 &&
                 t.PickBuilding(new Vector2(-51,-32))==8,"overlap priority or thumb padding");
+            var column=new List<Hit>{
+                new Hit{Id=0,Body=new Rect(149,-38,46,74),Bounds=new Rect(146,-38,52,74)},
+                new Hit{Id=1,Body=new Rect(37,-25,9,13),Bounds=new Rect(17,-45,52,52)}
+            };
+            t.ResolveTargets(new Vector2(175,-34),column,out int member);
+            Check(member==0,"outer mounted model missed beyond column center");
+            t.ResolveTargets(new Vector2(43,-18),column,out member);
+            Check(member==1,"enemy model inside projected empty corner");
+            var other=t.ResolveTargets(new Vector2(38,-26),column,out member);
+            Check(member<0 && other.Pawn==5,"march padding took a soldier");
+            other=t.ResolveTargets(new Vector2(25,5),column,out member);
+            Check(member<0 && other.Building==8,"march padding took a wall");
+            t._siteLabels.Add(new Hit{Id=6,Bounds=new Rect(150,-45,43,25)});
+            other=t.ResolveTargets(new Vector2(175,-34),column,out member);
+            Check(member<0 && other.Site==6,"march stole a visible name");
+            t._siteLabels.Clear();
             t._buildingHits.Clear(); t._pawnHits.Clear();
             var hits=new List<Hit>{new Hit{Id=1,Bounds=new Rect(10,10,42,70)},new Hit{Id=2,Bounds=new Rect(35,10,42,70)}};
             Check(t.Pick(hits,new Vector2(45,40))==2,"overlapping bodies choose wrong nearest center");

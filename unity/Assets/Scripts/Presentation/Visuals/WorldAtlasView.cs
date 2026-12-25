@@ -915,7 +915,7 @@ namespace Zhulu.Presentation
                 foreach (var other in _captions) if (other.Overlaps(rect)) return;
             }
             _captions.Add(rect);
-            if(siteId>=0)AddLabelHit(_campLabels,siteId,center,width);
+            if(siteId>=0)AddLabelHit(_siteLabels,siteId,center,width);
             if(buildingId>=0)AddLabelHit(_buildingLabels,buildingId,center,width);
             Paint(rect,labelCloth,5);
             Paint(new Rect(rect.x+6,rect.y+5,10,10),color,3);
@@ -1101,7 +1101,7 @@ namespace Zhulu.Presentation
 
         private void Overlay()
         {
-            _captions.Clear(); _resourceLabels.Clear(); _campLabels.Clear(); _buildingLabels.Clear();countryNames.Clear();
+            _captions.Clear(); _resourceLabels.Clear(); _campLabels.Clear(); _siteLabels.Clear(); _buildingLabels.Clear();countryNames.Clear();
             if (_realm.WatchWorld && HideWatchLabels) return;
             StrategicLabels();
             if(!_placing&&Map!=null)

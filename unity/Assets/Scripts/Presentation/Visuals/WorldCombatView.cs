@@ -13,6 +13,7 @@ namespace Zhulu.Presentation
         readonly List<Vector3> _effectVertices=new(640);
         readonly List<Color32> _effectColors=new(640);
         readonly List<int> _effectIndices=new(960);
+        readonly CombatSlot[] _assaultLine=new CombatSlot[12],_defenseLine=new CombatSlot[3];
         MeshFilter _combatFilter;
         Mesh _combatMesh;
 
@@ -130,28 +131,21 @@ namespace Zhulu.Presentation
             if(first)_fronts[site.Id]=(job,front,dir);
             int defenders=Math.Min(local?2:3,site.Garrison);
             int visible=Math.Min(12,job.Number);
-            int frontCount=0,backCount=0;
+            for(int i=0;i<visible;i++)_assaultLine[i].Role=RealmState.MarchKind(job,i);
+            for(int i=0;i<defenders;i++)_defenseLine[i].Role=local?"guard":Defender(site,i);
+            CombatSlot.Arrange(_assaultLine,visible);
+            CombatSlot.Arrange(_defenseLine,defenders);
+            float nearest=float.PositiveInfinity;
+            for(int i=0;i<defenders;i++)nearest=Mathf.Min(nearest,_defenseLine[i].Depth);
             for(int i=0;i<visible;i++)
             {
-                var role=RealmState.MarchKind(job,i);
-                if(CombatBeat.Support(role))backCount++;else frontCount++;
-            }
-            int melee=0,rear=0;
-            for(int i=0;i<visible;i++)
-            {
-                string role=RealmState.MarchKind(job,i);
-                bool support=CombatBeat.Support(role);
-                int order=support?rear++:melee++;
-                int count=support?backCount:frontCount;
-                int width=CombatBeat.Engine(role)?2:3;
-                int row=order/width;
-                float lane=order%width-(Math.Min(width,count-row*width)-1)*.5f;
-                float spacing=CombatBeat.Engine(role)?3.4f:1.65f;
-                float depth=CombatBeat.Distance(role)+row*(CombatBeat.Engine(role)?4.55f:1.72f);
-                var point=front+(across*(lane*spacing)-dir*depth)*s;
+                var slot=_assaultLine[i];
+                string role=slot.Role;
+                var point=front+(across*slot.Across-dir*slot.Depth)*s;
                 if(!BattleGround(ref point))continue;
-                int opponent=order%defenders;
-                var aim=front+across*((opponent-(defenders-1)*.5f)*1.65f*s);
+                int opponent=CombatSlot.Nearest(_defenseLine,defenders,slot.Across);
+                var defender=_defenseLine[opponent];
+                var aim=front+(across*defender.Across+dir*(defender.Depth-nearest))*s;
                 if(local && _locals.TryGetValue(3*site.Id+opponent,out var guard) && guard.Placed)
                 {
                     var close=guard.Position-front;
@@ -163,19 +157,20 @@ namespace Zhulu.Presentation
                 if(facing.sqrMagnitude>.0001f)facing.Normalize();else facing=dir;
                 // Back ranks with short weapons stay ready. They only step
                 // into the fighting line when an actual front rank is lost.
-                bool ready=support || row==0;
+                bool ready=slot.Ready;
                 WatchActor(key+i,job.Side,point,facing,ready?"Attack":"Idle",ref used,0,-1,role,
                     ready?job:null,aim,i);
             }
             if(!first || local)return;
             for(int i=0;i<defenders;i++)
             {
-                string role=Defender(site,i);
-                var point=front+across*((i-(defenders-1)*.5f)*1.65f*s);
-                point+=dir*((CombatBeat.Distance(role)-1.32f)*s);
+                var slot=_defenseLine[i];
+                var point=front+(across*slot.Across+dir*(slot.Depth-nearest))*s;
                 if(!BattleGround(ref point))continue;
-                var target=front-dir*(1.32f*s)+across*((i-(defenders-1)*.5f)*1.65f*s);
-                WatchActor(key+12+i,site.Owner,point,-dir,"Attack",ref used,0,-1,role,job,target,i,true);
+                var attacker=_assaultLine[CombatSlot.Nearest(_assaultLine,visible,slot.Across)];
+                var target=front+(across*attacker.Across-dir*attacker.Depth)*s;
+                WatchActor(key+12+i,site.Owner,point,Aim(point,target,-dir),slot.Ready?"Attack":"Idle",
+                    ref used,0,-1,slot.Role,slot.Ready?job:null,target,i,true);
             }
         }
 
@@ -187,15 +182,12 @@ namespace Zhulu.Presentation
             var j=actor.Battle;
             var field=actor.March?.Impact ?? actor.Pawn?.Impact ?? default;
             long when=j?.LastExchange ?? field.Tick;
-            if(when<=0 || actor.Seen<when-.45)return false;
-            float age=(float)(_clock-when);
-            if(age<0 || age>.48f)return false;
             int lost=j==null?field.Losses:actor.Defending?j.DefenseLost:j.AttackLost;
             int remaining=j==null?actor.March?.Number??0:actor.Defending?j.DefenseRemaining:j.Number;
-            if(lost<=0 || actor.Rank<remaining || actor.Rank>=remaining+lost)return false;
+            if(!CombatBeat.Fall(_clock,actor.Seen,when,actor.Rank,remaining,lost,out float phase))return false;
             string clip=actor.Mounted && actor.Model.Has("Fall")?"Fall":"Death";
             if(!actor.Model.Has(clip))return false;
-            actor.Model.Animate(clip,age/.48f,Mathf.Max(0,(float)(_watchMotion-actor.Clock)));
+            actor.Model.Animate(clip,phase,Mathf.Max(0,(float)(_watchMotion-actor.Clock)));
             actor.Clock=_watchMotion;
             return true;
         }

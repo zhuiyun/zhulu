@@ -44,7 +44,7 @@ namespace Zhulu.Presentation
 
     internal sealed partial class WorldAtlasView
     {
-        internal string ProbeState => $"rt={_target?.width}x{_target?.height} msaa={_target?.antiAliasing} ready={_ready} pawns={_pawnHits.Count} actors={_actorsSeen.Count} resources={_resourceHits.Count} tiles={_art?.ProbeResident} capitalGround={_art?.ProbeGroundPatches} props={_art?.VisibleScenery} meshFaces={_art?.DetailFaces} sites={_siteHits.Count} palace={_art?.CapitalBuilt} avenue={_art?.AvenueVisible} zoom={_scale:F3} drawn={_drawn}";
+        internal string ProbeState => $"rt={_target?.width}x{_target?.height} msaa={_target?.antiAliasing} ready={_ready} pawns={_pawnHits.Count} actors={_actorsSeen.Count} resources={_resourceHits.Count} tiles={_art?.ProbeResident} capitalGround={_art?.ProbeGroundPatches} props={_art?.VisibleScenery} meshFaces={_art?.DetailFaces} sites={_siteHits.Count} names={_siteLabels.Count} campTags={_campLabels.Count} palace={_art?.CapitalBuilt} avenue={_art?.AvenueVisible} zoom={_scale:F3} drawn={_drawn}";
         internal bool ProbeReady => _ready && _art!=null && _art.ProbeBounded && _art.VisibleScenery>=3 && _art.DetailFaces>0 &&
             _actorsSeen.Count>=5 && _actorsSeen.Contains(0) && _pawnHits.Exists(h=>h.Id==0) &&
             _siteHits.Exists(h=>h.Id==_realm.Local.Capital) && _resourceHits.Count==3 && _campLabels.Count==0 && _realm.Local.Founded;
@@ -167,6 +167,14 @@ namespace Zhulu.Presentation
                 return lit>1200 && high-low>=18 && magenta<24;
             }
             finally { RenderTexture.active=old; Object.Destroy(image); }
+        }
+        // Aim at the displayed model, without invoking the picking code.
+        internal bool ProbeTouchCenter(bool site,int id,out Vector2 center)
+        {
+            foreach(var hit in site?_siteHits:_buildingHits)
+                if(hit.Id==id){center=ScreenPoint(hit.Body.center);return true;}
+            center=default;
+            return false;
         }
         internal bool ProbeOpening(Rect safe)
         {
@@ -338,6 +346,22 @@ namespace Zhulu.Presentation
             do { yield return new WaitForEndOfFrame(); }
             while(!ready() && Time.realtimeSinceStartup<until);
             yield return new WaitForEndOfFrame();
+        }
+
+        // The host sends a single touch through Android's input service. Using
+        // viewport fractions also covers render targets capped below display size.
+        bool RequestAndroidTap(string name,bool site,int id)
+        {
+            if(!_worldView.ProbeTouchCenter(site,id,out var center) ||
+                !AtlasAccepts(_worldViewport,_worldViewport.position+center))
+            {
+                Debug.LogError($"MAP_FAIL {name} target obscured {center} {_worldView.ProbeState}");
+                return false;
+            }
+            int x=Mathf.RoundToInt(10000*center.x/_worldViewport.width);
+            int y=Mathf.RoundToInt(10000*center.y/_worldViewport.height);
+            Debug.Log($"MAP_TAP_REQUEST {name} {x} {y}");
+            return true;
         }
 
         bool CheckMapShot(string name,bool ready)
@@ -671,6 +695,15 @@ namespace Zhulu.Presentation
             ClampAtlas();
             yield return WaitForMapFrame(()=>_worldView.ProbeCity);
             if(!CheckMapShot("city-close",_worldView.ProbeOrbit(0) && Mathf.Approximately(_cellSize,MaxWorldScale))) yield break;
+            if(!RequestAndroidTap("capital",true,_realm.Local.Capital))yield break;
+            yield return WaitForMapFrame(()=>_worldSiteSelected && _land==_realm.Local.Capital &&
+                Mathf.Abs(_cellSize-16)<.001f && _worldView.ProbeCity);
+            if(!_worldSiteSelected || _land!=_realm.Local.Capital || Mathf.Abs(_cellSize-16)>.001f ||
+                !_worldView.ProbeCity)
+            {Debug.LogError("MAP_FAIL Android capital tap "+_worldView.ProbeState);yield break;}
+            Debug.Log("MAP_TAP_PASS capital zoom=16");
+            EmpireClose();
+            yield return new WaitForEndOfFrame();
             // Inspect the authored full meshes, never a replacement scene.
             foreach(var spot in new[] {
                 (shot:"wheat",mesh:"FieldFarm",at:new Vector2(1497.82f,528.674f),height:3.5f,width:15f),
@@ -741,13 +774,17 @@ namespace Zhulu.Presentation
             yield return WaitForMapFrame(()=>_worldView.ProbeBarracks);
             if(!CheckMapShot("camp-orbit",_worldView.ProbeBarracks && _worldView.BuildingVisible(barracks.Id) &&
                 Mathf.Abs(MapBearing.Degrees-57)<.01f)) yield break;
+            EmpireClose();
+            yield return new WaitForEndOfFrame();
+            if(!RequestAndroidTap("barracks",false,barracks.Id))yield break;
+            yield return WaitForMapFrame(()=>_worldBuilding==barracks.Id && _panelId==barracks.Id);
+            if(_worldBuilding!=barracks.Id || _panelId!=barracks.Id || Mathf.Abs(MapBearing.Degrees-57)>.01f)
+            {Debug.LogError("MAP_FAIL Android barracks tap "+_worldView.ProbeState);yield break;}
+            Debug.Log("MAP_TAP_PASS barracks bearing=57");
+            CaptureMapFrame("training");
+            EmpireClose();
             TurnAtlas(-MapBearing.Degrees,anchor);
             yield return WaitForMapFrame(()=>_worldView.ProbeBarracks);
-            _worldBuilding=barracks.Id;
-            yield return new WaitForEndOfFrame();
-            CaptureMapFrame("training");
-            if(_panelId!=barracks.Id){Debug.LogError("MAP_FAIL training panel");yield break;}
-            EmpireClose();
             // Stage the same live campaign, never create a separate demo map.
             yield return new WaitForEndOfFrame();
             if(_realm.Enlist(_realm.Player,barracks.Id,0,2)!="" ||

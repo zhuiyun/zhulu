@@ -14,13 +14,14 @@ namespace Zhulu.Presentation
             public string Voice;
             public Vector3 Position,Outward;
             public float Travel;
-            public double Last;
+            public double Last,VisibleAt;
+            public RealmJob Battle;
             public bool Seen,Placed;
         }
         readonly Dictionary<int,MeshFilter> _neutralSites=new();
         readonly Dictionary<int,LocalActor> _locals=new();
         readonly List<int> _unusedLocals=new();
-        readonly List<Vector3> _occupiedLocal=new();
+        readonly List<(Vector3 Point,float Radius)> _occupiedLocal=new();
 
         // Support distance of the rotated building, including off-centre pivots.
         static float Perimeter(MeshFilter model,Vector3 direction)
@@ -38,8 +39,9 @@ namespace Zhulu.Presentation
                 (_realm.HasCampaignPlots && _realm.InCapitalFootprint(x,y))) return false;
             foreach(var other in _occupiedLocal)
             {
-                float dx=x-other.x,dy=y+other.z;
-                if(dx*dx+dy*dy<4*radius*radius) return false;
+                float dx=x-other.Point.x,dy=y+other.Point.z;
+                float separation=radius+other.Radius;
+                if(dx*dx+dy*dy<separation*separation) return false;
             }
             for(int i=0;i<_used;i++)
             {
@@ -69,7 +71,14 @@ namespace Zhulu.Presentation
         {
             foreach(var a in _locals.Values) a.Seen=false;
             _occupiedLocal.Clear();
-            foreach(int id in _actorsSeen) _occupiedLocal.Add(_actors[id].Model.Root.transform.localPosition);
+            foreach(int id in _actorsSeen)
+            {
+                var actor=_actors[id];
+                // Leave space for wheels and horses. At blade contact test the
+                // soldier's body, not the sweep of his extended weapon.
+                float radius=actor.Vehicle?1.7f:actor.Mounted?.92f:actor.Battle!=null?.38f:.79f;
+                _occupiedLocal.Add((actor.Model.Root.transform.localPosition,radius*LocalScale));
+            }
             int shown=0;
             foreach(var pair in _neutralSites)
             {
@@ -193,26 +202,58 @@ namespace Zhulu.Presentation
                     }
                     int clip=moved ? (danger ? NeutralRig.Run : NeutralRig.Walk) :
                         action ? NeutralRig.Action : NeutralRig.Idle;
+                    float sample=action ? (fighting ? beat.Phase*length : phase-3) : time;
+                    if(fighting && beat.Struck && !moved)
+                    {
+                        clip=NeutralRig.Hit;
+                        sample=beat.Reaction*actor.Rig.Duration(clip);
+                    }
                     if(dt>0 || !actor.Placed)
-                        actor.Rig.Sample(clip,action ? (fighting ? beat.Phase*length : phase-3) : time,actor.Travel);
+                        actor.Rig.Sample(clip,sample,actor.Travel,actor.Placed?dt:-1);
                     Sounds?.Animate(ref actor.Sound,key,actor.Voice,here.x,-here.z,
-                        moved?(danger?"Run":"Walk"):action?(civil?"Civil":"Attack"):"Idle",actor.Rig.SamplePhase,-1,false,danger);
+                        clip==NeutralRig.Hit?"Hit":moved?(danger?"Run":"Walk"):action?(civil?"Civil":"Attack"):"Idle",actor.Rig.SamplePhase,-1,false,danger);
                     actor.Placed=true;
                     root.localPosition=here+Vector3.up*actor.Rig.Support(here,root.localRotation,_art);
                     Contact(new Bounds(new Vector3(0,1,0),new Vector3(1.45f,2,1.03f)),root);
                     actor.Last=_watchMotion; actor.Position=here; actor.Seen=true;
-                    _occupiedLocal.Add(here); shown++;
+                    actor.Battle=contact && !civil ? line.Job : null;
+                    actor.VisibleAt=_clock;
+                    _occupiedLocal.Add((here,radius)); shown++;
                 }
                 if(shown>=18) break;
             }
             _unusedLocals.Clear();
             foreach(var pair in _locals)
             {
-                if(pair.Value.Seen) continue;
+                if(pair.Value.Seen || FinishNeutral(pair.Key,pair.Value)) continue;
                 pair.Value.Rig.Release();
                 _unusedLocals.Add(pair.Key);
             }
             foreach(int key in _unusedLocals) _locals.Remove(key);
+        }
+
+        // Keep the model of a fallen defender after capture removes the
+        // neutral site. The civilian in slot two always remains a civilian.
+        bool FinishNeutral(int key,LocalActor actor)
+        {
+            int site=key/3,slot=key%3;
+            if(slot==2 || !actor.Placed || Overview || !_art.Detailed ||
+                (uint)site>=_realm.Cells.Count || !InSight(site))return false;
+            var cell=_realm.Cells[site];
+            var job=actor.Battle;
+            bool assault=job!=null && job.LastExchange>=cell.Impact.Tick;
+            long tick=assault?job.LastExchange:cell.Impact.Tick;
+            int lost=assault?job.DefenseLost:cell.Impact.Losses;
+            int left=assault?job.DefenseRemaining:cell.Garrison;
+            if(!CombatBeat.Fall(_clock,actor.VisibleAt,tick,slot,left,lost,out float phase))return false;
+            var rig=actor.Rig;
+            var root=rig.Root.transform;
+            rig.Sample(NeutralRig.Fall,phase*rig.Duration(NeutralRig.Fall),actor.Travel,
+                Mathf.Clamp((float)(_watchMotion-actor.Last),0,.12f));
+            actor.Last=_watchMotion;
+            root.localPosition=actor.Position+Vector3.up*rig.Support(actor.Position,root.localRotation,_art);
+            Contact(new Bounds(new Vector3(0,.5f,0),new Vector3(1.65f,1,1.85f)),root);
+            return true;
         }
     }
 }

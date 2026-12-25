@@ -106,6 +106,15 @@ namespace Zhulu.Presentation {
             Check(log.Count==1 && !log.Contains("harvest"),"motion");
             Play("HoeHarvest",.4f,21,0);Play("HoeHarvest",.6f,21,0);Play("HoeHarvest",.6f,21,0);
             Check(log.FindAll(k=>k=="harvest").Count==1,"work phase");
+            log.Clear();
+            WorldSounds.Motion fighter=default;
+            foreach(var clip in new[]{"Hit","Fall","FieldStrike"})
+                foreach(float phase in new[]{.35f,.6f,.72f})
+                {
+                    Time.unscaledTime+=.12f;
+                    w.Animate(ref fighter,18,"pike",21,20,clip,phase);
+                }
+            Check(log.FindAll(k=>k=="pike").Count==1,"reaction played a second attack");
             view.Audible(25,20,out float a);
             view.Bearing=new AtlasBearing(180,view._center);
             view.Audible(25,20,out float b);

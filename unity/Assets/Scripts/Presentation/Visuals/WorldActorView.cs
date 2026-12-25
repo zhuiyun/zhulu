@@ -50,6 +50,7 @@ namespace Zhulu.Presentation
         void BeginActors()
         {
             _actorsSeen.Clear(); _routeCount=0; BeginCombat();
+            _marchHits.Clear(); _marchOrders.Clear();
         }
 
         readonly HashSet<string> _missingActors=new HashSet<string>();
@@ -262,11 +263,16 @@ namespace Zhulu.Presentation
                 // A march remains in motion until it reaches the engagement.
                 // Project each model separately to avoid culling the rear rank.
                 int visible=Math.Min(3,job.Number);
+                float cursor=0;
+                for(int i=0;i<visible;i++)
+                    cursor-=CombatSlot.Width(RealmState.MarchKind(job,i))*.5f;
                 for(int i=0;i<visible;i++)
                 {
                     string kind=RealmState.MarchKind(job,i);
-                    float offset=(i-(visible-1)*.5f)*(CombatBeat.Engine(kind)?3.3f:1.45f);
-                    WatchActor(key+i,job.Side,pos+across*offset,dir,"Walk",ref used,distance*advance,-1,kind,
+                    float space=CombatSlot.Width(kind);
+                    float offset=cursor+space*.5f;
+                    cursor+=space;
+                    WatchActor(key+i,job.Side,pos+across*(offset*LocalScale),dir,"Walk",ref used,distance*advance,-1,kind,
                         lane:i,march:job);
                 }
                 if(clash && t>.6f && !_neutralSites.ContainsKey(target.Id))
@@ -377,6 +383,11 @@ namespace Zhulu.Presentation
             actor.Clock=_watchMotion;
             Contact(actor.Model.RestBounds,root);
             actor.Ground(scale);
+            if(march!=null && _realm.DirectControl && march.Side!=_realm.Player)
+            {
+                _marchHits.Add(ModelHit(_marchOrders.Count,actor.Model.RestBounds,root));
+                _marchOrders.Add(march);
+            }
         }
 
         void EndActors()
