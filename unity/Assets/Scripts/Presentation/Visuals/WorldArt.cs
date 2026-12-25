@@ -455,11 +455,12 @@ namespace Zhulu.Presentation
             else _queue.Add(job);
         }
 
-        private void Schedule()
+        private void Schedule(string completed=null)
         {
             foreach (var job in _queue)
             {
                 if (_pending.Count>=RequestLimit) break;
+                if (job.Key==completed) continue;
                 bool loading=false;
                 foreach (var request in _pending)
                     if (request.Job.Key==job.Key) { loading=true; break; }
@@ -490,6 +491,9 @@ namespace Zhulu.Presentation
                     if (job.TileId>=0) ReadTile(job.TileId,load.Bytes,load.Decoded.GetAwaiter().GetResult());
                     else if (load.Batch!=null) UploadModels(job.ModelId,load.Batch.GetAwaiter().GetResult());
                     else ReadModel(job.ModelId,load.Bytes);
+                    // Refill the freed slot immediately, especially on a slow
+                    // frame. BeginView will rebuild demand on the next repaint.
+                    Schedule(job.Key);
                     return true;
                 }
                 catch(Exception error)

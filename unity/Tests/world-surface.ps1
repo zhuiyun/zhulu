@@ -119,6 +119,7 @@ namespace Zhulu.Presentation {
         int seen=0, triangles=0;
         float steepest=0;
         var borders=new Dictionary<Vector3,int>();
+        var rimLight=new Dictionary<Vector3,Vector3>();
         for(int tile=0;tile<16;tile++)
         {
             var art=new WorldArt();
@@ -146,9 +147,15 @@ namespace Zhulu.Presentation {
             {
                 if(!part.Name.StartsWith("驿道")) continue;
                 if(part.Vertices.Length>65535)throw new Exception("road index budget");
-                foreach(var v in part.Vertices)
+                for(int vi=0;vi<part.Vertices.Length;vi++)
                 {
-                    if((v.x>0 && v.x<2400 && v.x%600==0)||(v.z<0 && v.z>-1600 && v.z%400==0))edge.Add(v);
+                    var v=part.Vertices[vi];
+                    if((v.x>0 && v.x<2400 && v.x%600==0)||(v.z<0 && v.z>-1600 && v.z%400==0)) {
+                        edge.Add(v);
+                        if(rimLight.TryGetValue(v,out var n) && n!=part.Normals[vi])
+                            throw new Exception($"road lighting seam {v} {n} {part.Normals[vi]}");
+                        rimLight[v]=part.Normals[vi];
+                    }
                     float h=art.FloorAt(art._tiles[tile],v.x-ox*2.5f,-v.z-oy*2.5f);
                     if(Math.Abs(h+.052f-v.y)>.0005f)throw new Exception($"detached road {v} / {h}");
                 }
@@ -172,7 +179,7 @@ namespace Zhulu.Presentation {
         }
         foreach(var pair in borders)
             if(pair.Value<2) throw new Exception($"one-sided road seam {pair.Key}");
-        Console.WriteLine($"PASS {seen} graded tiles, {triangles} connected road faces, {borders.Count} seam vertices, max pitch {Math.Atan(steepest)*180/Math.PI:F2} degrees");
+        Console.WriteLine($"PASS {seen} graded tiles, {triangles} connected road faces, {borders.Count} matching edge positions and normals, max pitch {Math.Atan(steepest)*180/Math.PI:F2} degrees");
         seams.Clear();
     }
     public static void Run(string path,string dest) {
@@ -288,7 +295,7 @@ namespace Zhulu.Presentation {
                 foreach(int j in part.Faces)if((uint)j>=part.Vertices.Length)throw new Exception("terrain index");
             }
             if(pending!=roadParts || roadParts<1 || roadParts>12 || roadFaces<=0) throw new Exception("road bounds");
-            foreach(int width in new[]{16,32,66,80,150})art.Check(i%4*600+300,i/4*400+200,width,"");
+            foreach(int width in new[]{16,32,50,51,66,70,80,150})art.Check(i%4*600+300,i/4*400+200,width,"");
             if(i==3) { art.Check(2348,116,46,dest);art.Check(2259,192,54,dest); }
             if(i==5)art.Check(833,491,78,dest);
             if(i==6) { art.Check(1498,529,30,dest);art.Check(1341,601,40,dest); }
@@ -345,4 +352,4 @@ foreach($n in 'WorldSurface','LandscapeDetail'){
 }
 Add-Type -TypeDefinition $probe -CompilerOptions '/nowarn:0649'
 [Zhulu.Presentation.TerrainProbe]::Run("$root/Resources/ZhuluWorld/Stream",$ExportDir)
-Write-Host 'PASS 16 terrain packets, 80 detail views plus farm and arch, 16-bit indices, cache reuse and overview culling'
+Write-Host 'PASS 16 terrain packets, 128 detail views plus farm and arch, 16-bit indices, cache reuse and overview culling'

@@ -208,8 +208,8 @@ namespace Zhulu.Presentation
             int n=Points.Count;
             int start=Faces.Count;
             byte value=(byte)(seed%16);
-            var cap=new Color32((byte)(216+value),(byte)(183+value),(byte)(153+value),255);
-            var edge=new Color32(148,112,89,255);
+            var cap=new Color32((byte)(231+value),(byte)(195+value),(byte)(137+value),255);
+            var edge=new Color32(183,147,105,255);
             // Vary the corner cuts within the existing footprint. Sample the slope
             // at each cut so stones do not lift off the ground on inclines.
             for(int i=0;i<8;i++)

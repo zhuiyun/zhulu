@@ -243,9 +243,12 @@ namespace Zhulu.Presentation
         }
         private void Instance(string name,Vector3 point,float size,float yaw=0)
         {
-            if (!_art.ReadyAt(point.x,-point.z)) return;
+            // Stream visible city and deposit packs beside the terrain request.
+            // Wait for the actual floor before assigning a renderer or a target.
+            bool ready=_art.ReadyAt(point.x,-point.z);
+            if (!ready && (!_art.Campaign || !_art.Detailed)) return;
             Mesh mesh = _art.MeshFor(name,size);
-            if (mesh==null) return;
+            if (!ready || mesh==null) return;
             MeshFilter slot;
             if (_used == _instances.Count)
             {
@@ -317,6 +320,11 @@ namespace Zhulu.Presentation
         private bool ShowCamp => _realm.DirectControl && !_placing && !_realm.Local.Founded &&
             !_realm.Buildings.Exists(b=>b.Kind=="base");
 
+        // Food is a small sheaf, Market is also a full town building.
+        // Keep both deposits about 3.5 cells across, independent of the city kit.
+        static float DepositScale(int slot,float localScale,bool campaign) =>
+            campaign ? (slot==0 ? 1.21f : .37f) : localScale*(slot==1 ? 1.78f : 1.93f);
+
         private void HomeDetails(Province c,Vector3 pos)
         {
             if (c.ResourceXY == null || c.ResourceXY.Length<6) return;
@@ -327,7 +335,7 @@ namespace Zhulu.Presentation
                 if (_realm.GatherLeftAt(c.Id,j)<=0) continue;
                 int x=c.ResourceXY[2*j],y=c.ResourceXY[2*j+1];
                 int beforeResource=_used;
-                Instance(Resources3D[j],new Vector3(x,Height(x,y,c.Elevation),-y),s*(j==1?1.78f:1.93f),j==0 ? -13 : j==1 ? 16 : -10);
+                Instance(Resources3D[j],new Vector3(x,Height(x,y,c.Elevation),-y),DepositScale(j,s,_art.Campaign),j==0 ? -13 : j==1 ? 16 : -10);
                 if (_used>beforeResource) _resourceHits.Add(ModelHit(j,_instances[_used-1]));
             }
             if (_placing || _realm.DirectControl || _realm.WatchWorld) return;
@@ -383,7 +391,7 @@ namespace Zhulu.Presentation
                     if(!_art.IsCanopy(i)) continue;
                     var prop=_art.VisibleProp(i);
                     var t=prop.transform;
-                    var size=Vector3.Scale(prop.sharedMesh.bounds.size,t.localScale);
+                    var size=Vector3.Scale(_art.ModelBounds(prop.sharedMesh).size,t.localScale);
                     var pos=t.localPosition;
                     float r=Mathf.Clamp((size.x+size.z)*.33f,.42f,3f);
                     if(!OnScreen(ScreenPoint(Project(new Vector2(pos.x,-pos.z),pos.y)),r*_scale)) continue;
@@ -1160,7 +1168,7 @@ namespace Zhulu.Presentation
                         bool depleted=_realm.GatherLeftAt(home.Id,j)<=0;
                         foreach(var hit in _resourceHits)
                             if(hit.Id==j) { p.y=ScreenPoint(hit.Body.min).y-13; break; }
-                        if(!depleted) AddLabelHit(_resourceLabels,j,p,36);
+                        if(!depleted) AddLabelHit(_resourceLabels,j,p,52);
                         Label(p,ResourceNames[j]+(depleted?" · 已采尽":""),depleted?OldReport:ResourceColors[j],true);
                     }
                 }

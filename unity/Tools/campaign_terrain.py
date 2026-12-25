@@ -157,11 +157,13 @@ def road_mask(ink,wet,decks):
     # Do not retain single-triangle scraps left behind by the vector clipping.
     parts,_=label(lanes|bridges)
     lanes &= np.bincount(parts.ravel())[parts]>=8
-    field=gaussian_filter(lanes.astype('f'),.63)
-    field[lanes]=np.maximum(field[lanes],.63)
-    field[~lanes]=np.minimum(field[~lanes],.36)
+    # Smooth the signed distance to the shoulder before cutting the terrain
+    # triangles. Keep every original inside/outside classification, including
+    # one-sample paths and the protected dry approach to each measured deck.
+    edge=gaussian_filter(distance(lanes)-distance(~lanes),.74)
+    field=127.5+88*np.where(lanes,np.maximum(.195,edge),np.minimum(-.195,edge))
     field[bridges|water]=0
-    return np.rint(field*255).astype('u1'),np.asarray(span)!=0
+    return np.rint(np.clip(field,0,255)).astype('u1'),np.asarray(span)!=0
 
 
 def grade_roads(graded,mask,decks):

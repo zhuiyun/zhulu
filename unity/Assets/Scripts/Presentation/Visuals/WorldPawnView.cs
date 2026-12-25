@@ -39,7 +39,7 @@ namespace Zhulu.Presentation
         Mesh _contactMesh;
         Material _contactMaterial;
         int _contactCount;
-        void Contact(MeshFilter model) => Contact(model.sharedMesh.bounds,model.transform);
+        void Contact(MeshFilter model) => Contact(_art.ModelBounds(model.sharedMesh),model.transform);
         void PrepareContact()
         {
             if (_contactMesh==null)
@@ -99,7 +99,7 @@ namespace Zhulu.Presentation
         public bool PawnVisible(int id) => _pawnHits.Exists(h=>h.Id==id && OnScreen(ScreenPoint(h.Foot),0));
         public bool BuildingVisible(int id) => _buildingHits.Exists(h=>h.Id==id && OnScreen(ScreenPoint(h.Foot),0));
 
-        Hit ModelHit(int id,MeshFilter filter) => ModelHit(id,filter.sharedMesh.bounds,filter.transform);
+        Hit ModelHit(int id,MeshFilter filter) => ModelHit(id,_art.ModelBounds(filter.sharedMesh),filter.transform);
         Hit ModelHit(int id,Bounds b,Transform t)
         {
             // The atlas projection is affine. Project the three half axes

@@ -85,6 +85,7 @@
 ## 万里山河建模与点选
 - 地图、12 类玩家建筑和 20 款中立造型参照 docs/q-concept/spring-v2。主城双檐鹿角金脊，军营蓝帐配红鼓和三枪，城门和关隘保留真实拱洞。石拱桥用浅色矮石栏，保留测量桥面、通行宽度和坡度。
 - 建筑按旋转后的投影轮廓判断实体，触控范围最小 76×76 界面单位，部队和资源最小 52×52，支持点可见名称。相邻目标优先命中实际模型，扩大区不得抢走部队和资源实体。敌军行军与建筑使用相同投影和视野检查。近景点行军队列中的任一可见成员都定位到实际军令，行军结束或视野丢失后不得按旧下标下令。
+- 粮点和两处钱摊在万里山河宽约 3.5 格。地表资源与可建市场分开缩放，角色和资源仍至少有 52×52 的点按范围。仅收小资源附近的树冠，保留树根坐标与开垦记录。安卓双后端核查 MAP_PICK 对屋顶、门洞、资源两侧和标签的命中。
 - 缩远按屏幕尺寸切换 Distant 低面数建筑包，保持包围盒、预览和成品一致。静止镜头复用景物，移动、旋转、缩放、清障、切档和加载新分区时更新。修改后运行 test_q_buildings.py、test_q_landscape.py、test_campaign_packets.py、world-hud.ps1、world-scenery.ps1 和 world-surface.ps1。
 
 ## 万里山河景物
@@ -100,7 +101,7 @@
 
 ## 大地图交战动作与通行回归
 
-- 地表渲染、寻路与行军共用 LivingPlains。无桥水域和陡崖禁行，缓坡每段耗时系数 1.40，岸滩 1.25。道路按地形连续整坡，接通每处桥头，禁止直接删除陡坡面片留下断口。调援先验路再扣兵，保留旧档到达时间。运行 world-terrain.ps1、world-surface.ps1、test_campaign_packets.py 和 living.ps1。
+- 地表渲染、寻路与行军共用 LivingPlains。无桥水域和陡崖禁行，缓坡每段耗时系数 1.40，岸滩 1.25。道路按地形连续整坡，接通每处桥头，禁止直接删除陡坡面片留下断口。平滑路肩保留原道路格，分区边界共用地表法线。指挥倍率以暖色土路为主，近景细化石板。调援先验路再扣兵，保留旧档到达时间。运行 world-terrain.ps1、world-surface.ps1、test_campaign_packets.py 和 living.ps1。
 - 七种作战单位由 unity/Tools/field_actions.py 导出 FieldStrike，按职业区分蓄力、出手和收势。弓弦和箭同步，冲车与投石车按各自器械动作，军医保留施救。战斗时间取自当前战局，准备、投射、命中和战损在暂停、切档后不重播。混编按实际车宽、车长和武器距离排开，等待集结和后排短兵不得空挥。中立守军受击与倒地按已结算的战损显示，居民不播战损，受击不产生第二次攻击音效。野外追击、营地迎击和拆建筑共用实际交手信息。
 - 改动作后验证 test_field_actions.py、world-combat-motion.ps1、environment-models.ps1、realm-combat.ps1、world-direct.ps1 和 world-neutrals.ps1。安卓 PR 双后端核对 MAP_STRIKE、MAP_FIELD 及 field-ready、field-draw、field-shot、field-strike、field-contact 实景。离线模型动画只作为动作设计预览。
 - 安卓模拟器使用系统输入单次点按最高倍率下的主城和旋转 57° 后的军营，检查 MAP_TAP_PASS 与实际倍率、招募面板。禁止直接写入选中结果代替触摸验收。模拟器输入与物理设备触摸分开记录。

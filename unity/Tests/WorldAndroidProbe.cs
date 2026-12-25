@@ -185,6 +185,31 @@ namespace Zhulu.Presentation
             center=default;
             return false;
         }
+        internal bool ProbeOpeningHits()
+        {
+            var home=_siteHits.Find(h=>h.Id==_realm.Local.Capital);
+            Vector2 At(Hit hit,float x,float y)=>new Vector2(
+                hit.Body.xMin+x*hit.Body.width,hit.Body.yMin+y*hit.Body.height);
+            var size=AtlasBearing.Pixels(home.Body.size,_scale);
+            Debug.Log($"MAP_PICK keep={size} zoom={_scale:F2} foot={home.Foot}");
+            if(size.x<9*_scale || size.y<8*_scale ||
+               PickSite(At(home,.46f,.24f))!=home.Id || PickSite(At(home,.5f,.85f))!=home.Id) return false;
+            for(int i=0;i<3;i++)
+            {
+                var hit=_resourceHits.Find(h=>h.Id==i);
+                var tag=_resourceLabels.Find(h=>h.Id==i);
+                var body=AtlasBearing.Pixels(hit.Body.size,_scale);
+                var pad=AtlasBearing.Pixels(hit.Bounds.size,_scale);
+                Debug.Log($"MAP_PICK deposit={i} body={body} target={pad} label={tag.Bounds.center}");
+                if(body.x<3*_scale || body.x>5.8f*_scale+8 || body.y<_scale ||
+                   pad.x<51.95f || pad.y<51.95f || tag.Bounds.center.y>=hit.Body.yMin ||
+                   PickResource(At(hit,.22f,.5f))!=i || PickResource(At(hit,.78f,.5f))!=i ||
+                   PickResource(tag.Bounds.center)!=i) return false;
+            }
+            Debug.Log("MAP_PICK roof=1 gate=1 deposits=3 edges=6 labels=3");
+            return true;
+        }
+
         internal bool ProbeOpening(Rect safe)
         {
             // ScreenPoint is local to the full-window viewport, including cutouts.
@@ -352,7 +377,7 @@ namespace Zhulu.Presentation
         // different frames. Let the frame reach the display before capture.
         static IEnumerator WaitForMapFrame(System.Func<bool> ready)
         {
-            float until=Time.realtimeSinceStartup+90;
+            float until=Time.realtimeSinceStartup+180;
             do { yield return new WaitForEndOfFrame(); }
             while(!ready() && Time.realtimeSinceStartup<until);
             yield return new WaitForEndOfFrame();
@@ -478,22 +503,31 @@ namespace Zhulu.Presentation
                 !_realm.HasCampaignPlots || _realm.Cells.Exists(c=>!c.Known || !c.Visible))
             { Debug.LogError("MAP_FAIL campaign "+_notice); yield break; }
             Debug.Log($"MAP_ENTRY {map} name={RealmState.WorldNames[map]} powers={_realm.Powers.Count} limit={_realm.PowerLimit}");
-            // SwiftShader may compile the first Vulkan pipeline synchronously.
-            float until=started+(SystemInfo.graphicsDeviceType==UnityEngine.Rendering.GraphicsDeviceType.Vulkan ? 420 : 90);
+            // SwiftShader can stall either backend during cold shader compilation.
+            // Wait for a complete frame and log partial progress, without changing
+            // the game clock, normal client rendering, or the overall CI deadline.
+            float until=started+420,nextReport=started+30;
+            int firstFrame=Time.frameCount;
             // Do not consume the limited deposits while the emulator compiles shaders.
-            while ((_worldView==null || !_worldView.ProbeReady) && Time.realtimeSinceStartup<until)
+            while ((_worldView==null || !_worldView.ProbeReady || !_worldView.ProbeCity) && Time.realtimeSinceStartup<until)
             {
+                if(Time.realtimeSinceStartup>=nextReport)
+                {
+                    Debug.Log($"MAP_LOADING frames={Time.frameCount-firstFrame} {_worldView?.ProbeState}");
+                    nextReport=Time.realtimeSinceStartup+30;
+                }
                 _skipResumeDelta=true;
                 yield return null;
             }
             Debug.Log($"MAP_LOAD {map} api={SystemInfo.graphicsDeviceType} elapsed={Time.realtimeSinceStartup-started:F2}s");
-            if(_worldView==null || !_worldView.ProbeReady)
+            if(_worldView==null || !_worldView.ProbeReady || !_worldView.ProbeCity)
             { Debug.LogError($"MAP_FAIL {map} {_worldView?.ProbeState}"); yield break; }
             yield return new WaitForSecondsRealtime(1);
             yield return new WaitForEndOfFrame();
             CaptureMapFrame($"world-{map}");
             var safe=new Rect(-_worldViewport.x,70-_worldViewport.y,W,H-70);
             if(!_worldView.ProbeOpening(safe)) { Debug.LogError("MAP_FAIL hidden resource or camp"); yield break; }
+            if(!_worldView.ProbeOpeningHits()) {Debug.LogError("MAP_FAIL projected bounds or target");yield break;}
             Debug.Log($"MAP_VIEW {map} {_worldView.ProbeState}");
             if(!_worldView.ProbeTransitions()) { Debug.LogError("MAP_FAIL rig transitions"); yield break; }
             void Tap(Vector2 point)
@@ -644,9 +678,11 @@ namespace Zhulu.Presentation
             if(!CheckMapShot("city-return",_worldView.ProbeCity && Mathf.Abs(_cellSize-townScale)<.001f &&
                 Vector2.Distance(WorldFocus,townFocus)<.05f)) yield break;
 
-            // Use the same zoom/drag path as pinch and pointer input. Keep an
-            // idle farmer selected so any accidental move order is observable.
-            SelectWorldPawn(0);
+            // The stopped farmer is still selected after the return trip.
+            // A second slow selection would deselect him, letting the faction
+            // name over the north-west corner consume the navigation tap.
+            if(_worldPawn!=0 || !_worldSelectedPawns.Contains(0) || farmer.Order!=WorldPawnOrder.Idle)
+            { Debug.LogError("MAP_FAIL overview lost farmer "+_worldPawn);yield break; }
             long order=farmer.Started;
             ZoomAtlas(WorldFit/_cellSize,Vector2.zero);
             ClampAtlas();
@@ -656,7 +692,8 @@ namespace Zhulu.Presentation
             var northWest=new Vector2(33,32);
             Tap(northWest);
             if(StrategicView || Vector2.Distance(WorldFocus,northWest)>.05f)
-            { Debug.LogError("MAP_FAIL focus "+WorldFocus); yield break; }
+            { Debug.LogError($"MAP_FAIL focus {WorldFocus} farmer={_worldPawn} layer={_layerBar} highlighted={_worldView.Highlight}"); yield break; }
+            Debug.Log($"MAP_NAV northwest={WorldFocus} farmer={_worldPawn}");
             var corner=new Vector2(12,12);
             BeginAtlasDrag(_worldViewport,_worldFrame.center);
             ContinueAtlasDrag(_worldViewport,_worldFrame.center+AtlasBearing.Pixels(northWest-corner,_cellSize));

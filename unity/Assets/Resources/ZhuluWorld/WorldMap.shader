@@ -351,7 +351,8 @@ Shader "Zhulu/URP/WorldMap"
                 }
                 if (_QSurface>2.5h && _QSurface<3.5h)
                 {
-                    // Offset paving courses. Derivative filtering removes distant shimmer.
+                    // Read as ochre earth at command scale. Reveal subtle seams
+                    // only once the bevelled paving is large enough to resolve.
                     float2 stone=ground*float2(1.25,2.0);
                     float span=max(fwidth(stone.x),fwidth(stone.y));
                     stone.x+=frac(floor(stone.y)*.5);
@@ -359,7 +360,7 @@ Shader "Zhulu/URP/WorldMap"
                     half joint=smoothstep(.425,.498,max(edge.x,edge.y));
                     half bevel=smoothstep(.32,.43,max(edge.x,edge.y))*(1-joint);
                     half slab=frac(dot(floor(stone),float2(.754877,.56984)))-.5h;
-                    rgb*=1.0h+(.065h*slab+.038h*bevel-.23h*joint)*(1-smoothstep(.08,.36,span));
+                    rgb*=1.0h+(.050h*slab+.033h*bevel-.14h*joint)*(1-smoothstep(.038,.13,span));
                 }
                 if (_QSurface>.5h && _QSurface<1.5h)
                 {

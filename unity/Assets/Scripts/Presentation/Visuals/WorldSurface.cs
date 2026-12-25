@@ -157,6 +157,13 @@ namespace Zhulu.Presentation
             return (PatchY-(k-PatchX))*PatchRow;
         }
 
+        static Vector3 LandNormal(float[] height,int b)
+        {
+            float dx=height[b-1]-height[b+1],dz=height[b+LandRow]-height[b-LandRow];
+            float inv=1f/(float)Math.Sqrt(dx*dx+dz*dz+4*LandPitch*LandPitch);
+            return new Vector3(dx,2*LandPitch,dz)*inv;
+        }
+
         static void SculptLand(Relief r,int tile,byte[] roadField=null)
         {
             int ox=tile%4*LandX,oy=tile/4*LandY;
@@ -198,10 +205,8 @@ namespace Zhulu.Presentation
                 for(int k=0;k<=PatchX;k++)
                 {
                     int x=x0+k,y=y0+j,n=j*PatchRow+k,b=(y+1)*LandRow+x+1;
-                    float dx=height[b-1]-height[b+1],dz=height[b+LandRow]-height[b-LandRow];
-                    float inv=1f/(float)Math.Sqrt(dx*dx+dz*dz+4*LandPitch*LandPitch);
                     part.Vertices[n]=new Vector3((ox+x)*LandPitch,height[b],-(oy+y)*LandPitch);
-                    part.Normals[n]=new Vector3(dx,2*LandPitch,dz)*inv;
+                    part.Normals[n]=LandNormal(height,b);
                     int src=(y/2*FineRow+x/2)*3;
                     int p=src+3*(x&1),q=src+3*FineRow*(y&1);
                     byte[] c=r.Ground;
@@ -347,6 +352,7 @@ namespace Zhulu.Presentation
             int ox=tile%4*LandX,oy=tile/4*LandY;
             var points=new List<Vector3>(24576);
             var colors=new List<Color32>(24576);
+            var normals=new List<Vector3>(24576);
             var faces=new List<int>(120000);
             var edges=new Dictionary<long,int>(24576);
             var polygon=new int[4];
@@ -355,22 +361,28 @@ namespace Zhulu.Presentation
                 int x=at%row,y=at/row;
                 return new Vector3(x*LandPitch,r.Land[(y-oy+1)*LandRow+x-ox+1]+.052f,-y*LandPitch);
             }
+            // The halo is shared across tiles. Clipped road vertices use the
+            // same two terrain normals in the same order on either side.
+            Vector3 NormalAt(int at)=>LandNormal(r.Land,(at/row-oy+1)*LandRow+at%row-ox+1);
             int Vertex(int a,int b)
             {
                 if(a>b){int t=a;a=b;b=t;}
                 long key=((long)a<<32)|(uint)b;
                 if(edges.TryGetValue(key,out int index))return index;
                 var p=Position(a);
+                var normal=NormalAt(a);
                 if(a!=b)
                 {
                     float t=Math.Clamp((127.5f-field[a])/(field[b]-field[a]),.06f,.94f);
                     p+=(Position(b)-p)*t;
+                    normal+=(NormalAt(b)-normal)*t;
                 }
                 index=points.Count;
                 if(index>=65535)throw new InvalidDataException("道路顶点超限");
                 edges.Add(key,index);
                 points.Add(p);
-                colors.Add(a==b?new Color32(246,207,147,255):new Color32(204,179,104,255));
+                normals.Add(normal);
+                colors.Add(a==b?new Color32(247,210,150,255):new Color32(207,188,106,255));
                 return index;
             }
             void Face(int a,int b,int c)
@@ -395,7 +407,7 @@ namespace Zhulu.Presentation
                 Face(a+row,a+1,a+row+1);
             }
             var road=new Part{Name=Layers[2]+" "+tile,Vertices=points.ToArray(),
-                Colors=colors.ToArray(),Faces=faces.ToArray()};
+                Colors=colors.ToArray(),Normals=normals.ToArray(),Faces=faces.ToArray()};
             float left=ox*LandPitch,top=oy*LandPitch;
             r.Road=new RoadSurface(road.Vertices,faces.Count/3,left,top,12.5f);
             int before=r.Parts.Count;
@@ -412,7 +424,7 @@ namespace Zhulu.Presentation
         {
             const int cols=4,rows=3;
             var pos=road.Vertices;
-            var normal=new Vector3[pos.Length];
+            var normal=road.Normals??new Vector3[pos.Length];
             var bins=new List<int>[cols*rows];
             var f=road.Faces;
             for(int j=0;j<f.Length;j+=3)
@@ -425,7 +437,7 @@ namespace Zhulu.Presentation
                 if(len<=1e-9f || Math.Abs(cross.y)/len<MinRoadNormalY) continue;
                 // Sampling and rendering must see exactly the same faces.
                 result.Road.Add(j/3,(ushort)a,(ushort)b,(ushort)c);
-                normal[a]+=cross;normal[b]+=cross;normal[c]+=cross;
+                if(road.Normals==null) { normal[a]+=cross;normal[b]+=cross;normal[c]+=cross; }
                 int x=Math.Clamp((int)((p.x-x0)*cols/600),0,cols-1);
                 int y=Math.Clamp((int)((-p.z-y0)*rows/400),0,rows-1);
                 (bins[x+cols*y]??=new List<int>()).Add(j);
@@ -694,7 +706,9 @@ namespace Zhulu.Presentation
             int ry=Mathf.Min(84,Mathf.CeilToInt(_view.height/16)*8+16);
             var window=new RectInt(cx-rx,cy-ry,rx*2,ry*2);
             var capital=CapitalBuilt ? new Vector3(_capitalX,_capitalY,_avenueLength) : Vector3.zero;
-            bool compact=_scale<16;
+            // Keep the continuous graded mesh at the command zoom. A separate
+            // bevelled slab is useful only when its half-cell depth is legible.
+            bool compact=_scale<22;
             int signature=unchecked((_plotSignature*2+(compact?1:0))*65537+roads);
             if(_grassObject!=null)
             {

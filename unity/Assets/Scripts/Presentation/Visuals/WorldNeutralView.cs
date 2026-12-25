@@ -24,10 +24,10 @@ namespace Zhulu.Presentation
         readonly List<(Vector3 Point,float Radius)> _occupiedLocal=new();
 
         // Support distance of the rotated building, including off-centre pivots.
-        static float Perimeter(MeshFilter model,Vector3 direction)
+        float Perimeter(MeshFilter model,Vector3 direction)
         {
             var d=Quaternion.Inverse(model.transform.localRotation)*direction;
-            var b=model.sharedMesh.bounds;
+            var b=_art.ModelBounds(model.sharedMesh);
             return (Vector3.Dot(b.center,d)+Mathf.Abs(d.x)*b.extents.x+
                 Mathf.Abs(d.z)*b.extents.z)*model.transform.localScale.x;
         }
@@ -48,7 +48,7 @@ namespace Zhulu.Presentation
                 var model=_instances[i];
                 var tr=model.transform;
                 var d=(Quaternion.Inverse(tr.localRotation)*(point-tr.localPosition))/tr.localScale.x;
-                var bounds=model.sharedMesh.bounds;
+                var bounds=_art.ModelBounds(model.sharedMesh);
                 d.y=bounds.center.y;
                 float margin=radius/tr.localScale.x;
                 if(bounds.SqrDistance(d)<margin*margin) return false;

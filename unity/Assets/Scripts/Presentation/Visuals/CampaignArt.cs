@@ -24,6 +24,7 @@ namespace Zhulu.Presentation
             public string Key;
             public Vertex[] Vertices;
             public int[] Indices;
+            public Bounds Bounds;
         }
 
         sealed class PropGroup
@@ -60,7 +61,7 @@ namespace Zhulu.Presentation
             new VertexAttributeDescriptor(VertexAttribute.Color,VertexAttributeFormat.UNorm8,4)
         };
         readonly Dictionary<string,Mesh> _campaignMeshes=new Dictionary<string,Mesh>();
-        readonly HashSet<Mesh> _painted=new HashSet<Mesh>();
+        readonly Dictionary<Mesh,Bounds> _campaignBounds=new Dictionary<Mesh,Bounds>();
         readonly HashSet<string> _loadedPacks=new HashSet<string>();
         Material _roadPaint,_stonePaint,_groundPaint,_waterPaint;
         MeshFilter _avenue;
@@ -69,7 +70,8 @@ namespace Zhulu.Presentation
         internal bool CapitalBuilt { get; private set; }
         internal bool AvenueVisible => _avenue!=null && _avenue.gameObject.activeSelf;
 
-        public Material MaterialFor(Mesh m) => _painted.Contains(m) ? _stonePaint : ModelMaterial;
+        public Material MaterialFor(Mesh m) => _campaignBounds.ContainsKey(m) ? _stonePaint : ModelMaterial;
+        internal Bounds ModelBounds(Mesh m) => _campaignBounds.TryGetValue(m,out var b) ? b : m.bounds;
 
         public void SetCapital(bool built,float x,float y,float length)
         {
@@ -202,7 +204,11 @@ namespace Zhulu.Presentation
                 var indices=MemoryMarshal.Cast<byte,int>(r.ReadBytes(m*4).AsSpan()).ToArray();
                 if(verts.Length!=n || indices.Length!=m) throw new EndOfStreamException(id);
                 foreach(int k in indices) if((uint)k>=n) throw new InvalidDataException(id);
-                group[i]=new Prototype{Key=id,Vertices=verts,Indices=indices};
+                // Picking, nameplates and contact shadows need the same extents
+                // even after Android discards the CPU copy of the vertex buffer.
+                var bounds=new Bounds(verts[0].Position,Vector3.zero);
+                foreach(var vertex in verts) bounds.Encapsulate(vertex.Position);
+                group[i]=new Prototype{Key=id,Vertices=verts,Indices=indices,Bounds=bounds};
             }
             if(r.BaseStream.Position!=r.BaseStream.Length) throw new InvalidDataException("模型包长度不符");
             return group;
@@ -215,7 +221,8 @@ namespace Zhulu.Presentation
             {
                 m.SetVertexBufferParams(item.Vertices.Length,Layout);
                 m.SetVertexBufferData(item.Vertices,0,0,item.Vertices.Length);
-                m.SetIndices(item.Indices,MeshTopology.Triangles,0,true);
+                m.SetIndices(item.Indices,MeshTopology.Triangles,0,false);
+                m.bounds=item.Bounds;
                 m.UploadMeshData(!readable);
                 return m;
             }
@@ -235,7 +242,7 @@ namespace Zhulu.Presentation
                     var mesh=Upload(item,avenue);
                     added.Add(mesh);
                     _campaignMeshes.Add(item.Key,mesh);
-                    _painted.Add(mesh);
+                    _campaignBounds.Add(mesh,item.Bounds);
                     if(avenue) _avenueSource=item.Vertices;
                 }
                 _sceneryValid=false;
@@ -245,7 +252,7 @@ namespace Zhulu.Presentation
             {
                 foreach(var m in added)
                 {
-                    _campaignMeshes.Remove(m.name);_painted.Remove(m);Object.Destroy(m);
+                    _campaignMeshes.Remove(m.name);_campaignBounds.Remove(m);Object.Destroy(m);
                 }
                 throw;
             }
@@ -261,7 +268,7 @@ namespace Zhulu.Presentation
             }
             foreach(var mesh in _campaignMeshes.Values) Object.Destroy(mesh);
             _sceneryValid=false; _sceneryLand=null;
-            _campaignMeshes.Clear();_painted.Clear();_loadedPacks.Clear();
+            _campaignMeshes.Clear();_campaignBounds.Clear();_loadedPacks.Clear();
             _avenueSource=null;_avenueFitted=false;
         }
 
@@ -427,6 +434,7 @@ namespace Zhulu.Presentation
                 }
                 mesh.SetVertexBufferData(v,0,0,v.Length);
                 mesh.RecalculateBounds();
+                _campaignBounds[mesh]=mesh.bounds;
                 mesh.UploadMeshData(false);
                 _avenueFitted=true;
                 _roadPaint.SetVector("_KeepFootprint",new Vector4(_capitalX,_capitalY,1,_avenueLength));
@@ -447,6 +455,38 @@ namespace Zhulu.Presentation
         int _sceneryTiles,_sceneryCleared;
         Zhulu.Simulation.RealmState _sceneryLand;
         internal bool SceneryReused { get; private set; }
+
+        // Retain every tree, its trunk location and its clearance identity.
+        // Limit the tallest crowns near a starting deposit from every bearing.
+        readonly List<Vector2> _nearbyDeposits=new List<Vector2>(6);
+        void FindDeposits()
+        {
+            _nearbyDeposits.Clear();
+            if(LandState==null) return;
+            foreach(var power in LandState.Powers)
+            {
+                if(!power.Active || (uint)power.Capital>=(uint)LandState.Cells.Count) continue;
+                var xy=LandState.Cells[power.Capital].ResourceXY;
+                if(xy==null) continue;
+                for(int i=0;i+1<xy.Length;i+=2)
+                {
+                    float x=xy[i],y=xy[i+1];
+                    if(x>=_view.xMin-18 && x<=_view.xMax+18 && y>=_view.yMin-18 && y<=_view.yMax+18)
+                        _nearbyDeposits.Add(new Vector2(x,y));
+                }
+            }
+        }
+
+        float CrownScale(float x,float y)
+        {
+            float nearest=100;
+            foreach(var p in _nearbyDeposits)
+            {
+                float u=x-p.x,v=y-p.y;
+                nearest=Math.Min(nearest,u*u+v*v);
+            }
+            return nearest>=100 ? 1 : Math.Max(.42f,((float)Math.Sqrt(nearest)-2f)*.125f);
+        }
 
         void DrawCampaign()
         {
@@ -475,6 +515,7 @@ namespace Zhulu.Presentation
             _sceneryView=_projectedView; _sceneryScale=_scale; _sceneryBearing=_bearing;
             _sceneryLand=LandState; _sceneryTiles=loaded; _sceneryCleared=cleared;
             _sceneryValid=true;
+            FindDeposits();
             // Bridges are guaranteed a slot before distant scenery. Detail is
             // chosen by projected object size, never by whether a finger is down.
             for(int pass=0;pass<5 && _used<InstanceLimit;pass++)
@@ -524,6 +565,7 @@ namespace Zhulu.Presentation
                 if(planar.x<x0 || planar.x>x1) continue;
                 float projected=planar.y-WorldAtlasView.ProjectionSlope*d.Position.y;
                 if(projected<y0 || projected>y1) continue;
+                if(pass==2 && _nearbyDeposits.Count>0) d.Scale*=CrownScale(x,y);
                 float pixels=_scale*Mathf.Max(d.Scale.x,d.Scale.z);
                 if(pass==4 && pixels<3.6f) continue;
                 if(pass==4 && (group.Key is "Shingle" or "Foreshore" or "ShoalA" or "ShoalB")

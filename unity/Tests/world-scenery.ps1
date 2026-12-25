@@ -3,6 +3,7 @@ $ErrorActionPreference='Stop'
 $assets=Join-Path $PSScriptRoot '../Assets'
 $vis=Join-Path $assets 'Scripts/Presentation/Visuals'
 $art=[IO.File]::ReadAllText("$vis/CampaignArt.cs")
+$stream=[IO.File]::ReadAllText("$vis/WorldArt.cs")
 $atlas=[IO.File]::ReadAllText("$vis/WorldAtlasView.cs")
 function Section([string]$text,[string]$begin,[string]$end) {
     $i=$text.IndexOf($begin)
@@ -15,6 +16,11 @@ using System.IO.Compression;
 using System.Collections.Generic;
 namespace Zhulu.Simulation {
     class RealmState {
+        public record Power(bool Active,int Capital);
+        public record Cell(int[] ResourceXY);
+        public List<Power> Powers=new();
+        public List<Cell> Cells=new();
+        public object Landscape=>null;
         public List<int> ClearedProps=new();
         public bool RemovedAt(float x,float y)=>ClearedProps.Count>0;
         public static bool SparseStone(float x,float y)=>false;
@@ -27,7 +33,9 @@ namespace Zhulu.Presentation {
         public static Vector2 operator -(Vector2 a,Vector2 b)=>new(a.x-b.x,a.y-b.y);
         public static Vector2 operator *(Vector2 a,float f)=>new(a.x*f,a.y*f);
     }
-    record struct Vector3(float x,float y,float z);
+    record struct Vector3(float x,float y,float z) {
+        public static Vector3 operator *(Vector3 a,float f)=>new(a.x*f,a.y*f,a.z*f);
+    }
     record struct Rect(float xMin,float yMin,float xMax,float yMax)
     {
         public Vector2 center=>new((xMin+xMax)*.5f,(yMin+yMax)*.5f);
@@ -71,9 +79,36 @@ namespace Zhulu.Presentation {
         void DrawAvenue(){}
         void CampaignMesh(string a,string b){}
         MeshFilter Place(object a,Mesh b,object c)=>new();
+        const int RequestLimit=2;
+        readonly record struct Job(string Key);
+        sealed record Load(Job Job)
+        {
+            public static Load Start(Job job,float scale,object plains)=>new(job);
+        }
+        readonly List<Job> _queue=new();
+        readonly List<Load> _pending=new();
+        const float _mapScale=2;
+        /* schedule */
+        void CheckQueue()
+        {
+            _queue.AddRange(new Job[]{new("tile"),new("market"),new("capital"),new("capital"),new("tree")});
+            Schedule();
+            if(_pending.Count!=2 || _pending[0].Job.Key!="tile" || _pending[1].Job.Key!="market")
+                throw new Exception("visible models must stream concurrently with ground");
+            _pending.RemoveAt(1);
+            Schedule("market");
+            if(_pending.Count!=2 || _pending[1].Job.Key!="capital")
+                throw new Exception("a completed model occupied its own streaming slot");
+            _queue.RemoveAt(1);
+            _pending.RemoveAt(0);
+            Schedule("tile");
+            if(_pending.Count!=2 || _pending[0].Job.Key!="capital" || _pending[1].Job.Key!="tree")
+                throw new Exception("a duplicate model request displaced the next pack");
+        }
         /* draw */
         public static void Run(string path)=>new Scenery().Check(path);
         void Check(string path) {
+            CheckQueue();
             using var reader=new BinaryReader(new GZipStream(File.OpenRead(path),CompressionMode.Decompress));
             reader.ReadBytes(5);
             int count=reader.ReadUInt16();
@@ -94,6 +129,14 @@ namespace Zhulu.Presentation {
             relief.Groups=groups.ToArray();
             foreach(var g in groups)g.IndexPositions();
             LandState=new();
+            LandState.Powers.Add(new(true,0)); LandState.Powers.Add(new(false,1));
+            LandState.Cells.Add(new(new[]{388,888,388,908,352,900}));
+            LandState.Cells.Add(new(new[]{371,889}));
+            _view=new Rect(340,860,400,929);
+            FindDeposits();
+            if(_nearbyDeposits.Count!=3 || CrownScale(389.68f,894.84f)>.65f ||
+               CrownScale(388,888)<.4f || CrownScale(371,889)!=1 ||
+               CrownScale(394,892)!=CrownScale(382,884)) throw new Exception("deposit canopy clearance");
             long total=0,hits=0;
             void Frame(bool reuse) {
                 _used=0; DrawCampaign(); _activeProps=_used;
@@ -129,7 +172,7 @@ namespace Zhulu.Presentation {
             relief.Root.activeSelf=false; Frame(false);
             if(_used!=0)throw new Exception("evicted scenery survived");
             relief.Root.activeSelf=true; _campaignMeshes.Clear(); Frame(false); Frame(false);
-            Console.WriteLine($"PASS {hits} visible trees, {visits}/{total} candidates, rotations, cache, clearance, reload, zoom and eviction");
+            Console.WriteLine($"PASS {hits} visible trees, {visits}/{total} candidates, rotations, parallel loading, cache, clearance, reload, zoom and eviction");
         }
     }
 }
@@ -138,6 +181,7 @@ $probe=$probe.Replace('/* bearing */',(Section $atlas 'internal readonly struct 
 $probe=$probe.Replace('/* group */',(Section $art 'sealed class PropGroup' 'static readonly VertexAttributeDescriptor'))
 $draw=$art.Substring($art.IndexOf('const int InstanceLimit='))
 $draw=$draw.Substring(0,$draw.LastIndexOf('    }')).Replace('var d=group.Items[j];','visits++; var d=group.Items[j];')
+$probe=$probe.Replace('/* schedule */',(Section $stream 'private void Schedule(' '// Repaint calls this'))
 $probe=$probe.Replace('/* draw */',$draw)
 Add-Type -TypeDefinition $probe -CompilerOptions '/nowarn:0649'
 [Zhulu.Presentation.Scenery]::Run("$assets/Resources/ZhuluWorld/Stream/CampaignProps4_5.bytes")

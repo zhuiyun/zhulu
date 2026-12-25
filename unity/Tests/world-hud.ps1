@@ -19,7 +19,7 @@ $bearing=($atlasTree.GetRoot().DescendantNodes() | Where-Object { $_ -is [Struct
 $project=@($atlasTree.GetRoot().DescendantNodes() | Where-Object {
     $_ -is [FieldDeclarationSyntax] -and $_.Declaration.Variables[0].Identifier.ValueText -in @('ProjectionSlope','Slope')
 } | ForEach-Object { $_.ToString() })
-$project+=Members 'Visuals/WorldAtlasView' @('Project','PreviewFoot','WatchFoot','WatchInView','OnScreen','ScreenPoint')
+$project+=Members 'Visuals/WorldAtlasView' @('Project','PreviewFoot','WatchFoot','WatchInView','OnScreen','ScreenPoint','DepositScale')
 $project+=Members 'Visuals/WorldPawnView' @('GroundPoint')
 $pawnTree=[CSharpSyntaxTree]::ParseText([IO.File]::ReadAllText("$scripts/Presentation/Visuals/WorldPawnView.cs"))
 $hitType=($pawnTree.GetRoot().DescendantNodes() | Where-Object { $_ -is [StructDeclarationSyntax] -and $_.Identifier.ValueText -eq 'Hit' }).ToString()
@@ -124,6 +124,11 @@ namespace Zhulu.Presentation {
             float _scale=36;
             public void CheckWatch()
             {
+                for(int i=0;i<3;i++) {
+                    float width=DepositScale(i,.625f,true)*(i==0?2.88f:9.268f);
+                    Check(width>3.3f && width<3.6f,"deposit larger than a resource plot");
+                    Check(DepositScale(i,1,false)==(i==1?1.78f:1.93f),"legacy deposit scale");
+                }
                 var land=new Vector2(1180,755);
                 _art.level=24;
                 var old=Bearing;

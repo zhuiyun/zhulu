@@ -109,6 +109,8 @@ while (( SECONDS < deadline )); do
     grep -q 'MAP_LINK authority=host players=2 training=guest' evidence/logcat.txt
     grep -q 'MAP_STRIKE field-shot .*effects=[1-9]' evidence/logcat.txt
     grep -q 'MAP_FIELD capture=world host=none' evidence/logcat.txt
+    grep -q 'MAP_NAV northwest=.* farmer=0' evidence/logcat.txt
+    grep -q 'MAP_PICK roof=1 gate=1 deposits=3 edges=6 labels=3' evidence/logcat.txt
     grep -q 'MAP_TAP_PASS capital zoom=16' evidence/logcat.txt
     grep -q 'MAP_TAP_PASS barracks bearing=57' evidence/logcat.txt
     for mesh in Hamlet City Bandits Checkpoint; do

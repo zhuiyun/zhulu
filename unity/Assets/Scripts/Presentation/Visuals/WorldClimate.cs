@@ -17,7 +17,7 @@ namespace Zhulu.Presentation
                     {
                         int x=c.ResourceXY[j*2],y=c.ResourceXY[j*2+1];
                         if(_realm.GatherLeftAt(c.Id,j)>0&&_art.ReadyAt(x,y))
-                            Instance(Resources3D[j],new Vector3(x,Height(x,y,0),-y),LocalScale*(j==1?1.78f:1.93f),0);
+                            Instance(Resources3D[j],new Vector3(x,Height(x,y,0),-y),DepositScale(j,LocalScale,_art.Campaign),0);
                     }
                 foreach(var b in f.Town)
                 {
