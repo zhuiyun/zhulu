@@ -18,7 +18,7 @@
 
 大地图共有 86 种建筑与景物造型，按距离分档后共 186 份网格。地表另按 16 个分区加载。11 种树冠每种各取一份，近、中、远景分别为 20,580、9,768、3,460 个三角面。草叶有弯折的叶脊，垂柳与竹子用不同的枝干和叶片排列。
 
-204 座桥由三种直桥与三座弯栈桥构成。直桥保留中段加宽、桥头渐收与实测坡度。弯栈桥沿 629 个测量点铺板，随弯道调整栏杆。烘焙后从上方向可行走宽度内的网格投射射线，核对板缝、桥面与栏杆位置。河船以蓝旗、浅色弧帆和深木船身区分于带篷小船。
+204 座桥由三种直桥与三座弯栈桥构成。直桥保留中段加宽、桥头渐收与实测坡度。弯栈桥沿 629 个测量点铺板，随弯道调整栏杆。烘焙后从上方向可行走宽度内的网格投射射线，核对板缝、桥面与栏杆位置。桥头取实测中心和两侧的落点，岸边按路面网格三角形接到桥板。运行时的高度采样器逐一复核 408 个桥头的 2,040 个位置，包含相邻桥梁共用地形的岸线。河船以蓝旗、浅色弧帆和深木船身区分于带篷小船。
 
 ## 移动与交战
 
@@ -43,4 +43,4 @@ python -m unittest discover -s unity/Tests -p "test_*.py"
 pwsh -NoProfile -File unity/Tests/run.ps1
 ```
 
-PR 安卓回归在同一局采集主城、最大缩放、旋转、全图、桥面、麦田和军营。山脊与帆船检查 spring-ridge 和 river-junk 原图。四类未占领据点检查 neutral-hamlet、neutral-city、neutral-camp、neutral-pass 和 MAP_NEUTRAL 日志。主城和旋转后的军营由安卓系统各发送一次点按，检查 MAP_TAP_PASS。交战检查依次保存 field-ready、field-draw、field-shot、field-strike、field-contact。MAP_STRIKE 记录实际渲染队列中的人物和特效顶点数，MAP_FIELD 检查战斗结束后仍在大地图。
+PR 安卓回归在同一局采集主城、最大缩放、旋转、全图、桥面、麦田和军营。山脊与帆船检查 spring-ridge 和 river-junk 原图。四类未占领据点检查 neutral-hamlet、neutral-city、neutral-camp、neutral-pass 和 MAP_NEUTRAL 日志。主城和旋转后的军营由安卓系统各发送一次点按，检查 MAP_TAP_PASS。普通横屏与超宽屏同时复核 MAP_DISPLAY、MAP_HORIZON、overview-orbit。模拟挖孔只有在系统和 Unity 都报告实际区域时才计入结果。交战检查依次保存 field-ready、field-draw、field-shot、field-strike、field-contact。MAP_STRIKE 记录实际渲染队列中的人物和特效顶点数，MAP_FIELD 检查战斗结束后仍在大地图。field 录音取自同一次交手，联机主城和真实观战行军核对 MAP_SHOT linked-world 和 WATCH_MARCH。

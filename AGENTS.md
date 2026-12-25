@@ -101,7 +101,7 @@
 
 ## 大地图交战动作与通行回归
 
-- 地表渲染、寻路与行军共用 LivingPlains。无桥水域和陡崖禁行，缓坡每段耗时系数 1.40，岸滩 1.25。道路按地形连续整坡，接通每处桥头，禁止直接删除陡坡面片留下断口。平滑路肩保留原道路格，分区边界共用地表法线。整坡道路按地表格索引实际面片，桥面及旧档道路保留通用空间索引。指挥倍率以暖色土路为主，近景细化石板。调援先验路再扣兵，保留旧档到达时间。运行 world-terrain.ps1、world-surface.ps1、test_campaign_packets.py 和 living.ps1。
+- 地表渲染、寻路与行军共用 LivingPlains。无桥水域和陡崖禁行，缓坡每段耗时系数 1.40，岸滩 1.25。道路按地形连续整坡，接通每处桥头，禁止直接删除陡坡面片留下断口。204 座桥的 408 个桥头按实测方向检查中央与两侧共五处实际路面，中心落差不超过 0.002 格，两侧不超过 0.045 格，保留原桥面和水域通行限制。平滑路肩保留原道路格，分区边界共用地表法线。整坡道路按地表格索引实际面片，桥面及旧档道路保留通用空间索引。指挥倍率以暖色土路为主，近景细化石板。调援先验路再扣兵，保留旧档到达时间。运行 world-terrain.ps1、world-surface.ps1、test_campaign_packets.py 和 living.ps1。
 - 七种作战单位由 unity/Tools/field_actions.py 导出 FieldStrike，按职业区分蓄力、出手和收势。弓弦和箭同步，冲车与投石车按各自器械动作，军医保留施救。战斗时间取自当前战局，准备、投射、命中和战损在暂停、切档后不重播。混编按实际车宽、车长和武器距离排开，等待集结和后排短兵不得空挥。中立守军受击与倒地按已结算的战损显示，居民不播战损，受击不产生第二次攻击音效。野外追击、营地迎击和拆建筑共用实际交手信息。
 - 改动作后验证 test_field_actions.py、world-combat-motion.ps1、environment-models.ps1、realm-combat.ps1、world-direct.ps1 和 world-neutrals.ps1。安卓 PR 双后端核对 MAP_STRIKE、MAP_FIELD 及 field-ready、field-draw、field-shot、field-strike、field-contact 实景。离线模型动画只作为动作设计预览。实战帧验证新训弓手与飞箭，保留 field 监听器录音。联机主城及观战行军在真实模型载入后截图，核对 MAP_SHOT linked-world 和 WATCH_MARCH。
 - 安卓模拟器使用系统输入单次点按最高倍率下的主城和旋转 57° 后的军营，检查 MAP_TAP_PASS 与实际倍率、招募面板。禁止直接写入选中结果代替触摸验收。模拟器输入与物理设备触摸分开记录。

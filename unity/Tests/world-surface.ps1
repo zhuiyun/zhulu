@@ -150,12 +150,52 @@ namespace Zhulu.Presentation {
         }
         return 8192;
     }
+    static List<(Vector3 Center,Vector3 Side)> BridgeEnds(string path)
+    {
+        var ends=new List<(Vector3 Center,Vector3 Side)>();
+        for(int tile=0;tile<16;tile++)
+        {
+            using var reader=Open(File.ReadAllBytes(Path.Combine(path,$"CampaignProps4_{tile}.bytes")),"ZCP1");
+            if(reader.ReadByte()!=tile)throw new Exception("wrong bridge tile");
+            int groups=reader.ReadUInt16(), count=reader.ReadUInt16();
+            for(int i=0;i<groups;i++)
+            {
+                reader.ReadString();reader.ReadString();
+                reader.ReadBytes(28*reader.ReadInt32());
+            }
+            for(int i=0;i<count;i++)
+            {
+                int samples=reader.ReadUInt16();
+                Vector3 previous=default;
+                float radius=0;
+                for(int j=0;j<samples;j++)
+                {
+                    float x=reader.ReadSingle(),y=reader.ReadSingle(),h=reader.ReadSingle();
+                    float half=reader.ReadSingle();
+                    var p=new Vector3(x,h,-y);
+                    if(j==1 || j==samples-1)
+                    {
+                        var d=p-previous;
+                        float span=(float)Math.Sqrt(d.x*d.x+d.z*d.z);
+                        var side=new Vector3(d.z/span,0,-d.x/span);
+                        if(j==1) ends.Add((previous,side*(.6f*radius)));
+                        if(j==samples-1) ends.Add((p,side*(.6f*half)));
+                    }
+                    previous=p;
+                    radius=half;
+                }
+            }
+        }
+        return ends;
+    }
     static void CheckRoadNetwork(string path)
     {
         var land=new Zhulu.Simulation.Plains(File.ReadAllBytes(Path.Combine(path,"..","LivingPlains.bytes")));
         if(land.RoadCoverage==null)throw new Exception("missing road grid");
         int seen=0, triangles=0, samples=0;
-        float steepest=0;
+        var ends=BridgeEnds(path);
+        int joins=0,joinSamples=0;
+        float worstJoin=0,worstEdge=0,steepest=0;
         var borders=new Dictionary<Vector3,int>();
         var rimLight=new Dictionary<Vector3,Vector3>();
         for(int tile=0;tile<16;tile++)
@@ -168,6 +208,22 @@ namespace Zhulu.Presentation {
             r.Ground=File.ReadAllBytes(Path.Combine(path,$"CampaignGround4_{tile}.bytes"));
             SculptLand(r,tile,land.RoadCoverage);
             art._tiles[tile]=new Tile{Relief=r};
+            foreach(var (center,side) in ends)
+            for(int lane=-2;lane<=2;lane++)
+            {
+                var end=center+side*(lane*.5f);
+                if((int)(end.x/600)+4*(int)(-end.z/400)!=tile) continue;
+                joinSamples++;
+                var roadAtEnd=r.Road.Sample(end.x,end.z,-100);
+                float gap=Math.Abs(roadAtEnd-end.y);
+                if(lane==0)
+                {
+                    joins++;
+                    worstJoin=Math.Max(worstJoin,gap);
+                }
+                else worstEdge=Math.Max(worstEdge,gap);
+                if(gap>(lane==0 ? .002f : .045f)) throw new Exception($"join {tile} x={end.x} y={-end.z} deck={end.y} road={roadAtEnd} error={gap}");
+            }
             samples+=CompareSamples(r,tile);
             art.CheckLand(r,tile);
             int expected=0;
@@ -218,6 +274,8 @@ namespace Zhulu.Presentation {
         }
         foreach(var pair in borders)
             if(pair.Value<2) throw new Exception($"one-sided road seam {pair.Key}");
+        if(joins!=408 || joinSamples!=joins*5)throw new Exception("missing abutment");
+        Console.WriteLine($"PASS {joins} bridge approaches, five samples each, max gap {worstJoin:F5} centre and {worstEdge:F5} shoulders");
         Console.WriteLine($"PASS {seen} graded tiles, {triangles} connected road faces, {samples} matched walking samples, {borders.Count} matching edge positions and normals, max pitch {Math.Atan(steepest)*180/Math.PI:F2} degrees");
         seams.Clear();
     }

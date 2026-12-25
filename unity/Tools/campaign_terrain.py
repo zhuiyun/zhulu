@@ -90,6 +90,46 @@ def land_path(source,goal,allowed):
     return None
 
 
+def thresholds(line):
+    # The central three fifths of the deck remain clear of the stone rails.
+    for a,b in ((0,1),(-1,-2)):
+        x,y,h,r=line[a]
+        dx,dy=line[a,:2]-line[b,:2]
+        length=np.hypot(dx,dy)
+        dx,dy=dx/length,dy/length
+        for across in (-.6*r,0,.6*r):
+            yield x-across*dy,y+across*dx,h,dx,dy
+
+
+def triangle(x,y,pitch):
+    # Match the two height triangles used for rendering and walking.
+    u,v=x/pitch,y/pitch
+    i,j=int(u),int(v)
+    u-=i
+    v-=j
+    if u+v<=1:
+        return ((j,i,1-u-v),(j,i+1,u),(j+1,i,v))
+    return ((j+1,i+1,u+v-1),(j,i+1,1-v),(j+1,i,1-u))
+
+
+def fit_abutments(bed,decks):
+    # Several landings share coarse vertices at different elevations. Adjust
+    # their interpolated heights together, keeping the measured decks fixed.
+    ends=[(triangle(x,y,2.5),h-.052) for line in decks for x,y,h,_ in line[[0,-1]]]
+    for _ in range(32):
+        error=0.
+        for corners,height in ends:
+            diff=height-sum(bed[j,i]*w for j,i,w in corners)
+            if abs(diff)<1e-6:continue
+            error=max(error,abs(diff))
+            shift=diff/sum(w*w for _,_,w in corners)
+            for j,i,w in corners:
+                bed[j,i]+=w*shift
+        if error<1e-6:break
+    else:
+        raise ValueError('Incompatible bridge abutments',error)
+
+
 def road_mask(ink,wet,decks):
     # Compute coverage on the same 1.25-unit lattice as the refined 3D ground.
     # Protect the entire measured bridge span from filling with earth.
@@ -114,9 +154,14 @@ def road_mask(ink,wet,decks):
     bridges=sample_cells(np.asarray(span))!=0
     water=sample_cells(wet)
     approaches=sample_cells(np.asarray(bank))!=0
+    # A sample rounded to the nearest grid point can still miss the clipped
+    # road triangle. Overlap the end plank and the first dry step on land.
     for line in decks:
-        for x,y,_,_ in line[[0,-1]]:
-            approaches[round(y*.8),round(x*.8)]=True
+        for x,y,_,dx,dy in thresholds(line):
+            for step in (0,.6,1.2):
+                for j,i,_ in triangle(x+step*dx,y+step*dy,1.25):
+                    if not water[j,i]:
+                        approaches[j,i]=True
     bridges&=~approaches
     dry=~water & ~bridges
     lanes=sample_cells(gaussian_filter(source.astype('f'),.67))>.35
@@ -176,10 +221,10 @@ def grade_roads(graded,mask,decks):
             u,v=int(x/2.5),int(y/2.5)
             box=np.s_[v:v+2,u:u+2]
             ceiling[box]=np.minimum(ceiling[box],max(.085,h-.052))
-        for x,y,h,r in line[[0,-1]]:
-            u,v=int(x/2.5),int(y/2.5)
-            box=np.s_[v:v+2,u:u+2]
-            pins[box]=np.minimum(pins[box],max(.085,h-.052))
+        for x,y,h,_,_ in thresholds(line):
+            for j,i,_ in triangle(x,y,2.5):
+                pins[j,i]=min(pins[j,i],max(.085,h-.052))
+                ceiling[j,i]=min(ceiling[j,i],pins[j,i])
     near=maximum_filter(mask,5)[::2,::2]>127
     near|=np.isfinite(pins)
     dist=distance(~near)
@@ -203,6 +248,7 @@ def grade_roads(graded,mask,decks):
     bed=graded+(target-graded)*blend
     bed=np.minimum(bed,ceiling)
     bed=np.where((graded<=0)&~near,graded,bed)
+    fit_abutments(bed,decks)
     return np.rint(bed*512)/512
 
 

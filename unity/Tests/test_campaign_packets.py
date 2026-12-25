@@ -224,9 +224,21 @@ class CampaignPackets(unittest.TestCase):
             strip_vertices += 2*size
             self.assertLessEqual(strip_vertices, 65535)
             pts = list(PROFILE.iter_unpack(pack.take(size * PROFILE.size)))
-            for x,y,_,_ in (pts[0],pts[-1]):
-                self.assertGreaterEqual(lanes[round(y*.8)*1921+round(x*.8)],128,
-                                        f'Unconnected approach {x}, {y}')
+            # A single rounded texel can be inside the road while the visible
+            # cut triangle at the same abutment has a hole. Require all three
+            # supporting samples at the centre and both sides of the joint.
+            for a,b in ((0,1),(-1,-2)):
+                x,y,_,radius=pts[a]
+                dx,dy=x-pts[b][0],y-pts[b][1]
+                length=math.hypot(dx,dy)
+                for fraction in (-.6,0,.6):
+                    u=(x-radius*fraction*dy/length)*.8
+                    v=(y+radius*fraction*dx/length)*.8
+                    i,j=int(u),int(v)
+                    first=j*1921+i
+                    opposite=first+(1922 if u-i+v-j>1 else 0)
+                    for at in (opposite,first+1,first+1921):
+                        self.assertGreaterEqual(lanes[at],128,f'Unconnected approach {x}, {y}')
             overhang = 0
             for j, (x, y, h, width) in enumerate(pts):
                 self.assertTrue(0 <= x <= 2400 and 0 <= y <= 1600)
