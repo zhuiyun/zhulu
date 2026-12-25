@@ -48,6 +48,15 @@ namespace Zhulu.Presentation
         }
         public Vector2 Span(float w,float h) =>
             new Vector2(Math.Abs(Cos)*w+Math.Abs(Sin)*h,Math.Abs(Sin)*w+Math.Abs(Cos)*h);
+
+        // The requested rectangle is already in rotated map units. Allow for
+        // elevated terrain and overhanging roofs before the exact screen test.
+        public bool NearView(Rect view,float x,float y)
+        {
+            var p=Forward(new Vector2(x,y));
+            return Math.Abs(p.x-view.center.x)<=view.width*.5f+90 &&
+                   Math.Abs(p.y-view.center.y)<=view.height*.5f+90;
+        }
     }
 
     /// <summary>Isolated 3D strategic map. All interaction uses the same design projection as the RT.</summary>
@@ -1255,7 +1264,7 @@ namespace Zhulu.Presentation
             _instances.Clear();_renderers.Clear();
             foreach(var local in _locals.Values) local.Rig.Release();
             _locals.Clear(); _neutralSites.Clear();
-            _actors.Clear();_routes.Clear();
+            _actors.Clear();_routes.Clear();ClearCombat();
             if(_actorMaterial!=null) Object.Destroy(_actorMaterial);
             _actorMaterial=null;
             if(_routeMaterial!=null) Object.Destroy(_routeMaterial);

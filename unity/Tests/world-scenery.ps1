@@ -28,7 +28,12 @@ namespace Zhulu.Presentation {
         public static Vector2 operator *(Vector2 a,float f)=>new(a.x*f,a.y*f);
     }
     record struct Vector3(float x,float y,float z);
-    record struct Rect(float xMin,float yMin,float xMax,float yMax);
+    record struct Rect(float xMin,float yMin,float xMax,float yMax)
+    {
+        public Vector2 center=>new((xMin+xMax)*.5f,(yMin+yMax)*.5f);
+        public float width=>xMax-xMin;
+        public float height=>yMax-yMin;
+    }
     class WorldAtlasView { public const float ProjectionSlope=1.46f; }
     class Mathf { public static float Max(float a,float b)=>Math.Max(a,b); }
     class Mesh {}

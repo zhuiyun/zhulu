@@ -11,10 +11,10 @@ if (-not ('Zhulu.Presentation.SpectatorLink' -as [type])) {
 function Assert-Watch([bool]$ok, [string]$reason) {
     if (!$ok) { throw "Spectator regression — $reason" }
 }
-function Wait-Watch([scriptblock]$condition, [string]$reason) {
+function Wait-Watch([scriptblock]$condition, [string]$reason, [int]$timeoutMs=14000) {
     $clock = [Diagnostics.Stopwatch]::StartNew()
     while (!(& $condition)) {
-        if ($clock.ElapsedMilliseconds -gt 14000) {
+        if ($clock.ElapsedMilliseconds -gt $timeoutMs) {
             throw "$reason (timeout). Server $($server.Status) / seats $($server.Count) / $($viewers.Status)"
         }
         Start-Sleep -Milliseconds 20
@@ -150,8 +150,36 @@ try {
     $raw.Dispose()
     Wait-Watch { $server.Count -eq 1 } 'free slow seat'
 
-    # Exercise both the application byte limit and UTF-8 character expansion.
     $limit = 16 * 1024 * 1024
+    # Run the malformed frame fixture while all other clients are suspended.
+    # Rebinding immediately after repeated failed connects can otherwise accept
+    # a delayed Windows loopback connection instead of the new test client.
+    $viewers[0].Suspend($true)
+    Wait-Watch { $server.Count -eq 0 } 'isolate malformed frame fixture'
+    $server.Suspend($true)
+    $listener = [TcpListener]::new([Net.IPAddress]::Loopback, [SpectatorLink]::Port)
+    try {
+        $listener.Start()
+        Assert-RejectedFrame $listener ($limit+1) @() 'oversize raw length'
+        Assert-RejectedFrame $listener ([int]::MinValue) @() 'compressed length overflow'
+        Assert-RejectedFrame $listener 2 @(0xc0,0x80) 'invalid UTF-8'
+        $broken = $packed.Clone()
+        $broken[-8] = $broken[-8] -bxor 1
+        Assert-RejectedFrame $listener $length $broken 'corrupt gzip CRC'
+        Assert-RejectedFrame $listener ($length+4) $packed[0..($packed.Length-5)] 'truncated trailer'
+        foreach ($size in 2048, ($limit + 1)) {
+            $broken = $packed.Clone()
+            [BitConverter]::GetBytes([int]$size).CopyTo($broken, $broken.Length-4)
+            Assert-RejectedFrame $listener $length $broken "invalid inflated size $size"
+        }
+    }
+    finally { $listener.Stop() }
+    $server.Suspend($false)
+    Wait-Watch { $server.Online } 'restore spectator host'
+    $viewers[0].Suspend($false)
+    Expect-Frame $viewers[0] $battlefield
+
+    # Exercise both the application byte limit and UTF-8 character expansion.
     $exact = ('界' * 5592405) + 'x'
     Assert-Watch ([Text.Encoding]::UTF8.GetByteCount($exact) -eq $limit) 'incorrect limit fixture'
     $server.Publish($exact)
@@ -196,26 +224,11 @@ try {
     Assert-Watch ($packet -ceq 'R') 'spectator input leaked into player traffic'
     $server.Dispose()
     $server.Dispose()
-    Wait-Watch { $viewers[0].Status -like '*请重新加入*' } 'reconnect attempts did not stop'
+    # Windows may spend the full 3 s on each refused TCP connect. Allow the
+    # initial attempt, eight retries and the eight 1 s back-offs, plus 3 s.
+    Wait-Watch { @($viewers | Where-Object { $_.Status -notlike '*请重新加入*' }).Count -eq 0 } 'reconnect attempts did not stop' $(if($IsWindows){38000}else{14000})
     Assert-Watch (!$viewers[0].Online -and $server.Count -eq 0) 'stale online status'
     foreach ($viewer in $viewers) { $viewer.Dispose() }
-    $listener = [TcpListener]::new([Net.IPAddress]::Loopback, [SpectatorLink]::Port)
-    try {
-        $listener.Start()
-        Assert-RejectedFrame $listener ($limit+1) @() 'oversize raw length'
-        Assert-RejectedFrame $listener ([int]::MinValue) @() 'compressed length overflow'
-        Assert-RejectedFrame $listener 2 @(0xc0,0x80) 'invalid UTF-8'
-        $broken = $packed.Clone()
-        $broken[-8] = $broken[-8] -bxor 1
-        Assert-RejectedFrame $listener $length $broken 'corrupt gzip CRC'
-        Assert-RejectedFrame $listener ($length+4) $packed[0..($packed.Length-5)] 'truncated trailer'
-        foreach ($size in 2048, ($limit + 1)) {
-            $broken = $packed.Clone()
-            [BitConverter]::GetBytes([int]$size).CopyTo($broken, $broken.Length-4)
-            Assert-RejectedFrame $listener $length $broken "invalid inflated size $size"
-        }
-    }
-    finally { $listener.Stop() }
     Write-Output 'PASS spectator LAN: 2 players + 4 viewers, isolated handshake, lobby, mid-match join, read-only input, backpressure, capacity, pause/resume, bounded reconnect, gzip, 16 MiB limit and malformed frames.'
 }
 finally {

@@ -89,7 +89,9 @@ namespace Zhulu.Presentation
         private void ContinueAtlasDrag(Rect viewport,Vector2 p)
         {
             if(TraceDrag(p))return;
-            if ((p-_pointerStart).sqrMagnitude>36) _moving=true;
+            // A finger can drift while lifting. Keep mouse and blueprint dragging precise.
+            float slop=_realm.Sandbox && _atlasFinger>=0 && !_dragPreview && !_dragRotate ? 14f : 6f;
+            if ((p-_pointerStart).sqrMagnitude>slop*slop) _moving=true;
             if (!_moving) return;
             if (_dragRotate && _worldView!=null)
             {
@@ -300,8 +302,10 @@ namespace Zhulu.Presentation
                 if (phase==WorldPhase.Ended)
                 {
                     FinishTrace(viewport);
-                    if (!_moving && !_dragPreview && AtlasAccepts(viewport,p)) SelectAtlasPosition(viewport,p);
+                    if (!_moving && !_dragPreview && !_dragRotate && AtlasAccepts(viewport,p))
+                        SelectAtlasPosition(viewport,_realm.Sandbox && !_placingCapital ? _pointerStart : p);
                     _dragPreview=false;
+                    _dragRotate=false;
                     _atlasFinger=-1;
                 }
             }

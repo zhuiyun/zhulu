@@ -34,6 +34,17 @@ namespace Zhulu.Simulation
             "行商","采药女","渔翁","樵夫","女猎人","游方谋士"};
         public static string Title(NeutralRole role) => Titles[(int)role];
 
+        public static float WalkRate(NeutralRole role) => RealmState.MovementRate * (role switch
+        {
+            NeutralRole.TigerChief => .90f, NeutralRole.BanditArcher => 1.08f,
+            NeutralRole.OutlawQueen => 1.04f, NeutralRole.Raider => 1.13f,
+            NeutralRole.Commander => .95f, NeutralRole.Guard => 1f,
+            NeutralRole.Merchant => .91f, NeutralRole.Herbalist => .98f,
+            NeutralRole.Fisher => .97f, NeutralRole.Woodcutter => .92f,
+            NeutralRole.Huntress => 1.16f, NeutralRole.Scholar => .87f,
+            _ => 1f
+        });
+
         public static string Card(NeutralRole role) => role switch
         {
             NeutralRole.BanditArcher => "bow", NeutralRole.Guard => "pike", _ => "guard"

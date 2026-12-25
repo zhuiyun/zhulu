@@ -1,0 +1,234 @@
+"""Grade the connected campaign roads and bake one terrain classification for gameplay.
+
+All computations run on the whole map. Tiles sample the same road coverage and
+ground height at their common borders, even if their neighbours have unloaded.
+"""
+from pathlib import Path
+import gzip
+from heapq import heappush, heappop
+import struct
+import numpy as np
+from scipy.ndimage import (distance_transform_edt as distance, gaussian_filter,
+                           label, maximum_filter, find_objects, binary_dilation)
+from PIL import Image, ImageDraw
+
+ROOT = Path(__file__).resolve().parents[1]/'Assets/Resources/ZhuluWorld/Stream'
+WIDTH, HEIGHT = 2400, 1600
+PLAIN, ROAD, DECK, HILL, BANK, CLIFF = range(6)
+CREST = 128
+
+
+def decks_and_spurs():
+    decks, spurs = [], []
+    for tile in range(16):
+        raw = gzip.decompress((ROOT/f'CampaignProps4_{tile}.bytes').read_bytes())
+        _,_,groups,count = struct.unpack_from('<4sBHH',raw)
+        off = 9
+        for _ in range(groups):
+            names=[]
+            for _ in range(2):
+                n=raw[off]
+                names.append(raw[off+1:off+1+n].decode())
+                off+=n+1
+            n=struct.unpack_from('<I',raw,off)[0]
+            off+=4
+            if names[0]=='Ridges' and not names[1].startswith('Boulder'):
+                for x,_,z,_,sx,_,sz in struct.iter_unpack('<7f',raw[off:off+28*n]):
+                    spurs.append((x,-z,max(sx,sz),names[1].startswith('Cliff')))
+            off+=n*28
+        for _ in range(count):
+            n=struct.unpack_from('<H',raw,off)[0]
+            off+=2
+            decks.append(np.frombuffer(raw,'<f4',4*n,off).reshape(n,4).astype(float))
+            off+=n*16
+        assert off==len(raw)
+    return decks,spurs
+
+
+def limit_grade(h, step):
+    # The lower envelope of cones (Manhattan distance) bounds both components
+    # of the gradient. An axis step of .5 per 2.5 m gives a diagonal below 16°.
+    for axis in (0,1):
+        index=np.arange(h.shape[axis],dtype=float)*step
+        if axis==0:
+            index=index[:,None]
+        h=np.minimum.accumulate(h-index,axis)+index
+        h=np.flip(np.minimum.accumulate(np.flip(h+index,axis),axis),axis)-index
+    return h
+
+
+def land_path(source,goal,allowed):
+    # Eight-way Dijkstra for the few isolated stretches. The same corner rule
+    # as unit routing prevents a single diagonal pixel from becoming a crossing.
+    h,w=source.shape
+    margin=distance(allowed)
+    weight=1+2*np.maximum(0,2.6-margin)
+    queue=[]
+    costs=np.full((h,w),np.inf)
+    parent={}
+    for y,x in np.argwhere(source):
+        costs[y,x]=0
+        heappush(queue,(0,int(y),int(x)))
+    while queue:
+        cost,y,x=heappop(queue)
+        if cost>costs[y,x]:continue
+        if goal[y,x]:
+            path=np.zeros_like(allowed)
+            while not source[y,x]:
+                path[y,x]=True
+                y,x=parent[y,x]
+            path[y,x]=True
+            return path
+        for dy,dx in ((0,1),(0,-1),(1,0),(-1,0),(-1,1),(1,1),(1,-1),(-1,-1)):
+            i,j=y+dy,x+dx
+            if not(0<=i<h and 0<=j<w and allowed[i,j] and allowed[i,x] and allowed[y,j]): continue
+            advance=cost+weight[i,j]*(1.414 if dx*dy else 1)
+            if advance<costs[i,j]:
+                costs[i,j]=advance
+                parent[i,j]=(y,x)
+                heappush(queue,(advance,i,j))
+    return None
+
+
+def road_mask(ink,wet,decks):
+    # Compute coverage on the same 1.25-unit lattice as the refined 3D ground.
+    # Protect the entire measured bridge span from filling with earth.
+    def sample_cells(values):
+        rows=np.minimum(HEIGHT-1,np.rint(np.arange(1281)*1.25).astype(int))
+        cols=np.minimum(WIDTH-1,np.rint(np.arange(1921)*1.25).astype(int))
+        return values[rows[:,None],cols]
+    bank=Image.new('L',(WIDTH,HEIGHT))
+    draw=ImageDraw.Draw(bank)
+    span=Image.new('L',(WIDTH,HEIGHT))
+    deck=ImageDraw.Draw(span)
+    for line in decks:
+        for x,y,_,r in line:
+            deck.ellipse((x-r,y-r,x+r,y+r),fill=1)
+        for j in (0,-1):
+            x,y,h,r=line[j]
+            # Extend into the dry approach in line with the actual end planks.
+            dx,dy=line[j,:2]-line[1 if j==0 else -2,:2]
+            scale=1/np.hypot(dx,dy)
+            draw.line((x-dx*scale,y-dy*scale,x+dx*scale*4,y+dy*scale*4),fill=1,width=3)
+    source=np.maximum(np.asarray(ink),np.asarray(bank))
+    bridges=sample_cells(np.asarray(span))!=0
+    water=sample_cells(wet)
+    approaches=sample_cells(np.asarray(bank))!=0
+    for line in decks:
+        for x,y,_,_ in line[[0,-1]]:
+            approaches[round(y*.8),round(x*.8)]=True
+    bridges&=~approaches
+    dry=~water & ~bridges
+    lanes=sample_cells(gaussian_filter(source.astype('f'),.67))>.35
+    lanes=(lanes|approaches)&dry
+    # Some old brush strokes end on two opposite banks. Find a short dry
+    # route around the headwater instead of joining them through the river.
+    # Never connect an island by drawing an artificial causeway.
+    network=lanes|bridges
+    components,count=label(network)
+    islands,_=label(~water)
+    sizes=np.bincount(components.ravel())
+    largest={}
+    pieces=list(enumerate(find_objects(components),1))
+    pieces.sort(key=lambda p:-sizes[p[0]])
+    linked=np.zeros_like(lanes)
+    for idx,box in pieces:
+        part=components[box]==idx
+        island=islands[box][part][0]
+        if island not in largest:
+            largest[island]=idx
+            linked[box]|=part
+            continue
+        # Keep the search local. Extra width lets the path bend inland
+        # instead of cutting through a single narrow shoreline pixel.
+        for pad in (24,64,128):
+            window=tuple(slice(max(0,axis.start-pad),axis.stop+pad) for axis in box)
+            goal=linked[window]&(islands[window]==island)
+            if not np.any(goal):continue
+            stitch=land_path(components[window]==idx,goal,~water[window])
+            if stitch is None:continue
+            add=binary_dilation(stitch,iterations=2)&dry[window]
+            lanes[window]|=add
+            linked[window]|=add|(components[window]==idx)
+            break
+        else:
+            if not np.any(part & bridges[box]) and part.sum()<24: lanes[box][part]=False
+            else: raise ValueError('Unconnected road',box)
+    # Do not retain single-triangle scraps left behind by the vector clipping.
+    parts,_=label(lanes|bridges)
+    lanes &= np.bincount(parts.ravel())[parts]>=8
+    field=gaussian_filter(lanes.astype('f'),.63)
+    field[lanes]=np.maximum(field[lanes],.63)
+    field[~lanes]=np.minimum(field[~lanes],.36)
+    field[bridges|water]=0
+    return np.rint(field*255).astype('u1'),np.asarray(span)!=0
+
+
+def grade_roads(graded,mask,decks):
+    # Pin both banks at the real bridge elevation. The road surface is a
+    # little above the bed, which also leaves room for the close paving.
+    pins=np.full_like(graded,np.inf,dtype=float)
+    ceiling=np.full_like(pins,np.inf)
+    for line in decks:
+        for x,y,h,r in line:
+            u,v=int(x/2.5),int(y/2.5)
+            box=np.s_[v:v+2,u:u+2]
+            ceiling[box]=np.minimum(ceiling[box],max(.085,h-.052))
+        for x,y,h,r in line[[0,-1]]:
+            u,v=int(x/2.5),int(y/2.5)
+            box=np.s_[v:v+2,u:u+2]
+            pins[box]=np.minimum(pins[box],max(.085,h-.052))
+    near=maximum_filter(mask,5)[::2,::2]>127
+    near|=np.isfinite(pins)
+    dist=distance(~near)
+    # Interpolate dry earth into the crowns of the real road and ramps. Only
+    # the inner corridor may touch the crossing; keep open water outside it.
+    fit=gaussian_filter(graded.astype(float),1.15)
+    target=np.maximum(.14,fit)
+    target=.5*(limit_grade(target,.5)-limit_grade(-target,.5))
+    bottom=-limit_grade(np.where(np.isfinite(pins),-pins,np.inf),.5)
+    # At the river preserve submerged coarse corners beyond the carriageway.
+    # Fade from the bridge abutment by the same grade as the road, so a bank
+    # constraint cannot force a step in the middle of a ramp.
+    shore=(graded<=0)&~(maximum_filter(mask,3)[::2,::2]>127)
+    ceiling[shore]=np.minimum(ceiling[shore],np.maximum(-.025,bottom[shore]))
+    top=limit_grade(ceiling,.5)
+    target=np.minimum(top,np.maximum(target,bottom))
+    blend=np.clip((6.0-dist)/4.5,0,1)
+    blend*=blend*(3-2*blend)
+    # The 5x5 dilation covers both endpoints of every ground edge cut by
+    # the road. An additional cell protects the supporting triangle corners.
+    bed=graded+(target-graded)*blend
+    bed=np.minimum(bed,ceiling)
+    bed=np.where((graded<=0)&~near,graded,bed)
+    return np.rint(bed*512)/512
+
+
+def travel_map(height,mask,span,spurs,guard,wet):
+    # A unit cell is shared by local commands, AI, and observation. The high
+    # bit identifies a retained outcrop without using a second lookup map.
+    dy,dx=np.gradient(height)
+    slope=np.hypot(dx,dy)
+    area=np.zeros(height.shape,'u1')
+    area[(slope>.24)|(height>11)]=HILL
+    area[height<.55]=BANK
+    area[slope>.78]=CLIFF
+    road=mask[np.rint(np.arange(HEIGHT)*.8).astype(int)[:,None],np.rint(np.arange(WIDTH)*.8).astype(int)]>127
+    area[road & ~wet]=ROAD
+    area[span]=DECK
+    free=distance(~(guard.astype(bool)|wet|road|span))
+    # Only unoccupied mountain shoulders can receive rock meshes. Previously
+    # the entire set was removed whenever even a tiny grade change occurred.
+    for x,y,size,cliff in spurs:
+        u,v=int(x),int(y)
+        if free[v,u]<max(4.2,size*5.4) or height[v,u]<2.6: continue
+        r=max(1.6,size*(2.3 if cliff else 3.9))
+        k=int(np.ceil(r))
+        dy,dx=np.ogrid[-k:k+1,-k:k+1]
+        patch=area[v-k:v+k+1,u-k:u+k+1]
+        if patch.shape!=(2*k+1,2*k+1): continue
+        keep=(dx*dx+dy*dy)<=r*r
+        patch[keep]=(patch[keep]&CREST)|CLIFF
+        area[v,u]|=CREST
+    print('Ground classes',np.bincount((area&127).ravel()),'summits',np.count_nonzero(area&CREST))
+    return area

@@ -153,8 +153,8 @@ namespace Zhulu.Presentation
         bool MarchVisible(RealmJob j)
         {
             if(!Fog||j.Side==_realm.Player)return true;
-            if(j.Kind!="deploy"&&j.Kind!="move")return false;
-            if(!InSight(j.At)||!InSight(j.Next))return false;
+            if(j.Kind!="deploy"&&j.Kind!="move"&&j.Kind!="aid")return false;
+            if(!InSight(j.Kind=="aid"?j.From:j.At)||!InSight(j.Kind=="aid"?j.To:j.Next))return false;
             if(j.Track==null||j.Track.Length<4)return true;
             _realm.FieldPosition(j,_clock,out float x,out float y);
             return InSight(Map.ProvinceAt(x,y));

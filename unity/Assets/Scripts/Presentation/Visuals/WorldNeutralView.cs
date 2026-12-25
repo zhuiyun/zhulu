@@ -34,7 +34,7 @@ namespace Zhulu.Presentation
         bool Footing(ref Vector3 point,float radius)
         {
             float x=point.x,y=-point.z;
-            if(!_art.ReadyAt(x,y) || _realm.ObstacleAt(x,y) ||
+            if(!_art.ReadyAt(x,y) || _realm.TerrainBlocked(x,y) || _realm.ObstacleAt(x,y) ||
                 (_realm.HasCampaignPlots && _realm.InCapitalFootprint(x,y))) return false;
             foreach(var other in _occupiedLocal)
             {
@@ -57,7 +57,7 @@ namespace Zhulu.Presentation
             {
                 float a=x+(j<2 ? (j==0 ? radius : -radius) : 0);
                 float b=y+(j>=2 ? (j==2 ? radius : -radius) : 0);
-                if(!_art.ReadyAt(a,b) || _realm.ObstacleAt(a,b)) return false;
+                if(!_art.ReadyAt(a,b) || _realm.TerrainBlocked(a,b) || _realm.ObstacleAt(a,b)) return false;
                 float edge=_art.FootHeight(a,b,h);
                 if(edge<.12f || Mathf.Abs(edge-h)>.32f*radius) return false;
             }
@@ -84,7 +84,8 @@ namespace Zhulu.Presentation
                     float progress=_realm.MarchProgress(j,_clock);
                     if(progress<=alarm) continue;
                     alarm=progress;
-                    threat=WorldPos(_realm.Cells[j.At])-center;
+                    _realm.FieldPosition(j,_clock,out float mx,out float my);
+                    threat=new Vector3(mx,0,-my)-center;
                 }
                 foreach(var p in _realm.Pawns)
                 {
@@ -94,6 +95,16 @@ namespace Zhulu.Presentation
                     float near=1-Mathf.Clamp01(offset.magnitude/(32*LocalScale));
                     if(near>alarm) { alarm=near; threat=offset; }
                 }
+                bool contact=_fronts.TryGetValue(c.Id,out var line);
+                bool sortie=!contact && c.Impact.Active(_clock);
+                if(sortie)
+                {
+                    var enemy=new Vector3(c.Impact.X,0,-c.Impact.Y);
+                    var facing=Aim(enemy,center,Vector3.forward);
+                    var guard=center-facing*(Perimeter(pair.Value,-facing)+1.15f*LocalScale);
+                    line=(null,guard,facing);
+                }
+                if(contact || sortie){alarm=1;threat=-line.Facing;}
                 threat.y=0;
                 var resident=WorldNeutrals.Resident(c.Site);
                 for(int slot=0;slot<3 && shown<18;slot++)
@@ -109,6 +120,13 @@ namespace Zhulu.Presentation
                     }
                     float radius=.79f*LocalScale;
                     bool danger=alarm>.52f && threat.sqrMagnitude>.001f;
+                    bool fighting=(contact || sortie) && !civil;
+                    Vector3 defend=default;
+                    if(fighting)
+                    {
+                        var along=Vector3.Cross(Vector3.up,line.Facing);
+                        defend=line.Center+along*((slot-(Math.Min(2,c.Garrison)-1)*.5f)*1.65f*LocalScale);
+                    }
                     if(actor==null)
                     {
                         for(int k=0;k<12;k++)
@@ -117,6 +135,7 @@ namespace Zhulu.Presentation
                             var outward=Quaternion.Euler(0,turn*30,0)*(danger ?
                                 threat.normalized*(civil ? -1 : 1) : Quaternion.Euler(0,150+slot*55,0)*Vector3.forward);
                             var pos=center+outward*(Perimeter(pair.Value,outward)+radius*1.35f);
+                            if(fighting && k==0)pos=defend;
                             if(!Footing(ref pos,radius)) continue;
                             actor=new LocalActor { Rig=new NeutralRig(role,_root.transform,LocalScale*.56f),
                                 Outward=outward,Position=pos,Last=_watchMotion,Voice=role.ToString() };
@@ -138,9 +157,17 @@ namespace Zhulu.Presentation
                         float dot=Vector3.Dot(side,desired);
                         dir=Mathf.Abs(dot)>.18f ? side*Mathf.Sign(dot) : Vector3.zero;
                         if(civil && Vector3.Dot(desired,actor.Outward)>.3f) dir=desired;
-                        if(!civil && alarm>=.8f) dir=Vector3.zero;
+                        if(fighting)
+                        {
+                            var delta=defend-here;delta.y=0;
+                            // Approach around the building until the firing line
+                            // is clear. Never walk through a wall to reach it.
+                            if(delta.sqrMagnitude<.07f*LocalScale*LocalScale)dir=Vector3.zero;
+                            else if(Vector3.Dot(actor.Outward,desired)>.68f)dir=delta.normalized;
+                            else dir=side*(dot>=0?1:-1);
+                        }
                     }
-                    float step=dt*LocalScale*1.98f*(danger ? 2.25f : .79f);
+                    float step=dt*LocalScale*1.98f*WorldNeutrals.WalkRate(role)*(danger ? 2.25f : .79f);
                     var next=here+dir*step;
                     bool moved=step>0 && dir.sqrMagnitude>.01f && (next-center).sqrMagnitude<
                         Mathf.Pow(Perimeter(pair.Value,actor.Outward)+radius*3.5f,2) && Footing(ref next,radius);
@@ -152,11 +179,22 @@ namespace Zhulu.Presentation
                         Quaternion.RotateTowards(root.localRotation,Quaternion.LookRotation(facing),dt*720) :
                         Quaternion.LookRotation(facing);
                     float length=actor.Rig.Duration(NeutralRig.Action);
-                    bool action=danger ? !civil && alarm>=.8f : civil && phase>=3 && phase<3+length;
+                    var deltaToLine=defend-here;deltaToLine.y=0;
+                    bool action=danger ? fighting && !moved && deltaToLine.sqrMagnitude<2.25f*LocalScale*LocalScale :
+                        civil && phase>=3 && phase<3+length;
+                    string card=WorldNeutrals.Card(role);
+                    var beat=!fighting ? default : sortie ? new CombatBeat(c.Impact,card,_clock,slot) :
+                        new CombatBeat(line.Job,card,_clock,slot,true);
+                    if(fighting && action)
+                    {
+                        var target=sortie ? new Vector3(c.Impact.X,0,-c.Impact.Y) :
+                            line.Center-line.Facing*(1.32f*LocalScale);
+                        CombatEffects(beat,card,here,target,Aim(here,target,-line.Facing),slot);
+                    }
                     int clip=moved ? (danger ? NeutralRig.Run : NeutralRig.Walk) :
                         action ? NeutralRig.Action : NeutralRig.Idle;
                     if(dt>0 || !actor.Placed)
-                        actor.Rig.Sample(clip,action ? (danger ? Mathf.Repeat(time,length) : phase-3) : time,actor.Travel);
+                        actor.Rig.Sample(clip,action ? (fighting ? beat.Phase*length : phase-3) : time,actor.Travel);
                     Sounds?.Animate(ref actor.Sound,key,actor.Voice,here.x,-here.z,
                         moved?(danger?"Run":"Walk"):action?(civil?"Civil":"Attack"):"Idle",actor.Rig.SamplePhase,-1,false,danger);
                     actor.Placed=true;

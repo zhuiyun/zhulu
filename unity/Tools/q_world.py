@@ -100,6 +100,29 @@ def crown(m,x,y,z,r,c,lod,shape=1):
     m.lathe((x,y,z),(r,r*shape,r),c,rings,n,.91)
 
 
+def cloud_pine(m,lod,old):
+    # Bent trunk, offset branches and horizontal fans, all tiers sharing anchors.
+    trunk=[(0,-.16,0),(-.38,1.54,.08),(.51,2.52,-.16),(.13,3.64,0),(.81,4.51,.08)]
+    for i,(a,b) in enumerate(zip(trunk,trunk[1:])):
+        m.rod(a,b,.42-.067*i,'795037',.71,5+lod)
+    for i,(x,y,z,r) in enumerate([(-1.56,2.73,-.17,1.42),(1.59,3.45,-.61,1.26),
+                                 (-.76,3.78,1.06,1.32),(.68,4.53,.13,1.56)]):
+        m.rod(trunk[min(i+1,3)],(x,y,z),.18,'855435',.5,5)
+        for j in range((1,3,5)[lod]):
+            a=2.4*j
+            size=r*(1 if j==0 else .55)
+            cx=x+(0 if not j else .59*r*math.cos(a))
+            cz=z+(0 if not j else .59*r*math.sin(a))
+            cy=y+(.08 if not j else -.01*j)
+            start=len(m.p)
+            m.puff((cx,cy,cz),(size,size*.46,size*.93),'34725c',6+lod)
+            for t,(_,h,_) in enumerate(m.p[start:],start):
+                if h>cy+.15*size:
+                    m.c[t]=bytes.fromhex(('709e54' if old else '95b952') if i==3 or j%2 else '4b9365')
+                elif h<cy:
+                    m.c[t]=bytes.fromhex('265947')
+
+
 def tree(m,k,lod):
     bark='86502e'
     if k=='Bamboo':
@@ -116,9 +139,32 @@ def tree(m,k,lod):
                 v=u+2.4*j
                 m.leaf((x,h-.26,z),(x+1.25*math.cos(v),h+.57*(j%3),z+1.25*math.sin(v)),.31,'92c536' if j%2 else '62a740')
         return
+    if k in ('Maple','Birch'):
+        # Clusters of peach blossom on crooked branches, with visible gaps.
+        m.rod((0,-.1,0),(.26,1.63,.2),.48,bark,.75)
+        for i in range(5):
+            a=i*2.4+.42
+            r=(1.96,1.76,1.81,1.33,.76)[i]
+            x,z=math.cos(a)*r,math.sin(a)*r
+            y=3.15+i*.5
+            elbow=(x*.68,y-1.18,z*.68)
+            m.rod((.26,1.63,.2),elbow,.24,bark,.8,5)
+            m.rod(elbow,(x,y,z),.19,bark,.49,5)
+            m.puff((x,y,z),(1.36,.81,1.23),'e47c79',6+lod)
+            for j in range((1,4,8)[lod]):
+                u=a+2.4*j
+                d=.86 if j else 0
+                px,pz=x+d*math.cos(u),z+d*math.sin(u)
+                t=.6+.11*math.sin(j*3.2+i)
+                m.puff((px,y+(.81 if j==0 else .32*math.cos(2*u)+.28),pz),(t,.83*t,t),
+                       ('ffcdc0','ffacaa','ff9994')[j%3],6)
+        return
+    if k in ('Pine','OldPine'):
+        cloud_pine(m,lod,k=='OldPine')
+        return
     m.tub(0,-.14,0,.48,3.92,bark,.61)
-    if k in ('Evergreen','Pine','OldPine'):
-        colors=('397151','598e45','93b648') if k!='OldPine' else ('315f47','527d43','809d39')
+    if k=='Evergreen':
+        colors=('397151','598e45','93b648')
         for i in range(3):
             r=2.33-.39*i
             m.lathe((0,1.32+i*1.55,0),(r,3.08,r),colors[i],
@@ -134,8 +180,8 @@ def tree(m,k,lod):
                             [(-.12,.76),(.08,1),(.7,.55),(1,.09)],7)
             for i in range(4): m.ball(1.02*math.cos(i*1.57),3.02,1.06*math.sin(i*1.57),.21,'c68843')
         return
-    palette={'Birch':('bf752f','f19b3a','ffd26b'),'Elm':('668332','97ad38','c1ce49'),
-             'Maple':('cb5927','f28237','ffae52'),'Gold':('d78d1b','f6b424','ffdd57'),
+    palette={'Elm':('668332','97ad38','c1ce49'),
+             'Gold':('748040','aab94b','d7d867'),
              'Willow':('527637','80a944','acc947'),'Green':('396445','548b43','8db946'),
              'Sapling':('628338','95b741','c8d953')}
     colors=palette[k]
@@ -147,7 +193,7 @@ def tree(m,k,lod):
         x,z=math.cos(a)*1.35,math.sin(a)*1.35
         y=3.72+.28*math.cos(a*2)
         if lod: m.rod((0,1.39,0),(x,y,z),.26,bark,.59)
-        crown(m,x,y,z,1.47,colors[0],lod,.81 if k=='Birch' else .64)
+        crown(m,x,y,z,1.47,colors[0],lod,.64)
         if lod:
             crown(m,x*1.09,y+.54,z*1.09,1.37,colors[1],lod-1,.68)
         if lod==2:
@@ -157,7 +203,7 @@ def tree(m,k,lod):
         if k=='Willow' and lod:
             for j in (-1,1):
                 m.leaf((x,y+.38,z),(x*1.71+j*.23,1.35,z*1.71+j*.23),.43,colors[1])
-    crown(m,.04,4.89,-.05,1.65,colors[2],lod,.81 if k=='Birch' else .62)
+    crown(m,.04,4.89,-.05,1.65,colors[2],lod,.62)
     if lod==2:
         for j in range(5):
             u=j*math.tau/5+.24
@@ -170,49 +216,63 @@ def tree(m,k,lod):
 
 
 def ridge(m,k,lod,rng):
-    snow=k.startswith('Snow')
-    small=k.startswith(('Boulder','Shoal'))
-    wall=k.startswith('Cliff')
-    n=(6,9,12)[lod]
-    parts=[(0,0,1)] if small else [(0,.18,1),(-.92,-.24,.64),(.91,-.18,.72)]
-    for j,(x,z,scale) in enumerate(parts):
-        h=(1.23 if small else 1.83 if wall else 3.45)*scale
-        r=scale*(1.21 if small else 1)
-        col=('91837e','aa9990','c2ab93') if not snow else ('71889b','657688','8b9bab')
-        tint=col[(j+ord(k[-1]))%3]
-        start=len(m.p)
-        m.lathe((x,-.32,z),(r,h,r),tint,
-                [(0,.88),(.19,1),(.51,.94),(.83,.72),(.97,.51),(1,.34)],n,.67)
-        if small and lod:
+    if k.startswith(('Boulder','Shoal')):
+        # Low, warm grey stones with a cool shaded foot at the river bank.
+        m.lathe((0,-.32,0),(1.21,1.23,1.21),'aaa798',
+                [(0,.88),(.19,1),(.51,.94),(.83,.72),(.97,.51),(1,.34)],(6,9,12)[lod],.67)
+        if lod:
             for t in range(3):
                 a=t*2.1
-                m.lathe((x+.83*r*math.cos(a),-.32,z+.83*r*math.sin(a)),
-                        (.42*r,h*(.32+.13*t),.47*r),('b1957e','88756a','be9d79')[t],
-                        [(0,.91),(.39,1),(.85,.74),(1,.48)],7,.57)
-        if not small:
-            cap='fff8e6' if snow else ('90ab44' if wall else '799743')
-            m.lathe((x,-.32,z),(r,h,r),cap,
-                    [(.80,.72),(.85,.764),(.977,.59),(1.031,.36)],n,.73)
-        elif k.startswith('Boulder'):
-            m.lathe((x,-.32,z),(r,h,r),'c39855',[(.88,.665),(.95,.62),(1.02,.39)],n,.76)
-        if lod and not small:
-            for t in range(3+lod):
-                angle=t*2.4+j
-                px,pz=x+.79*r*math.sin(angle),z+.79*r*math.cos(angle)
-                m.lathe((px,-.32,pz),(.37*r,h*(.39+.13*(t%4)),.4*r),
-                        ('ad988b','92837f','c9ad99')[t%3],
-                        [(0,1),(.53,.97),(.92,.75),(1,.47)],7,.52)
-                if lod==2 and t%2==0:
-                    crown(m,px,h*(.39+.13*(t%4))-.35,pz,.31*scale,'97af42',1,.67)
-        lean=rng.uniform(-.17,.17)
-        for p in m.p[start:]:
-            p[0]+=lean*(p[1]+.32)
-            p[1]+=.043*math.sin(p[0]*4+p[2]*3)
-        if lod and not small and not snow:
-            for i in range(3+lod):
-                a=i*math.tau/(3+lod)
-                crown(m,x+lean*h+.43*r*math.cos(a),h*.956-.32,z+.43*r*math.sin(a),
-                      .33*r,'93ad3d' if i%2 else '87a339',lod-1,.72)
+                m.lathe((math.cos(a),-.32,math.sin(a)),(.51,.39+.16*t,.57),
+                        ('aea79a','83908a','c6b69a')[t],[(0,.91),(.39,1),(.85,.74),(1,.48)],7,.57)
+        if k.startswith('Boulder'):
+            m.lathe((0,-.32,0),(1.21,1.23,1.21),'a4b05f',[(.88,.665),(.95,.62),(1.02,.39)],6+lod*3,.76)
+        return
+    # Overlapping spurs descend from a common saddle. Maintain the same summit
+    # and drainage directions even when the intermediate rings are stripped.
+    snow=k.startswith('Snow')
+    cliff=k.startswith('Cliff')
+    mirror=-1 if k.endswith('B') else 1
+    height=2.15 if cliff else 3.75
+    flanks=[(-.32,.14,1.15,1),(.83,-.13,.89,.71),(-1.18,-.24,.64,.56)]
+    if k.endswith('C'): flanks=[(.06,.13,1.22,.85),(-1.04,-.14,.87,.76),(1.18,-.18,.68,.61)]
+    rock=('547f7c','719d90','85afa0','a6c5ad','c5d2ab')
+    if snow: rock=('486679','658793','83a7b4','a2bec5','cfdcdb')
+    moss=('eef4ec','fffbed') if snow else ('81ae55','bbce61')
+    rings=[(0,.91),(.23,1.16),(.42,1),(.56,.84),(.74,.67),(.85,.59),(.91,.51),(.955,.42),(.99,.25),(1,.085)]
+    for j,(x,z,r,h) in enumerate(flanks):
+        n=(7,11,16)[lod]
+        lean=rng.uniform(-.40,.40)
+        phase=rng.uniform(0,math.tau)
+        rows=((0,1,4,6,8),(0,1,3,4,6,7,8,9),range(10))[lod]
+        start=len(m.p)
+        m.lathe((mirror*x,0,z),(r,height*h,r*.89),rock[0],[rings[i] for i in rows],n)
+        for t,point in enumerate(m.p[start:]):
+            row=rows[t//n]
+            a=math.tau*(t%n)/n
+            y=rings[row][0]
+            fold=math.cos(5*a+phase+.55*y)
+            wave=math.sin(3*a+phase)
+            radius=r*rings[row][1]*(1+.15*fold+.078*wave)
+            point[0]=mirror*x+radius*math.cos(a)+lean*y
+            point[2]=z+radius*.89*math.sin(a)+.11*math.sin(y*3+phase)
+            point[1]=height*h*(y+.068*wave*math.sin(math.pi*y)+.085*fold*(1-y)*y+.054*math.cos(a+phase)*rings[row][1]*y)
+            light=.52-.24*math.cos(a)+.17*fold+.09*wave
+            tone=max(0,min(4,int(3.8*light+1.9*y-1.18)))
+            cap=row>=8 or (row==7 and wave>-.36) or (row==6 and fold>.42) or (snow and row>=6 and fold>.1)
+            m.c[start+t]=bytes.fromhex(moss[int(light>.55)] if cap else rock[tone])
+    if lod and not snow:
+        # A wind-pruned pine on a shoulder, kept below the highest crest.
+        x,z,y=mirror*.87,-.32,height*(.74 if cliff and k.endswith('C') else .68)
+        a=(mirror*.69,y-.62,-.13)
+        b=(x+.32*mirror,y+.18,z)
+        c=(x+.19*mirror,y+.44,z)
+        m.rod(a,b,.071,'785044',.8,5)
+        m.rod(b,c,.055,'694738',.7,5)
+        for dx,dy,dz,r,col in [(.44,.2,0,.32,'36735c'),(-.08,.34,-.04,.29,'46815e'),(.24,.49,.04,.36,'609659')]:
+            m.puff((x+mirror*dx,y+dy,z+dz),(r,r*.43,r*.83),col,6)
+            if lod==2:
+                m.puff((x+mirror*dx,y+dy+.082,z+dz),(r*.73,r*.31,r*.63),'8eb554',6)
 
 
 def garden(m,k,lod,rng):
@@ -231,49 +291,10 @@ def garden(m,k,lod,rng):
             m.greens(.9,.58,0,.85)
         return
     if k.startswith('Field') or k=='Food':
-        tea=k=='FieldTea'
-        m.box(0,.03,0,7.98,.39,4.92,'a75d2d')
-        for s in (-1,1):
-            m.box(0,.24,s*2.34,8,.46,.35,'d79046')
-            m.box(s*3.81,.24,0,.38,.46,4.72,'d79046')
-        if lod==2:
-            for side in (-1,1):
-                for x in (-3.7,-1.85,0,1.85,3.7):
-                    m.tub(x,.18,side*2.31,.14,.7,WOOD)
-                    m.tub(x,.78,side*2.31,.155,.09,'ffe4a6')
-                m.rod((-3.7,.64,2.31*side),(3.7,.64,2.31*side),.064,'e4ad64')
-        for j in range(3):
-            z=(j-1)*1.36
-            color='79ad36' if tea else 'ffd45d' if k=='FieldRice' else 'faba28'
-            if lod==0:
-                m.box(0,.71,z,7.14,1,1.15,color)
-                continue
-            m.box(0,.47,z,7.14,.52,1.15,'bf832e' if not tea else '47753e')
-            for i in range(7):
-                x=i-3
-                if k=='FieldFarm' and i<2 and j==2:continue
-                if tea:
-                    crown(m,x,.96,z,.62,'67b436' if i%2 else '95cc3c',lod-1,.79)
-                    if lod==2:
-                        for t in range(4):
-                            a=t*1.57+i
-                            m.leaf((x,1.32,z),(x+.42*math.sin(a),1.65,z+.42*math.cos(a)),.16,"c2cc63" if t%2 else "508950")
-                else:
-                    if lod==2:
-                        m.wheat(x,z,1.23+rng.random()*.24)
-                        continue
-                    h=1.06+rng.random()*.24
-                    m.leaf((x,.42,z),(x+.35,h,z+.24),.21,'63912c')
-                    m.leaf((x,.42,z),(x-.28,h,z-.23),.22,'a4bc2d')
-                    m.puff((x,h,z),(.46,.62,.41),color,6)
-        if k=='FieldFarm':
-            m.tub(-2.52,.45,1.43,.86,1.16,'fbd89c')
-            if lod==2:
-                m.box(-2.52,1, .55,.8,1.13,.15,WOOD)
-                for t in (-1,1):m.tub(-2.52+t*.48,.4,.58,.09,1.28,RED)
-                m.box(-2.52,1.59,.53,1.33,.19,.54,TILE)
-                m.ball(-2.52,2.38,1.43,.16,GOLD)
-            m.tub(-2.52,1.58,1.43,1.15,.78,'d88c25',.17)
+        # The planted fields and the farm plot share the same bent stone
+        # terraces. Fewer stems and curb segments at strategic magnifications.
+        m.coarse=lod==0
+        m.mill(k,lod,False)
         return
     if k in ('Shingle','Foreshore','MossBank'):
         crown(m,0,0,0,1,'92b54b' if k=='MossBank' else 'ddae76',lod,.36)
@@ -366,11 +387,24 @@ def avenue(m):
             m.tub(x,1.33,z,.14,.26,GOLD)
 
 
+def rock_planes(v,f):
+    # Split the corners for a brushed change of value along the rock folds.
+    # Blending normals keeps the slopes soft and the crest continuous.
+    a,b,c=v['p'][f.T]
+    normal=np.cross(b-a,c-a)
+    normal/=np.linalg.norm(normal,axis=1)[:,None]
+    out=v[f.ravel()].copy()
+    n=out['n']
+    n[:]=n*.40+normal.repeat(3,axis=0)*.60
+    n/=np.linalg.norm(n,axis=1)[:,None]
+    return out,np.arange(len(out),dtype='<u4').reshape(-1,3)
+
+
 def build(group):
-    from q_buildings import Kit
+    from q_buildings import Kit,DistantKit
     items={}
     for key,v,f in read(group):
-        m=Kit()
+        m=DistantKit() if key.startswith('Field') and key.endswith('Far') else Kit()
         m.coarse=False
         k=key.removesuffix('Mid').removesuffix('Far')
         lod=0 if key.endswith('Far') else 1 if key.endswith('Mid') else 2
@@ -379,7 +413,8 @@ def build(group):
         elif group=='Ridges' or k.startswith('Shoal'): ridge(m,k,lod,rng)
         elif group=='Avenue': avenue(m)
         else: garden(m,k,lod,rng)
-        items[key]=m.bake(v['p'].min(0),v['p'].max(0))
+        mesh=m.bake(v['p'].min(0),v['p'].max(0))
+        items[key]=rock_planes(*mesh) if lod and k.startswith(('Cliff','Peak','Snow')) else mesh
     write(group,items)
 
 
@@ -390,6 +425,9 @@ def bridge_scale(x):
 
 
 def deck_widths():
+    # Adjust both the surveyed surface and its matching instance. Preserve the
+    # landing elevation, horizontal span and measured widths at both banks.
+    max_grade=math.tan(math.radians(19.5))
     for tile in range(16):
         path=ROOT/f'CampaignProps4_{tile}.bytes'
         original=gzip.decompress(path.read_bytes())
@@ -404,8 +442,9 @@ def deck_widths():
             n=struct.unpack_from('<I',data,off)[0]
             off+=4
             if name in ('ArchBridge','Bridge','BridgeCreek'):
-                for x,h,z,yaw,sx,sy,sz in struct.iter_unpack('<7f',data[off:off+28*n]):
-                    straight.append((x,-z,sx,sz*(1.14 if name=='ArchBridge' else 1.09)))
+                for idx in range(off,off+n*28,28):
+                    x,h,z,yaw,sx,sy,sz=struct.unpack_from('<7f',data,idx)
+                    straight.append((x,-z,sx,sz*(1.14 if name=='ArchBridge' else 1.09),idx))
             off+=28*n
         for _ in range(count):
             n=struct.unpack_from('<H',data,off)[0]
@@ -414,7 +453,18 @@ def deck_widths():
                 u,v=struct.unpack_from('<ff',data,off+16*(n//2))
                 center=min(straight,key=lambda c:math.hypot(u-c[0],v-c[1]))
                 straight.remove(center)
-                x,y,sx,w=center
+                x,y,sx,w,idx=center
+                samples=np.frombuffer(data,'<f4',n*4,off).reshape(-1,4)
+                step=np.diff(samples[:,:3].astype(float),axis=0)
+                slope=np.max(np.abs(step[:,2])/np.hypot(step[:,0],step[:,1]))
+                if slope>max_grade+.00001:
+                    flatten=max_grade/slope
+                    pivot=float(samples[0,2])
+                    for pos in (idx+4,idx+20):
+                        value=struct.unpack_from('<f',data,pos)[0]
+                        baseline=pivot if pos==idx+4 else 0
+                        struct.pack_into('<f',data,pos,baseline+(value-baseline)*flatten)
+                    samples[:,2]=pivot+(samples[:,2].astype(float)-pivot)*flatten
                 assert math.hypot(u-x,v-y)<.7
                 for j in range(off,off+n*16,16):
                     a,b=struct.unpack_from('<ff',data,j)

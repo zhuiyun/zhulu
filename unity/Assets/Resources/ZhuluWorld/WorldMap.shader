@@ -136,26 +136,9 @@ Shader "Zhulu/URP/WorldMap"
                     #if !defined(UNITY_COLORSPACE_GAMMA)
                         pigment=SRGBToLinear(pigment);
                     #endif
-                    if (_QSurface>1.5h && _QSurface<2.5h)
-                    {
-                        // Apply the same palette to both sides of each shared tile edge.
-                        half grass=smoothstep(.62h,.94h,n.y)*(1-smoothstep(4,9,profile));
-                        half snow=smoothstep(.50h,.82h,pigment.b);
-                        half3 lime=half3(.41h,.55h,.092h);
-                        half3 granite=half3(.385h,.312h,.252h);
-                        #if defined(UNITY_COLORSPACE_GAMMA)
-                            lime=sqrt(lime); granite=sqrt(granite);
-                        #endif
-                        pigment=lerp(pigment,lerp(granite,lime,grass),.78h*(1-snow));
-                    }
-                    if (_QSurface>2.5h && _QSurface<3.5h)
-                    {
-                        half3 sand=half3(.895h,.565h,.285h);
-                        #if defined(UNITY_COLORSPACE_GAMMA)
-                            sand=sqrt(sand);
-                        #endif
-                        pigment=lerp(pigment,sand,.76h);
-                    }
+                    // Spring ground, granite, pale banks and road shoulders
+                    // share the baked vertex pigments with the strategy map.
+                    // A uniform tint here would erase those regional colours.
                     if (_QSurface>3.5h)
                     {
                         half luma=dot(pigment,half3(.23h,.65h,.12h));
@@ -314,8 +297,8 @@ Shader "Zhulu/URP/WorldMap"
                     {
                         // Match the overview's lit Blender riverbed and silt gradient.
                         // Depth is interpolated on the welded water vertices.
-                        deep=half3(.013h,.309h,.278h);
-                        shoal=half3(.128h,.721h,.566h);
+                        deep=half3(.018h,.322h,.423h);
+                        shoal=half3(.169h,.730h,.653h);
                         shallow=1-smoothstep(.02,1.65,depth+.12*(ripple-.5h));
                     }
                     #if defined(UNITY_COLORSPACE_GAMMA)

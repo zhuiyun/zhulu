@@ -179,7 +179,7 @@ namespace Zhulu.Presentation
                         {
                             try
                             {
-                                var relief=DecodeRelief(data,Job.World,Job.TileId,_mapScale);
+                                var relief=DecodeRelief(data,Job.World,Job.TileId,_mapScale,_plains?.RoadCoverage!=null);
                                 if (_ground!=null) DecodeCampaignTile(relief,Job.TileId,Bytes,_ground,_plains);
                                 return relief;
                             }

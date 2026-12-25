@@ -65,6 +65,58 @@ class Buildings(unittest.TestCase):
                 total += len(faces)
         self.assertLess(reduced*6,total)
 
+    def test_gate_clearances(self):
+        # Cast horizontal rays from the street. The keep has back doors,
+        # while a free-standing pass must be open from bank to bank.
+        def first_wall(verts,indices,x,y):
+            depth=math.inf
+            for i in range(0,len(indices),3):
+                a,b,c=(verts[j] for j in indices[i:i+3])
+                ax,ay=b[0]-a[0],b[1]-a[1]
+                bx,by=c[0]-a[0],c[1]-a[1]
+                d=ax*by-bx*ay
+                if abs(d)<1e-8: continue
+                u=((x-a[0])*by-(y-a[1])*bx)/d
+                v=((y-a[1])*ax-(x-a[0])*ay)/d
+                if min(u,v,1-u-v)>=-1e-6:
+                    depth=min(depth,a[2]+u*(b[2]-a[2])+v*(c[2]-a[2]))
+            return depth
+        for key,v,ix in self.items+list(packet('Distant')):
+            name=key.removesuffix('Low')
+            if name not in ('City','base','baseFar','Pass','Checkpoint'):continue
+            with self.subTest(key=key):
+                (x0,x1),(y0,y1),(z0,z1)=[(min(a),max(a)) for a in list(zip(*v))[:3]]
+                x=(x1+x0)*.5
+                y=y0+.082*(y1-y0)
+                z=first_wall(v,ix,x,y)
+                if name in ('Pass','Checkpoint'):
+                    self.assertEqual(z,math.inf)
+                else:
+                    self.assertGreater(z,z0+.21*(z1-z0))
+                self.assertTrue(math.isfinite(first_wall(v,ix,x,y0+.56*(y1-y0))))
+
+    def test_spring_silhouettes(self):
+        models={key:(verts,len(faces)//3) for key,verts,faces in self.items}
+        self.assertTrue(18000<models['base'][1]<32000)
+        self.assertTrue(2900<models['baseFar'][1]<4000)
+        self.assertTrue(6000<models['Barracks'][1]<10000)
+        for key in ['base','Barracks','Village','Revolt','Farm','Hamlet']:
+            v=models[key][0]
+            colors=[p[6:9] for p in v]
+            if key=='Barracks':
+                self.assertGreater(sum(b>r*1.5 and b>g for r,g,b in colors),100)
+                self.assertGreater(sum(r>g*1.6 and r>b*1.5 for r,g,b in colors),100)
+            if key in ('Village','Hamlet'):
+                self.assertGreater(sum(r>g*1.2 and b>g*.85 and r>150 for r,g,b in colors),100)
+            if key=='Farm':
+                self.assertGreater(sum(r>g and g>b*1.5 and g>130 for r,g,b in colors),400)
+            if key=='Revolt':
+                self.assertGreater(sum(r>g*1.8 and r>b*2 for r,g,b in colors),400)
+            if key=='base':
+                self.assertGreater(sum(g>r*1.4 and b>r*1.3 for r,g,b in colors),600)
+        self.assertLess(sum(t for k,(_,t) in models.items() if k!='baseFar'),390000)
+        self.assertLess(sum(len(f)//3 for _,_,f in packet('Distant')),41000)
+
     def test_geometry(self):
         sizes = {}
         triangles = {}

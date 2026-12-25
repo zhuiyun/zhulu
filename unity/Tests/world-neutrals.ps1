@@ -6,6 +6,10 @@ function Check($condition,$why) { if(!$condition) { throw $why } }
 
 $r=[RealmState]::CreateWorld(11,4,0,0,1,[IO.File]::ReadAllBytes("$assets/Resources/ZhuluWorld/Map4.bytes"))
 $r.EnableDirectControl()
+$rates=foreach($role in [Enum]::GetValues([NeutralRole])){
+    if($role -ne [NeutralRole]::None){[WorldNeutrals]::WalkRate($role)}
+}
+Check (($rates|Sort-Object -Unique).Count -eq 12 -and [WorldNeutrals]::WalkRate([NeutralRole]::Guard) -eq .75) 'neutral movement rates'
 $seen=@{}
 foreach($site in $r.Cells) {
     if($site.Owner -ge 0 -or $site.Site -eq 'Clearing') { continue }

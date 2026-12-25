@@ -251,6 +251,16 @@ namespace Zhulu.Presentation
             return new Vector2(c.ResourceXY[index*2],c.ResourceXY[index*2+1]-WorldAtlasView.ProjectionSlope*c.Elevation);
         }
 
+        // A repeatable working view. Center the raised keep, not its ground
+        // contact, with room for the gate and the nearby order targets.
+        private void FocusCapital(Vector2 foot)
+        {
+            const float commandZoom=16f;
+            _cellSize=commandZoom;
+            WorldFocus=foot-new Vector2(0,4.7f);
+            ClampAtlas();
+        }
+
         private void WorldHome()
         {
             CancelAtlasInput();
@@ -265,7 +275,7 @@ namespace Zhulu.Presentation
                 {
                     var position=build!=null ? _worldView.PreviewFoot(new Vector2(build.X,build.Y)) :
                         WorldPoint(_realm.Cells[home]);
-                    FocusWorldPoint(position);
+                    FocusCapital(position);
                     return;
                 }
             }
@@ -345,7 +355,7 @@ namespace Zhulu.Presentation
             if(_worldAction!=WorldAction.Normal) { CloseWorldOrders(); return; }
             _ordersOpen=false;
             var pawn=_realm.Pawn(_worldPawn);
-            int site=_worldView?.PickSite(point) ?? -1;
+            var (hit,building,site,resource)=_worldView?.PickTargets(point) ?? (-1,-1,-1,-1);
             if (pawn!=null && pawn.Kind==WorldPawnKind.Army)
             {
                 if(_attackMoveMode)
@@ -366,27 +376,25 @@ namespace Zhulu.Presentation
                     return;
                 }
                 if(site>=0 && _realm.Cells[site].Owner!=_realm.Player &&
-                    _worldView.InSight(site) && _worldView.PickSiteTarget(point)==site)
+                    _worldView.InSight(site))
                 {
                     AttackWorldSite(site);
                     return;
                 }
             }
-            int hit=_worldView?.PickPawn(point) ?? -1;
-            if (hit>=0 && _realm.Pawn(hit)?.Kind!=WorldPawnKind.Farmer) { _worldHalf.Clear(); SelectWorldPawn(hit); return; }
+            if (hit>=0 && (pawn?.Kind!=WorldPawnKind.Army || _realm.Pawn(hit)?.Kind!=WorldPawnKind.Farmer)) { _worldHalf.Clear(); SelectWorldPawn(hit); return; }
             if (pawn!=null && pawn.Kind==WorldPawnKind.Army)
             {
                 if (site>=0 && _realm.Cells[site].Owner!=_realm.Player) AttackWorldSite(site);
                 else SendWorldParty(raw);
                 return;
             }
-            int resource=_worldView?.PickResource(point) ?? -1;
             if (resource>=0)
             {
+                if(pawn?.Kind==WorldPawnKind.Farmer) { GatherResource(resource); return; }
                 _notice="内政居民自动采收与耕作中，点击顶部资源条可调农商比例";
                 return;
             }
-            int building=_worldView?.PickBuilding(point) ?? -1;
             if(building<0)
             {
                 var task=_realm.Buildings.Find(b=>b.ClearDue>0 && (b.X-raw.x)*(b.X-raw.x)+(b.Y-raw.y)*(b.Y-raw.y)<1.5f);
@@ -592,8 +600,7 @@ namespace Zhulu.Presentation
             _realm.CapitalApproach(ref target.x,ref target.y);
             var route=_worldView?.Route(p,target);
             if (route==null) { _notice="此处没有可通行路线，请避开水面、陡坡和建筑"; return false; }
-            string error=_realm.MovePawn(id,target.x,target.y,site);
-            if (error=="") error=_realm.SetPawnRoute(id,route);
+            string error=_realm.MovePawn(id,target.x,target.y,site,route);
             if(error=="") MarkWorldAssignment(p);
             _notice=error==""?"已下达移动命令":error;
             return error=="";
@@ -639,8 +646,7 @@ namespace Zhulu.Presentation
                     var target=new Vector2(gx,gy);
                     var route=_worldView?.Route(selected,target);
                     if (route==null) { error="农民找不到通往资源的路线"; continue; }
-                    string issue=_realm.AssignWorker(selected.Worker,resource);
-                    if (issue=="") issue=_realm.SetPawnRoute(id,route);
+                    string issue=_realm.AssignWorker(selected.Worker,resource,route);
                     if (issue!="") error=issue;else _acceptedOrders.Add(id);
                 }
             }

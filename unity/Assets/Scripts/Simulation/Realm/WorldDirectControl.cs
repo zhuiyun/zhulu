@@ -6,6 +6,21 @@ namespace Zhulu.Simulation
     public enum WorldPawnKind { Farmer, Scout, Army }
     public enum WorldPawnOrder { Idle, Move, Gather, Found, Attack, Build }
 
+    // A resolved interception, sortie or building hit. Short-lived visual
+    // information only. It is never part of saved routes or network orders.
+    public readonly struct FieldImpact
+    {
+        public readonly long Tick;
+        public readonly float X,Y;
+        public readonly int Losses;
+        public readonly bool Continues;
+        public FieldImpact(long tick,float x,float y,int losses,bool continues)
+        {
+            Tick=tick; X=x; Y=y; Losses=losses; Continues=continues;
+        }
+        public bool Active(double clock) => Tick>0 && clock>=Tick && clock-Tick<(Continues?2:.48);
+    }
+
     [Serializable]
     public sealed class WorldPawn
     {
@@ -13,6 +28,7 @@ namespace Zhulu.Simulation
         // 0 is unassigned, including saves made before persistent army cards.
         public int CommandGroup,Formation;
         public bool Detached;
+        [field:NonSerialized] public FieldImpact Impact { get; internal set; }
         public string Troop;
         public WorldPawnKind Kind;
         public WorldPawnOrder Order;
@@ -113,10 +129,16 @@ namespace Zhulu.Simulation
             }
         }
 
-        public void PawnPosition(WorldPawn p, double clock, out float x, out float y)
+        public float PawnProgress(WorldPawn p,double clock)
         {
             float t = p.Arrives <= p.Started ? 1 : (float)Math.Max(0, Math.Min(1,
                 (clock - p.Started) / (p.Arrives - p.Started)));
+            return ActiveTerrain?.Progress(p.Route,t)??t;
+        }
+
+        public void PawnPosition(WorldPawn p, double clock, out float x, out float y)
+        {
+            float t=PawnProgress(p,clock);
             if (p.Route?.Length>=4 && p.RouteLength>0)
             {
                 float distance=t*p.RouteLength;
@@ -136,6 +158,7 @@ namespace Zhulu.Simulation
         void StopPawnMotion(WorldPawn p)
         {
             PawnPosition(p, Time, out p.X, out p.Y);
+            p.Impact=default;
             p.Patrol=false; p.AttackMove=false; p.ChaseSide=p.ChaseFrom=p.ChaseTo=-1; p.TargetPower=p.TargetBuilding=-1;
             p.Route=null; p.RouteLength=0;
             p.FromX = p.ToX = p.X; p.FromY = p.ToY = p.Y;
@@ -152,6 +175,7 @@ namespace Zhulu.Simulation
         {
             var p = Pawn(id);
             if (p == null || p.Kind != WorldPawnKind.Army) return;
+            p.Impact=default;
             p.ChaseSide = side; p.ChaseFrom = from; p.ChaseTo = to;
             p.TargetPower = p.TargetBuilding = -1;
             p.AttackMove = false;
@@ -161,6 +185,7 @@ namespace Zhulu.Simulation
         {
             var p = Pawn(id);
             if (p == null || p.Kind != WorldPawnKind.Army) return;
+            p.Impact=default;
             p.TargetPower = power; p.TargetBuilding = buildingId;
             p.ChaseSide = p.ChaseFrom = p.ChaseTo = -1;
             p.AttackMove = false;
@@ -169,6 +194,7 @@ namespace Zhulu.Simulation
         void SendPawn(WorldPawn p, float x, float y, WorldPawnOrder order, int site = -1)
         {
             PawnPosition(p, Time, out p.X, out p.Y);
+            p.Impact=default;
             p.Patrol=false; p.AttackMove=false; p.ChaseSide=p.ChaseFrom=p.ChaseTo=-1; p.TargetPower=p.TargetBuilding=-1;
             p.Route=null; p.RouteLength=0;
             CapitalApproach(ref x,ref y);
@@ -181,20 +207,48 @@ namespace Zhulu.Simulation
             RouteAroundCapital(p);
         }
 
+        // Keep the speed change separate from weather, the map metric and
+        // production time. Existing routes retain their serialized arrival.
+        public const float MovementRate = .75f;
+        static double RolePace(string troop) => troop switch
+        {
+            "scout" => 5, "lightHorse" => 4.85, "wind" => 4.8, "relay" => 4.75,
+            "courier" => 4.65, "cavalry" => 4.5, "ranger" => 3.25, "guide" => 3.15,
+            "farmer" => 3, "medic" => 2.9, "bow" => 2.8, "tide" => 2.75,
+            "crossbow" => 2.68, "pike" => 2.6, "guard" => 2.5, "banner" => 2.45,
+            "palace" => 2.4, "music" => 2.35, "drum" => 2.3, "road" => 2.25,
+            "builder" => 2.2, "porter" => 2.15, "merchant" => 2.1, "mason" => 2,
+            "wagon" => 1.95, "watch" => 1.9, "gunboat" => 1.85,
+            "ram" => 1.65, "breaker" => 1.4,
+            _ => 2.5
+        };
+
         double PawnSpeed(WorldPawn p)
         {
-            double pace = p.Kind == WorldPawnKind.Scout ? 5 : p.Kind == WorldPawnKind.Farmer ? 3 : 2.5;
-            if(Empire&&(p.Troop is "cavalry" or "lightHorse" or "wind" or "relay" or "courier"))pace=4.5;
-            if(Empire&&(p.Troop=="breaker"||p.Troop=="ram"))pace=1.65;
-            return pace * .75 * TravelFactor * (Empire ? 4.5 : 1.5) * WorldUnit * (Width == CampaignWidth ? 1.5 : 1.0);
+            string role=p.Kind==WorldPawnKind.Scout ? "scout" :
+                p.Kind==WorldPawnKind.Farmer ? "farmer" : p.Troop;
+            return RolePace(role) * .75 * MovementRate * TravelFactor * (Empire ? 4.5 : 1.5)
+                * WorldUnit * (Width == CampaignWidth ? 1.5 : 1.0);
         }
 
-        public string MovePawn(int id, float x, float y, int target = -1)
+        public string MovePawn(int id, float x, float y, int target = -1, float[] route=null)
         {
             var p = Pawn(id);
             if (!DirectControl || p == null) return "请先点选己方单位";
             if (Paused) return "请先继续游戏";
             if (!Finite(x) || !Finite(y) || x < 0 || x >= Width || y < 0 || y >= WorldHeight) return "请点地图内的地面";
+            // Validate before taking a guard out of the garrison or cancelling
+            // a worker's task. Hosts and direct commands use the same terrain.
+            CapitalApproach(ref x,ref y);
+            float length=0;
+            if(route?.Length>0 || ActiveTerrain!=null)
+            {
+                PawnPosition(p,Time,out float sx,out float sy);
+                if(route==null || route.Length==0)
+                    route=WorldRouting.Find(sx,sy,x,y,WorkPathClear,1,Width,WorldHeight,ActiveTerrain,ClearCapital);
+                string error=ValidateWorldRoute(route,sx,sy,x,y,out length);
+                if(error!="")return error;
+            }
             if (p.Kind == WorldPawnKind.Farmer) { CancelWorldConstruction(p.Id); AssignWorker(p.Worker, -1); }
             if (p.Kind == WorldPawnKind.Army)
             {
@@ -219,8 +273,9 @@ namespace Zhulu.Simulation
                 }
             }
             bool attack = p.Kind == WorldPawnKind.Army && target >= 0 && Cells[target].Owner != Player;
-            Forward?.Invoke(new AtlasOrder{Op="move",Id=id,A=target,X=x,Y=y});
+            Forward?.Invoke(new AtlasOrder{Op="move",Id=id,A=target,X=x,Y=y,Route=route});
             SendPawn(p, x, y, attack ? WorldPawnOrder.Attack : WorldPawnOrder.Move, target);
+            if(route?.Length>0)ApplyWorldRoute(p,route,length);
             Observe();
             return "";
         }
@@ -325,7 +380,7 @@ namespace Zhulu.Simulation
                     float x=p.X,y=p.Y;
                     for(int k=p.Route.Length-4;k>=0;k-=2){
                         float tx=p.Route[k],ty=p.Route[k+1];
-                        var leg=WorldRouting.Find(x,y,tx,ty,WorkPathClear,.5f,Width,WorldHeight);
+                        var leg=WorldRouting.Find(x,y,tx,ty,WorkPathClear,.5f,Width,WorldHeight,ActiveTerrain,ClearCapital);
                         if(leg==null){reverse.Clear();break;}
                         for(int j=2;j<leg.Length;j++)reverse.Add(leg[j]);
                         x=tx;y=ty;
@@ -404,7 +459,7 @@ namespace Zhulu.Simulation
                         if (bestSite >= 0)
                         {
                             FieldPoint(bestSite, out float sx, out float sy);
-                            var leg = WorldRouting.Find(px, py, sx, sy, WorkPathClear, .5f, Width, WorldHeight);
+                            var leg = WorldRouting.Find(px, py, sx, sy, WorkPathClear, .5f, Width, WorldHeight,ActiveTerrain,ClearCapital);
                             if (leg != null && ValidateWorldRoute(leg, px, py, sx, sy, out float dist) == "")
                             {
                                 p.TargetSite = bestSite;
@@ -428,7 +483,7 @@ namespace Zhulu.Simulation
                     float d2 = (ex - p.ToX) * (ex - p.ToX) + (ey - p.ToY) * (ey - p.ToY);
                     if (d2 > 9f)
                     {
-                        var leg = WorldRouting.Find(px, py, ex, ey, WorkPathClear, .5f, Width, WorldHeight);
+                        var leg = WorldRouting.Find(px, py, ex, ey, WorkPathClear, .5f, Width, WorldHeight,ActiveTerrain,ClearCapital);
                         if (leg != null && ValidateWorldRoute(leg, px, py, ex, ey, out float dist) == "")
                         {
                             bool am = p.AttackMove;
@@ -470,6 +525,10 @@ namespace Zhulu.Simulation
                 enemyLoss = Math.Min(job.Number, enemyLoss);
                 DropAttackUnits(job.Units, job.Number, enemyLoss);
                 job.Number -= enemyLoss;
+                PawnPosition(engagers[0],Time,out float hitX,out float hitY);
+                bool ongoing=job.Number>0 && ourLoss<engagers.Count;
+                job.Impact=new FieldImpact(Time,hitX,hitY,enemyLoss,ongoing);
+                foreach(var pawn in engagers)pawn.Impact=new FieldImpact(Time,ex,ey,0,ongoing);
                 if (job.Number <= 0)
                 {
                     Jobs.RemoveAt(ji);
@@ -489,6 +548,7 @@ namespace Zhulu.Simulation
                         int t = CasualtyTier(ourRoster[m]);
                         if (t < bestTier) { bestTier = t; pick = m; }
                     }
+                    engagers[pick].Impact=new FieldImpact(Time,ex,ey,1,false);
                     Pawns.Remove(engagers[pick]);
                     engagers.RemoveAt(pick);
                     ourRoster.RemoveAt(pick);
@@ -530,6 +590,11 @@ namespace Zhulu.Simulation
                     c.Garrison -= neutralLoss;
                     if (c.Garrison == 0) Note($"已肃清 {c.Name} 守军，点击据点即可占领");
                 }
+                PawnPosition(nearby[0],Time,out float hitX,out float hitY);
+                bool ongoing=c.Garrison>0 && ourLoss<nearby.Count;
+                c.Impact=new FieldImpact(Time,hitX,hitY,neutralLoss,ongoing);
+                foreach(var pawn in nearby)
+                    if(pawn.Impact.Tick!=Time)pawn.Impact=new FieldImpact(Time,c.X,c.Y,0,ongoing);
                 int drop = Math.Min(nearby.Count, ourLoss);
                 for (int k = 0; k < drop; k++)
                 {
@@ -539,6 +604,7 @@ namespace Zhulu.Simulation
                         int t = CasualtyTier(ourRoster[m]);
                         if (t < bestTier) { bestTier = t; pick = m; }
                     }
+                    nearby[pick].Impact=new FieldImpact(Time,c.X,c.Y,1,false);
                     Pawns.Remove(nearby[pick]);
                     nearby.RemoveAt(pick);
                     ourRoster.RemoveAt(pick);
@@ -589,6 +655,7 @@ namespace Zhulu.Simulation
                 }
                 int dmg = Math.Max(1, siegeDmg * BuildingDamageTakenPct(b.Kind) / 100);
                 b.Health = Math.Max(0, b.Health - dmg);
+                p.Impact=new FieldImpact(Time,b.X,b.Y,0,b.Health>0);
                 changed = true;
                 if (b.Health == 0)
                 {
@@ -623,6 +690,7 @@ namespace Zhulu.Simulation
                     if (hit == null) continue;
                     int aiDmg = Math.Max(2, Math.Min(14, job.Number * 2) * BuildingDamageTakenPct(hit.Kind) / 100);
                     hit.Health = Math.Max(0, hit.Health - aiDmg);
+                    if(job.Impact.Tick!=Time)job.Impact=new FieldImpact(Time,hit.X,hit.Y,0,hit.Health>0);
                     changed = true;
                     if (hit.Health == 0)
                     {

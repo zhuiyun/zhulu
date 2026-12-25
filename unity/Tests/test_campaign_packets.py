@@ -143,6 +143,11 @@ class CampaignPackets(unittest.TestCase):
                             self.assertAlmostEqual(a, b, places=3, msg=key)
 
     def check_decks(self, pack, bridges, count, tile):
+        land=gzip.decompress((STREAM.parent / 'LivingPlains.bytes').read_bytes())
+        self.assertEqual(land[:4],b'ZLP2')
+        off=4+641*961*2
+        self.assertEqual(len(land),off+1921*1281+2400*1600+960000)
+        lanes=memoryview(land)[off:off+1921*1281]
         self.assertEqual(len(bridges), count)
         x0, y0 = tile%4*600, tile//4*400
         crossings = []
@@ -153,6 +158,9 @@ class CampaignPackets(unittest.TestCase):
             strip_vertices += 2*size
             self.assertLessEqual(strip_vertices, 65535)
             pts = list(PROFILE.iter_unpack(pack.take(size * PROFILE.size)))
+            for x,y,_,_ in (pts[0],pts[-1]):
+                self.assertGreaterEqual(lanes[round(y*.8)*1921+round(x*.8)],128,
+                                        f'Unconnected approach {x}, {y}')
             overhang = 0
             for j, (x, y, h, width) in enumerate(pts):
                 self.assertTrue(0 <= x <= 2400 and 0 <= y <= 1600)
@@ -170,6 +178,7 @@ class CampaignPackets(unittest.TestCase):
             for p, q in zip(pts, pts[1:]):
                 self.assertTrue(0 < math.dist(p[:2], q[:2]) < 2)
                 self.assertLess(abs(p[2]-q[2]), .4)
+                self.assertLessEqual(abs(p[2]-q[2])/math.dist(p[:2],q[:2]),math.tan(math.radians(20)))
             # The model records are grouped by species. The independent deck
             # lists are in Blender scene order; match each geometric centre once.
             mid = pts[size//2]

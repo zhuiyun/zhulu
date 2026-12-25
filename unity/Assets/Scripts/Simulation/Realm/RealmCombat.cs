@@ -129,9 +129,13 @@ namespace Zhulu.Simulation
             if(cell.Capital || cell.Borough>0) defense.Bonus+=Math.Max(0,10-attack.Support*5);
             int killed=Volley(attack,defense,job.Side,tempo,ref job.DefenseWounds);
             int lost=Volley(defense,attack,cell.Owner,tempo,ref job.AttackWounds);
+            job.LastExchange=Time;
+            job.AttackLost=lost;
+            job.DefenseLost=killed;
             DropAttackUnits(job.Units,job.Number,lost);
             job.Number-=lost;
             cell.Garrison-=killed;
+            job.DefenseRemaining=cell.Garrison;
             if(killed>0 && cell.Garrison>=0 && cell.Roster.Count>cell.Garrison)
                 RemoveCasualties(cell.Roster,cell.Roster.Count-cell.Garrison);
         }

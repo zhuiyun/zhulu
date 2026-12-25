@@ -50,6 +50,13 @@ namespace Zhulu.Simulation
                 Award(ProsperityVictory,"仓廪丰实");
         }
 
+        int AidDuration(Province origin,Province dest)
+        {
+            int distance=Sandbox ? (Math.Abs(origin.X-dest.X)+Math.Abs(origin.Y-dest.Y))/50 :
+                Math.Abs(origin.Id%Width-dest.Id%Width)+Math.Abs(origin.Id/Width-dest.Id/Width);
+            return 90+distance*12;
+        }
+
         // Reinforcements are real troops in transit. They consume rations from
         // the sender until they arrive and cannot be duplicated by re-signing.
         string TransferAid(int other,Treaty pact,bool request)
@@ -61,15 +68,30 @@ namespace Zhulu.Simulation
             var dest=Cells[Powers[to].Capital];
             if(origin.Owner!=from || dest.Owner!=to || origin.Garrison<6) return "首府至少需六队驻军才能调援";
             if(request && Local.Metal<15) return "请援需 15 金属";
-            int distance=Sandbox ? (Math.Abs(origin.X-dest.X)+Math.Abs(origin.Y-dest.Y))/50 :
-                Math.Abs(origin.Id%Width-dest.Id%Width)+Math.Abs(origin.Id/Width-dest.Id/Width);
-            int seconds=90+distance*12;
-            if(pact.Peace<=Time+seconds || pact.Transit<=Time+seconds) return "联合即将届满，请先续约";
+            int seconds=AidDuration(origin,dest);
+            var task=new RealmJob{Kind="aid",Side=from,From=origin.Id,At=origin.Id,To=dest.Id,
+                Next=dest.Id,LegStart=Time,Due=Time+seconds,Number=4};
+            // Preview the same four units as Depart before committing anything.
+            // The pact must last through the actual detour as well.
+            if(LivingWorld)
+            {
+                task.Units=new int[4];
+                if(origin.RosterOwner==origin.Owner && origin.Roster!=null)
+                    for(int i=0;i<4;i++)
+                    {
+                        int index=origin.Garrison-4+i;
+                        if(index<origin.Roster.Count)task.Units[i]=origin.Roster[index];
+                    }
+                if(!FieldRoute(task))return "援军暂无可通行路线";
+                task.Due=Math.Max(Time+seconds,task.Due);
+                seconds=(int)(task.Due-Time);
+            }
+            if(pact.Peace<=task.Due || pact.Transit<=task.Due) return "联合即将届满，请先续约";
             if(request) { Local.Metal-=15; Powers[other].Metal+=15; }
-            var relief=LivingWorld?Depart(origin,4):null;
+            if(LivingWorld)task.Units=Depart(origin,4);
             origin.Garrison-=4;
             pact.ReliefReady=Time+3600;
-            Jobs.Add(new RealmJob{Kind="aid", Units=relief, Side=from, From=origin.Id, To=dest.Id, Due=Time+seconds, Number=4});
+            Jobs.Add(task);
             Note(Powers[from].Name+"援军四队出发，约 "+((seconds+59)/60)+" 分钟抵达");
             return "";
         }

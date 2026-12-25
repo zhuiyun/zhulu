@@ -50,19 +50,19 @@ namespace Zhulu.Simulation
                     t.Sheltered=false;
                     continue;
                 }
-                WorkerPoint(t,Time,out float sx,out float sy);
+                WorkerPoint(t,Time,out float sx,out float sy,ActiveTerrain);
                 bool Safe(float x,float y)
                 {
-                    if(Flooded(x,y)||InsideWalls(x-f.HomeX,y-f.HomeY)||ObstacleAt(x,y))return false;
+                    if(TerrainBlocked(x,y)||InsideWalls(x-f.HomeX,y-f.HomeY)||ObstacleAt(x,y))return false;
                     foreach(var b in f.Town)
                         if(b.Health>0&&b.Kind!="gate"&&b.Kind!="trap"&&Math.Max(Math.Abs(b.X-x),Math.Abs(b.Y-y))<BuildingRadius(b.Kind))return false;
                     return true;
                 }
                 float tx=f.HomeX-3+worker%6,ty=f.HomeY-WallHalfWidth-2-worker/6;
-                var path=WorldRouting.Find(sx,sy,tx,ty,Safe,1,Width,WorldHeight);
+                var path=WorldRouting.Find(sx,sy,tx,ty,Safe,1,Width,WorldHeight,ActiveTerrain);
                 if(path==null)continue;
                 t.Path=path;t.Depart=Time;t.FromX=sx;t.FromY=sy;t.ToX=tx;t.ToY=ty;
-                t.Arrive=Time+Math.Max(1,(long)Math.Ceiling(PathDistance(path)/PawnSpeed(new WorldPawn{Kind=WorldPawnKind.Farmer})));
+                t.Arrive=Time+Math.Max(1,(long)Math.Ceiling(TravelDistance(path)/PawnSpeed(new WorldPawn{Kind=WorldPawnKind.Farmer})));
                 t.Sheltered=true;t.Due=t.Arrive+WorkerSeconds;
             }
         }

@@ -10,6 +10,8 @@ W,H=2400,1600
 grid=np.zeros((641,961),dtype='f')
 reserve=Image.new('L',(W,H))
 ink=ImageDraw.Draw(reserve)
+tracks=Image.new('L',(W,H))
+pave=ImageDraw.Draw(tracks)
 bridges=Image.new('L',(W,H))
 decks=ImageDraw.Draw(bridges)
 peaks=Image.new('L',(W,H))
@@ -28,7 +30,9 @@ for i in range(16):
             pts=np.frombuffer(data,'<u2',n*3,off).reshape(n,3)[:,:2].astype(float)
             pts=np.rint((pts-2000)/100+[x*2.5,y*2.5]).astype(int).tolist()
             for a,b,c,*_ in struct.iter_unpack('<HHHBBB',data[off+6*n:off+6*n+9*f]):
-                ink.polygon([tuple(pts[a]),tuple(pts[b]),tuple(pts[c])],fill=1)
+                face=[tuple(pts[a]),tuple(pts[b]),tuple(pts[c])]
+                ink.polygon(face,fill=1)
+                pave.polygon(face,fill=1)
         off+=6*n+9*f
     data=gzip.decompress((root/f'Stream/CampaignProps4_{i}.bytes').read_bytes())
     _,_,groups,nb=struct.unpack_from('<4sBHH',data)
@@ -88,6 +92,43 @@ old=np.unpackbits(np.frombuffer((root/'Clearance.bytes').read_bytes(),'u1',48000
 wet=(z<=0)&(np.asarray(bridges)==0)
 extra=safe&(old==0)
 assert extra.sum()>10000 and (graded<=0).sum()<(grid<=0).sum()
+# Reintroduce folded spurs inside the mountain belt. The original grading
+# above determines the build and water masks, including old saved locations.
+# Reserve a full interpolation cell around those masks and the road corridors.
+plots=np.unpackbits(np.fromfile(root/'OpenPlots.bytes',dtype='u1',count=960000,offset=4),
+                    bitorder='little').reshape(2,H,W)
+guard=busy|old|extra|plots.max(0)|wet
+guard[:6]=guard[-6:]=1
+guard[:,:6]=guard[:,-6:]=1
+clearance=distance(guard==0)
+margin=clearance[np.minimum(H-1,np.rint(yy*2.5).astype(int)),
+                 np.minimum(W-1,np.rint(xx*2.5).astype(int))]
+# Follow the authored ridges. Reduce the lift at irregular intervals so that
+# the silhouette reads as successive peaks rather than a continuous parapet.
+fold=1.4+.24*np.cos(xx*.62+yy*.35)+.19*np.sin(yy*.79-xx*.41)
+lift=np.minimum(np.maximum(grid-graded,0),np.clip((margin-5.5)*fold,0,9))
+# Bound each new rise to under 1.4 per map unit. Never steepen an already
+# steeper edge. Clip outwards from the protected low points in both axes.
+for _ in range(6):
+    for axis in (0,1):
+        for step in (-1,1):
+            border=np.roll(lift,step,axis)
+            cap=np.maximum(0,3.4-graded+np.roll(graded,step,axis))
+            lift=np.minimum(lift,border+cap)
+graded=np.rint((graded+lift)*512)/512
+delta=np.rint((graded-grid)*512).astype('<i2')
+restored=sample(graded)
+assert np.array_equal(z[guard!=0],restored[guard!=0])
+assert np.array_equal(restored<=0,z<=0)
+print('Restored mountain grid points',int((lift>.01).sum()))
 print('Wet including coast',int((grid<=0).sum()),int((graded<=0).sum()),'highland',int((grid>16).sum()),int((graded>16).sum()),'new plots',extra.sum())
-payload=b'ZLP1'+delta.tobytes()+np.packbits(extra,bitorder='little').tobytes()+np.packbits(wet,bitorder='little').tobytes()
+from campaign_terrain import decks_and_spurs, road_mask, grade_roads, travel_map
+profiles,spurs=decks_and_spurs()
+road,span=road_mask(tracks,wet,profiles)
+graded=grade_roads(graded,road,profiles)
+delta=np.rint((graded-grid)*512).astype('<i2')
+assert np.array_equal(grid+delta/512.,graded)
+costs=travel_map(sample(graded),road,span,spurs,guard,wet)
+payload=(b'ZLP2'+delta.tobytes()+road.tobytes()+costs.tobytes()+
+         np.packbits(extra,bitorder='little').tobytes()+np.packbits(wet,bitorder='little').tobytes())
 (root/'LivingPlains.bytes').write_bytes(gzip.compress(payload,compresslevel=9,mtime=0))

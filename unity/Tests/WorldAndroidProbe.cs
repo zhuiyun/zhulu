@@ -184,6 +184,18 @@ namespace Zhulu.Presentation
             localPose=a.Model.Root.transform.InverseTransformPoint(a.Model.Bone(bone).position);
             return true;
         }
+        internal string ProbeFight => $"clock={_clock:F2} actors={_actorsSeen.Count} effects={_effectVertices.Count}";
+        internal bool ProbeAssault(RealmJob job)
+        {
+            if(!ProbeRendered || !_fronts.ContainsKey(job.To))return false;
+            foreach(var id in _actorsSeen)
+            {
+                var actor=_actors[id];
+                if(actor.Battle==job && !actor.Defending && actor.Clip=="FieldStrike" &&
+                    actor.Model.Root.activeInHierarchy)return true;
+            }
+            return false;
+        }
         internal bool ProbeTransitions()
         {
             foreach(string key in new[]{"C_farmer","K_guard","K_pike","K_bow","K_medic","K_cavalry","K_scout","K_ram","K_breaker"})
@@ -200,7 +212,8 @@ namespace Zhulu.Presentation
                     var bone=rig.Bone(mounted?"HoofFront_L":"Foot_L");
                     if(!engine && bone==null) return false;
                     rig.Animate("Idle",0,1);
-                    foreach(string clip in new[]{"Idle",gait,action,engine?"Idle":"Rest",gait})
+                    string field=key=="C_farmer" || key=="K_scout"?action:"FieldStrike";
+                    foreach(string clip in new[]{"Idle",gait,action,field,engine?"Idle":"Rest",gait})
                     {
                         if(!rig.Has(clip)) return false;
                         int job=key=="C_farmer" && clip=="Build"?2:-1;
@@ -308,7 +321,7 @@ namespace Zhulu.Presentation
                 image.ReadPixels(new Rect(0,0,Screen.width,Screen.height),0,0,false);
                 image.Apply(false,false);
                 File.WriteAllBytes(Path.Combine(Application.persistentDataPath,name+".png"),image.EncodeToPNG());
-                if(name.StartsWith("site-") || name=="camp-close" || name=="camp-orbit" || name=="march-plan" || name=="command-wheel" || name=="army-filter" || name=="barracks" || name=="training" || name=="build-grid" || name=="home" || name=="capital-menu" || name=="stone-arch" || name=="wheat" || name=="city-close" || name=="city-orbit" || name=="city-framed" || name=="home-return" || name=="overview" || name=="crossing")
+                if(name.StartsWith("site-") || name.StartsWith("field-") || name=="actor-close" || name=="camp-close" || name=="camp-orbit" || name=="march-plan" || name=="command-wheel" || name=="army-filter" || name=="barracks" || name=="training" || name=="build-grid" || name=="home" || name=="capital-menu" || name=="stone-arch" || name=="wheat" || name=="city-close" || name=="city-orbit" || name=="city-framed" || name=="home-return" || name=="overview" || name=="crossing")
                     File.WriteAllBytes(Path.Combine(Application.persistentDataPath,name+".jpg"),image.EncodeToJPG(92));
                 if(name=="camp-close" || name=="camp-orbit" || name=="city-close" || name=="stone-arch")
                     return GroundFillsDisplay(image,name);
@@ -640,7 +653,7 @@ namespace Zhulu.Presentation
                 _worldPawn==0 && farmer.Started==order && farmer.Order==WorldPawnOrder.Idle)) yield break;
             WorldHome();
             yield return WaitForMapFrame(()=>_worldView.ProbeCity);
-            if(!CheckMapShot("home-return",_worldView.ProbeCity)) yield break;
+            if(!CheckMapShot("home-return",_worldView.ProbeCity && Mathf.Abs(_cellSize-16)<.001f)) yield break;
             // Same settlement and view transform as pinch zoom, with a whole
             // building shot before the gate fills the frame at maximum zoom.
             // Deselect through the ordinary HUD path after verifying order retention.
@@ -823,30 +836,77 @@ namespace Zhulu.Presentation
             // Android job still fails and cannot emit MAP_PASS in this case.
             if(motionFailure!=null) { Debug.LogError("MAP_FAIL frozen"+motionFailure); yield break; }
             // The real campaign must retain its camera, simulation and host state throughout capture.
+            // The first serialized province can be across the continent and
+            // change hands before arrival. Use a nearby, non-hostile neutral
+            // garrison in this same match to isolate one real 4 v 2 contact.
             var field=_realm;
-            var destination=field.Cells.Find(c=>c.Owner<0 && !c.Capital && c.Site!=WorldSite.Clearing);
+            ClearWorldSelection();
+            Province destination=null;
+            float nearest=float.MaxValue;
+            foreach(var site in field.Cells)
+            {
+                if(site.Owner>=0 || site.Capital || !site.Visible ||
+                   !(site.Site is WorldSite.City or WorldSite.Ruins or WorldSite.Village or WorldSite.Market or WorldSite.Farm) ||
+                   field.TerrainBlocked(site.X+4,site.Y) || field.ObstacleAt(site.X+4,site.Y))continue;
+                float dx=site.X-field.Local.HomeX,dy=site.Y-field.Local.HomeY;
+                if(dx*dx+dy*dy>=nearest)continue;
+                nearest=dx*dx+dy*dy;
+                destination=site;
+            }
             if(destination==null){Debug.LogError("MAP_FAIL field target");yield break;}
             destination.Garrison=2;
             int sent=0;
             long arrival=field.Time;
-            foreach(var unit in field.Pawns)
+            // Include the archer just trained in the player's own barracks.
+            for(int pass=0;pass<2;pass++)foreach(var unit in field.Pawns)
             {
-                if(unit.Kind!=WorldPawnKind.Army || field.PawnSoldiers(unit)!=1)continue;
+                if(unit.Kind!=WorldPawnKind.Army || field.PawnSoldiers(unit)!=1 ||
+                   (unit.Troop=="bow")!=(pass==0) || unit.Order==WorldPawnOrder.Attack)continue;
                 if(field.MovePawn(unit.Id,destination.X+4,destination.Y,destination.Id)!="")continue;
                 arrival=System.Math.Max(arrival,unit.Arrives);
-                if(++sent==4)break;
+                if(++sent==4 || pass==0)break;
             }
             if(sent!=4){Debug.LogError("MAP_FAIL field muster");yield break;}
-            field.Advance(arrival-field.Time+1);
-            if(field.HasLegacyFront || _page!=Page.World ||
-                !field.Jobs.Exists(j=>j.To==destination.Id && j.Side==field.Player && j.ContactTime>0))
-            {Debug.LogError("MAP_FAIL field contact");yield break;}
-            _cellSize=24;
-            WorldFocus=_worldView.PreviewFoot(new Vector2(destination.X+3,destination.Y));
+            field.Advance(arrival-field.Time);
+            var assault=field.Jobs.Find(j=>j.Kind=="move" && j.To==destination.Id && j.Side==field.Player);
+            if(assault==null || assault.Due!=field.Time+1 || assault.Number!=4)
+            {Debug.LogError("MAP_FAIL field approach "+destination.Id);yield break;}
+            _accumulator=0;
+            _cellSize=72;
+            WorldFocus=_worldView.PreviewFoot(new Vector2(destination.X+4,destination.Y))-Vector2.up*1.2f;
             ClampAtlas();
-            for(int frame=0;frame<16;frame++){_skipResumeDelta=true;yield return new WaitForEndOfFrame();}
+            float wait=Time.realtimeSinceStartup+90;
+            do
+            {
+                _skipResumeDelta=true;
+                yield return new WaitForEndOfFrame();
+            }while(!_worldView.ProbeAssault(assault) && Time.realtimeSinceStartup<wait);
+            if(!_worldView.ProbeAssault(assault))
+            {Debug.LogError("MAP_FAIL field assembly "+_worldView.ProbeState);yield break;}
+            // Freeze only wall-clock catch-up. Sample the production camera,
+            // uploaded rigs and flight mesh against the normal simulation clock.
+            foreach(var pose in new[]{(time:.40,name:"field-ready"),(time:.67,name:"field-draw"),
+                                       (time:.86,name:"field-shot"),(time:.99,name:"field-strike")})
+            {
+                _accumulator=pose.time;
+                _skipResumeDelta=true;
+                yield return new WaitForEndOfFrame();
+                _skipResumeDelta=true;
+                yield return new WaitForEndOfFrame();
+                if(!_worldView.ProbeAssault(assault) || !CaptureMapFrame(pose.name))
+                {Debug.LogError("MAP_FAIL "+pose.name);yield break;}
+                Debug.Log("MAP_STRIKE "+pose.name+" "+_worldView.ProbeFight);
+            }
+            field.Advance(1);
+            _accumulator=.16;
+            if(field.HasLegacyFront || _page!=Page.World || assault.LastExchange!=field.Time ||
+                !field.Jobs.Contains(assault) || assault.ContactTime<=0)
+            {Debug.LogError("MAP_FAIL field contact");yield break;}
+            for(int frame=0;frame<4;frame++){_skipResumeDelta=true;yield return new WaitForEndOfFrame();}
             CaptureMapFrame("field-contact");
-            field.Advance(2);
+            Debug.Log("MAP_STRIKE field-contact "+_worldView.ProbeFight);
+            for(int round=0;round<5 && field.Jobs.Contains(assault);round++)field.Advance(2);
+            _accumulator=0;
             if(field!=_realm || _page!=Page.World || field.HasLegacyFront || destination.Owner!=field.Player)
             {Debug.LogError("MAP_FAIL field capture");yield break;}
             Debug.Log("MAP_FIELD capture=world host=none");

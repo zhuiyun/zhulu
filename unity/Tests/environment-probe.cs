@@ -27,6 +27,22 @@ public static class EnvironmentProbe {
     static void CheckMotion(HanModelAsset model){
         bool horse=model.Find("Trot")!=null;
         bool vehicle=model.Find("Move")!=null;
+        bool field=model.name!="C_farmer" && model.name!="K_scout";
+        if(field){
+            var strike=model.Find("FieldStrike");
+            Require(strike!=null && strike.Tracks.Length>0 && strike.Duration>=1.5f,"Missing contact clip "+model.name);
+            foreach(var track in strike.Tracks){
+                Require(track.Keys.Length==61,"Combat cadence "+model.name);
+                foreach(var v in track.Keys){
+                    float d=v.x*v.x+v.y*v.y+v.z*v.z;
+                    Require(float.IsFinite(d+v.w),"Invalid combat pose "+model.name);
+                    if(track.Kind==HanModelAsset.Channel.Rotation)
+                        Require(Math.Abs(d+v.w*v.w-1)<.001f,"Non-unit quaternion "+model.name);
+                    if(track.Kind==HanModelAsset.Channel.Scale)
+                        Require(v.x>0 && v.y>0 && v.z>0,"Singular equipment scale "+model.name);
+                }
+            }
+        }
         if(vehicle){
             Require(model.Find("Action")!=null,"Missing siege action "+model.name);
             return;
@@ -39,6 +55,7 @@ public static class EnvironmentProbe {
             .Select(i=>mesh.bindposes[s.Bone].MultiplyPoint3x4(mesh.vertices[i])).ToArray()).ToArray();
         var clips=new List<string>{"Idle","Rest",horse?"Trot":"Walk",horse?"Gallop":"Run",horse?"RideAttack":"Attack"};
         if(model.name=="C_farmer")clips.AddRange(new[]{"HoeHarvest","Build","Gather"});
+        if(field)clips.Add("FieldStrike");
         if(model.name=="K_bow")clips.Add("DrawAndLoose");
         if(model.name=="K_pike")clips.Add("LungeThrust");
         float error=0;

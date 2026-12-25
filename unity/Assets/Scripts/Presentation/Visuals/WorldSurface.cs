@@ -157,7 +157,7 @@ namespace Zhulu.Presentation
             return (PatchY-(k-PatchX))*PatchRow;
         }
 
-        static void SculptLand(Relief r,int tile)
+        static void SculptLand(Relief r,int tile,byte[] roadField=null)
         {
             int ox=tile%4*LandX,oy=tile/4*LandY;
             var height=r.Land=new float[LandRow*(LandY+3)];
@@ -180,6 +180,8 @@ namespace Zhulu.Presentation
                     // slopes receive deeper cuts than level construction land.
                     float relief=.012f+.022f*bank+.14f*cliff;
                     float offset=(grit+.53f*fold)*relief;
+                    if(roadField!=null && roadField[Math.Clamp(v,0,LandY*4)*(LandX*4+1)+Math.Clamp(u,0,LandX*4)]>0)
+                        offset=0;
                     h+=Math.Clamp(offset,-Math.Abs(h)*.28f,Math.Min(.009f,Math.Abs(h)*.28f));
                 }
                 height[(y+1)*LandRow+x+1]=h;
@@ -216,6 +218,7 @@ namespace Zhulu.Presentation
                 }
             }
             r.Ground=null;
+            if(roadField!=null) GradeRoads(r,tile,roadField);
         }
 
         float FloorAt(Tile t,float x,float y)
@@ -239,7 +242,7 @@ namespace Zhulu.Presentation
         }
 
         static readonly string[] Layers={"水面","河滩与岸坡","驿道与车辙","岩层与碎石","草木"};
-        static Relief DecodeRelief(byte[] data,int world,int tile,float scale)
+        static Relief DecodeRelief(byte[] data,int world,int tile,float scale,bool gradedRoads=false)
         {
             using var r=Open(data,"ZBL1");
             if(r.ReadByte()!=world || r.ReadByte()!=tile) throw new InvalidDataException("地貌块序号错误");
@@ -250,6 +253,13 @@ namespace Zhulu.Presentation
             {
                 int n=r.ReadInt32(),faces=r.ReadInt32();
                 if(n<=0 || n>65535 || faces<=0 || faces>120000) throw new InvalidDataException("地貌网格超限");
+                if(layer==2 && gradedRoads)
+                {
+                    // Keep legacy courses for older maps. The living terrain
+                    // builds its roads from the final shared surface instead.
+                    r.BaseStream.Position+=6L*n+9L*faces;
+                    continue;
+                }
                 bool water=layer==0;
                 var vertices=new Vector3[n];
                 var uv=water?new Vector2[n]:null;
@@ -283,7 +293,6 @@ namespace Zhulu.Presentation
                         if(a>=n || b>=n || c>=n) throw new InvalidDataException("道路索引越界");
                         var tint=new Vector4(r.ReadByte(),r.ReadByte(),r.ReadByte(),1);
                         sums[a]+=tint; sums[b]+=tint; sums[c]+=tint;
-                        result.Road.Add(j,a,b,c);
                         road.Faces[3*j]=a; road.Faces[3*j+1]=c; road.Faces[3*j+2]=b;
                     }
                     for(int j=0;j<n;j++)
@@ -329,6 +338,71 @@ namespace Zhulu.Presentation
             return result;
         }
 
+        // Clip the two triangles of each ground cell against the baked road
+        // edge. Interpolate heights on the same diagonal as FloorAt. Canonical
+        // edge order gives identical vertices on both sides of a tile border.
+        static void GradeRoads(Relief r,int tile,byte[] field)
+        {
+            const int row=LandX*4+1;
+            int ox=tile%4*LandX,oy=tile/4*LandY;
+            var points=new List<Vector3>(24576);
+            var colors=new List<Color32>(24576);
+            var faces=new List<int>(120000);
+            var edges=new Dictionary<long,int>(24576);
+            var polygon=new int[4];
+            Vector3 Position(int at)
+            {
+                int x=at%row,y=at/row;
+                return new Vector3(x*LandPitch,r.Land[(y-oy+1)*LandRow+x-ox+1]+.052f,-y*LandPitch);
+            }
+            int Vertex(int a,int b)
+            {
+                if(a>b){int t=a;a=b;b=t;}
+                long key=((long)a<<32)|(uint)b;
+                if(edges.TryGetValue(key,out int index))return index;
+                var p=Position(a);
+                if(a!=b)
+                {
+                    float t=Math.Clamp((127.5f-field[a])/(field[b]-field[a]),.06f,.94f);
+                    p+=(Position(b)-p)*t;
+                }
+                index=points.Count;
+                if(index>=65535)throw new InvalidDataException("道路顶点超限");
+                edges.Add(key,index);
+                points.Add(p);
+                colors.Add(a==b?new Color32(246,207,147,255):new Color32(204,179,104,255));
+                return index;
+            }
+            void Face(int a,int b,int c)
+            {
+                if((field[a]|field[b]|field[c])<128)return;
+                int n=0;
+                for(int j=0;j<3;j++)
+                {
+                    bool inside=field[a]>=128;
+                    if(inside)polygon[n++]=Vertex(a,a);
+                    if(inside!=(field[b]>=128))polygon[n++]=Vertex(a,b);
+                    int temp=a;a=b;b=c;c=temp;
+                }
+                faces.Add(polygon[0]);faces.Add(polygon[1]);faces.Add(polygon[2]);
+                if(n==4){faces.Add(polygon[0]);faces.Add(polygon[2]);faces.Add(polygon[3]);}
+            }
+            for(int y=oy;y<oy+LandY;y++)
+            for(int x=ox;x<ox+LandX;x++)
+            {
+                int a=y*row+x;
+                Face(a,a+1,a+row);
+                Face(a+row,a+1,a+row+1);
+            }
+            var road=new Part{Name=Layers[2]+" "+tile,Vertices=points.ToArray(),
+                Colors=colors.ToArray(),Faces=faces.ToArray()};
+            float left=ox*LandPitch,top=oy*LandPitch;
+            r.Road=new RoadSurface(road.Vertices,faces.Count/3,left,top,12.5f);
+            int before=r.Parts.Count;
+            SplitRoads(r,road,left,top);
+            r.PendingRoads=r.Parts.Count-before;
+        }
+
         // Compute normals on the welded surface first. Vertices shared by two
         // renderers must retain exactly the same lighting at a culling boundary.
         const float MaxRoadSlope = .364f;   // ~20 deg max road slab pitch
@@ -349,6 +423,8 @@ namespace Zhulu.Presentation
                 float len=(float)Math.Sqrt(cross.x*cross.x+cross.y*cross.y+cross.z*cross.z);
                 // Reject overly steep road triangles so large-angle road surfaces never render.
                 if(len<=1e-9f || Math.Abs(cross.y)/len<MinRoadNormalY) continue;
+                // Sampling and rendering must see exactly the same faces.
+                result.Road.Add(j/3,(ushort)a,(ushort)b,(ushort)c);
                 normal[a]+=cross;normal[b]+=cross;normal[c]+=cross;
                 int x=Math.Clamp((int)((p.x-x0)*cols/600),0,cols-1);
                 int y=Math.Clamp((int)((-p.z-y0)*rows/400),0,rows-1);

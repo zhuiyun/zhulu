@@ -299,7 +299,7 @@ namespace Zhulu.Simulation
                 int slot=(p.Id+i)%9;
                 float x=b.RallyX+(slot%3-1)*WorldUnit,y=b.RallyY+(slot/3-1)*WorldUnit;
                 if(x<0||y<0||x>=Width||y>=WorldHeight||!WorkPathClear(x,y))continue;
-                var path=WorldRouting.Find(p.X,p.Y,x,y,WorkPathClear,.5f,Width,WorldHeight);
+                var path=WorldRouting.Find(p.X,p.Y,x,y,WorkPathClear,.5f,Width,WorldHeight,ActiveTerrain,ClearCapital);
                 if(path==null)continue;
                 SendPawn(p,x,y,WorldPawnOrder.Move);
                 if(SetPawnRoute(p.Id,path)!="")StopPawnMotion(p);

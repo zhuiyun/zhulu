@@ -92,7 +92,7 @@ $r=[RealmState]::CreateWorld(0,2,0,0,1,[IO.File]::ReadAllBytes("$assets/Resource
 $scout=@($r.Pawns|Where-Object Kind -eq Scout)[0]; $sx=$scout.X; $sy=$scout.Y
 Check ($r.MovePawn($scout.Id,$sx+10,$sy) -eq '') 'route fixture'
 Check ($r.SetPawnRoute($scout.Id,[single[]]@($sx,$sy,$sx,($sy+10),($sx+10),($sy+10),($sx+10),$sy)) -eq '') 'route rejected'
-Check ($scout.Arrives -eq [Math]::Ceiling(30.0/(5*1.5*0.75*$r.WorldUnit))) 'route duration ignored detour'
+Check ($scout.Arrives -eq [Math]::Ceiling(30.0/(5*1.5*0.75*0.75*$r.WorldUnit))) 'route duration ignored detour'
 $half=$scout.Arrives/2
 $copy=Load (Save $r); $r.Advance($half); $copy.Advance($half)
 Check ((Save $copy) -ceq (Save $r)) 'route lost on reload'

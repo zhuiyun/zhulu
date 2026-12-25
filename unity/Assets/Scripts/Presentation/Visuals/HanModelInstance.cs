@@ -38,6 +38,7 @@ namespace Zhulu.Presentation
         private readonly Transform[] _bones;
         private readonly SkinnedMeshRenderer _renderer;
         private readonly Transform Grain, Tool;
+        readonly int _spine=-1;
         private bool _crowd;
         private MeshFilter _upgrade;
         private MeshRenderer _upgradeRenderer;
@@ -69,6 +70,7 @@ namespace Zhulu.Presentation
             for (int i = 0; i < _bones.Length; i++)
             {
                 var joint = asset.Joints[i];
+                if(joint.Name=="Spine" || joint.Name=="Crew_Spine")_spine=i;
                 var part = new GameObject(joint.Name).transform;
                 part.SetParent(joint.Parent < 0 ? Root.transform : _bones[joint.Parent], false);
                 part.localPosition = joint.Offset;
@@ -200,6 +202,15 @@ namespace Zhulu.Presentation
             Tool.position=Tool.parent.position+Tool.up*(swing*.37f*root.localScale.y);
         }
 
+        // The clip resamples the spine before each additive recoil. The
+        // planted feet and the world-space simulation anchor stay untouched.
+        internal void Recoil(float amount)
+        {
+            if(_spine<0 || amount<=0)return;
+            var bone=_bones[_spine];
+            bone.localRotation=Quaternion.Euler(-16*amount,7*amount,4*amount)*bone.localRotation;
+        }
+
         internal float SoleHeight()
         {
             if (_asset.Soles==null || _asset.Soles.Length==0) return RestBounds.min.y;
@@ -238,7 +249,7 @@ namespace Zhulu.Presentation
             Sample(clip,phase);
             if(job>=0) WorkProps(job);
             _blendAge+=Mathf.Max(0,elapsed);
-            float duration=clip=="Attack" || clip=="RideAttack" ? .085f : .15f;
+            float duration=clip=="Attack" || clip=="RideAttack" || clip=="FieldStrike" ? .085f : .15f;
             if(_blendAge>=duration || _source==null) return;
             float mix=Mathf.SmoothStep(0,1,_blendAge/duration);
             for(int i=0;i<_bones.Length;i++)

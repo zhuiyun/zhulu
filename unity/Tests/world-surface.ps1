@@ -112,7 +112,71 @@ namespace Zhulu.Presentation {
         foreach(int k in d.Faces)w.Write(k);
         Console.WriteLine($"view {x},{y}: {count} vertices, {d.Faces.Count/3} faces");
     }
+    static void CheckRoadNetwork(string path)
+    {
+        var land=new Zhulu.Simulation.Plains(File.ReadAllBytes(Path.Combine(path,"..","LivingPlains.bytes")));
+        if(land.RoadCoverage==null)throw new Exception("missing road grid");
+        int seen=0, triangles=0;
+        float steepest=0;
+        var borders=new Dictionary<Vector3,int>();
+        for(int tile=0;tile<16;tile++)
+        {
+            var art=new WorldArt();
+            var r=DecodeRelief(File.ReadAllBytes(Path.Combine(path,$"Relief4_{tile}.bytes")),4,tile,2,true);
+            int ox=tile%4*FineX,oy=tile/4*FineY;
+            for(int y=-1;y<=FineY+1;y++)for(int x=-1;x<=FineX+1;x++)
+                r.Bed[(y+1)*HaloRow+x+1]+=(short)land.Delta(ox+x,oy+y);
+            r.Ground=File.ReadAllBytes(Path.Combine(path,$"CampaignGround4_{tile}.bytes"));
+            SculptLand(r,tile,land.RoadCoverage);
+            art._tiles[tile]=new Tile{Relief=r};
+            art.CheckLand(r,tile);
+            int expected=0;
+            const int w=LandX*4+1;
+            for(int y=0;y<LandY;y++)for(int x=0;x<LandX;x++)
+            {
+                int j=(oy*2+y)*w+ox*2+x;
+                int Bit(int at)=>land.RoadCoverage[at]>>7;
+                int count=Bit(j+1)+Bit(j+w);
+                int Faces(int n)=>n==2?2:n==0?0:1;
+                expected+=Faces(count+Bit(j))+Faces(count+Bit(j+w+1));
+            }
+            var edge=new HashSet<Vector3>();
+            int actual=0;
+            foreach(var part in r.Parts)
+            {
+                if(!part.Name.StartsWith("驿道")) continue;
+                if(part.Vertices.Length>65535)throw new Exception("road index budget");
+                foreach(var v in part.Vertices)
+                {
+                    if((v.x>0 && v.x<2400 && v.x%600==0)||(v.z<0 && v.z>-1600 && v.z%400==0))edge.Add(v);
+                    float h=art.FloorAt(art._tiles[tile],v.x-ox*2.5f,-v.z-oy*2.5f);
+                    if(Math.Abs(h+.052f-v.y)>.0005f)throw new Exception($"detached road {v} / {h}");
+                }
+                for(int j=0;j<part.Faces.Length;j+=3)
+                {
+                    Vector3 a=part.Vertices[part.Faces[j]],b=part.Vertices[part.Faces[j+1]],c=part.Vertices[part.Faces[j+2]];
+                    var u=b-a;var v=c-a;
+                    float nx=u.y*v.z-u.z*v.y,ny=u.z*v.x-u.x*v.z,nz=u.x*v.y-u.y*v.x;
+                    float grade=(float)Math.Sqrt(nx*nx+nz*nz)/ny;
+                    if(ny<=0||grade>MaxRoadSlope)throw new Exception($"steep or inverted road {a} {grade}");
+                    steepest=Math.Max(steepest,grade);
+                    var mid=(a+b+c)*(1f/3);
+                    if(Math.Abs(r.Road.Sample(mid.x,mid.z,-100)-mid.y)>.001f)
+                        throw new Exception($"missing walking triangle {mid}");
+                    actual++;
+                }
+            }
+            if(expected!=actual || actual==0)throw new Exception($"lost road faces on {tile}: {expected} / {actual}");
+            foreach(var v in edge)borders[v]=borders.GetValueOrDefault(v)+1;
+            triangles+=actual;seen++;
+        }
+        foreach(var pair in borders)
+            if(pair.Value<2) throw new Exception($"one-sided road seam {pair.Key}");
+        Console.WriteLine($"PASS {seen} graded tiles, {triangles} connected road faces, {borders.Count} seam vertices, max pitch {Math.Atan(steepest)*180/Math.PI:F2} degrees");
+        seams.Clear();
+    }
     public static void Run(string path,string dest) {
+        CheckRoadNetwork(path);
         var slab=new LandscapeDetail();
         for(uint seed=0;seed<96;seed++){
             slab.Clear();
@@ -272,6 +336,9 @@ $campaign=[IO.File]::ReadAllText("$source/CampaignArt.cs")
 $start=$campaign.IndexOf('static Color32[] MeadowPixels')
 $end=$campaign.IndexOf('void PrepareCampaign()', $start)
 $probe+="`nnamespace Zhulu.Presentation { internal sealed partial class WorldArt { " + $campaign.Substring($start,$end-$start) + " } }"
+$plains=[IO.File]::ReadAllText("$root/Scripts/Simulation/Realm/Plains.cs")
+$begin=$plains.IndexOf('namespace Zhulu.Simulation')
+$probe+="`n"+$plains.Substring($begin,$plains.IndexOf('public sealed partial class RealmState')-$begin)+"}"
 foreach($n in 'WorldSurface','LandscapeDetail'){
     $s=[IO.File]::ReadAllText("$source/$n.cs")
     $probe+="`n"+$s.Substring($s.IndexOf('namespace Zhulu.Presentation'))

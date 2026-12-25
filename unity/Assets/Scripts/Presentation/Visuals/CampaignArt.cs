@@ -284,7 +284,8 @@ namespace Zhulu.Presentation
                     int i=(y+1)*HaloRow+x+1;
                     int delta=plains.Delta(ox+x,oy+y);
                     relief.Bed[i]=(short)(relief.Bed[i]+delta);
-                    if((uint)x>FineX||(uint)y>FineY||delta==0)continue;
+                    // The spring bake already uses the final land height and slope.
+                    if(plains.RoadCoverage!=null||(uint)x>FineX||(uint)y>FineY||delta==0)continue;
                     int c=(y*FineRow+x)*3;
                     float a=Math.Min(1,Math.Abs(delta)/512f);
                     for(int k=0;k<3;k++)ground[c+k]=(byte)(ground[c+k]*(1-a)+(k==0?141:k==1?177:89)*a);
@@ -299,7 +300,7 @@ namespace Zhulu.Presentation
                 }
             }
             relief.Ground=ground;
-            SculptLand(relief,tile);
+            SculptLand(relief,tile,plains?.RoadCoverage);
             using var input=Open(props,"ZCP1");
             if (input.ReadByte()!=tile) throw new InvalidDataException("景物分区不符");
             int groups=input.ReadUInt16(),bridges=input.ReadUInt16();
@@ -330,7 +331,8 @@ namespace Zhulu.Presentation
                     item.Position.y+=shift;
                     if(group.Priority==2)item.Scale.y*=.86f;
                     if(item.Id.StartsWith("Boulder",StringComparison.Ordinal))item.Scale.y*=.79f;
-                    if(group.Priority==1&&!item.Id.StartsWith("Boulder",StringComparison.Ordinal)&&shift<-.125f)
+                    if(group.Priority==1&&!item.Id.StartsWith("Boulder",StringComparison.Ordinal)&&
+                       (plains.RoadCoverage==null ? shift<-.125f : !plains.HasCrest(item.Position.x,-item.Position.z)))
                         item.Scale=Vector3.zero;
                     group.Items[j]=item;
                 }

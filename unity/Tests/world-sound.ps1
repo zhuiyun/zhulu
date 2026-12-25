@@ -23,6 +23,7 @@ namespace UnityEngine {
         public static float Max(float a,float b)=>Math.Max(a,b);
         public static float Sqrt(float a)=>(float)Math.Sqrt(a);
     }
+    public struct Rect { public Vector2 center; public float width,height; }
     public struct Vector2 {
         public float x,y;
         public Vector2(float a,float b){x=a;y=b;}
