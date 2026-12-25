@@ -65,6 +65,11 @@ def verify(app):
     require(info.get("NSLocalNetworkUsageDescription"), "missing local network explanation")
     require(os.access(exe, os.X_OK), "Mac executable bit is missing")
     check_slices(exe)
+    # A universal launcher can still fail on one CPU if a plug-in, Mono
+    # helper or the engine itself only contains the other slice.
+    for item in code_objects(app):
+        if item.is_file() and item != exe:
+            check_slices(item)
     subprocess.run(["codesign", "--verify", "--strict", "--deep", "--verbose=2", app], check=True)
     signature = output("codesign", "--display", "--verbose=4", app)
     require("Signature=adhoc" in signature and "Authority=" not in signature, "expected only an ad hoc signature")
@@ -85,8 +90,6 @@ def package(app):
     for item in code_objects(app):
         if item == exe:
             continue
-        if item.is_file() and item.name in {"UnityPlayer", "UnityPlayer.dylib", "libmonobdwgc-2.0.dylib"}:
-            check_slices(item)
         subprocess.run(["codesign", "--force", "--sign", "-", "--timestamp=none", item], check=True)
     subprocess.run(["codesign", "--force", "--sign", "-", "--timestamp=none", app], check=True)
     verify(app)

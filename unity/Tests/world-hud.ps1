@@ -207,6 +207,7 @@ namespace Zhulu.Presentation {
         int _twistFinger;
         /* bearing */
         int _orders,_marchIndex;
+        bool _watchFollow;
         RealmJob _following;
         double _accumulator;
         Rect _layerBar=default,_layerInfo=default;
@@ -267,7 +268,7 @@ namespace Zhulu.Presentation {
         object Catalog;
         enum Page { World, Home, Pause, Sound, Help, Slots }
         Page _page=Page.World,_resume;
-        bool _manualOutcome,_retireConfirm,_economyDetail,_layerMenu,_radarOpen,_watchFollow,_watchDirector;
+        bool _manualOutcome,_retireConfirm,_economyDetail,_layerMenu,_radarOpen,_watchDirector;
         bool IsNetworked,RemoteViewer,IsSpectating,WaitingForRecoveryChoice,_skipResumeDelta;
         bool InRealm=>_realm!=null;
         int _audioPage,_guideTab,_overwrite=-1;
