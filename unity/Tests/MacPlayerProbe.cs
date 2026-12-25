@@ -110,6 +110,12 @@ namespace Zhulu.Presentation
                 image.ReadPixels(new Rect(0,0,image.width,image.height),0,0);
                 image.Apply();
                 var data=image.GetPixels32();
+                // The centre can be fully rendered while the entire tilted
+                // perimeter still shows the camera clear colour after a resize.
+                int uncovered=0;
+                foreach(var p in data)
+                    if(Math.Abs(p.r-169)<=1 && Math.Abs(p.g-209)<=1 && Math.Abs(p.b-178)<=1)
+                        uncovered++;
                 int samples=0,bright=0,magenta=0,low=255,high=0;
                 for(int y=image.height/5;y<image.height*4/5;y+=13)
                     for(int x=image.width/5;x<image.width*4/5;x+=13)
@@ -124,6 +130,8 @@ namespace Zhulu.Presentation
                     }
                 File.WriteAllBytes(Path.Combine(dir,name+".png"),image.EncodeToPNG());
                 Debug.Log($"MAC_FRAME {name} size={image.width}x{image.height} lit={bright}/{samples} range={low}-{high} magenta={magenta}");
+                Debug.Log($"MAC_BORDER {name} clear={uncovered}/{data.Length}");
+                if(name!="home")MacAssert(uncovered<data.Length/100,"exposed background "+name);
                 MacAssert(samples>0 && bright>samples/2 && high-low>24 && magenta<samples/100+1,"frame "+name);
             }
             finally { Destroy(image); }

@@ -161,6 +161,25 @@ namespace Zhulu.Presentation
             return (points,faces);
         }
 
+        // Split the visible area outside the map into at most four rectangles.
+        // Top/bottom own the corners. Side panels stop at the actual coast.
+        static (float X,float Y,float Width,float Depth) WindowBand(int side,float left,float top,
+            float right,float bottom,float width,float depth)
+        {
+            // Include the projection of the floor at -.22 and subpixel rounding.
+            left-=2;top-=2;right+=2;bottom+=2;
+            if(side==0) bottom=Math.Min(bottom,0);
+            else if(side==1) top=Math.Max(top,depth);
+            else
+            {
+                top=Math.Max(top,0);
+                bottom=Math.Min(bottom,depth);
+                if(side==2)right=Math.Min(right,0);
+                else left=Math.Max(left,width);
+            }
+            return right>left && bottom>top ? (left,top,right-left,bottom-top) : default;
+        }
+
         void PrepareCampaign()
         {
             // The single overview is baked from the same Blender geometry. Keep
@@ -180,10 +199,14 @@ namespace Zhulu.Presentation
                 var paint=CampaignPaint("远山与云海",0,0);
                 paint.SetFloat("_QSurface",5);
                 paint.SetTexture("_BaseMap",tex);
+#if UNITY_STANDALONE_OSX
+                PrepareWindowBands(paint);
+#else
                 var ring=Horizon(4*Width,4*Depth);
                 var normals=new Vector3[ring.Points.Length];
                 for(int i=0;i<normals.Length;i++) normals[i]=Vector3.up;
                 Place(_root,Build("山河远景",ring.Points,normals,null,ring.Faces,_permanent),paint);
+#endif
             }
             finally { Resources.UnloadAsset(data); }
             // Keep point-sampled palette colours on buildable sites while giving
@@ -212,6 +235,49 @@ namespace Zhulu.Presentation
             _detailMaterial.SetFloat("_DetailScale",1);
             _detailMaterial.SetFloat("_LightAmount",.7f);
         }
+
+#if UNITY_STANDALONE_OSX
+        // After a Metal window resize on Apple silicon the single 34,400-unit
+        // ring could disappear. Reuse the same material and a fully specified
+        // unit quad with local bounds for each visible edge of the window.
+        Transform[] _windowBands;
+        Rect _bandView;
+        void PrepareWindowBands(Material paint)
+        {
+            paint.enableInstancing=false;
+            var uv=new[]{Vector2.zero,Vector2.right,Vector2.up,Vector2.one};
+            var white=new Color32(255,255,255,255);
+            var mesh=Build("山河远景",
+                new[]{Vector3.zero,Vector3.right,Vector3.back,new Vector3(1,0,-1)},
+                new[]{Vector3.up,Vector3.up,Vector3.up,Vector3.up},uv,new[]{0,1,2,2,1,3},
+                _permanent,new Vector2[4],new[]{white,white,white,white});
+            _windowBands=new Transform[4];
+            for(int i=0;i<_windowBands.Length;i++)
+            {
+                var panel=Place(_root,mesh,paint);
+                panel.SetActive(false);
+                _windowBands[i]=panel.transform;
+            }
+        }
+
+        void FitWindowBands(Rect view)
+        {
+            if(_windowBands==null || _bandView==view)return;
+            _bandView=view;
+            for(int i=0;i<_windowBands.Length;i++)
+            {
+                var band=WindowBand(i,view.xMin,view.yMin,view.xMax,view.yMax,4*Width,4*Depth);
+                var panel=_windowBands[i];
+                bool visible=band.Width>0;
+                if(visible)
+                {
+                    panel.localPosition=new Vector3(band.X,-.22f,-band.Y);
+                    panel.localScale=new Vector3(band.Width,1,band.Depth);
+                }
+                if(panel.gameObject.activeSelf!=visible)panel.gameObject.SetActive(visible);
+            }
+        }
+#endif
 
         // A sequential position, normal and sRGB colour is directly uploadable.
         // Unpack off the render thread including all index validation.

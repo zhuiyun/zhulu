@@ -5,6 +5,7 @@ import argparse
 import ctypes
 import os
 import plistlib
+import re
 import struct
 import subprocess
 
@@ -36,9 +37,14 @@ def validate(folder, mode, log):
     frames = {}
     for name in ("home", "city", "orbit", "overview", "return"):
         check(f"MAC_FRAME {name} " in log, f"no frame marker for {name}")
+        border = re.search(rf"MAC_BORDER {name} clear=(\d+)/(\d+)", log)
+        check(border is not None, f"no edge samples for {name}")
+        count, total = map(int, border.groups())
+        check(name == "home" or count * 100 < total, f"exposed camera background in {name}")
         png = (folder / (name + ".png")).read_bytes()
         check(png[:8] == b"\x89PNG\r\n\x1a\n" and len(png) > 15000, f"invalid screen capture {name}")
         frames[name] = struct.unpack(">II", png[16:24])
+        check(total == frames[name][0] * frames[name][1], f"incomplete frame scan for {name}")
     check(frames["overview"] != frames["city"], f"window did not resize: {frames}")
 
 

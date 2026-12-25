@@ -306,6 +306,56 @@ namespace Zhulu.Presentation {
         Console.WriteLine($"PASS {seen} graded tiles, {triangles} connected road faces, {samples} matched walking samples, {borders.Count} matching edge positions and normals, max pitch {Math.Atan(steepest)*180/Math.PI:F2} degrees");
         seams.Clear();
     }
+    static void CheckWindowBands()
+    {
+        int tested=0;
+        void Check(float x,float y,float dx,float dy)
+        {
+            var bands=new (float X,float Y,float Width,float Depth)[4];
+            float l=x-dx-2,t=y-dy-2,r=x+dx+2,b=y+dy+2;
+            double area=0;
+            for(int i=0;i<4;i++)
+            {
+                var a=bands[i]=WindowBand(i,x-dx,y-dy,x+dx,y+dy,2400,1600);
+                if(a.Width==0 && a.Depth==0)continue;
+                if(!(a.Width>0 && a.Depth>0) || a.X<l-.005f || a.Y<t-.005f ||
+                    a.X+a.Width>r+.005f || a.Y+a.Depth>b+.005f)
+                    throw new Exception("window band out of bounds");
+                if(a.X<2400 && a.Y<1600 && a.X+a.Width>.005f && a.Y+a.Depth>.005f)
+                    throw new Exception("covered playable map");
+                for(int j=0;j<i;j++)
+                {
+                    var p=bands[j];
+                    if(p.Width>0 && Math.Min(a.X+a.Width,p.X+p.Width)-Math.Max(a.X,p.X)>.005f &&
+                        Math.Min(a.Y+a.Depth,p.Y+p.Depth)-Math.Max(a.Y,p.Y)>.005f)
+                        throw new Exception("overlapping window bands");
+                }
+                area+=(double)a.Width*a.Depth;
+            }
+            double expected=(double)(r-l)*(b-t)-
+                (double)Math.Max(0,Math.Min(2400,r)-Math.Max(l,0))*Math.Max(0,Math.Min(1600,b)-Math.Max(t,0));
+            if(Math.Abs(area-expected)>Math.Max(.05,Math.Abs(expected)*1e-5))
+                throw new Exception($"gap in window bands {area} / {expected}");
+            tested++;
+        }
+        Check(1200,800,10,10);
+        Check(-100,-100,10,10);
+        Check(2500,1700,10,10);
+        foreach(double aspect in new[]{1280d/646,1280d/720,1024d/640,21d/9,32d/9,1d})
+        for(int degrees=0;degrees<360;degrees+=5)
+        {
+            double angle=degrees*Math.PI/180,c=Math.Abs(Math.Cos(angle)),s=Math.Abs(Math.Sin(angle));
+            double scale=Math.Max((2400*c+1600*s+24)/aspect,1600*c+2400*s+112);
+            foreach(double h in new[]{scale,160d,20d})
+            {
+                float dx=(float)(.5*h*(aspect*c+s)),dy=(float)(.5*h*(aspect*s+c));
+                Check(1200,800,dx,dy);
+                Check(0,0,dx,dy);Check(2400,0,dx,dy);
+                Check(0,1600,dx,dy);Check(2400,1600,dx,dy);
+            }
+        }
+        Console.WriteLine($"PASS {tested} Mac window bands across rotations, corners and sizes");
+    }
     static void CheckHorizon()
     {
         var (points,faces)=Horizon(2400,1600);
@@ -335,6 +385,7 @@ namespace Zhulu.Presentation {
     }
     public static void Run(string path,string dest) {
         CheckHorizon();
+        CheckWindowBands();
         CheckRoadNetwork(path);
         var slab=new LandscapeDetail();
         for(uint seed=0;seed<96;seed++){
