@@ -35,7 +35,7 @@ namespace Zhulu.Presentation
         // The bridge centred on (1801.694, 667.888) lives in tile 7.
         // Its western third projects over tile 6. Check the actual planks on
         // both sides, as well as the mesh that should be visible to the player.
-        internal bool ProbeCrossing => ReadyAt(1796,671) && ReadyAt(1805,666) &&
+        internal bool ProbeCrossing => ProbeSurfaceReady(new Vector2(1796,671)) && ProbeSurfaceReady(new Vector2(1805,666)) &&
             Mathf.Abs(Height(1796.385f,670.641f,0)-1.197f)<.04f &&
             Mathf.Abs(Height(1804.88f,666.236f,0)-1.198f)<.04f &&
             _props.Exists(p=>p.gameObject.activeSelf && p.sharedMesh!=null &&
@@ -79,7 +79,7 @@ namespace Zhulu.Presentation
         internal bool ProbeRendered => _ready && _art!=null && _drawn==_requested && _drawnBearing.Degrees==Bearing.Degrees &&
             _target!=null && _target.IsCreated() && _realm.Cells.TrueForAll(c=>c.Visible && c.Known);
         internal bool ProbeOverview => ProbeRendered && !_art.Detailed && _art.ProbeResident==0;
-        internal bool ProbeEdge => ProbeRendered && _art.ProbeBounded && _art.ReadyAt(12,12);
+        internal bool ProbeEdge => ProbeRendered && _art.ProbeBounded && _art.ProbeSurfaceReady(new Vector2(12,12));
         internal bool ProbeBridge => ProbeRendered && _art.ProbeBounded && _art.ProbeCrossing;
         internal bool ProbeNeutral(Province site,string model)
         {
@@ -418,6 +418,15 @@ namespace Zhulu.Presentation
             yield return new WaitForEndOfFrame();
         }
 
+        string _probeTouch;
+        partial void ObserveAtlasTouch(string phase,int id,int count,Vector2 point)
+        {
+            if(_probeTouch==null || _worldView==null)return;
+            var cell=_atlasCenter+AtlasBearing.Units(point-_worldViewport.center,_cellSize);
+            var (pawn,building,site,resource)=_worldView.PickTargets(cell);
+            Debug.Log($"MAP_TOUCH {_probeTouch} phase={phase} finger={id} count={count} point={point} accepted={AtlasAccepts(_worldViewport,point)} owner={_atlasFinger} wheel={_wheel} moving={_moving} pawn={pawn} building={building} site={site} resource={resource}");
+        }
+
         // The host sends a single touch through Android's input service. Using
         // viewport fractions also covers render targets capped below display size.
         bool RequestAndroidTap(string name,bool site,int id)
@@ -430,6 +439,7 @@ namespace Zhulu.Presentation
             }
             int x=Mathf.RoundToInt(10000*center.x/_worldViewport.width);
             int y=Mathf.RoundToInt(10000*center.y/_worldViewport.height);
+            _probeTouch=name;
             Debug.Log($"MAP_TAP_REQUEST {name} {x} {y}");
             return true;
         }
@@ -800,6 +810,7 @@ namespace Zhulu.Presentation
             if(!_worldSiteSelected || _land!=_realm.Local.Capital || Mathf.Abs(_cellSize-16)>.001f ||
                 !_worldView.ProbeCity)
             {Debug.LogError("MAP_FAIL Android capital tap "+_worldView.ProbeState);yield break;}
+            _probeTouch=null;
             Debug.Log("MAP_TAP_PASS capital zoom=16");
             EmpireClose();
             yield return new WaitForEndOfFrame();
@@ -914,6 +925,7 @@ namespace Zhulu.Presentation
             yield return WaitForMapFrame(()=>_worldBuilding==barracks.Id && _panelId==barracks.Id);
             if(_worldBuilding!=barracks.Id || _panelId!=barracks.Id || Mathf.Abs(MapBearing.Degrees-57)>.01f)
             {Debug.LogError("MAP_FAIL Android barracks tap "+_worldView.ProbeState);yield break;}
+            _probeTouch=null;
             Debug.Log("MAP_TAP_PASS barracks bearing=57");
             CaptureMapFrame("training");
             EmpireClose();
@@ -970,12 +982,14 @@ namespace Zhulu.Presentation
             // separately in world-hud.ps1. No fake OS touch events are sent.
             BeginAtlasDrag(_worldViewport,wheelPoint);
             yield return new WaitForSecondsRealtime(.45f);
+            ContinueAtlasDrag(_worldViewport,wheelPoint);
             ContinueAtlasDrag(_worldViewport,wheelPoint+new Vector2(0,68));
             if(!_wheel||WheelSector()!=2){Debug.LogError("MAP_FAIL all-army wheel");yield break;}
             FinishTrace(_worldViewport);
             if(_worldSelectedPawns.Count<3){Debug.LogError("MAP_FAIL recruit selection");yield break;}
             BeginAtlasDrag(_worldViewport,wheelPoint);
             yield return new WaitForSecondsRealtime(.45f);
+            ContinueAtlasDrag(_worldViewport,wheelPoint);
             ContinueAtlasDrag(_worldViewport,wheelPoint-new Vector2(96,68));
             yield return new WaitForEndOfFrame();
             CaptureMapFrame("command-wheel");

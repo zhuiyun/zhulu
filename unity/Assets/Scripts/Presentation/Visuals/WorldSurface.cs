@@ -38,6 +38,10 @@ namespace Zhulu.Presentation
             public RoadSurface Road,Decks;
             // Collision data is decoded before the road renderers reach the GPU.
             public int PendingRoads;
+            // Keep the previous, continuous overview until this tile has both
+            // banks and every road section. An abandoned queue retains the
+            // existing ground/water fallback if a GPU upload fails.
+            public bool WaitingForRoads => PendingRoads>0 && Parts.Count>0;
             public byte[] Ground;
             public float[] Land;
             public Part[] Patches;
@@ -821,6 +825,23 @@ namespace Zhulu.Presentation
             _grassMesh.SetColors(_garden.Colors);
             _grassMesh.SetTriangles(_garden.Faces,0);
             _grassMesh.RecalculateNormals();
+        }
+
+        // Several small road sections can share one upload, but never follow a
+        // large bank mesh with another mesh. Skip intermediate scenery rebuilds.
+        void UploadSurfaceBatch(Tile tile)
+        {
+            const int vertexBudget=16384,partBudget=6;
+            var relief=tile.Relief;
+            int vertices=0;
+            for(int count=0;count<partBudget && relief.Parts.Count>0;count++)
+            {
+                int next=relief.Parts.Peek().Vertices.Length;
+                if(count!=0 && vertices+next>vertexBudget)break;
+                UploadPart(tile,_detailMaterial);
+                vertices+=next;
+                if(!Campaign || !relief.WaitingForRoads)break;
+            }
         }
 
         void UploadPart(Tile tile,Material material)

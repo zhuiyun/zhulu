@@ -343,7 +343,8 @@ namespace Zhulu.Presentation
             }
             for (int i=0;i<TileCount;i++)
             {
-                bool fine=(_desired & (1<<i))!=0 && _tiles[i]!=null;
+                bool fine=(_desired & (1<<i))!=0 && _tiles[i]!=null &&
+                    (!Campaign || !_tiles[i].Relief.WaitingForRoads);
                 if (_tiles[i]!=null) _tiles[i].Root.SetActive(fine);
                 bool low=!fine && (_visible & (1<<i))!=0;
                 if (low && _backdrop[i]==null)
@@ -508,8 +509,10 @@ namespace Zhulu.Presentation
             for (int i=0;i<_detailCount;i++)
             {
                 var tile=_tiles[_ordered[i]];
-                if (tile==null || !tile.Root.activeSelf || tile.Relief.Parts.Count==0) continue;
-                try { UploadPart(tile,_detailMaterial); }
+                // _ordered[0.._detailCount) is the current demand. Keep pumping
+                // staged tiles even while their overview is still on screen.
+                if (tile==null || tile.Relief.Parts.Count==0) continue;
+                try { UploadSurfaceBatch(tile); }
                 catch(Exception error)
                 {
                     // Keep the ground and water usable on a failed detail upload.

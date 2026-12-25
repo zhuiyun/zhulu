@@ -428,9 +428,12 @@ namespace Zhulu.Presentation
             _pressAt=Time.realtimeSinceStartupAsDouble;
             if(CanTrace() && _mapTool!=MapTool.Pan)_stroke.Add(point);
         }
-        bool TraceDrag(Vector2 point)
+        bool TraceDrag(Vector2 point,bool touchReleased)
         {
-            if(_moving&&!_wheel&&_mapTool==MapTool.Pan)return false;
+            // On a slow frame, Android may already have delivered both ends of
+            // a tap. Only a held contact can start the wheel or plant a flag.
+            // A wheel already on screen still needs the final sector position.
+            if((_moving||touchReleased)&&!_wheel&&_mapTool==MapTool.Pan)return false;
             // Selected barracks/clinic/workshop: long-press on map plants rally flag directly.
             if(!CanTrace() && CanCampRallyHold())
             {
@@ -456,8 +459,9 @@ namespace Zhulu.Presentation
             if(!CanTrace()){DropGesture();return false;}
             _tip=point;
             if(_mapTool==MapTool.Pan&&!_wheel){
-                // Prevent accidental wheel/lasso activation when the player is clearly panning the map.
-                if((point-_pointerStart).sqrMagnitude>16f*16f && Time.realtimeSinceStartupAsDouble-_pressAt<.38) return false;
+                // A finger can reach its first pan sample after the hold threshold.
+                // Mouse drags have no stationary events while the button is down.
+                if(_atlasFinger>=0 && (point-_pointerStart).sqrMagnitude>16f*16f)return false;
                 if(Time.realtimeSinceStartupAsDouble-_pressAt<.38)return false;
                 _wheel=true;
             }

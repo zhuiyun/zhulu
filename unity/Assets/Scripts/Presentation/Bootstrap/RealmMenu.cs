@@ -86,9 +86,9 @@ namespace Zhulu.Presentation
             _dragPreview=_worldView.HitPreview(point,_candidate,_cellSize);
         }
 
-        private void ContinueAtlasDrag(Rect viewport,Vector2 p)
+        private void ContinueAtlasDrag(Rect viewport,Vector2 p,bool touchReleased=false)
         {
-            if(TraceDrag(p))return;
+            if(TraceDrag(p,touchReleased))return;
             // A finger can drift while lifting. Keep mouse and blueprint dragging precise.
             float slop=_realm.Sandbox && _atlasFinger>=0 && !_dragPreview && !_dragRotate ? 14f : 6f;
             if ((p-_pointerStart).sqrMagnitude>slop*slop) _moving=true;
@@ -232,6 +232,9 @@ namespace Zhulu.Presentation
             return GUI.matrix.inverse.MultiplyPoint3x4(new Vector3(screen.x, Screen.height - screen.y, 0));
         }
 
+        // Only the Android PR probe implements this. No logging in player builds.
+        partial void ObserveAtlasTouch(string phase,int id,int count,Vector2 point);
+
         // Read real contacts once on repaint. Ignore the synthetic mouse events
         // during a pinch so the last finger cannot issue a district selection.
         private bool AtlasTouch(Rect viewport)
@@ -263,6 +266,7 @@ namespace Zhulu.Presentation
             if (Event.current.type != EventType.Repaint) return true;
             _rightDrag = _grabbed = false;
             Vector2 p = At(0);
+            ObserveAtlasTouch(phase.ToString(),id,count,p);
             if (phase == WorldPhase.Began && !AtlasAccepts(viewport,p)) _atlasUiGesture = true;
             if (count >= 2 && (!AtlasAccepts(viewport,p) || !AtlasAccepts(viewport,At(1)))) _atlasUiGesture = true;
             if(count>=2||phase==WorldPhase.Canceled||_atlasUiGesture)DropGesture();
@@ -298,7 +302,7 @@ namespace Zhulu.Presentation
             }
             else if (id == _atlasFinger && phase != WorldPhase.Canceled)
             {
-                ContinueAtlasDrag(viewport,p);
+                ContinueAtlasDrag(viewport,p,phase==WorldPhase.Ended);
                 if (phase==WorldPhase.Ended)
                 {
                     FinishTrace(viewport);

@@ -188,6 +188,7 @@ namespace Zhulu.Presentation {
         int _atlasFinger;
         bool _moving,_dragPreview,_grabbed,_atlasPinch,_atlasUiGesture;
         string _worldBlueprint="base";
+        void ObserveAtlasTouch(string phase,int id,int count,Vector2 point){}
         static Vector2 AtlasPointer(Vector2 p)=>p; // Pixel mapping exercised by fullscreen.ps1.
         Vector2 _atlasMid,_twistAxis;
         bool _twisting,_rightDrag;
@@ -380,6 +381,49 @@ namespace Zhulu.Presentation {
             // Carry full input phases through AtlasTouch, including synthetic
             // mouse suppression, with the actual production gesture handlers.
             _realm.Empire=true;
+            // A low frame rate can put the release of an immediate system tap
+            // in the next repaint, long after both events reached Android.
+            var slowStart=WorldFocus;
+            foreach(double delay in new[]{.02,.39,.75,2.4})
+            {
+                int beforeTap=_orders;
+                var contact=_atlasCenter+AtlasBearing.Units(start-_worldViewport.center,_cellSize);
+                Finger(WorldPhase.Began,start);
+                Time.realtimeSinceStartupAsDouble+=delay;
+                Finger(WorldPhase.Ended,start+new Vector2(8,4)); Release();
+                Check(_orders==beforeTap+1&&!_wheel&&!_moving&&_mapTool==MapTool.Pan&&
+                    (lastTap-contact).sqrMagnitude<.0001f,"tap swallowed by long press on release at "+delay);
+                Finger(WorldPhase.Began,start);
+                Time.realtimeSinceStartupAsDouble+=delay;
+                Finger(WorldPhase.Canceled,start); Release();
+                Check(_orders==beforeTap+1&&!_wheel,"canceled touch selected a target");
+            }
+            var camp=new WorldBuilding {Id=_realm.NextBuildingId++,Kind="camp",Ready=true};
+            _realm.Buildings.Add(camp);
+            _worldBuilding=camp.Id;
+            Check(CanCampRallyHold(),"rally test needs a ready facility");
+            var beforeRally=_orders;
+            int savedBeforeRally=_autoSaves;
+            Finger(WorldPhase.Began,start);
+            Time.realtimeSinceStartupAsDouble+=.85;
+            Finger(WorldPhase.Ended,start); Release();
+            Check(_orders==beforeRally+1&&_autoSaves==savedBeforeRally&&!camp.RallyEnabled,"release planted an unintended rally flag");
+            Finger(WorldPhase.Began,start);
+            Time.realtimeSinceStartupAsDouble+=.45;
+            Finger(WorldPhase.Moved,start);
+            Finger(WorldPhase.Ended,start); Release();
+            Check(_orders==beforeRally+1&&_autoSaves==savedBeforeRally+1&&camp.RallyEnabled,"held rally should place one flag and consume release");
+            _worldBuilding=-1;
+            _realm.Buildings.Remove(camp);
+            var beforePan=_orders;
+            Finger(WorldPhase.Began,start);
+            Time.realtimeSinceStartupAsDouble+=.9;
+            Finger(WorldPhase.Moved,start+delta);
+            Check(!_wheel&&_moving,"late first pan sample opened the wheel");
+            Finger(WorldPhase.Ended,start+delta); Release();
+            Check(_orders==beforePan && (WorldFocus-(slowStart-AtlasBearing.Units(delta,_cellSize))).sqrMagnitude<.0001f,
+                  "low frame rate pan issued a command or lost the drag");
+            WorldFocus=slowStart;
             void Hold()
             {
                 Finger(WorldPhase.Began,start);
@@ -389,15 +433,15 @@ namespace Zhulu.Presentation {
             }
             Hold();
             Finger(WorldPhase.Ended,start-new Vector2(0,76)); Release();
-            Check(_mapTool==MapTool.Box&&_orders==2,"wheel selection issued an order");
+            Check(_mapTool==MapTool.Box&&_orders==beforePan,"wheel selection issued an order");
             Finger(WorldPhase.Began,start);
             Finger(WorldPhase.Moved,start+delta);
             Finger(WorldPhase.Canceled,start+delta); Release();
-            Check(!_wheel&&_mapTool==MapTool.Pan&&_orders==2,"canceled box leaked");
+            Check(!_wheel&&_mapTool==MapTool.Pan&&_orders==beforePan,"canceled box leaked");
             Hold();
             Finger(WorldPhase.Moved,start,start+span);
             Finger(WorldPhase.Ended,start); Release();
-            Check(!_wheel&&_mapTool==MapTool.Pan&&_orders==2,"second finger issued a command");
+            Check(!_wheel&&_mapTool==MapTool.Pan&&_orders==beforePan,"second finger issued a command");
             Hold();
             Finger(WorldPhase.Ended,start-span); Release();
             Check(_mapTool==MapTool.Rope,"left sector should arm lasso");
@@ -407,21 +451,21 @@ namespace Zhulu.Presentation {
             Finger(WorldPhase.Moved,start+new Vector2(0,66));
             Check(InsideTrace(start+new Vector2(20,20))&&!InsideTrace(start-span),"lasso bounds");
             Finger(WorldPhase.Ended,start); Release();
-            Check(_orders==2&&_mapTool==MapTool.Pan,"lasso sent a march");
+            Check(_orders==beforePan&&_mapTool==MapTool.Pan,"lasso sent a march");
             _realm.Empire=false;
             _placingCapital=true;
             _candidate=WorldFocus;
             var keep=_candidate;
             ToggleWorldOverview();
             Mouse(EventType.MouseDown,start); Mouse(EventType.MouseDrag,start+delta); Mouse(EventType.MouseUp,start+delta);
-            Check(AtWorldOverview && (_candidate-keep).sqrMagnitude==0 && _orders==2 &&
+            Check(AtWorldOverview && (_candidate-keep).sqrMagnitude==0 && _orders==beforePan &&
                 (WorldFocus-new Vector2(1200,800)+delta/_cellSize).sqrMagnitude<.001f,"overview drag moved blueprint");
             Mouse(EventType.ScrollWheel,start,1);
             Check((WorldFocus-new Vector2(1200,800)).sqrMagnitude<.001f,"zoom-out failed to re-centre");
             ToggleWorldOverview();
-            Check((WorldFocus-keep).sqrMagnitude<.0001f && _placingCapital && _orders==2,"return lost construction preview");
+            Check((WorldFocus-keep).sqrMagnitude<.0001f && _placingCapital && _orders==beforePan,"return lost construction preview");
             Mouse(EventType.MouseDown,start); Mouse(EventType.MouseDrag,start+delta); Mouse(EventType.MouseUp,start+delta);
-            Check((WorldFocus-keep).sqrMagnitude<.0001f && (_candidate-keep).sqrMagnitude>4 && _orders==2,"drag did not move preview exclusively");
+            Check((WorldFocus-keep).sqrMagnitude<.0001f && (_candidate-keep).sqrMagnitude>4 && _orders==beforePan,"drag did not move preview exclusively");
             _placingCapital=false;
 
             // A moving two-finger pivot on elevated terrain, followed by a
@@ -437,7 +481,7 @@ namespace Zhulu.Presentation {
             Check(Math.Abs(MapBearing.Degrees-90)<.001f && Math.Abs(_cellSize-9.6f)<.001f &&
                   (Under(mid+shift)-pinned).sqrMagnitude<.00001f,"elevated twist anchor drift");
             Finger(WorldPhase.Ended,mid+shift-vertical); Release();
-            Check(_orders==2,"twist leaked an order");
+            Check(_orders==beforePan,"twist leaked an order");
             var origin=_worldView.GroundPoint(WorldFocus);
             _placingCapital=true;
             _candidate=new Vector2(520,650);
@@ -467,6 +511,7 @@ namespace Zhulu.Presentation {
         }
         void CheckTacticalPause(byte[] map)
         {
+            int savedBeforePlan=_autoSaves;
             _realm=RealmState.CreateWorld(1,RealmState.CampaignWorld,0,0,1,map);
             _realm.EnableDirectControl();_realm.EnableEmpire();
             var c=_realm.Cells[_realm.Local.Capital];
@@ -503,7 +548,7 @@ namespace Zhulu.Presentation {
             LeftHanded=true;
             click="执行";DrawMarchPlan();
             LeftHanded=false;
-            Check(!_realm.Paused&&_autoSaves==1&&click==null&&a.Order==WorldPawnOrder.Move&&b.Order==WorldPawnOrder.Move&&a.Route.Length>=6&&
+            Check(!_realm.Paused&&_autoSaves==savedBeforePlan+1&&click==null&&a.Order==WorldPawnOrder.Move&&b.Order==WorldPawnOrder.Move&&a.Route.Length>=6&&
                   a.Started==at&&b.Started==at&&a.ToX==c.X+13&&b.ToX==c.X-14,"simultaneous plan "+_notice);
             Check(!_planning&&_marchPlan.Count==0&&_realm.ValidWorld(),"stale plan or bad state");
         }
@@ -935,4 +980,4 @@ if (!$result.Success) { $result.Diagnostics|Where-Object Severity -eq 'Error'|Fo
 [void][Reflection.Assembly]::Load($buffer.ToArray()); $buffer.Dispose()
 [Zhulu.Presentation.WorldHudProbe]::Run([IO.File]::ReadAllBytes("$scripts/../Resources/ZhuluWorld/Map4.bytes"),
     [IO.File]::ReadAllBytes("$scripts/../Resources/ZhuluWorld/Stream/Overview4.bytes"))
-Write-Host 'PASS 48 dock layouts, 360 zoom levels, 72 close rotations, tactical pause, simultaneous dispatch, subset, wheel, lasso, 3 group cards, merge/half, peek, regroup, rally controls, march, recruitment, picking, HUD input, 72 opening and placement views, 480 new/legacy drag destinations, pointer, touch, pinch, 72 bearings, elevated pivot, rotated blueprint, safe full map and march bounds'
+Write-Host 'PASS 48 dock layouts, 360 zoom levels, 72 close rotations, tactical pause, simultaneous dispatch, subset, wheel, lasso, 3 group cards, merge/half, peek, regroup, rally controls, march, recruitment, picking, HUD input, 72 opening and placement views, 480 new/legacy drag destinations, pointer, touch, delayed tap/pan, rally hold, pinch, 72 bearings, elevated pivot, rotated blueprint, safe full map and march bounds'

@@ -192,7 +192,7 @@ namespace Zhulu.Presentation {
     {
         var land=new Zhulu.Simulation.Plains(File.ReadAllBytes(Path.Combine(path,"..","LivingPlains.bytes")));
         if(land.RoadCoverage==null)throw new Exception("missing road grid");
-        int seen=0, triangles=0, samples=0;
+        int seen=0, triangles=0, samples=0, batches=0, parts=0;
         var ends=BridgeEnds(path);
         int joins=0,joinSamples=0;
         float worstJoin=0,worstEdge=0,steepest=0;
@@ -270,11 +270,38 @@ namespace Zhulu.Presentation {
             }
             if(expected!=actual || actual==0)throw new Exception($"lost road faces on {tile}: {expected} / {actual}");
             foreach(var v in edge)borders[v]=borders.GetValueOrDefault(v)+1;
+            // Stage the actual tile in the same order as ReadCampaignTile and
+            // Pump. A road can cross the camera frame before the last upload.
+            var staged=art._tiles[tile];
+            staged.Root.activeSelf=false;
+            art.UploadPart(staged,null);
+            int left=r.PendingRoads;
+            if(left<=0 || !r.WaitingForRoads)throw new Exception("surface revealed early");
+            while(r.Parts.Count>0)
+            {
+                var queue=r.Parts.ToArray();
+                art.UploadSurfaceBatch(staged);
+                int sent=queue.Length-r.Parts.Count;
+                if(sent<1 || sent>6)throw new Exception("upload batch size");
+                int vertices=0;
+                for(int i=0;i<sent;i++)
+                {
+                    vertices+=queue[i].Vertices.Length;
+                    if(queue[i].Name.StartsWith("驿道",StringComparison.Ordinal))left--;
+                }
+                if(sent>1 && vertices>16384)throw new Exception("surface upload budget");
+                if(left!=r.PendingRoads || r.WaitingForRoads!=(left!=0))
+                    throw new Exception("displayed incomplete road");
+                parts+=sent;batches++;
+            }
+            if(left!=0 || r.WaitingForRoads)throw new Exception("incomplete staged tile");
             triangles+=actual;seen++;
         }
         foreach(var pair in borders)
             if(pair.Value<2) throw new Exception($"one-sided road seam {pair.Key}");
         if(joins!=408 || joinSamples!=joins*5)throw new Exception("missing abutment");
+        if(batches>=parts)throw new Exception("no surface batching");
+        Console.WriteLine($"PASS {parts} staged mesh parts in {batches} bounded uploads, complete roads on reveal");
         Console.WriteLine($"PASS {joins} bridge approaches, five samples each, max gap {worstJoin:F5} centre and {worstEdge:F5} shoulders");
         Console.WriteLine($"PASS {seen} graded tiles, {triangles} connected road faces, {samples} matched walking samples, {borders.Count} matching edge positions and normals, max pitch {Math.Atan(steepest)*180/Math.PI:F2} degrees");
         seams.Clear();
