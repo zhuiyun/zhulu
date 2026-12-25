@@ -10,6 +10,7 @@ function Members($file,$names) {
     }
 }
 $controls=Members 'Bootstrap/WorldHud' @('WorldNote','DrawMarchPlan','ShowNorth','NorthButton','DrawWorldContext','WorldContext','WorldBuildPanel','AtlasAccepts','DoubleWorldTap','SelectWorldPawn','ClearWorldSelection')
+$controls+=Members 'Bootstrap/WorldHud' @('WatchMarchPoint','WatchNextConflict')
 $controls+=Members 'Bootstrap/EmpirePages' @('DockArea')
 $deck=[CSharpSyntaxTree]::ParseText([IO.File]::ReadAllText("$scripts/Presentation/Bootstrap/WorldCommandDeck.cs"))
 $deckClass=$deck.GetRoot().DescendantNodes() | Where-Object { $_ -is [ClassDeclarationSyntax] -and $_.Identifier.ValueText -eq 'RealmBootstrap' }
@@ -205,7 +206,9 @@ namespace Zhulu.Presentation {
         bool _twisting,_rightDrag;
         int _twistFinger;
         /* bearing */
-        int _orders;
+        int _orders,_marchIndex;
+        RealmJob _following;
+        double _accumulator;
         Rect _layerBar=default,_layerInfo=default;
         bool InspectTerritory(Vector2 cell)=>false;
         Vector2 lastTap;
@@ -437,6 +440,29 @@ namespace Zhulu.Presentation {
             var before=_atlasCenter+AtlasBearing.Units(pointer,_cellSize);
             ZoomAtlas(1.75f,pointer); ClampAtlas();
             Check((_atlasCenter+AtlasBearing.Units(pointer,_cellSize)-before).sqrMagnitude<.001f,"pinch anchor shifted");
+        }
+        void CheckMarchCamera(byte[] map,byte[] plots,byte[] overview)
+        {
+            _realm=RealmState.CreateWorld(2718,RealmState.CampaignWorld,0,0,1,map);
+            _realm.InstallCampaignPlots(plots);
+            _realm.WatchWorld=_realm.AllAI=true;
+            _realm.Advance(900);
+            _worldView.Load(overview);
+            _viewingRealm=_worldView._realm=_realm;
+            _watchFollow=true;
+            _accumulator=.47;
+            foreach(var size in new[]{new Vector2(1260,540),new Vector2(1536,864),new Vector2(960,700)})
+            {
+                W=size.x; H=size.y;
+                ResizeAtlas(new Rect(0,0,W,H));
+                _marchIndex=0;
+                WatchNextConflict();
+                Check(_following!=null && _realm.Jobs.Contains(_following) && !StrategicView,"no live march");
+                _realm.FieldPosition(_following,_realm.Time+_accumulator,out float x,out float y);
+                var target=_worldView.WatchFoot(new Vector2(x,y),out _);
+                Check((WorldFocus-target).sqrMagnitude<.0025f,"observer framed an empty midpoint");
+            }
+            Check(_orders==0 && _realm.Time==900,"watch camera changed simulation");
         }
         void CheckGestures()
         {
@@ -939,7 +965,8 @@ namespace Zhulu.Presentation {
                 }
             }
         }
-        public static void Run(byte[] map,byte[] overview) {
+        public static void Run(byte[] map,byte[] overview,byte[] plots) {
+            new WorldHudProbe().CheckMarchCamera(map,plots,overview);
             var t=new WorldHudProbe();
             t._worldView.Load(overview);
             t._realm=RealmState.CreateWorld(0,RealmState.CampaignWorld,0,0,1,map); t._realm.EnableDirectControl();
@@ -1113,5 +1140,6 @@ $buffer=[IO.MemoryStream]::new(); $result=$compiler.Emit($buffer)
 if (!$result.Success) { $result.Diagnostics|Where-Object Severity -eq 'Error'|ForEach-Object {$_.ToString()}; throw 'world HUD compilation failed' }
 [void][Reflection.Assembly]::Load($buffer.ToArray()); $buffer.Dispose()
 [Zhulu.Presentation.WorldHudProbe]::Run([IO.File]::ReadAllBytes("$scripts/../Resources/ZhuluWorld/Map4.bytes"),
-    [IO.File]::ReadAllBytes("$scripts/../Resources/ZhuluWorld/Stream/Overview4.bytes"))
+    [IO.File]::ReadAllBytes("$scripts/../Resources/ZhuluWorld/Stream/Overview4.bytes"),
+    [IO.File]::ReadAllBytes("$scripts/../Resources/ZhuluWorld/CampaignPlots.bytes"))
 Write-Host 'PASS 48 dock layouts, 360 zoom levels, 72 close rotations, tactical pause, simultaneous dispatch, subset, wheel, lasso, 3 group cards, merge/half, peek, regroup, rally controls, march, recruitment, picking, HUD input, 72 opening and placement views, 480 new/legacy drag destinations, pointer, touch, delayed tap/pan, rally hold, pinch, 72 bearings, elevated pivot, rotated blueprint, safe full map and march bounds'

@@ -12,7 +12,7 @@ namespace Zhulu.Presentation
         internal static readonly string[] Channels={
             "master","music","environment","weather","build","work","march","combat","voice","report","ui"};
         internal static readonly string[] Options={
-            "mute","music","voice","idle","report","group","spatial","reduce","economy"};
+            "mute","music","voice","idle","report","group","spatial","reduce","economy","comic"};
         static readonly float[] DefaultLevels={1f,.45f,.55f,.55f,.65f,.60f,.65f,.85f,.80f,.90f,.55f};
         static readonly Dictionary<string,float> Levels=new Dictionary<string,float>();
         static readonly Dictionary<string,bool> Flags=new Dictionary<string,bool>();

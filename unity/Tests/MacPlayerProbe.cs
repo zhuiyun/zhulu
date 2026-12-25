@@ -85,6 +85,21 @@ namespace Zhulu.Presentation
                     Resources.UnloadAsset(packet);
                 }
             Debug.Log($"MAC_PACKETS meshes={models} ground=16 props=16");
+            // Headless playback may have no audio device. Check the actual
+            // imported resources here, leaving listener captures to Android.
+            int takes=0;
+            foreach(var bank in new[]{("farmer",30),("medic",38),("announcer",35)})
+            {
+                var clips=Resources.LoadAll<AudioClip>("ZhuluComic/"+bank.Item1);
+                MacAssert(clips.Length==bank.Item2,"comic bank "+bank.Item1+" "+clips.Length);
+                foreach(var clip in clips)
+                {
+                    MacAssert(clip!=null,"missing comic clip "+bank.Item1);
+                    takes++;
+                    Resources.UnloadAsset(clip);
+                }
+            }
+            Debug.Log($"MAC_AUDIO comic={takes} banks=3");
         }
 
         static void MacCapture(string dir,string name)

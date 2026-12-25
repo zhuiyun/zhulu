@@ -30,6 +30,7 @@ namespace Zhulu.Presentation
             _tiles[Cell(at.x,at.y)].Relief.PendingRoads==0 &&
             _tiles[Cell(at.x,at.y)].Relief.Parts.Count==0;
         internal int ProbeResident => _resident;
+        internal string ProbeStream => $"wanted={_detailCount} pending={_pending.Count} queued={_queue.Count} missing={_missing.Count}";
         internal bool ProbeBounded => _resident>0 && _resident<=TileLimit && _resident<TileCount;
 
         // The bridge centred on (1801.694, 667.888) lives in tile 7.
@@ -44,7 +45,7 @@ namespace Zhulu.Presentation
 
     internal sealed partial class WorldAtlasView
     {
-        internal string ProbeState => $"rt={_target?.width}x{_target?.height} msaa={_target?.antiAliasing} ready={_ready} pawns={_pawnHits.Count} actors={_actorsSeen.Count} resources={_resourceHits.Count} tiles={_art?.ProbeResident} capitalGround={_art?.ProbeGroundPatches} props={_art?.VisibleScenery} meshFaces={_art?.DetailFaces} sites={_siteHits.Count} names={_siteLabels.Count} campTags={_campLabels.Count} palace={_art?.CapitalBuilt} avenue={_art?.AvenueVisible} zoom={_scale:F3} drawn={_drawn}";
+        internal string ProbeState => $"rt={_target?.width}x{_target?.height} msaa={_target?.antiAliasing} ready={_ready} pawns={_pawnHits.Count} actors={_actorsSeen.Count} resources={_resourceHits.Count} tiles={_art?.ProbeResident} capitalGround={_art?.ProbeGroundPatches} props={_art?.VisibleScenery} meshFaces={_art?.DetailFaces} sites={_siteHits.Count} names={_siteLabels.Count} campTags={_campLabels.Count} palace={_art?.CapitalBuilt} avenue={_art?.AvenueVisible} zoom={_scale:F3} drawn={_drawn} {_art?.ProbeStream}";
         internal bool ProbeReady => _ready && _art!=null && _art.ProbeBounded && _art.VisibleScenery>=3 && _art.DetailFaces>0 &&
             _actorsSeen.Count>=5 && _actorsSeen.Contains(0) && _pawnHits.Exists(h=>h.Id==0) &&
             _siteHits.Exists(h=>h.Id==_realm.Local.Capital) && _resourceHits.Count==3 && _campLabels.Count==0 && _realm.Local.Founded;
@@ -410,10 +411,22 @@ namespace Zhulu.Presentation
 
         // Terrain uploads, the offscreen camera and IMGUI complete on
         // different frames. Let the frame reach the display before capture.
-        static IEnumerator WaitForMapFrame(System.Func<bool> ready)
+        IEnumerator WaitForMapFrame(System.Func<bool> ready,string opening=null)
         {
-            float until=Time.realtimeSinceStartup+180;
-            do { yield return new WaitForEndOfFrame(); }
+            // A new atlas can pay the same cold renderer cost as the first
+            // campaign. Require the real marching actor, even on a slow GPU.
+            float began=Time.realtimeSinceStartup;
+            float until=began+(opening==null?180:420),next=began+30;
+            int frame=Time.frameCount;
+            do
+            {
+                yield return new WaitForEndOfFrame();
+                if(opening!=null && Time.realtimeSinceStartup>=next)
+                {
+                    Debug.Log($"MAP_LOADING {opening} frames={Time.frameCount-frame} elapsed={Time.realtimeSinceStartup-began:F1} {_worldView?.ProbeState}");
+                    next=Time.realtimeSinceStartup+30;
+                }
+            }
             while(!ready() && Time.realtimeSinceStartup<until);
             yield return new WaitForEndOfFrame();
         }
@@ -517,6 +530,13 @@ namespace Zhulu.Presentation
                 _mixProbe.StartTake($"sample{voiceIndex++:D2}");
                 Soundscape.Say(role.ToString(),0,"select");
                 yield return new WaitForSecondsRealtime(3.5f);
+                _mixProbe.FinishTake();
+            }
+            foreach(var cue in new[]{("farmer","idle"),("medic","idle"),("announcer","coin")})
+            {
+                _mixProbe.StartTake("comic-"+cue.Item1);
+                PreviewLine(cue.Item1,cue.Item2);
+                yield return new WaitForSecondsRealtime(4.5f);
                 _mixProbe.FinishTake();
             }
             SoundPrefs.Set("music",musicLevel);
@@ -1158,7 +1178,7 @@ namespace Zhulu.Presentation
             Paused=true;
             yield return new WaitForEndOfFrame();
             WatchNextConflict();
-            yield return WaitForMapFrame(()=>_worldView!=null && _worldView.ProbeMarch);
+            yield return WaitForMapFrame(()=>_worldView!=null && _worldView.ProbeMarch,"spectator");
             if(_worldView==null || !_worldView.ProbeMarch || !CaptureWatch("world-march"))
             {Debug.LogError("MAP_FAIL spectator army "+_worldView?.ProbeState);yield break;}
             Debug.Log("WATCH_MARCH live=1 "+_worldView.ProbeState);
