@@ -140,6 +140,27 @@ namespace Zhulu.Presentation
             return pixels;
         }
 
+        // Four trapezoids extend the painted horizon behind the skirts.
+        // The centre stays open, so these triangles produce no fragments in
+        // an inland close-up and never enter terrain or input queries.
+        static (Vector3[] Points,int[] Faces) Horizon(float width,float depth)
+        {
+            float margin=(width+depth)*4;
+            var points=new Vector3[8];
+            var faces=new int[24];
+            for(int i=0;i<4;i++)
+            {
+                float x=(i==1 || i==2) ? width : 0;
+                float y=i>=2 ? depth : 0;
+                points[i]=new Vector3(x,-.22f,-y);
+                points[i+4]=new Vector3(x+(x==0?-margin:margin),-.22f,-y+(y==0?margin:-margin));
+                int j=(i+1)&3,k=i*6;
+                faces[k]=i;faces[k+1]=i+4;faces[k+2]=j;
+                faces[k+3]=j;faces[k+4]=i+4;faces[k+5]=j+4;
+            }
+            return (points,faces);
+        }
+
         void PrepareCampaign()
         {
             // The single overview is baked from the same Blender geometry. Keep
@@ -156,6 +177,13 @@ namespace Zhulu.Presentation
                 _land.SetFloat("_GroundDetail",0);
                 _land.SetFloat("_LightAmount",0);
                 _land.SetFloat("_QSurface",1);
+                var paint=CampaignPaint("远山与云海",0,0);
+                paint.SetFloat("_QSurface",5);
+                paint.SetTexture("_BaseMap",tex);
+                var ring=Horizon(4*Width,4*Depth);
+                var normals=new Vector3[ring.Points.Length];
+                for(int i=0;i<normals.Length;i++) normals[i]=Vector3.up;
+                Place(_root,Build("山河远景",ring.Points,normals,null,ring.Faces,_permanent),paint);
             }
             finally { Resources.UnloadAsset(data); }
             // Keep point-sampled palette colours on buildable sites while giving

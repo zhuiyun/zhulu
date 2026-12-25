@@ -721,10 +721,10 @@ namespace Zhulu.Presentation
                 float nearOffset=Cosine*((along-radius)*Slope-reliefAllowance);
                 float farOffset=Cosine*((along+radius)*Slope+reliefAllowance);
                 float depth=Mathf.Max(CameraHeight/Cosine,64-nearOffset);
-                // A close orthographic view only needs the span occupied by
-                // this window and its relief. Keep depth precision at the gate
-                // instead of spanning the entire 2400-unit map.
-                if (_scale>=9f)
+                // Include the visible horizon even when the fitted, rotated
+                // map is narrower than the physical screen. At the gate a
+                // window-sized depth range also keeps the paving precise.
+                if (_art.Campaign || _scale>=9f)
                 {
                     float reach=halfHeight*Slope+reliefAllowance/Cosine;
                     depth=reach+64f;

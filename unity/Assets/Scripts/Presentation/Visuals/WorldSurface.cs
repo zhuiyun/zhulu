@@ -49,15 +49,20 @@ namespace Zhulu.Presentation
         sealed class RoadSurface
         {
             const int Across=48, Down=32;
-            readonly List<int>[] _bins=new List<int>[Across*Down];
+            readonly List<int>[] _bins;
+            readonly int[] _rowStart;
+            readonly ushort[] _cells;
             readonly Vector3[] _points;
             readonly ushort[] _indices;
             readonly float _x,_y,_step;
 
-            public RoadSurface(Vector3[] points,int faces,float x,float y,float step)
+            public RoadSurface(Vector3[] points,int faces,float x,float y,float step,
+                int[] rowStart=null,ushort[] cells=null)
             {
                 _points=points; _indices=new ushort[faces*3];
                 _x=x; _y=y; _step=step;
+                _rowStart=rowStart; _cells=cells;
+                if(cells==null) _bins=new List<int>[Across*Down];
             }
             int Col(float x)=>Math.Clamp((int)((x-_x)/_step),0,Across-1);
             int Row(float z)=>Math.Clamp((int)((-z-_y)/_step),0,Down-1);
@@ -66,6 +71,7 @@ namespace Zhulu.Presentation
             {
                 int t=i*3;
                 _indices[t]=ia; _indices[t+1]=ib; _indices[t+2]=ic;
+                if(_cells!=null) return;
                 var a=_points[ia];var b=_points[ib];var c=_points[ic];
                 int left=Col(Math.Min(a.x,Math.Min(b.x,c.x)));
                 int right=Col(Math.Max(a.x,Math.Max(b.x,c.x)));
@@ -76,23 +82,34 @@ namespace Zhulu.Presentation
                         (_bins[y*Across+x]??=new List<int>()).Add(t);
             }
 
+            float SampleFace(int t,float x,float z,float y)
+            {
+                var a=_points[_indices[t]];
+                var b=_points[_indices[t+1]]-a;
+                var c=_points[_indices[t+2]]-a;
+                float determinant=b.x*c.z-b.z*c.x;
+                if(Math.Abs(determinant)<1e-7f) return y;
+                float u=((x-a.x)*c.z-(z-a.z)*c.x)/determinant;
+                if(u<-.0001f || u>1.0001f) return y;
+                float v=(b.x*(z-a.z)-b.z*(x-a.x))/determinant;
+                return v>=-.0001f && u+v<=1.0001f ? Math.Max(y,a.y+u*b.y+v*c.y) : y;
+            }
+
             public float Sample(float x,float z,float y)
             {
-                var bin=_bins[Row(z)*Across+Col(x)];
-                if(bin==null) return y;
-                foreach(int t in bin)
+                if(_cells!=null)
                 {
-                    var a=_points[_indices[t]];
-                    var b=_points[_indices[t+1]]-a;
-                    var c=_points[_indices[t+2]]-a;
-                    float determinant=b.x*c.z-b.z*c.x;
-                    if(Math.Abs(determinant)<1e-7f) continue;
-                    float u=((x-a.x)*c.z-(z-a.z)*c.x)/determinant;
-                    if(u<-.0001f || u>1.0001f) continue;
-                    float v=(b.x*(z-a.z)-b.z*(x-a.x))/determinant;
-                    if(v>=-.0001f && u+v<=1.0001f)
-                        y=Math.Max(y,a.y+u*b.y+v*c.y);
+                    // GradeRoads emits at most four triangles per terrain cell.
+                    int col=Math.Clamp((int)((x-_x)/_step),0,LandX-1);
+                    int row=Math.Clamp((int)((-z-_y)/_step),0,LandY-1);
+                    int k=row*(LandX+1)+col,first=_rowStart[row];
+                    int end=first+_cells[k+1];
+                    for(int t=first+_cells[k];t<end;t+=3) y=SampleFace(t,x,z,y);
+                    return y;
                 }
+                // Arbitrary bridge decks and older roads can span many cells.
+                var bin=_bins[Row(z)*Across+Col(x)];
+                if(bin!=null) foreach(int t in bin) y=SampleFace(t,x,z,y);
                 return y;
             }
         }
@@ -399,17 +416,25 @@ namespace Zhulu.Presentation
                 faces.Add(polygon[0]);faces.Add(polygon[1]);faces.Add(polygon[2]);
                 if(n==4){faces.Add(polygon[0]);faces.Add(polygon[2]);faces.Add(polygon[3]);}
             }
-            for(int y=oy;y<oy+LandY;y++)
-            for(int x=ox;x<ox+LandX;x++)
+            // Row-relative offsets fit in 16 bits even for an entirely paved
+            // row (480 cells x 4 triangles x 3 indices). Avoid per-bin lists.
+            var rows=new int[LandY];
+            var cells=new ushort[LandY*(LandX+1)];
+            for(int y=0;y<LandY;y++)
             {
-                int a=y*row+x;
-                Face(a,a+1,a+row);
-                Face(a+row,a+1,a+row+1);
+                rows[y]=faces.Count;
+                for(int x=0;x<LandX;x++)
+                {
+                    int a=(y+oy)*row+x+ox;
+                    Face(a,a+1,a+row);
+                    Face(a+row,a+1,a+row+1);
+                    cells[y*(LandX+1)+x+1]=(ushort)(faces.Count-rows[y]);
+                }
             }
             var road=new Part{Name=Layers[2]+" "+tile,Vertices=points.ToArray(),
                 Colors=colors.ToArray(),Normals=normals.ToArray(),Faces=faces.ToArray()};
             float left=ox*LandPitch,top=oy*LandPitch;
-            r.Road=new RoadSurface(road.Vertices,faces.Count/3,left,top,12.5f);
+            r.Road=new RoadSurface(road.Vertices,faces.Count/3,left,top,LandPitch,rows,cells);
             int before=r.Parts.Count;
             SplitRoads(r,road,left,top);
             r.PendingRoads=r.Parts.Count-before;

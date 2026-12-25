@@ -125,8 +125,13 @@ namespace Zhulu.Presentation
 
         internal bool ProbeCoverage(Rect safe)
         {
-            return ProbeOverview && safe.Contains(ScreenPoint(Vector2.zero)) &&
-                safe.Contains(ScreenPoint(new Vector2(_realm.Width,_realm.WorldHeight)));
+            if(!ProbeOverview)return false;
+            for(int i=0;i<4;i++)
+            {
+                var p=new Vector2((i&1)==0?0:_realm.Width,(i&2)==0?0:_realm.WorldHeight);
+                if(!safe.Contains(ScreenPoint(Bearing.Forward(p))))return false;
+            }
+            return true;
         }
 
         // Read only the map render target. The HUD, markers, and letterbox
@@ -168,6 +173,20 @@ namespace Zhulu.Presentation
                     if(c.r>230 && c.g<25 && c.b>230) magenta++;
                 }
                 Debug.Log($"MAP_PIXELS {name} lit={lit}/2400 range={low}-{high} shaderErrors={magenta}");
+                if(name=="overview" || name=="overview-orbit" || name=="northwest")
+                {
+                    int clear=0;
+                    for(int i=0;i<128;i++)
+                    for(int side=0;side<4;side++)
+                    {
+                        int x=side<2 ? (side==0?2:w-3) : (i*w+w/2)/128;
+                        int y=side<2 ? (i*h+h/2)/128 : (side==2?2:h-3);
+                        var c=pixels[y*w+x];
+                        if(Mathf.Abs(c.r-169)<=2 && Mathf.Abs(c.g-209)<=2 && Mathf.Abs(c.b-178)<=2)clear++;
+                    }
+                    Debug.Log($"MAP_HORIZON {name} clear={clear}/512");
+                    if(clear>8) return false;
+                }
                 if(name=="city-close")
                 {
                     Debug.Log($"MAP_GATE vermilion={red} tile={tile} depth={_camera.nearClipPlane}/{_camera.farClipPlane}");
@@ -227,13 +246,29 @@ namespace Zhulu.Presentation
             return true;
         }
         internal string ProbeFight => $"clock={_clock:F2} actors={_actorsSeen.Count} effects={_effectVertices.Count}";
-        internal bool ProbeAssault(RealmJob job)
+        internal bool ProbeMarch
+        {
+            get
+            {
+                if(!ProbeRendered || !_art.ProbeBounded || !_realm.WatchWorld) return false;
+                foreach(var id in _actorsSeen)
+                {
+                    var actor=_actors[id];
+                    var order=actor.March??actor.Battle;
+                    if(order?.Kind=="move" && _realm.Jobs.Contains(order) &&
+                        actor.Model.Root.activeInHierarchy) return true;
+                }
+                return false;
+            }
+        }
+
+        internal bool ProbeAssault(RealmJob job,bool bow=false)
         {
             if(!ProbeRendered || !_fronts.ContainsKey(job.To))return false;
             foreach(var id in _actorsSeen)
             {
                 var actor=_actors[id];
-                if(actor.Battle==job && !actor.Defending && actor.Clip=="FieldStrike" &&
+                if(actor.Battle==job && !actor.Defending && (!bow || actor.Role=="bow") && actor.Clip=="FieldStrike" &&
                     actor.Model.Root.activeInHierarchy)return true;
             }
             return false;
@@ -364,7 +399,7 @@ namespace Zhulu.Presentation
                 image.Apply(false,false);
                 File.WriteAllBytes(Path.Combine(Application.persistentDataPath,name+".png"),image.EncodeToPNG());
                 if(name.StartsWith("neutral-") || name=="spring-ridge" || name=="river-junk" ||
-                    name.StartsWith("site-") || name.StartsWith("field-") || name=="actor-close" || name=="camp-close" || name=="camp-orbit" || name=="march-plan" || name=="command-wheel" || name=="army-filter" || name=="barracks" || name=="training" || name=="build-grid" || name=="home" || name=="capital-menu" || name=="stone-arch" || name=="wheat" || name=="city-close" || name=="city-orbit" || name=="city-framed" || name=="home-return" || name=="overview" || name=="crossing")
+                    name.StartsWith("site-") || name.StartsWith("field-") || name=="actor-close" || name=="camp-close" || name=="camp-orbit" || name=="march-plan" || name=="command-wheel" || name=="army-filter" || name=="barracks" || name=="training" || name=="build-grid" || name=="home" || name=="capital-menu" || name=="stone-arch" || name=="wheat" || name=="city-close" || name=="city-orbit" || name=="city-framed" || name=="home-return" || name=="overview" || name=="overview-orbit" || name=="crossing")
                     File.WriteAllBytes(Path.Combine(Application.persistentDataPath,name+".jpg"),image.EncodeToJPG(92));
                 if(name=="camp-close" || name=="camp-orbit" || name=="city-close" || name=="stone-arch")
                     return GroundFillsDisplay(image,name);
@@ -525,6 +560,15 @@ namespace Zhulu.Presentation
             yield return new WaitForSecondsRealtime(1);
             yield return new WaitForEndOfFrame();
             CaptureMapFrame($"world-{map}");
+            var usable=ScreenLayout.Current;
+            var holes=Screen.cutouts;
+            Debug.Log($"MAP_DISPLAY {Screen.width}x{Screen.height} cutouts={holes?.Length??0} safe={Screen.safeArea} hud={usable}");
+            if(holes!=null) foreach(var hole in holes)
+            {
+                Debug.Log($"MAP_CUTOUT {hole}");
+                if(usable.Overlaps(hole))
+                {Debug.LogError("MAP_FAIL cutout intersects controls");yield break;}
+            }
             var safe=new Rect(-_worldViewport.x,70-_worldViewport.y,W,H-70);
             if(!_worldView.ProbeOpening(safe)) { Debug.LogError("MAP_FAIL hidden resource or camp"); yield break; }
             if(!_worldView.ProbeOpeningHits()) {Debug.LogError("MAP_FAIL projected bounds or target");yield break;}
@@ -689,6 +733,14 @@ namespace Zhulu.Presentation
             yield return WaitForMapFrame(()=>_worldView.ProbeOverview);
             if(!AtWorldOverview || !_worldView.ProbeCoverage(safe))
             { Debug.LogError("MAP_FAIL gesture overview "+_worldView.ProbeState); yield break; }
+            TurnAtlas(31,Vector2.zero);
+            yield return WaitForMapFrame(()=>_worldView.ProbeOverview);
+            if(!CheckMapShot("overview-orbit",_worldView.ProbeCoverage(safe) &&
+                Mathf.Abs(MapBearing.Degrees-31)<.01f)) yield break;
+            TurnAtlas(-MapBearing.Degrees,Vector2.zero);
+            yield return WaitForMapFrame(()=>_worldView.ProbeOverview);
+            if(!_worldView.ProbeCoverage(safe) || Mathf.Abs(MapBearing.Degrees)>.01f)
+            {Debug.LogError("MAP_FAIL rotated overview return");yield break;}
             var northWest=new Vector2(33,32);
             Tap(northWest);
             if(StrategicView || Vector2.Distance(WorldFocus,northWest)>.05f)
@@ -1004,6 +1056,7 @@ namespace Zhulu.Presentation
             {Debug.LogError("MAP_FAIL field assembly "+_worldView.ProbeState);yield break;}
             // Freeze only wall-clock catch-up. Sample the production camera,
             // uploaded rigs and flight mesh against the normal simulation clock.
+            _mixProbe.StartTake("field");
             foreach(var pose in new[]{(time:.40,name:"field-ready"),(time:.67,name:"field-draw"),
                                        (time:.86,name:"field-shot"),(time:.99,name:"field-strike")})
             {
@@ -1012,9 +1065,9 @@ namespace Zhulu.Presentation
                 yield return new WaitForEndOfFrame();
                 _skipResumeDelta=true;
                 yield return new WaitForEndOfFrame();
-                if(!_worldView.ProbeAssault(assault) || !CaptureMapFrame(pose.name))
+                if(!_worldView.ProbeAssault(assault,true) || !CaptureMapFrame(pose.name))
                 {Debug.LogError("MAP_FAIL "+pose.name);yield break;}
-                Debug.Log("MAP_STRIKE "+pose.name+" "+_worldView.ProbeFight);
+                Debug.Log("MAP_STRIKE "+pose.name+" bow=FieldStrike "+_worldView.ProbeFight);
             }
             field.Advance(1);
             _accumulator=.16;
@@ -1022,6 +1075,7 @@ namespace Zhulu.Presentation
                 !field.Jobs.Contains(assault) || assault.ContactTime<=0)
             {Debug.LogError("MAP_FAIL field contact");yield break;}
             for(int frame=0;frame<4;frame++){_skipResumeDelta=true;yield return new WaitForEndOfFrame();}
+            _mixProbe.FinishTake();
             CaptureMapFrame("field-contact");
             Debug.Log("MAP_STRIKE field-contact "+_worldView.ProbeFight);
             for(int round=0;round<5 && field.Jobs.Contains(assault);round++)field.Advance(2);
@@ -1058,8 +1112,12 @@ namespace Zhulu.Presentation
                 while(_realm.Powers[1].Workers==workers && Time.realtimeSinceStartup<deadline)yield return null;
                 if(_realm.Powers[1].Workers!=workers+1||_page!=Page.World)
                 {Debug.LogError("MAP_FAIL linked production");yield break;}
-                yield return new WaitForEndOfFrame();
-                CaptureMapFrame("linked-world");
+                // The spectator and linked-world probes run after a full map
+                // switch. A fixed delay can still be showing the old camera.
+                yield return WaitForMapFrame(()=>_worldView!=null && _worldView.ProbeCity);
+                if(!guest.Online || !_link.Online || _worldView==null || !_worldView.ProbeCity ||
+                    !CheckMapShot("linked-world",_realm.LinkedWorld))
+                {Debug.LogError("MAP_FAIL linked camera "+_worldView?.ProbeState);yield break;}
                 Debug.Log("MAP_LINK authority=host players=2 training=guest");
             }
             Debug.Log($"MAP_PASS {map} {_worldView.ProbeState}");
@@ -1086,17 +1144,18 @@ namespace Zhulu.Presentation
             Paused=true;
             yield return new WaitForEndOfFrame();
             WatchNextConflict();
-            yield return new WaitForSecondsRealtime(1);
-            yield return new WaitForEndOfFrame();
-            if(_worldView==null || !_worldView.HasArt || !CaptureWatch("world-march")) yield break;
+            yield return WaitForMapFrame(()=>_worldView!=null && _worldView.ProbeMarch);
+            if(_worldView==null || !_worldView.ProbeMarch || !CaptureWatch("world-march"))
+            {Debug.LogError("MAP_FAIL spectator army "+_worldView?.ProbeState);yield break;}
+            Debug.Log("WATCH_MARCH live=1 "+_worldView.ProbeState);
             Paused=false;
             _realm.Advance(300);
             Paused=true;
             if(_realm.Clashes.Count==0) { Debug.LogError("MAP_FAIL no campaign battle"); yield break; }
             ToggleWorldOverview();
-            yield return new WaitForSecondsRealtime(1);
-            yield return new WaitForEndOfFrame();
-            if(!CaptureWatch("world-overview")) yield break;
+            yield return WaitForMapFrame(()=>_worldView.ProbeOverview);
+            if(!_worldView.ProbeOverview || !CaptureWatch("world-overview"))
+            {Debug.LogError("MAP_FAIL spectator overview "+_worldView.ProbeState);yield break;}
             WatchNextConflict();
             _mixProbe.StartTake("battle");
             Paused=false;

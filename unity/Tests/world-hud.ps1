@@ -8,7 +8,8 @@ function Members($file,$names) {
         if(($node -is [MethodDeclarationSyntax] -or $node -is [PropertyDeclarationSyntax]) -and $names -contains $node.Identifier.ValueText) { $node.ToString() }
     }
 }
-$controls=Members 'Bootstrap/WorldHud' @('DrawMarchPlan','ShowNorth','NorthButton','DrawWorldContext','WorldContext','WorldBuildPanel','AtlasAccepts','DoubleWorldTap','SelectWorldPawn','ClearWorldSelection')
+$controls=Members 'Bootstrap/WorldHud' @('WorldNote','DrawMarchPlan','ShowNorth','NorthButton','DrawWorldContext','WorldContext','WorldBuildPanel','AtlasAccepts','DoubleWorldTap','SelectWorldPawn','ClearWorldSelection')
+$controls+=Members 'Bootstrap/EmpirePages' @('DockArea')
 $deck=[CSharpSyntaxTree]::ParseText([IO.File]::ReadAllText("$scripts/Presentation/Bootstrap/WorldCommandDeck.cs"))
 $deckClass=$deck.GetRoot().DescendantNodes() | Where-Object { $_ -is [ClassDeclarationSyntax] -and $_.Identifier.ValueText -eq 'RealmBootstrap' }
 $controls+=@($deckClass.Members|ForEach-Object { $_.ToString() })
@@ -736,10 +737,44 @@ namespace Zhulu.Presentation {
                       !AtlasAccepts(_worldViewport,new Vector2(100,H+8)),"unsafe edge accepted a command");
             }
         }
+        void CheckWorldNotes()
+        {
+            Event.current=new Event{type=EventType.Repaint};
+            foreach(bool left in new[]{true,false})
+            foreach(float width in new[]{920f,1000f,1230f,1540f})
+            foreach(int count in new[]{0,1,4})
+            foreach(bool placing in new[]{false,true})
+            {
+                W=width;H=490;LeftHanded=left;_placingCapital=placing;_hudBlocks.Clear();
+                _worldViewport=new Rect(0,0,W,H);
+                _worldSelectedPawns.Clear();
+                for(int i=0;i<count;i++) _worldSelectedPawns.Add(i);
+                _worldPawn=count==0?-1:0;
+                var dock=DockArea;
+                var cancel=CancelSelectionArea;
+                Check(cancel.y+cancel.height<=dock.y-(count>1?34:0)-6,"cancel covered unit filters");
+                foreach(float widthNote in new[]{440f,500f})
+                {
+                    var bar=WorldNote(widthNote);
+                    Check(bar.width==widthNote && bar.x>=14 && bar.xMax<=W-14 && bar.y>=70 &&
+                        bar.y+bar.height<=H-(placing||count>0?16:62),"hint outside available play area");
+                    Check(left ? bar.x>=dock.xMax+12 : bar.xMax<=dock.x-12,"dock occluded hint");
+                    BlockHud(bar);
+                    Check(!AtlasAccepts(_worldViewport,new Vector2(bar.xMax-41,bar.center.y)),"dismiss tap issued an order");
+                }
+                if(count>0&&!placing)
+                {
+                    Check(AtlasAccepts(_worldViewport,cancel.center),"invisible cancel blocked farmer tap");
+                    BlockHud(cancel);
+                    Check(!AtlasAccepts(_worldViewport,cancel.center),"cancel tap leaked to the map");
+                }
+            }
+        }
         public static void Run(byte[] map,byte[] overview) {
             var t=new WorldHudProbe();
             t._worldView.Load(overview);
             t._realm=RealmState.CreateWorld(0,RealmState.CampaignWorld,0,0,1,map); t._realm.EnableDirectControl();
+            new WorldHudProbe{_realm=t._realm}.CheckWorldNotes();
             t._realm.WatchWorld=true;
             Check(t.AtlasAccepts(t._worldViewport,new Vector2(400,25)) &&
                 !t.AtlasAccepts(t._worldViewport,new Vector2(1030,25)),"spectator touch targets");
@@ -900,4 +935,4 @@ if (!$result.Success) { $result.Diagnostics|Where-Object Severity -eq 'Error'|Fo
 [void][Reflection.Assembly]::Load($buffer.ToArray()); $buffer.Dispose()
 [Zhulu.Presentation.WorldHudProbe]::Run([IO.File]::ReadAllBytes("$scripts/../Resources/ZhuluWorld/Map4.bytes"),
     [IO.File]::ReadAllBytes("$scripts/../Resources/ZhuluWorld/Stream/Overview4.bytes"))
-Write-Host 'PASS 360 zoom levels, 72 close rotations, tactical pause, simultaneous dispatch, subset, wheel, lasso, 3 group cards, merge/half, peek, regroup, rally controls, march, recruitment, picking, HUD input, 72 opening and placement views, 480 new/legacy drag destinations, pointer, touch, pinch, 72 bearings, elevated pivot, rotated blueprint, safe full map and march bounds'
+Write-Host 'PASS 48 dock layouts, 360 zoom levels, 72 close rotations, tactical pause, simultaneous dispatch, subset, wheel, lasso, 3 group cards, merge/half, peek, regroup, rally controls, march, recruitment, picking, HUD input, 72 opening and placement views, 480 new/legacy drag destinations, pointer, touch, pinch, 72 bearings, elevated pivot, rotated blueprint, safe full map and march bounds'

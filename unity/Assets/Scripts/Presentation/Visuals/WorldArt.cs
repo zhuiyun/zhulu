@@ -630,18 +630,21 @@ namespace Zhulu.Presentation
             sea.SetColor("_BaseColor",new Color(.12f,.48f,.57f));
             sea.SetFloat("_LightAmount",0);sea.SetFloat("_Water",1);
             sea.SetFloat("_MapScale",_mapScale);
-            float edge=60*_mapScale, east=4*Width+edge, south=4*Depth+edge;
+            float edge=Campaign ? 0 : 60*_mapScale, east=4*Width+edge, south=4*Depth+edge;
             var plane=Build("全境水底",new[]{new Vector3(-edge,-.16f,0),new Vector3(east,-.16f,0),new Vector3(-edge,-.16f,-south),new Vector3(east,-.16f,-south)},
                 new[]{Vector3.up,Vector3.up,Vector3.up,Vector3.up},new[]{Vector2.zero,Vector2.right,Vector2.up,Vector2.one},new[]{0,1,2,2,1,3},_permanent,
                 new[]{new Vector2(8,0),new Vector2(8,0),new Vector2(8,0),new Vector2(8,0)});
             Place(_root,plane,sea);
-            // Keep northern border margin blended with inland terrain so close tilt never exposes blue sea.
-            var northApron=new Material(_shader){name="北疆延展"};_permanent.Add(northApron);
-            northApron.SetColor("_BaseColor",new Color32(150,174,126,255));
-            northApron.SetFloat("_LightAmount",0);northApron.SetFloat("_Water",0);
-            var apronMesh=Build("北疆延展面",new[]{new Vector3(-edge,-.12f,edge),new Vector3(east,-.12f,edge),new Vector3(-edge,-.12f,0),new Vector3(east,-.12f,0)},
-                new[]{Vector3.up,Vector3.up,Vector3.up,Vector3.up},new[]{Vector2.zero,Vector2.right,Vector2.up,Vector2.one},new[]{0,1,2,2,1,3},_permanent);
-            Place(_root,apronMesh,northApron);
+            if(!Campaign)
+            {
+                // Keep northern border margin blended with inland terrain so close tilt never exposes blue sea.
+                var northApron=new Material(_shader){name="北疆延展"};_permanent.Add(northApron);
+                northApron.SetColor("_BaseColor",new Color32(150,174,126,255));
+                northApron.SetFloat("_LightAmount",0);northApron.SetFloat("_Water",0);
+                var apronMesh=Build("北疆延展面",new[]{new Vector3(-edge,-.12f,edge),new Vector3(east,-.12f,edge),new Vector3(-edge,-.12f,0),new Vector3(east,-.12f,0)},
+                    new[]{Vector3.up,Vector3.up,Vector3.up,Vector3.up},new[]{Vector2.zero,Vector2.right,Vector2.up,Vector2.one},new[]{0,1,2,2,1,3},_permanent);
+                Place(_root,apronMesh,northApron);
+            }
             int count=input.ReadUInt16();
             for(int i=0;i<count;i++)
             {

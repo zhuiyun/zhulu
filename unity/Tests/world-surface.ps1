@@ -112,11 +112,49 @@ namespace Zhulu.Presentation {
         foreach(int k in d.Faces)w.Write(k);
         Console.WriteLine($"view {x},{y}: {count} vertices, {d.Faces.Count/3} faces");
     }
+    // Rebuild an independent spatial index from just the rendered faces.
+    // Include empty ground, cell boundaries, slash diagonals and tile corners.
+    static int CompareSamples(Relief r,int tile)
+    {
+        float left=tile%4*600,top=tile/4*400;
+        var reference=new List<RoadSurface>();
+        foreach(var part in r.Parts)
+        {
+            if(!part.Name.StartsWith("驿道"))continue;
+            var f=part.Faces;
+            var bin=new RoadSurface(part.Vertices,f.Length/3,left,top,12.5f);
+            for(int j=0;j<f.Length;j+=3)
+                bin.Add(j/3,(ushort)f[j],(ushort)f[j+1],(ushort)f[j+2]);
+            reference.Add(bin);
+        }
+        var random=new Random(2718+tile);
+        for(int i=0;i<8192;i++)
+        {
+            double u=random.NextDouble(),v=random.NextDouble();
+            int col=random.Next(LandX),row=random.Next(LandY);
+            switch(i%8)
+            {
+                case 0: u=0;break;
+                case 1: v=0;break;
+                case 2: u=1-v;break;
+                case 3: col=(i&8)==0?0:LandX;u=0;break;
+                case 4: row=(i&8)==0?0:LandY;v=0;break;
+                case 5: u=v=0;break;
+            }
+            float x=left+(float)(col+u)*LandPitch,z=-top-(float)(row+v)*LandPitch;
+            float expected=-100;
+            foreach(var bin in reference) expected=bin.Sample(x,z,expected);
+            float actual=r.Road.Sample(x,z,-100);
+            if(Math.Abs(actual-expected)>.0005f)
+                throw new Exception($"indexed road sampling mismatch {tile} ({x},{z}) {actual} vs {expected}");
+        }
+        return 8192;
+    }
     static void CheckRoadNetwork(string path)
     {
         var land=new Zhulu.Simulation.Plains(File.ReadAllBytes(Path.Combine(path,"..","LivingPlains.bytes")));
         if(land.RoadCoverage==null)throw new Exception("missing road grid");
-        int seen=0, triangles=0;
+        int seen=0, triangles=0, samples=0;
         float steepest=0;
         var borders=new Dictionary<Vector3,int>();
         var rimLight=new Dictionary<Vector3,Vector3>();
@@ -130,6 +168,7 @@ namespace Zhulu.Presentation {
             r.Ground=File.ReadAllBytes(Path.Combine(path,$"CampaignGround4_{tile}.bytes"));
             SculptLand(r,tile,land.RoadCoverage);
             art._tiles[tile]=new Tile{Relief=r};
+            samples+=CompareSamples(r,tile);
             art.CheckLand(r,tile);
             int expected=0;
             const int w=LandX*4+1;
@@ -179,10 +218,38 @@ namespace Zhulu.Presentation {
         }
         foreach(var pair in borders)
             if(pair.Value<2) throw new Exception($"one-sided road seam {pair.Key}");
-        Console.WriteLine($"PASS {seen} graded tiles, {triangles} connected road faces, {borders.Count} matching edge positions and normals, max pitch {Math.Atan(steepest)*180/Math.PI:F2} degrees");
+        Console.WriteLine($"PASS {seen} graded tiles, {triangles} connected road faces, {samples} matched walking samples, {borders.Count} matching edge positions and normals, max pitch {Math.Atan(steepest)*180/Math.PI:F2} degrees");
         seams.Clear();
     }
+    static void CheckHorizon()
+    {
+        var (points,faces)=Horizon(2400,1600);
+        if(points.Length!=8 || faces.Length!=24)throw new Exception("horizon budget");
+        double area=0;
+        for(int i=0;i<faces.Length;i+=3)
+        {
+            var p=points[faces[i]];var a=points[faces[i+1]]-p;var b=points[faces[i+2]]-p;
+            double cross=(double)a.z*b.x-(double)a.x*b.z;
+            if(cross<=0 || p.y>=0)throw new Exception("inverted horizon");
+            area+=cross*.5;
+        }
+        if(area!=(double)(points[5].x-points[4].x)*(points[4].z-points[7].z)-2400*1600)
+            throw new Exception("horizon overlaps playable ground or leaves a gap");
+        int views=0;
+        foreach(double aspect in new[]{4d/3,16d/9,21d/9,32d/9,1d})
+        for(int deg=0;deg<360;deg+=5)
+        {
+            double a=deg*Math.PI/180,s=Math.Abs(Math.Sin(a)),c=Math.Abs(Math.Cos(a));
+            double width=2400*c+1600*s+24,height=1600*c+2400*s+112;
+            double viewport=Math.Max(width/aspect,height)*1.25;
+            double dx=(aspect*c+s)*viewport*.5,dy=(aspect*s+c)*viewport*.5;
+            if(dx>-points[4].x || dy>points[4].z)throw new Exception("unpainted rotated margin");
+            views++;
+        }
+        Console.WriteLine($"PASS {views} horizon views, four open edges, eight triangles");
+    }
     public static void Run(string path,string dest) {
+        CheckHorizon();
         CheckRoadNetwork(path);
         var slab=new LandscapeDetail();
         for(uint seed=0;seed<96;seed++){

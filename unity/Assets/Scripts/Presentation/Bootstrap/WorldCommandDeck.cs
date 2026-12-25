@@ -31,7 +31,15 @@ namespace Zhulu.Presentation
         private readonly List<Rect> _hudBlocks=new List<Rect>();
         private void BlockHud(Rect r){ if(Event.current.type==EventType.Repaint) _hudBlocks.Add(r); }
         private bool _ordersOpen;
-        private Rect CancelSelectionArea => new Rect(LeftHanded?14:W-134,H-181,120,46);
+        private Rect CancelSelectionArea
+        {
+            get
+            {
+                var dock=DockArea;
+                float row=_worldSelectedPawns.Count>1 ? 34 : 0;
+                return new Rect(LeftHanded?dock.x:dock.xMax-120,dock.y-52-row,120,46);
+            }
+        }
         private Rect WorldOrderToggle => new Rect(LeftHanded?12:W-100,H-66,88,52);
         private Rect WorldCommandArea => new Rect(LeftHanded?12:W-444,H-202,432,128);
         private bool WorldCardsVisible => !_worldBuildOpen && !_placingCapital && !_worldSiteSelected &&

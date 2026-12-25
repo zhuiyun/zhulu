@@ -54,7 +54,7 @@ namespace Zhulu.Presentation
             if (point.x<0 || point.x>=W || point.y<70 || point.y>=H) return false;
 
             if(_planning)return true;
-            if (_groups || _formation || (_worldPawn>=0 && CancelSelectionArea.Contains(point)) || _worldBuildOpen || WorldControlsBlock(point)) return false;
+            if (_groups || _formation || _worldBuildOpen || WorldControlsBlock(point)) return false;
             if(_realm.Empire) return true;
             if (StrategicView) return true;
             return !((_worldBuilding>=0 || _worldSiteSelected || _placingCapital) && WorldContext.Contains(point));
@@ -470,13 +470,25 @@ namespace Zhulu.Presentation
             }
         }
 
+        // Keep the note next to the active dock, including its rotation and
+        // mixed-unit rows. At rest leave the bottom strip to quick groups.
+        private Rect WorldNote(float width)
+        {
+            var dock=DockArea;
+            width=Mathf.Min(width,W-dock.width-40);
+            float x=LeftHanded ? dock.xMax+12 : dock.x-12-width;
+            float bottom=_placingCapital || _worldSelectedPawns.Count>0 ? 16 : 62;
+            return new Rect(x,H-bottom-46,width,46);
+        }
+
         private void DrawSiteIntelCard()
         {
             if(_placingCapital || _worldBuildOpen || _panelId>=-1 || _ordersOpen || _planning || AtWorldOverview) return;
             if(!_worldSiteSelected || _land<0 || _land>=_realm.Cells.Count || _worldSelectedPawns.Count==0) return;
             var c=_realm.Cells[_land];
             if(c.Owner==_realm.Player || !c.Known) return;
-            Rect card=new Rect(Mathf.Max(16,W/2-220),H-142,Mathf.Min(440,W-32),38);
+            var card=WorldNote(440);
+            BlockHud(card);
             ChibiTheme.ResourcePlate(card);
             if(!c.Visible)
             {
@@ -579,20 +591,20 @@ namespace Zhulu.Presentation
         private void DrawContextualHint()
         {
             if(!TutorialEnabled || _hintDismissed || _panelId>=-1 || _worldBuildOpen || _ordersOpen || _economyDetail || _radarOpen) return;
-            if(_worldSiteSelected && _worldSelectedPawns.Count>0) return;
+            if(_worldSiteSelected || _wheel || _planning || _peekScale>0 || StrategicView) return;
             string hint=null;
             if(_hintStage==0 && _worldSelectedPawns.Count>0)
-                hint="指引：点空地行军、点敌据点进攻；双击选同类，长按地面呼出 8 向轮盘";
+                hint="点空地行军，点敌进攻。双击选同类，长按地面打开八向轮盘";
             else if(_hintStage==1 && _placingCapital)
-                hint="指引：点「旋转」或拖动金色箭头可任意调角，兵营建成后可插旗设集结点";
+                hint="点「旋转」或拖动金色箭头调朝向。军营建好后可插旗集结";
             else if(_hintStage==2 && _realm.EstimateDailyGrainNet(_realm.Player)<0)
-                hint="指引：粮食净收支为负，可增建农田或点顶部资源条调高采粮比例";
+                hint="粮食入不敷出。可增建农田或点顶部资源条调高采粮比例";
             if(hint==null) return;
-            Rect bar=new Rect(Mathf.Max(16,W/2-270),H-148,Mathf.Min(540,W-32),38);
+            var bar=WorldNote(500);
             BlockHud(bar);
             ChibiTheme.ResourcePlate(bar);
             Label(new Rect(bar.x+12,bar.y,bar.width-92,bar.height),hint,13,ChibiTheme.Porcelain,TextAnchor.MiddleLeft,true,true);
-            if(JewelButton(bar.xMax-76,bar.y+4,68,28,"知道了") || ChibiTheme.Tap(bar,true,out _))
+            if(JewelButton(bar.xMax-80,bar.y+4,72,38,"知道了") || ChibiTheme.Tap(bar,true,out _))
             {
                 _hintStage++;
                 if(_hintStage>2) _hintDismissed=true;
@@ -822,6 +834,7 @@ namespace Zhulu.Presentation
                 if(pawn!=null && !_ordersOpen && !_gatherPick && !_wallChain)
                 {
                     var cancel=CancelSelectionArea;
+                    BlockHud(cancel);
                     if(JewelButton(cancel.x,cancel.y,cancel.width,cancel.height,"取消选中"))
                     { ClearWorldSelection();return; }
                 }

@@ -75,7 +75,7 @@ def verify(folder):
                 failures.append(name + ': silent, clipped or truncated')
         except (ValueError, OSError) as err:
             failures.append(str(err))
-    required = {'home', 'farmer', 'harvest', 'construction', 'spectator', 'battle'}
+    required = {'home', 'farmer', 'harvest', 'construction', 'field', 'spectator', 'battle'}
     if required - stats.keys():
         failures.append(f'Missing {sorted(required-stats.keys())}')
     if 'harvest' in stats:

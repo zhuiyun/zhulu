@@ -4,25 +4,37 @@ mkdir -p evidence
 pkg=com.zhuiyun.zhulu
 sites=(site-{house,farm,market,workshop,clinic,wall,gate,tower,stakes,trap})
 neutralShots=(neutral-{hamlet,city,camp,pass} spring-ridge river-junk)
-mapShots=("${neutralShots[@]}" "${sites[@]}" city-4 overview city-return northwest crossing home-return city-framed city-orbit city-close camp-close camp-orbit wheat stone-arch)
+mapShots=("${neutralShots[@]}" "${sites[@]}" city-4 overview overview-orbit city-return northwest crossing home-return city-framed city-orbit city-close camp-close camp-orbit wheat stone-arch)
 watchShots=(watch-lobby watch-world-march watch-world-overview)
 shots=(linked-world field-ready field-draw field-shot field-strike field-contact actor-close home audio-levels audio-options command-wheel army-filter march-plan settings guide slots setup barracks-preview barracks training build-grid capital-menu pause-menu world-4 motion-{0..3} preview-4 "${mapShots[@]}" "${watchShots[@]}")
 adb install -r apk/*.apk
-# PR SwiftShader Vulkan spent ~4.5 min on the first map and ~10 min
-# reaching the first watch pass. Keep the 24:17 landscape layout on both APIs.
-size=1088x1536
+# Exercise a phone and an ultrawide display with the same campaign seed.
+# The emulator starts in portrait. Unity sees these dimensions after rotation.
+size=864x1536
 budget=2030
 if [[ ${PROBE_RENDERER:-} == vulkan ]]; then
-  size=680x960
+  size=540x1260
   budget=2360
 fi
 adb shell wm size "$size"
+# Only the disposable CI emulator may be reconfigured. Some system images
+# omit the cutout overlay. Keep its actual status and Unity insets as evidence.
+if [[ ${PROBE_RENDERER:-} == vulkan && ${GITHUB_ACTIONS:-} == true ]] &&
+   [[ $(adb shell getprop ro.kernel.qemu | tr -d '\r') == 1 ]]; then
+  hole=com.android.internal.display.cutout.emulation.hole
+  adb shell cmd overlay list --user current >evidence/overlays-before.txt
+  if grep -Fq "$hole" evidence/overlays-before.txt; then
+    adb shell cmd overlay enable --user current "$hole"
+    adb shell cmd overlay list --user current >evidence/overlays-enabled.txt
+  fi
+fi
 # Let activity rotation and the emulated surface settle before starting Unity.
 adb shell settings put system accelerometer_rotation 0
 adb shell settings put system user_rotation 1
 adb shell wm dismiss-keyguard || true
 adb logcat -G 16M || true
 sleep 3
+adb shell dumpsys display >evidence/display.txt
 # New API 33 emulators otherwise pause Unity behind ImmersiveModeConfirmation.
 adb shell settings put secure immersive_mode_confirmations confirmed
 adb logcat -c
@@ -34,7 +46,7 @@ collect() {
     adb pull "/sdcard/Android/data/$pkg/files/$shot.png" evidence/ || true
   done
   mkdir -p review
-  for shot in "${neutralShots[@]}" "${sites[@]}" actor-close field-ready field-draw field-shot field-strike field-contact home command-wheel army-filter march-plan capital-menu build-grid barracks training overview crossing home-return city-framed city-orbit city-close camp-close camp-orbit wheat stone-arch; do
+  for shot in "${neutralShots[@]}" "${sites[@]}" actor-close field-ready field-draw field-shot field-strike field-contact home command-wheel army-filter march-plan capital-menu build-grid barracks training overview overview-orbit crossing home-return city-framed city-orbit city-close camp-close camp-orbit wheat stone-arch; do
     adb pull "/sdcard/Android/data/$pkg/files/$shot.jpg" review/ || true
   done
 }
@@ -102,14 +114,20 @@ while (( SECONDS < deadline )); do
     else
       grep -q 'MAP_LOAD 4 api=Vulkan' evidence/logcat.txt
     fi
+    grep -q "MAP_DISPLAY ${size#*x}x${size%x*} " evidence/logcat.txt
     grep -q 'MAP_ENTRY 4 .*powers=72 limit=108' evidence/logcat.txt
     grep -q 'MAP_DISPATCH save=2 restored=3' evidence/logcat.txt
     grep -q 'MAP_DISPATCH wheel=army filter=bow' evidence/logcat.txt
     grep -q 'MAP_DISPATCH planning=2 undo=1' evidence/logcat.txt
     grep -q 'MAP_LINK authority=host players=2 training=guest' evidence/logcat.txt
-    grep -q 'MAP_STRIKE field-shot .*effects=[1-9]' evidence/logcat.txt
+    grep -q 'MAP_STRIKE field-shot bow=FieldStrike .*effects=[1-9]' evidence/logcat.txt
+    grep -q 'MAP_SHOT linked-world ' evidence/logcat.txt
+    grep -q 'WATCH_MARCH live=1 ' evidence/logcat.txt
     grep -q 'MAP_FIELD capture=world host=none' evidence/logcat.txt
     grep -q 'MAP_NAV northwest=.* farmer=0' evidence/logcat.txt
+    for shot in overview overview-orbit northwest; do
+      grep -q "MAP_HORIZON $shot clear=" evidence/logcat.txt
+    done
     grep -q 'MAP_PICK roof=1 gate=1 deposits=3 edges=6 labels=3' evidence/logcat.txt
     grep -q 'MAP_TAP_PASS capital zoom=16' evidence/logcat.txt
     grep -q 'MAP_TAP_PASS barracks bearing=57' evidence/logcat.txt
