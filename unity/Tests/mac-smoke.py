@@ -35,7 +35,7 @@ def validate(folder, mode, log):
         return
     check("graphics=Metal" in log, "unexpected graphics backend")
     frames = {}
-    for name in ("home", "city", "orbit", "overview", "return"):
+    for name in ("home", "city", "orbit", "overview", "north", "return"):
         check(f"MAC_FRAME {name} " in log, f"no frame marker for {name}")
         border = re.search(rf"MAC_BORDER {name} clear=(\d+)/(\d+)", log)
         check(border is not None, f"no edge samples for {name}")

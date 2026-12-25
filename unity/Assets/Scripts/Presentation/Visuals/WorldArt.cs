@@ -295,9 +295,6 @@ namespace Zhulu.Presentation
             _projectedView=screen;
             var span=bearing.Span(screen.width,screen.height);
             var view=new Rect(bearing.Inverse(screen.center)-span*.5f,span);
-#if UNITY_STANDALONE_OSX
-            FitWindowBands(view);
-#endif
             _queue.Clear();
             _wanted.Clear();
             _clock++;

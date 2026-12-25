@@ -6,7 +6,7 @@ sites=(site-{house,farm,market,workshop,clinic,wall,gate,tower,stakes,trap})
 neutralShots=(neutral-{hamlet,city,camp,pass} spring-ridge river-junk)
 mapShots=("${neutralShots[@]}" "${sites[@]}" city-4 overview overview-orbit city-return northwest crossing home-return city-framed city-orbit city-close camp-close camp-orbit wheat stone-arch)
 watchShots=(watch-lobby watch-world-march watch-world-overview)
-shots=(linked-world field-ready field-draw field-shot field-strike field-contact actor-close home audio-levels audio-options command-wheel army-filter march-plan settings guide slots setup barracks-preview barracks training build-grid capital-menu pause-menu world-4 motion-{0..3} preview-4 "${mapShots[@]}" "${watchShots[@]}")
+shots=(linked-world field-ready field-draw field-shot field-strike field-contact actor-close home audio-levels audio-options voice-preview command-wheel army-filter march-plan settings guide slots setup barracks-preview barracks training build-grid capital-menu pause-menu world-4 motion-{0..3} preview-4 "${mapShots[@]}" "${watchShots[@]}")
 adb install -r apk/*.apk
 # Exercise a phone and an ultrawide display with the same campaign seed.
 # The emulator starts in portrait. Unity sees these dimensions after rotation.
@@ -123,6 +123,7 @@ while (( SECONDS < deadline )); do
     grep -q 'MAP_STRIKE field-shot bow=FieldStrike .*effects=[1-9]' evidence/logcat.txt
     grep -q 'MAP_SHOT linked-world ' evidence/logcat.txt
     grep -q 'WATCH_MARCH live=1 ' evidence/logcat.txt
+    grep -q 'MAP_DEFENDERS id=[0-9]* owner=-1 garrison=2' evidence/logcat.txt
     grep -q 'MAP_FIELD capture=world host=none' evidence/logcat.txt
     grep -q 'MAP_NAV northwest=.* farmer=0' evidence/logcat.txt
     for shot in overview overview-orbit northwest; do

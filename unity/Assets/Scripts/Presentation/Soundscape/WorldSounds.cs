@@ -560,7 +560,7 @@ namespace Zhulu.Presentation
                 if(now>=m.voice && SoundPrefs.Enabled("idle"))
                 {
                     m.voice=now+24;
-                    Bark(role,id,clearance?(work==0?"grass":work==1?"tree":"stone"):work==0?"grain":"coin",pan,gain);
+                    Bark(role,id,clearance?(work==0?"grass":work==1?"tree":"stone"):work==0?"grain":"coin",pan,gain,chatter:true);
                 }
                 return;
             }
@@ -569,7 +569,7 @@ namespace Zhulu.Presentation
                 if(now>=m.voice)
                 {
                     m.voice=now+23+Math.Abs(id%23);
-                    if(SoundPrefs.Enabled("idle"))Bark(role,id,clip=="Civil"?"work":clip=="Rest"&&role=="farmer"?"rest":"idle",pan,gain*.67f);
+                    if(SoundPrefs.Enabled("idle"))Bark(role,id,clip=="Civil"?"work":clip=="Rest"&&role=="farmer"?"rest":"idle",pan,gain*.67f,chatter:true);
                 }
                 return;
             }
@@ -599,11 +599,11 @@ namespace Zhulu.Presentation
         }
         static bool Walk(string clip)=>clip=="Walk"||clip=="Run"||clip=="Gallop"||clip=="Move";
         static bool Cross(float from,float to,float key)=>from>to ? key>from||key<=to : key>from&&key<=to;
-        void Bark(string role,int id,string evt,float pan,float gain)
+        void Bark(string role,int id,string evt,float pan,float gain,bool chatter=false)
         {
             if(gain<.21f || Time.unscaledTime<nextBark || string.IsNullOrEmpty(role))return;
             nextBark=Time.unscaledTime+3.2f;
-            Soundscape.Say(role,id,evt,pan,gain*.8f);
+            Soundscape.Say(role,id,evt,pan,gain*.8f,chatter);
         }
     }
 }

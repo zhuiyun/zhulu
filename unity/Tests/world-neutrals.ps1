@@ -1,8 +1,42 @@
 using namespace Zhulu.Simulation
 $ErrorActionPreference='Stop'
 $assets=Join-Path $PSScriptRoot '../Assets'
-Add-Type -Path (Get-ChildItem "$assets/Scripts/Simulation" -Recurse -Filter '*.cs').FullName
+$probe=[IO.File]::ReadAllText((Join-Path $PSScriptRoot 'WorldAndroidProbe.cs'))
+$start=$probe.IndexOf('static Province NextNeutralShot(')
+$end=$probe.IndexOf('WorldBuilding PlaceReviewSite(', $start)
+$method=$probe.Substring($start,$end-$start).Replace('static Province ReviewBattleTarget(','public static Province ReviewBattleTarget(')
+$review=Join-Path ([IO.Path]::GetTempPath()) ([IO.Path]::GetRandomFileName()+'.cs')
+try {
+    [IO.File]::WriteAllText($review,"using Zhulu.Simulation; public static class NeutralFrame { public $method }")
+    $sources=(Get-ChildItem "$assets/Scripts/Simulation" -Recurse -Filter '*.cs').FullName
+    Add-Type -Path ($sources+@($review))
+} finally {
+    if(Test-Path -LiteralPath $review){Remove-Item -LiteralPath $review}
+}
 function Check($condition,$why) { if(!$condition) { throw $why } }
+
+# Reproduce a conquest while the ground and props stream in. The next
+# frame must pick a new, visible village without writing to the campaign.
+$sites=[System.Collections.Generic.List[Province]]::new()
+$visited=[System.Collections.Generic.HashSet[int]]::new()
+foreach($i in 0..4) {
+    $s=[Province]::new()
+    $s.Id=209+$i; $s.X=1341+$i; $s.Y=601; $s.Site=[WorldSite]::Village
+    $s.Garrison=2+$i; $s.Visible=$true
+    $sites.Add($s)
+}
+$sites[1].Owner=0
+$sites[2].Visible=$false
+$sites[3].Site=[WorldSite]::City
+$first=[NeutralFrame]::NextNeutralShot($sites,'Village',$visited)
+Check ($first.Id -eq 209 -and $first.Garrison -eq 2) 'initial village'
+$first.Owner=65
+$next=[NeutralFrame]::NextNeutralShot($sites,'Village',$visited)
+Check ($next.Id -eq 213 -and $next.Garrison -eq 6 -and $next.Owner -lt 0 -and $first.Owner -eq 65) 'live ownership changed'
+$first.Owner=-1
+Check ($null -eq [NeutralFrame]::NextNeutralShot($sites,'Village',$visited)) 'bounded re-selection'
+Check ($visited.Count -eq 2 -and $first.Garrison -eq 2) 'no mutation of garrisons'
+"PASS neutral capture re-selection, eligibility and exhaustion"
 
 $r=[RealmState]::CreateWorld(11,4,0,0,1,[IO.File]::ReadAllBytes("$assets/Resources/ZhuluWorld/Map4.bytes"))
 $r.EnableDirectControl()
@@ -43,3 +77,55 @@ foreach($role in [NeutralRole].GetEnumValues()) {
     } finally { $reader.Dispose(); $stream.Dispose() }
 }
 "PASS 12 residents and defenders, 24 atlases, 72 tracks, 24 distance-driven cycles"
+
+# Drive a real campaign before planning the contact. The target must
+# already have two defenders and stay unclaimed when the four arrive.
+function NeutralPacket($name) { return ,([IO.File]::ReadAllBytes("$assets/Resources/ZhuluWorld/$name.bytes")) }
+$live=[RealmState]::CreateWorld(2718,4,0,0,1,(NeutralPacket Map4))
+$live.InstallCampaignPlots((NeutralPacket CampaignPlots))
+$live.AttachOpenPlots((NeutralPacket OpenPlots))
+$live.AttachClearance((NeutralPacket Clearance))
+$live.AttachLandscape([Plains]::new((NeutralPacket LivingPlains)))
+$live.StartLivingWorld()
+$live.Advance(360)
+$localTown=$live.Local
+$plot=$null
+$best=1e8
+foreach($dx in -18..18) { foreach ($dy in -18..18) {
+    $score=($dx-10)*($dx-10)+($dy-5)*($dy-5)
+    if ($score -ge $best) { continue }
+    $x=$localTown.HomeX+$dx
+    $y=$localTown.HomeY+$dy
+    if($live.CanBuildWorld('camp',$x,$y) -eq ''){ $best=$score; $plot=@($x,$y) }
+} }
+Check ($null -ne $plot -and $live.PlaceWorldBuilding('camp',$plot[0],$plot[1]) -eq '') 'no campaign camp'
+$camp=$live.Buildings.Where({$_.Kind -eq 'camp'},'First')[0]
+$live.Advance($camp.Due-$live.Time)
+Check ($camp.Ready -and $live.Enlist(0,$camp.Id,0,2) -eq '' -and $live.Enlist(0,$camp.Id,2,1) -eq '') 'campaign bow training'
+$live.Advance(640-$live.Time)
+$before=@($live.Cells | ForEach-Object {"$($_.Owner)/$($_.Garrison)"})
+$dest=[NeutralFrame]::ReviewBattleTarget($live)
+Check ($dest -and $dest.Owner -lt 0 -and $dest.Garrison -eq 2 -and $dest.Visible) 'no living neutral garrison'
+$after=@($live.Cells | ForEach-Object {"$($_.Owner)/$($_.Garrison)"})
+Check (($after -join ',') -eq ($before -join ',')) 'review changed live ownership or strength'
+$sent=0
+$arrival=$live.Time
+foreach ($needBow in @($true,$false)) {
+    foreach ($p in $live.Pawns) {
+        if ($p.Kind -ne 'Army' -or $live.PawnSoldiers($p) -ne 1 -or ($p.Troop -eq 'bow') -ne $needBow -or $p.Order -eq 'Attack'){ continue }
+        if ($live.MovePawn($p.Id,$dest.X+4,$dest.Y,$dest.Id) -ne ''){ continue }
+        $arrival=[Math]::Max($arrival,$p.Arrives)
+        $sent++
+        if($sent -ge 4 -or $needBow){break}
+    }
+    if($needBow){ Check ($sent -eq 1) 'bow absent at muster' }
+}
+Check ($sent -eq 4) 'four troops at muster'
+$live.Advance($arrival-$live.Time)
+$fight=$live.Jobs.Where({$_.Kind -eq 'move' -and $_.To -eq $dest.Id -and $_.Side -eq $live.Player},'First')[0]
+Check ($fight -and $fight.Number -eq 4 -and $fight.Due -eq $live.Time+1 -and $dest.Owner -lt 0 -and $dest.Garrison -eq 2) 'campaign approach'
+$live.Advance(1)
+Check ($fight.LastExchange -eq $live.Time -and $fight.ContactTime -gt 0) 'no live neutral combat'
+for($round=0;$round -lt 5 -and $live.Jobs.Contains($fight);$round++){ $live.Advance(2) }
+Check ($dest.Owner -eq $live.Player) 'no real world capture'
+"PASS campaign capture id=$($dest.Id) with original garrison and trained bow"

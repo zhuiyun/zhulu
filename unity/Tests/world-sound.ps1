@@ -41,7 +41,8 @@ namespace Zhulu.Presentation {
         public static void Loop(string key,float volume=1,float pan=0,string bus="environment")=>Fx(key);
         public static void Score(int score)=>Log.Add("music"+score);
         public static void Sting(int piece)=>Log.Add("sting"+piece);
-        public static void Say(string role,int id,string evt,float pan=0,float volume=1)=>Log.Add(role+"/"+evt);
+        public static void Say(string role,int id,string evt,float pan=0,float volume=1,bool chatter=false)
+            =>Log.Add((chatter?"chatter/":"")+role+"/"+evt);
     }
     sealed partial class WorldArt {
         public class RoadSampler { public float Sample(float x,float y,float z)=>-100; }
@@ -106,6 +107,9 @@ namespace Zhulu.Presentation {
             Check(log.Count==1 && !log.Contains("harvest"),"motion");
             Play("HoeHarvest",.4f,21,0);Play("HoeHarvest",.6f,21,0);Play("HoeHarvest",.6f,21,0);
             Check(log.FindAll(k=>k=="harvest").Count==1,"work phase");
+            Time.unscaledTime+=15;
+            Play("HoeHarvest",.78f,21,0);
+            Check(log.Contains("chatter/farmer/grain") && !log.Contains("farmer/grain"),"work priority");
             log.Clear();
             WorldSounds.Motion fighter=default;
             foreach(var clip in new[]{"Hit","Fall","FieldStrike"})

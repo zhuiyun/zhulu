@@ -177,7 +177,7 @@ namespace Zhulu.Presentation
             Debug.Log($"MAC_CAMPAIGN 2400x1600 powers={_realm.Powers.Count} time={saved} restored={key}");
             if(Application.isBatchMode)yield break;
 
-            foreach(string shot in new[]{"city","orbit","overview","return"})
+            foreach(string shot in new[]{"city","orbit","overview","north","return"})
             {
                 if(shot=="orbit")MacPress(KeyCode.E);
                 if(shot=="overview")
@@ -185,12 +185,9 @@ namespace Zhulu.Presentation
                     MacPress(KeyCode.M);
                     Screen.SetResolution(1024,640,FullScreenMode.Windowed);
                 }
-                if(shot=="return")
-                {
-                    MacPress(KeyCode.N);
-                    MacPress(KeyCode.H);
-                }
-                bool overview=shot=="overview";
+                if(shot=="north")MacPress(KeyCode.N);
+                if(shot=="return")MacPress(KeyCode.H);
+                bool overview=shot=="overview" || shot=="north";
                 float deadline=Time.realtimeSinceStartup+100;
                 int ready=0;
                 while(ready<3)
@@ -199,7 +196,8 @@ namespace Zhulu.Presentation
                     MacAssert(Time.realtimeSinceStartup<deadline,"frame timeout "+shot);
                     ready=_worldView!=null && _worldView.MacReady(overview)?ready+1:0;
                 }
-                if(shot=="orbit")MacAssert(Mathf.Abs(MapBearing.Degrees-15)<.01f,"orbit");
+                if(shot=="orbit" || shot=="overview")MacAssert(Mathf.Abs(MapBearing.Degrees-15)<.01f,"orbit");
+                if(shot=="north")MacAssert(Mathf.Abs(MapBearing.Degrees)<.01f,"north");
                 if(shot=="return")MacAssert(Mathf.Abs(_cellSize-16)<.01f && Mathf.Abs(MapBearing.Degrees)<.01f,"home");
                 MacCapture(dir,shot);
             }

@@ -167,15 +167,15 @@ namespace Zhulu.Presentation
             if(n<=0){if(missing.Add(key))Debug.LogError("Unknown sound key "+key);return;}
             StartClip(key,Root+"Sfx/"+key+Pick(key,n),bus,gain,pan,rank,loop,loop?.32f:0);
         }
-        public static void Say(string role,int id,string evt,float pan=0,float volume=1)
-            =>current?.Speak(role,id,evt,pan,volume);
-        void Speak(string role,int id,string evt,float pan,float gain)
+        public static void Say(string role,int id,string evt,float pan=0,float volume=1,bool chatter=false)
+            =>current?.Speak(role,id,evt,pan,volume,chatter);
+        void Speak(string role,int id,string evt,float pan,float gain,bool chatter)
         {
-            bool report=role=="announcer", idle=evt=="idle"||evt=="rest";
+            bool report=role=="announcer", idle=chatter||evt=="idle"||evt=="rest";
             string bus=report?"report":"voice";
             if(Silent||gain<=0||Level(bus)<=0||idle&&!SoundPrefs.Enabled("idle")||
                 role=="group"&&!SoundPrefs.Enabled("group"))return;
-            int rank=FeaturedVoice.Priority(report,evt);
+            int rank=FeaturedVoice.Priority(report,evt,chatter);
             string token=role+"/"+evt;
             // A short tactical call takes precedence over an idle punchline.
             // Reports and units share the same speech space, but retain their
@@ -183,7 +183,9 @@ namespace Zhulu.Presentation
             foreach(var s in pool)
                 if((s.bus=="voice"||s.bus=="report") && s.source.isPlaying &&
                     !FeaturedVoice.CanInterrupt(rank,s.rank))return;
-            if(!Permit(token,report?6:idle?12:rank==90?.7f:1.6f))return;
+            // A worker can comment on grain while harvesting and use the same
+            // bank to confirm a new order. Keep one rotation but separate cooldowns.
+            if(!Permit(FeaturedVoice.CooldownKey(token,chatter),report?6:idle?12:rank==90?.7f:1.6f))return;
             int seq=sequence.TryGetValue(token,out int prev)?prev+1:random.Next(1000);
             string path=FeaturedVoice.PathFor(role,id,evt,seq,SoundPrefs.Enabled("comic"));
             if(path==null)return;
