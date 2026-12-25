@@ -1,5 +1,26 @@
 # 逐鹿 / Vying for supremacy · Unity 客户端
 
+## macOS 测试版
+
+Android 与 macOS 通过一个 Unity 6 工程的同一场景进入万里山河，使用相同的模拟、模型、声音、存档格式和局域网规则。两端各自保存在本机，不会自动同步进度。
+
+| 操作 | 键盘、鼠标或触控板 |
+| --- | --- |
+| 移动与选择 | 点击选中，左键拖动平移，Shift 拖动框选。设置里可对调这两种拖动方式 |
+| 观察地图 | WASD 或方向键平移，滚轮或触控板双指滚动缩放，横向滚动平移，+ 或 - 调整倍率 |
+| 旋转 | 右键拖动、Option 拖动、Shift 滚动或 Q / E。N 回正北 |
+| 定位 | H 或 Home 返回己方主城并恢复每格 16 界面单位，M 切换全图 |
+| 指挥 | B 打开建造，空格暂停或继续，Esc 依次退出操作、面板和战局界面。联机只有房主能暂停 |
+
+启动默认为 1280×720 窗口，可拖动边缘或切换全屏。切到其他应用时松开操作，离线战局暂时冻结，局域网房主继续维护时钟。
+
+### 构建及验收
+
+1. 用与 Android 相同的 `stage-campaign` 步骤准备万里山河资源。Unity 6000.0.32f1 使用 `-buildTarget StandaloneOSX` 和 `-executeMethod Zhulu.Editor.ZhuluArtSetupMenu.BuildMacOSCI` 构建通用应用。Mac 采用 Metal、Mono 和独立的纹理导入配置。
+2. 在 macOS 上用 `python3 unity/Tools/package-macos.py Zhulu.app` 检查架构、写入局域网用途，逐层做临时签名。保留生成的 ZIP 和 .sha256。使用 `shasum -a 256 -c Zhulu-macOS-universal.zip.sha256` 核对文件，再用归档实用工具解压。
+3. `pwsh -NoProfile -File unity/Tests/run.ps1` 同时运行移动和 Mac 的布局与输入回归。测试分支工作流把 `MacPlayerProbe.cs` 放入临时工程，用 Intel 及 Apple 芯片运行器分别启动解压后的应用。两边都验收开局、存读档和资源，具备 Metal 的运行器另验首页、近景、转向、缩放、窗口调整与返回主城。测试注入按键只核对处理逻辑。
+4. 测试包只含本地临时签名，未使用 Developer ID 或公证。macOS 可能拦截从网络下载的测试包。只使用已确认来源且校验一致的文件，保留系统安全设置。
+
 ## 万里山河
 
 开疆立国、观战和局域网共用同一张地图和世界时钟。选中部队后点击目的地，部队抵达后就地交战。观战不能下令。局域网两端需要相同版本（ZL100）。

@@ -1,0 +1,95 @@
+#!/usr/bin/env python3
+"""Launch the extracted Mac player on the runner's native CPU, with and without graphics."""
+from pathlib import Path
+import argparse
+import ctypes
+import os
+import plistlib
+import re
+import struct
+import subprocess
+
+
+def check(condition, message):
+    if not condition:
+        raise RuntimeError(message)
+
+
+def has_metal():
+    metal = ctypes.CDLL("/System/Library/Frameworks/Metal.framework/Metal")
+    new_device = metal.MTLCreateSystemDefaultDevice
+    new_device.argtypes = []
+    new_device.restype = ctypes.c_void_p
+    return bool(new_device())
+
+
+def validate(folder, mode, log):
+    for marker in ("MAC_PACKETS meshes=186 ground=16 props=16", "MAC_AUDIO comic=103 banks=3",
+                   "MAC_CAMPAIGN 2400x1600 powers=72 time=60 restored=campaignA",
+                   f"MAC_PASS mode={mode}"):
+        check(marker in log, f"{mode} did not report {marker}")
+    for marker in ("MAC_FAIL", "NullReferenceException", "MissingMethodException", "DllNotFoundException",
+                   "TypeLoadException", "IndexOutOfRangeException", "MissingReferenceException"):
+        check(marker not in log, f"{mode} player reported {marker}")
+    if mode != "metal":
+        return
+    check("graphics=Metal" in log, "unexpected graphics backend")
+    frames = {}
+    for name in ("home", "city", "orbit", "overview", "north", "return"):
+        check(f"MAC_FRAME {name} " in log, f"no frame marker for {name}")
+        border = re.search(rf"MAC_BORDER {name} clear=(\d+)/(\d+)", log)
+        check(border is not None, f"no edge samples for {name}")
+        count, total = map(int, border.groups())
+        check(name == "home" or count * 100 < total, f"exposed camera background in {name}")
+        png = (folder / (name + ".png")).read_bytes()
+        check(png[:8] == b"\x89PNG\r\n\x1a\n" and len(png) > 15000, f"invalid screen capture {name}")
+        frames[name] = struct.unpack(">II", png[16:24])
+        check(total == frames[name][0] * frames[name][1], f"incomplete frame scan for {name}")
+    check(frames["overview"] != frames["city"], f"window did not resize: {frames}")
+
+
+def launch(exe, arch, output, mode):
+    folder = output / mode
+    folder.mkdir(parents=True, exist_ok=True)
+    log_file = folder / "player.log"
+    flags = ["-batchmode", "-nographics"] if mode == "headless" else [
+        "-force-metal", "-screen-fullscreen", "0", "-screen-width", "1280", "-screen-height", "720"]
+    args = ["arch", "-" + arch, exe, *flags, "-zhuluMacProbe", "-logFile", log_file]
+    with (folder / "console.log").open("wb") as console:
+        try:
+            result = subprocess.run(args, env=dict(os.environ, ZHULU_MAC_PROBE_DIR=str(folder)),
+                                    stdout=console, stderr=subprocess.STDOUT, timeout=180 if mode == "headless" else 480)
+        finally:
+            log = log_file.read_text(errors="replace") if log_file.exists() else ""
+            print("\n".join(s for s in log.splitlines() if "MAC_" in s), flush=True)
+            if "MAC_PASS" not in log:
+                print(log[-4000:])
+    check(result.returncode == 0, f"{mode} player exited with {result.returncode}")
+    validate(folder, mode, log)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("app", type=Path)
+    parser.add_argument("arch", choices=("x86_64", "arm64"))
+    parser.add_argument("output", type=Path)
+    args = parser.parse_args()
+    native = os.uname().machine
+    check(native == args.arch, f"unexpected runner architecture {native}")
+    contents = args.app.resolve() / "Contents"
+    with (contents / "Info.plist").open("rb") as plist:
+        exe = contents / "MacOS" / plistlib.load(plist)["CFBundleExecutable"]
+    output = args.output.resolve()
+    launch(exe, native, output, "headless")
+    metal = has_metal()
+    status = f"MAC_GPU arch={native} metal={metal}"
+    print(status)
+    (output / "gpu.txt").write_text(status + "\n", encoding="utf-8")
+    if metal:
+        launch(exe, native, output, "metal")
+    else:
+        print("::notice::No Metal device on this runner. Only native player startup, assets and simulation verified.")
+
+
+if __name__ == "__main__":
+    main()

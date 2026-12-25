@@ -5,6 +5,12 @@ $builder = Get-Content -LiteralPath (Join-Path $dir 'Editor/MobileLandscapeBuild
 $entry = Get-Content -LiteralPath (Join-Path $dir 'Editor/ZhuluArtSetupMenu.cs') -Raw
 $startup = Get-Content -LiteralPath (Join-Path $dir 'Presentation/Bootstrap/MobileLandscape.cs') -Raw
 $legacy = Join-Path $PSScriptRoot '../../android/AndroidManifest.xml'
+$standalone=Get-Content -LiteralPath (Join-Path $dir 'Editor/MacPlayerSettings.cs') -Raw
+foreach ($required in 'SetArchitecture(platform,2)','GraphicsDeviceType.Metal','ScriptingImplementation.Mono2x',
+                       'macRetinaSupport=true','resizableWindow=true','fullScreenMode=FullScreenMode.Windowed',
+                       'PlayerSettings.runInBackground=true','BuildTarget.StandaloneOSX') {
+    if (!$standalone.Contains($required)) { throw "Mac player setting missing: $required" }
+}
 $previousVersion = 7
 if (Test-Path -LiteralPath $legacy) {
     [xml]$manifest = Get-Content -LiteralPath $legacy -Raw
@@ -14,8 +20,9 @@ if ($entry -notmatch 'PlayerSettings\.Android\.bundleVersionCode\s*=\s*(\d+)\s*;
     [int]$Matches[1] -le $previousVersion) {
     throw "Unity versionCode must be greater than the previous Android build ($previousVersion)"
 }
-if ($entry -notmatch 'void BuildAndroidCI\(\)\s*\{\s*(?:MobileModelTextures.Prepare\(\);\s*)?CreateCampaignScene\(\)' -or
-    $entry -notmatch 'void CreateCampaignScene\(\)\s*\{\s*MobileLandscapeBuild.Apply\(\)') {
+if ($entry -notmatch 'void BuildAndroidCI\(\)\s*=>\s*BuildCampaign\(BuildTarget.Android\)' -or
+    $entry -notmatch 'MobileModelTextures.Prepare\(\);\s*CreateCampaignScene\(\);\s*MobileModelTextures.Validate\(\)' -or
+    $entry -notmatch 'if\(target==BuildTarget.Android \|\| target==BuildTarget.iOS\) MobileLandscapeBuild.Apply\(\)') {
     throw 'Scene or CI build no longer uses the landscape policy'
 }
 $harness = @'
@@ -27,6 +34,7 @@ namespace UnityEditor {
     public static class PlayerSettings {
         public static class SplashScreen { public static UnityEngine.Color32 backgroundColor; }
         public static class Android { public static bool forceInternetPermission, startInFullscreen, renderOutsideSafeArea; }
+        public static bool runInBackground;
         public static bool allowedAutorotateToLandscapeLeft, allowedAutorotateToLandscapeRight;
         public static bool allowedAutorotateToPortrait = true, allowedAutorotateToPortraitUpsideDown = true;
         public static UIOrientation defaultInterfaceOrientation;

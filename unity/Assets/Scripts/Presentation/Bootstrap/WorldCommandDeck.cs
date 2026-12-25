@@ -613,7 +613,7 @@ namespace Zhulu.Presentation
                 for(int i=0;i<points.Length;i++){
                     var route=new List<float>();
                     foreach(var mark in marks){
-                        var cell=_worldView.GroundPoint(_atlasCenter+(mark-view.center)/_cellSize);
+                        var cell=_worldView.GroundPoint(_atlasCenter+AtlasBearing.Units(mark-view.center,_cellSize));
                         var to=WorldMoveTarget(cell,i,points.Length);
                         route.Add(to.x);route.Add(to.y);
                     }
@@ -629,7 +629,7 @@ namespace Zhulu.Presentation
                 foreach(var p in _realm.Pawns){
                     if(p.Kind!=WorldPawnKind.Army||_realm.PawnSoldiers(p)<=0)continue;
                     _realm.PawnPosition(p,_realm.Time,out float x,out float y);
-                    var screen=view.center+(_worldView.PreviewFoot(new Vector2(x,y))-_atlasCenter)*_cellSize;
+                    var screen=view.center+AtlasBearing.Pixels(_worldView.PreviewFoot(new Vector2(x,y))-_atlasCenter,_cellSize);
                     if(InsideTrace(screen))ids.Add(p.Id);
                 }
                 if(ids.Count>0){ClearWorldSelection();_worldSelectedPawns.AddRange(ids);SyncWorldLeader();WorldAck("select");}

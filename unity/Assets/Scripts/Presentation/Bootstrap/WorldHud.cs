@@ -594,7 +594,11 @@ namespace Zhulu.Presentation
             if(_worldSiteSelected || _wheel || _planning || _peekScale>0 || StrategicView) return;
             string hint=null;
             if(_hintStage==0 && _worldSelectedPawns.Count>0)
+#if UNITY_STANDALONE_OSX
+                hint="点空地行军，点敌进攻。双击选同类，Shift 拖动切换框选和平移";
+#else
                 hint="点空地行军，点敌进攻。双击选同类，长按地面打开八向轮盘";
+#endif
             else if(_hintStage==1 && _placingCapital)
                 hint="点「旋转」或拖动金色箭头调朝向。军营建好后可插旗集结";
             else if(_hintStage==2 && _realm.EstimateDailyGrainNet(_realm.Player)<0)
@@ -649,7 +653,7 @@ namespace Zhulu.Presentation
         {
             for(int i=0;i<_marchPlan.Count;i++){
                 var mark=_marchPlan[i];
-                var v=_worldViewport.center+(_worldView.PreviewFoot(mark.Center)-_atlasCenter)*_cellSize;
+                var v=_worldViewport.center+AtlasBearing.Pixels(_worldView.PreviewFoot(mark.Center)-_atlasCenter,_cellSize);
                 if(v.x<18||v.x>W-18||v.y<88||v.y>H-18)continue;
                 var badge=new Rect(v.x-17,v.y-17,34,34);
                 ChibiTheme.Fill(badge,new Color32(255,197,68,245),17);

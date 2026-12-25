@@ -6,4 +6,9 @@ foreach ($test in 'orientation','fullscreen','mobile-power','art','fieldkit','ch
     & pwsh -NoProfile -NonInteractive -File (Join-Path $PSScriptRoot "$test.ps1")
     if ($LASTEXITCODE -ne 0) { $failures+=$test; Write-Warning "Test failed: $test" }
 }
+foreach ($test in 'fullscreen','world-hud') {
+    Write-Host "Running $test for macOS"
+    & pwsh -NoProfile -NonInteractive -File (Join-Path $PSScriptRoot "$test.ps1") -Mac
+    if ($LASTEXITCODE -ne 0) { $failures+="$test (macOS)"; Write-Warning "Mac test failed: $test" }
+}
 if ($failures.Count) { throw ("Failed modules: " + ($failures -join ', ')) }

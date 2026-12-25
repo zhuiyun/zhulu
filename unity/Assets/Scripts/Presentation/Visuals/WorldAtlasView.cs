@@ -433,6 +433,9 @@ namespace Zhulu.Presentation
             _art.SetCapital(_realm.HasCampaignPlots && _realm.Local.Founded,_realm.Local.HomeX,_realm.Local.HomeY,
                 _realm.HasCampaignPlots ? _realm.CapitalAvenueLength(_realm.Local.HomeX,_realm.Local.HomeY) : 0);
             _art.BeginView(_requested,_scale,Bearing);
+#if UNITY_STANDALONE_OSX
+            _art.FitWindowSky(_camera);
+#endif
             _window.Clear();
             if (!Overview)
             {

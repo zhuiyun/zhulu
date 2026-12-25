@@ -161,6 +161,25 @@ namespace Zhulu.Presentation
             return (points,faces);
         }
 
+        // Split the visible area outside the map into at most four rectangles.
+        // Top/bottom own the corners. Side panels stop at the actual coast.
+        static (float X,float Y,float Width,float Depth) WindowBand(int side,float left,float top,
+            float right,float bottom,float width,float depth)
+        {
+            // Include the projection of the floor at -.22 and subpixel rounding.
+            left-=2;top-=2;right+=2;bottom+=2;
+            if(side==0) bottom=Math.Min(bottom,0);
+            else if(side==1) top=Math.Max(top,depth);
+            else
+            {
+                top=Math.Max(top,0);
+                bottom=Math.Min(bottom,depth);
+                if(side==2)right=Math.Min(right,0);
+                else left=Math.Max(left,width);
+            }
+            return right>left && bottom>top ? (left,top,right-left,bottom-top) : default;
+        }
+
         void PrepareCampaign()
         {
             // The single overview is baked from the same Blender geometry. Keep
@@ -177,6 +196,9 @@ namespace Zhulu.Presentation
                 _land.SetFloat("_GroundDetail",0);
                 _land.SetFloat("_LightAmount",0);
                 _land.SetFloat("_QSurface",1);
+#if UNITY_STANDALONE_OSX
+                PrepareWindowSky(tex);
+#else
                 var paint=CampaignPaint("远山与云海",0,0);
                 paint.SetFloat("_QSurface",5);
                 paint.SetTexture("_BaseMap",tex);
@@ -184,6 +206,7 @@ namespace Zhulu.Presentation
                 var normals=new Vector3[ring.Points.Length];
                 for(int i=0;i<normals.Length;i++) normals[i]=Vector3.up;
                 Place(_root,Build("山河远景",ring.Points,normals,null,ring.Faces,_permanent),paint);
+#endif
             }
             finally { Resources.UnloadAsset(data); }
             // Keep point-sampled palette colours on buildable sites while giving
@@ -212,6 +235,54 @@ namespace Zhulu.Presentation
             _detailMaterial.SetFloat("_DetailScale",1);
             _detailMaterial.SetFloat("_LightAmount",.7f);
         }
+
+#if UNITY_STANDALONE_OSX
+        // A camera-facing sky uses the same coastline and grain as the mobile
+        // map, independently of terrain depth, visibility and tile residency.
+        GameObject _windowSky;
+        Material _skyPaint;
+
+        void PrepareWindowSky(Texture overview)
+        {
+            var shader=Resources.Load<Shader>("ZhuluWorld/WindowHorizon");
+            if(shader==null || !shader.isSupported)throw new InvalidOperationException("全图云海材质不可用");
+            _skyPaint=new Material(shader){name="远山与云海"};
+            _permanent.Add(_skyPaint);
+            _skyPaint.SetTexture("_BaseMap",overview);
+            _skyPaint.SetTexture("_Soil",_grain);
+            _skyPaint.SetFloat("_MapScale",_mapScale);
+            var mesh=Build("山河窗景",
+                new[]{new Vector3(-.5f,.5f,0),new Vector3(.5f,.5f,0),new Vector3(-.5f,-.5f,0),new Vector3(.5f,-.5f,0)},
+                new[]{Vector3.back,Vector3.back,Vector3.back,Vector3.back},
+                new[]{Vector2.zero,Vector2.right,Vector2.up,Vector2.one},
+                new[]{0,1,2,2,1,3},_permanent);
+            _windowSky=Place(_root,mesh,_skyPaint);
+            _windowSky.SetActive(false);
+        }
+
+        internal void FitWindowSky(Camera camera)
+        {
+            if(_windowSky==null)return;
+            bool visible=false;
+            for(int i=0;i<4 && !visible;i++)
+                visible=WindowBand(i,_view.xMin,_view.yMin,_view.xMax,_view.yMax,4*Width,4*Depth).Width>0;
+            if(_windowSky.activeSelf!=visible)_windowSky.SetActive(visible);
+            if(!visible)return;
+
+            // Project UVs to the old horizon height. The slight overscan also
+            // applies to these axes so resizing preserves the exact coastline.
+            const float padding=1.002f;
+            var c=_bearing.Inverse(_projectedView.center);
+            var t=_windowSky.transform;
+            t.localPosition=new Vector3(c.x,0,-c.y);
+            t.localRotation=camera.transform.localRotation;
+            t.localScale=new Vector3(_projectedView.width*padding,2*camera.orthographicSize*padding,1);
+            var origin=_bearing.Inverse(_projectedView.center-Vector2.up*(.22f*WorldAtlasView.ProjectionSlope));
+            float w=_projectedView.width*padding,h=_projectedView.height*padding;
+            _skyPaint.SetVector("_SkyOrigin",new Vector4(origin.x,origin.y,0,0));
+            _skyPaint.SetVector("_SkySteps",new Vector4(_bearing.Cos*w,-_bearing.Sin*w,_bearing.Sin*h,_bearing.Cos*h));
+        }
+#endif
 
         // A sequential position, normal and sRGB colour is directly uploadable.
         // Unpack off the render thread including all index validation.

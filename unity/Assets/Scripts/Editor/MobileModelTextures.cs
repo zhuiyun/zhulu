@@ -32,10 +32,10 @@ namespace Zhulu.Editor
         private static Manifest ReadManifest()
         {
             if (!File.Exists(ManifestPath))
-                throw new InvalidOperationException("Run prepare_android_textures.py to create the Android build copy first.");
+                throw new InvalidOperationException("Run prepare_android_textures.py to stage the shared player assets first.");
             var manifest = JsonUtility.FromJson<Manifest>(File.ReadAllText(ManifestPath));
             if (manifest == null || manifest.version != 1 || manifest.textures == null || manifest.models == null)
-                throw new InvalidDataException("Invalid Android texture manifest");
+                throw new InvalidDataException("Invalid player texture manifest");
             return manifest;
         }
 
@@ -67,6 +67,9 @@ namespace Zhulu.Editor
             importer.wrapModeV = Wrap(item.wrapT);
             importer.filterMode = Filter(item);
             importer.textureCompression = TextureImporterCompression.CompressedHQ;
+            // The shared sources stay at their authored resolution. The
+            // Standalone importer selects a native desktop format per texture.
+            if(EditorUserBuildSettings.activeBuildTarget!=BuildTarget.Android)return;
             var android = importer.GetPlatformTextureSettings("Android");
             android.name = "Android";
             android.overridden = true;
@@ -98,18 +101,20 @@ namespace Zhulu.Editor
         internal static void Validate()
         {
             var manifest = ReadManifest();
+            bool android=EditorUserBuildSettings.activeBuildTarget==BuildTarget.Android;
             long storage = 0;
             foreach (var item in manifest.textures)
             {
                 var texture = AssetDatabase.LoadAssetAtPath<Texture2D>(item.file);
                 var importer = AssetImporter.GetAtPath(item.file) as TextureImporter;
                 var format = FineDetail(item) ? TextureFormat.ASTC_4x4 : TextureFormat.ASTC_6x6;
-                if (texture == null || importer == null || texture.format != format ||
+                if (texture == null || importer == null || (android && texture.format != format) ||
                     importer.sRGBTexture != (item.role == "srgb"))
-                    throw new InvalidOperationException("Android texture compression/color space failed: " + item.file);
+                    throw new InvalidOperationException("Player texture compression/color space failed: " + item.file);
                 importer.GetSourceTextureWidthAndHeight(out int width, out int height);
                 if (texture.width != width || texture.height != height)
                     throw new InvalidOperationException("Unexpected texture downscale: " + item.file);
+                if(!android) continue;
                 int block = FineDetail(item) ? 4 : 6;
                 for (int mip = 0; mip < texture.mipmapCount; mip++)
                     storage += (long)((Math.Max(1, width >> mip) + block - 1) / block) *
@@ -123,6 +128,11 @@ namespace Zhulu.Editor
                 var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(item.file);
                 if (prefab == null || prefab.GetComponentsInChildren<Renderer>(true).Length == 0)
                     throw new InvalidOperationException("Model import failed: " + item.file);
+            }
+            if(!android)
+            {
+                Debug.Log($"[Zhulu] Desktop textures verified: {manifest.models.Length} models, {manifest.textures.Length} shared textures.");
+                return;
             }
             Debug.Log($"[Zhulu] Mobile textures verified: {manifest.models.Length} models, " +
                 $"{manifest.textures.Length} shared ASTC textures, {storage} texture storage bytes; original dimensions retained.");
