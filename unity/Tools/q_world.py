@@ -123,110 +123,209 @@ def cloud_pine(m,lod,old):
                     m.c[t]=bytes.fromhex('265947')
 
 
+def blade(m,base,angle,length,rise,arch,width,shade,tip):
+    # Four-sided, folded leaf with a curved spine. Give the back a real surface
+    # so that the blades stay visible when orbiting above a willow or reed bed.
+    x,y,z=base
+    u,w=math.cos(angle),math.sin(angle)
+    start=len(m.p)
+    for i,(t,size) in enumerate(((0,.13),(.28,.91),(.6,1.),(1,.038))):
+        dy=rise+4*arch*(1-2*t)
+        inv=.26/math.hypot(length,dy)
+        h=y+rise*t+arch*4*t*(1-t)
+        for j,(side,rib) in enumerate(((1,0),(0,1),(-1,0),(0,-1))):
+            off=width*size*side
+            a=width*size*rib*inv
+            d=t*length+dy*a
+            m.p.append([x+u*d+w*off,h-length*a,z+w*d-u*off])
+            m.c.append(bytes.fromhex(tip if i>=2 or (i and rib<0) else shade))
+            if i:
+                b=start+4*(i-1)
+                c=b+(j+1)%4
+                m.f.extend(((b+j,b+j+4,c),(c,b+j+4,c+4)))
+    for j in (1,2):
+        m.f.extend(((start,start+j,start+j+1),(start+12,start+13+j,start+12+j)))
+
+
+def bamboo(m,lod):
+    for i,(x,z,h) in enumerate(((-1,.09,5.57),(.45,.68,6.38),(1.11,-.48,4.27),
+                                 (-.17,-.72,4.84),(-1.32,.91,3.48))[:3+lod]):
+        def point(t):
+            r=.45+.29*t+.26*t*t
+            return (x*r,h*t,z*r)
+        if lod:
+            mid=point(.56)
+            m.rod(point(0),mid,.154,'68913f',.94,6)
+            m.rod(mid,point(1),.15,'90ae40',.72,6)
+            for j in range(1,5):
+                t=.18*j
+                m.link(point(t),point(t+.02),.176-.034*t,'e4d886')
+        else:
+            m.link(point(0),point(1),.14,'7f9f44')
+        # A pair of spreading fans and a shorter, darker branch below.
+        for j in range(1+lod):
+            a=2.37*i+2.73*j
+            q=point((.985,.79,.58)[j])
+            r=(.13,.63,.87)[j]
+            b=(q[0]+r*math.cos(a),q[1]+.27,q[2]+r*math.sin(a))
+            m.link(q,b,.058,'739044')
+            for k in range(-1,2):
+                blade(m,b,a+.85*k,(1.21-.25*abs(k))*(1-.1*j),.36-.51*abs(k)-.23*j,
+                      .28,.203,'468440',('99c843','c0d850','77b646')[k+1])
+
+
+def broadleaf(m,k,lod,bark):
+    colors,spread,tilt,phase={
+        'Elm':    (('548042','83aa44','c5d954'),1., .28,.65),
+        'Gold':   (('80943b','b5c448','e4d960'),1.,-.22,1.2),
+        'Green':  (('28684a','489355','98bf45'),1.11,-.52,.13),
+        'Willow': (('438054','69a951','afd747'),1.18,.62,1.55),
+        'Sapling':(('587f3a','88b945','cdd957'),.88,-.35,2.74),
+    }[k]
+    willow=k=='Willow'
+    elbow=(tilt,1.73,.12)
+    m.rod((0,-.14,0),elbow,.43,bark,.84,6)
+    m.rod(elbow,(-tilt*.35,4.06,.04),.34,'8a5533',.63,6)
+    if lod==2:
+        for i in range(4):
+            u=phase+i*math.pi/2
+            m.link((tilt*.28,.6,0),(.72*math.cos(u),.079,.72*math.sin(u)),.175,bark)
+    # Place the same main branches in near and mid views. Sizes and height
+    # offset vary between species; large trunks no longer end in a single ball.
+    lobes=4 if k=='Sapling' else 5
+    for i in range(lobes):
+        a=i*math.tau/lobes+phase
+        r=spread*(1.28+.26*math.sin(a+phase))
+        size=1.39+.16*math.sin(3*a+phase)
+        x,z=math.cos(a)*r,math.sin(a)*r
+        y=3.51+.26*math.cos(2*a)+.34*math.sin(a+phase)
+        if lod:
+            m.link(elbow,(x,y,z),.18 if k=='Sapling' else .21,bark)
+        start=len(m.p)
+        m.puff((x,y,z),(size,.73*size,size*.96),colors[0],(5,7,10)[lod])
+        for t,(_,h,_) in enumerate(m.p[start:],start):
+            if h>=y:
+                m.c[t]=bytes.fromhex(colors[2 if h>y+.64*size else 1])
+        if lod:
+            b=a+.49
+            r=.75+.17*math.sin(2*a)
+            m.puff((x+.91*math.cos(b),y+.11,z+.91*math.sin(b)),(r,r*.76,r),colors[1],6)
+        if willow:
+            for j in range((1,2,4)[lod]):
+                b=a+(j*.49-.72 if lod==2 else .66*j)
+                length=1.75+.71*math.cos(i+2.7*j)
+                blade(m,(x+.6*math.cos(b),y+.47,z+.6*math.sin(b)),b,
+                      1.26-.14*(j%3),-length-.63,.71,.327,colors[1],colors[2])
+        elif lod==2:
+            for j in (-1,1):
+                b=a+j*.51
+                r=.49+.12*math.cos(i+j)
+                m.puff((x+r*math.cos(b),y+.84,z+r*math.sin(b)),(r,.72*r,r),colors[2],6)
+    crown(m,-tilt*.35,4.48,.04,1.73,colors[1],lod,.74)
+    if lod:
+        for j in range(3 if lod==1 else 5):
+            a=j*2.4+phase
+            r=1.04+.15*math.cos(a)
+            m.puff((math.cos(a),5.02+.27*math.sin(2*a),math.sin(a)),
+                   (r,r*.72,r),colors[2],8 if lod==2 else 6)
+
+
+def fir(m,lod,bark):
+    m.rod((0,-.13,0),(.21,5.41,.09),.42,bark,.48,6)
+    for i in range(3):
+        r=2.39-.46*i
+        y=1.28+i*1.57
+        n=(8,12,18)[lod]
+        start=len(m.p)
+        m.lathe((.1*i,y,0),(r,3.03,r),('296549','43874c','72a846')[i],
+                [(0,.78),(.136,1),(.58,.66),(.94,.25),(1,.08)],n,.94)
+        for t,v in enumerate(m.p[start:]):
+            fold=math.sin(5*math.tau*(t%n)/n+.94*i)
+            v[1]+=.21*fold*max(0,1-(v[1]-y)*.49)
+            if t>=n*2 or (t>=n and fold>.46):
+                m.c[start+t]=bytes.fromhex(('508d50','7dae46','b8cf57')[i])
+        if lod==2:
+            for j in range(6):
+                a=(j+i*.5)*math.tau/6
+                x,z=.73*r*math.cos(a),.73*r*math.sin(a)
+                m.lathe((x,y+.16,z),(.35*r,1.4,.36*r),('437b49','5a984a','90bb4c')[i],
+                        [(-.09,.53),(.15,1),(.59,.73),(1,.071)],7)
+
+
 def tree(m,k,lod):
     bark='86502e'
     if k=='Bamboo':
-        for i in range(3+lod):
-            u=i*2.4
-            x,z=math.cos(u)*1.06,math.sin(u)*1.06
-            h=[5.4,6.4,4.7,5.9,4.2][i]
-            m.rod((x*.57,0,z*.57),(x,h,z),.145,'769747')
-            if lod:
-                for j in range(1,5):
-                    a=.57+.086*j
-                    m.tub(x*a,h*j/5,z*a,.173,.106,'d5c555')
-            for j in range(3+lod):
-                v=u+2.4*j
-                m.leaf((x,h-.26,z),(x+1.25*math.cos(v),h+.57*(j%3),z+1.25*math.sin(v)),.31,'92c536' if j%2 else '62a740')
+        bamboo(m,lod)
         return
     if k in ('Maple','Birch'):
-        # Clusters of peach blossom on crooked branches, with visible gaps.
-        m.rod((0,-.1,0),(.26,1.63,.2),.48,bark,.75)
+        # The slender blossom tree and the spreading peach have different
+        # forks. Far views keep each limb and a single shaded crown per limb.
+        slender=k=='Birch'
+        palette=('ffdfcd','ffb4ac','ff9e99') if slender else ('ffcfb8','ffa09b','fa8c87')
+        pivot=(.26,1.63,.2)
+        if lod: m.rod((0,-.1,0),pivot,.48,bark,.75)
+        else: m.link((0,-.1,0),pivot,.41,bark)
         for i in range(5):
-            a=i*2.4+.42
+            a=i*2.4+(.42 if slender else 1.14)
             r=(1.96,1.76,1.81,1.33,.76)[i]
             x,z=math.cos(a)*r,math.sin(a)*r
-            y=3.15+i*.5
+            y=3.15+i*(.54 if slender else .37)
             elbow=(x*.68,y-1.18,z*.68)
-            m.rod((.26,1.63,.2),elbow,.24,bark,.8,5)
+            if not lod:
+                m.link(pivot,(x,y,z),.21,bark)
+                start=len(m.p)
+                m.puff((x,y,z),(1.48,1.16,1.45),'e77f79',6)
+                for j,p in enumerate(m.p[start:],start):
+                    if p[1]>=y: m.c[j]=bytes.fromhex(palette[int(p[1]==y)])
+                continue
+            m.rod(pivot,elbow,.24,bark,.8,5)
             m.rod(elbow,(x,y,z),.19,bark,.49,5)
             m.puff((x,y,z),(1.36,.81,1.23),'e47c79',6+lod)
-            for j in range((1,4,8)[lod]):
+            for j in range(4 if lod==1 else 8):
                 u=a+2.4*j
                 d=.86 if j else 0
                 px,pz=x+d*math.cos(u),z+d*math.sin(u)
                 t=.6+.11*math.sin(j*3.2+i)
-                m.puff((px,y+(.81 if j==0 else .32*math.cos(2*u)+.28),pz),(t,.83*t,t),
-                       ('ffcdc0','ffacaa','ff9994')[j%3],6)
+                m.puff((px,y+(.81 if j==0 else .32*math.cos(2*u)+.28),pz),
+                       (t,.83*t,t),palette[j%3],6)
         return
     if k in ('Pine','OldPine'):
         cloud_pine(m,lod,k=='OldPine')
         return
-    m.tub(0,-.14,0,.48,3.92,bark,.61)
     if k=='Evergreen':
-        colors=('397151','598e45','93b648')
-        for i in range(3):
-            r=2.33-.39*i
-            m.lathe((0,1.32+i*1.55,0),(r,3.08,r),colors[i],
-                    [(0,.71),(.068,.96),(.18,1),(.58,.66),(.92,.24),(1,.08)],(7,10,14)[lod],.94)
-        if lod==2:
-            for tier in range(3):
-                for j in range(7):
-                    ang=(j+tier*.5)*math.tau/7
-                    r=1.72-tier*.31
-                    a,b=r*math.cos(ang),r*math.sin(ang)
-                    y=1.62+tier*1.55
-                    m.lathe((a,y,b),(.32*r,1.14,.32*r),colors[tier],
-                            [(-.12,.76),(.08,1),(.7,.55),(1,.09)],7)
-            for i in range(4): m.ball(1.02*math.cos(i*1.57),3.02,1.06*math.sin(i*1.57),.21,'c68843')
-        return
-    palette={'Elm':('668332','97ad38','c1ce49'),
-             'Gold':('748040','aab94b','d7d867'),
-             'Willow':('527637','80a944','acc947'),'Green':('396445','548b43','8db946'),
-             'Sapling':('628338','95b741','c8d953')}
-    colors=palette[k]
-    # Overlapping flattened lobes form one scalloped, cloud-like silhouette.
-    # Use the same branch directions at all distances.
-    lobes=5 if lod else 3
-    for i in range(lobes):
-        a=i*math.tau/lobes+.42
-        x,z=math.cos(a)*1.35,math.sin(a)*1.35
-        y=3.72+.28*math.cos(a*2)
-        if lod: m.rod((0,1.39,0),(x,y,z),.26,bark,.59)
-        crown(m,x,y,z,1.47,colors[0],lod,.64)
-        if lod:
-            crown(m,x*1.09,y+.54,z*1.09,1.37,colors[1],lod-1,.68)
-        if lod==2:
-            for j in (-1,1):
-                u=a+j*.47
-                crown(m,x+1.15*math.cos(u),y+.21+.13*j,z+1.15*math.sin(u),.73,colors[1],1,.61)
-        if k=='Willow' and lod:
-            for j in (-1,1):
-                m.leaf((x,y+.38,z),(x*1.71+j*.23,1.35,z*1.71+j*.23),.43,colors[1])
-    crown(m,.04,4.89,-.05,1.65,colors[2],lod,.62)
-    if lod==2:
-        for j in range(5):
-            u=j*math.tau/5+.24
-            crown(m,1.19*math.cos(u),5.01+.13*math.sin(2*u),1.19*math.sin(u),
-                  1.01+.16*math.cos(u),colors[2],1,.68)
-    if lod==2:
-        for i in range(4):
-            u=i*1.57
-            m.rod((0,.56,0),(.86*math.cos(u),.08,.86*math.sin(u)),.207,bark,.47)
+        fir(m,lod,bark)
+    else:
+        broadleaf(m,k,lod,bark)
 
 
 def ridge(m,k,lod,rng):
     if k.startswith(('Boulder','Shoal')):
-        # Low, warm grey stones with a cool shaded foot at the river bank.
-        m.lathe((0,-.32,0),(1.21,1.23,1.21),'aaa798',
-                [(0,.88),(.19,1),(.51,.94),(.83,.72),(.97,.51),(1,.34)],(6,9,12)[lod],.67)
+        # Rounded, asymmetric river rocks. Give each outcrop a different
+        # shoulder and continue its moss down the lit side of the stone.
+        moss=k.startswith('Boulder')
+        phase={'BoulderA':.32,'BoulderB':1.47,'BoulderC':3.84,'ShoalA':1.1,'ShoalB':2.67}[k]
+        n=(6,9,12)[lod]
+        start=len(m.p)
+        m.lathe((0,-.32,0),(1.21,1.23,1.21),'858f83',
+                [(0,.86),(.19,1),(.49,.94),(.77,.79),(.94,.52),(1,.27)],n,.81)
+        for j,p in enumerate(m.p[start:]):
+            a=math.tau*(j%n)/n
+            h=(p[1]+.32)/1.23
+            fold=math.cos(3*a+phase)
+            p[0]=p[0]*(1+.09*fold)+.45*math.cos(phase)*h
+            p[2]=p[2]*(1+.12*fold)+.35*math.sin(phase)*h
+            p[1]-=h*(.14*math.cos(a+phase)+.048*fold)
+            t=j//n
+            gradient=('788780','8b988b','acafa0','c9c4ac','dbd1b3','e3d8bb')
+            if moss and (t>3 or t==3 and fold>.04):
+                m.c[start+j]=bytes.fromhex(('719848','a4bd54','c3d767')[t-3])
+            else: m.c[start+j]=bytes.fromhex(gradient[t])
         if lod:
             for t in range(3):
-                a=t*2.1
-                m.lathe((math.cos(a),-.32,math.sin(a)),(.51,.39+.16*t,.57),
-                        ('aea79a','83908a','c6b69a')[t],[(0,.91),(.39,1),(.85,.74),(1,.48)],7,.57)
-        if k.startswith('Boulder'):
-            m.lathe((0,-.32,0),(1.21,1.23,1.21),'a4b05f',[(.88,.665),(.95,.62),(1.02,.39)],6+lod*3,.76)
+                a=t*2.1+phase
+                r=(.45,.67,.91)[t]
+                m.puff((math.cos(a),-.21+.14*t,math.sin(a)),(r,.73*r,.81*r),
+                       ('dbcaac','aab199','beb6a1')[t],6 if lod==1 else 8,.79)
         return
     # Overlapping spurs descend from a common saddle. Maintain the same summit
     # and drainage directions even when the intermediate rings are stripped.
@@ -276,48 +375,91 @@ def ridge(m,k,lod,rng):
 
 
 def garden(m,k,lod,rng):
-    if k in ('Ore','Wood'):
-        if k=='Ore':
-            for i,(x,z,h) in enumerate(((0,.39,2.23),(-.78,-.17,1.44),(.66,-.47,1.11))):
-                m.lathe((x,0,z),(.84,h,.79),('52667a','748198','8c9ca8')[i],
-                        [(0,1),(.56,.92),(.93,.58),(1,.41)],9,.65)
-            for i in range(3): m.ball(-.45+i*.31,.94,-.48,.219,GOLD)
-        else:
-            for x,y in ((-.53,.52),(.53,.52),(0,1.39)):
-                m.rod((x,y,-1.24),(x,y,1.24),.546,WOOD)
-                for sign in (-1,1):
-                    m.rod((x,y,1.22*sign),(x,y,1.27*sign),.412,'f1b260')
-                    m.rod((x,y,1.26*sign),(x,y,1.28*sign),.214,'c57539')
-            m.greens(.9,.58,0,.85)
+    if k=='Ore':
+        for i,(x,z,h,lean) in enumerate(((0,.39,2.23,-.28),(-.78,-.17,1.44,-.43),(.66,-.47,1.11,.47))):
+            a=len(m.p)
+            m.lathe((x,0,z),(.84,h,.79),('566879','7b8991','a89883')[i],
+                    [(0,1),(.46,.95),(.86,.71),(1,.42)],8,.68)
+            for j,p in enumerate(m.p[a:],a):
+                p[0]+=lean*p[1]/h
+                if p[1]>.8*h: m.c[j]=bytes.fromhex('bdc6b7')
+        for x,y,z in ((-.48,.92,-.72),(-.09,1.07,-.63),(.31,.81,-.76)):
+            m.lathe((x,y,z),(.236,.47,.214),GOLD,[(-1,.72),(.45,1),(1,.36)],6,.77)
+        return
+    if k=='Wood':
+        for i,(x,y) in enumerate(((-.53,.52),(.53,.52),(0,1.39))):
+            size=1.08+i*.11
+            m.rod((x,y,-size),(x,y,size),.546,('a65b32','9b532e','b06431')[i])
+            for side in (-1,1):
+                for j,(r,c) in enumerate(((.412,'ffd487'),(.234,'d78a4f'),(.151,'ffcf84'))):
+                    m.link((x,y,(size-.04)*side),(x,y,(size+.03+.011*j)*side),r,c)
+        for z in (-.69,.69):
+            m.rod((-1.03,.68,z),(-.37,1.77,z),.087,'dbab6a',1,6)
+            m.rod((1.03,.68,z),(.37,1.77,z),.087,'dbab6a',1,6)
+            m.link((-.39,1.78,z),(.39,1.78,z),.091,'ffe09b')
+        for j in range(4):
+            blade(m,(.91,.12,-.34),j*1.63,.61,.56+.28*(j%2),.23,.21,'669047','a6c346')
         return
     if k.startswith('Field') or k=='Food':
-        # The planted fields and the farm plot share the same bent stone
-        # terraces. Fewer stems and curb segments at strategic magnifications.
         m.coarse=lod==0
         m.mill(k,lod,False)
         return
     if k in ('Shingle','Foreshore','MossBank'):
-        crown(m,0,0,0,1,'92b54b' if k=='MossBank' else 'ddae76',lod,.36)
+        palette={'Shingle':('8e9489','aca699','d2c6a9'),
+                 'Foreshore':('b79573','dfbf83','f5d79e'),
+                 'MossBank':('638950','8ba94e','c3cf63')}[k]
+        for j in range(3 if lod==1 else 5):
+            x,z,r=((-0.41,-.09,.65),(.41,.08,.62),(.08,-.48,.36),(-.77,.47,.31),(.85,-.4,.25))[j]
+            m.puff((x,.16*r,z),(r,.43*r,r*.81),palette[(j+1)%3],5,.76)
         return
     if k in ('Brush','Shrub'):
-        for j in range(3): crown(m,.48*math.cos(j*2.1),.4,.49*math.sin(j*2.1),.68,
-                                ['567f39','7d9f3d','aabe4c'][j],lod)
-        return
-    for i in range((3,5,8)[lod]):
-        a=i*2.4
-        x,z=math.cos(a),math.sin(a)
-        m.leaf((0,0,0),(x*.83,.61+.59*(i%2),z*.83),.187,'d5ab59' if i%2 else '8c863f')
-        if k in ('Cattail','Reeds','Reedbed','WildOat') and i%2==0:
-            m.rod((0,0,0),(x*.36,1.44,z*.36),.042,'93af33',.78,5)
-            m.rod((x*.36,1.36,z*.36),(x*.41,1.78,z*.41),.094,'b77931',.67,6)
-    if k in ('Flowers','Yarrow'):
         for i in range(3):
-            x,z=.43*math.sin(i*2.1),.43*math.cos(i*2.1)
+            a=i*2.1+.45
+            x,z=.49*math.cos(a),.49*math.sin(a)
+            y=.44+.34*math.sin(a)
+            m.puff((x,y,z),(.82,.64,.81),('4b833f','6f9d40','9fbb46')[i],7)
+            if lod==2:
+                m.puff((x-.11,y+.43,z),(.51,.34,.49),'b0cd57' if i else '76ad42',6)
+                if k=='Brush':
+                    blade(m,(x,y+.29,z),a,.53,.41,.21,.19,'74ad42','c5d961')
+                else:
+                    m.puff((x*2,y+.43,z*2),(.17,.18,.17),'f19461',6)
+        return
+    # Distinct local colours for grasses in meadows and at the waterline.
+    # The arched ivory heads above the rushes echo the riverbank concept.
+    palette={'Bracken':('3c8547','8db842'),'Fescue':('689836','cbcf46'),
+             'Sedge':('639342','aec751'),'Tuft':('81aa3b','d7dc62'),
+             'WildOat':('89a437','e5c454'),'Reedbed':('3c7d51','83b962')}
+    shade,light=palette.get(k,('548a3f','b7cb55'))
+    for i in range(5 if lod==1 else 9):
+        a=i*2.4+rng.uniform(-.24,.24)
+        q=.16 if k in ('Flowers','Yarrow') else .1
+        base=(q*math.cos(a),0,q*math.sin(a))
+        blade(m,base,a,.94-.13*(i%3),rng.uniform(.54,1.33),.37,.167,shade,light)
+    if k in ('Cattail','Reeds','Reedbed','WildOat'):
+        for i in range(2 if lod==1 else 4):
+            a=2.4*i
+            h=1.17+.14*i
+            x,z=.33*math.cos(a),.33*math.sin(a)
+            start=(x,h,z)
+            m.link((0,0,0),start,.041,'91af49')
+            if k=='Cattail':
+                m.rod(start,(x*1.4,h+.44,z*1.4),.092,'ab5936',.91,6)
+            else:
+                blade(m,start,a,.37,.47,.092,.152,'dbb869' if k=='WildOat' else 'f6dfb7','fff3d0')
+    if k in ('Flowers','Yarrow'):
+        for i in range(2 if lod==1 else 3):
+            x,z=.57*math.sin(i*2.1),.57*math.cos(i*2.1)
+            y=.91+.18*i
+            m.link((0,0,0),(x,y,z),.048,'77a441')
+            c='fff2d9' if k=='Yarrow' else ('ff8a86','fff0db','ffb2a0')[i]
             if lod==2:
                 for t in range(5):
-                    m.puff((x+.18*math.sin(t*1.257),1.09,z+.18*math.cos(t*1.257)),(.14,.09,.14),'ffdfbd' if i else 'e95639',6)
-            m.ball(x,1,z,.19,'fff2b4' if i else 'ff8362')
-            m.ball(x,1.16,z,.085,GOLD)
+                    u=t*math.tau/5
+                    m.puff((x+.189*math.sin(u),y+.044,z+.189*math.cos(u)),(.157,.092,.157),c,6)
+            else:
+                m.puff((x,y,z),(.324,.105,.324),c,6)
+            m.puff((x,y+.124,z),(.142,.095,.142),GOLD,6)
 
 
 def boat(m,junk):
@@ -365,26 +507,59 @@ def boat(m,junk):
             m.ball(x,2.12,0,.225,RED)
             m.tub(x,2.3,0,.13,.09,GOLD)
     else:
-        for j in range(8):
-            m.lathe((-.94+j*.48,.92,0),(.246,1.52,1.05),'e49a38',
-                    [(-1,.8),(-.75,1),(.75,1),(1,.8)],12,axis=0)
+        # Woven canopy with an open end. Keep enough space underneath to see
+        # the back of the boat, even on a steep camera.
+        for i in range(7):
+            a=-1.44+i*.54
+            def edge(t):
+                return (a,1.22+1.39*math.sin(t),1.02*math.cos(t))
+            for j in range(8):
+                u,v=j*math.pi/8,(j+1)*math.pi/8
+                start=len(m.p)
+                m.rod(edge(u),edge(v),.129,'e6aa58' if (i+j)%2 else 'efbb67',1,5)
+                for p in m.p[start:]:
+                    p[0]=a+(p[0]-a)*2.72
+        for x in (-1.69,.18,2.05):
+            def rib(t):
+                return (x,1.22+1.49*math.sin(t),1.09*math.cos(t))
+            for j in range(8):
+                m.link(rib(j*math.pi/8),rib((j+1)*math.pi/8),.072,'7c462b')
+        m.rod((-3.67,1.29,.07),(-3.67,2.63,.07),.059,WOOD)
+        m.link((-3.75,2.57,.07),(-3.02,2.57,.07),.058,WOOD)
+        m.rod((-3.21,1.96,.07),(-3.21,2.54,.07),.2,RED)
+        m.tub(-3.21,2.39,.07,.189,.089,'ffcc55')
+        m.rod((3.17,1.27,-.2),(1.1,.48,-2.27),.067,'84492d')
+        m.rod((1.67,.7,-1.7),(.79,.37,-2.58),.106,'a86836',1.67)
 
 
 def avenue(m):
+    # Warm staggered flagstones and paired red lanterns. Keep the top of the
+    # stone course at the original height for WalkingHeight and footstep audio.
     for i in range(28):
         z=-9.82-i*.743
         for j in range(3):
-            m.box((j-1)*1.33,.016,z,1.318,.146,.73,'ead6be' if (i+j)%3 else 'e0cbb8')
+            x=(j-1)*1.33
+            c=('edd7b5','efdcbc','e3c9aa','f4e1c4')[(3*i+j)%4]
+            if i%4==1 and j==1:
+                for s in (-1,1): m.box(x+s*.333,.016,z,.65,.146,.73,c)
+            else:
+                m.box(x,.016,z,1.318,.146,.73,c)
         for side in (-1,1):
-            m.box(side*2.13,.046,z,.26,.228,.743,'baa18b')
+            m.box(side*2.13,.046,z,.26,.228,.743,'b7a68c' if i%2 else 'bcae99')
     for j in range(4):
         for side in (-1,1):
             x,z=side*2.49,-11.1-j*5.88
-            m.box(x,.29,z,.73,.58,.72,'c6b7a4')
-            m.tub(x,.57,z,.103,1.44,RED)
-            m.ball(x,1.89,z,.39,'ef4826')
-            m.tub(x,2.2,z,.33,.13,GOLD)
-            m.tub(x,1.33,z,.14,.26,GOLD)
+            m.box(x,.23,z,.73,.46,.72,'bbad9a')
+            m.box(x,.51,z,.65,.13,.64,'ead6b1')
+            m.tub(x,.57,z,.116,1.07,'a4462c')
+            m.tub(x,1.36,z,.181,.24,GOLD)
+            m.lathe((x,1.86,z),(.379,.39,.379),'fa5a37',
+                    [(-1,.52),(-.72,.9),(0,1),(.72,.9),(1,.52)],12)
+            for y in (1.54,2.13):
+                m.tub(x,y,z,.279,.079,'f0b13c')
+            m.lathe((x,2.21,z),(.433,.29,.433),'336f71',
+                    [(0,.93),(.14,1),(.61,.49),(1,.16)],12,.48,upturn=.29)
+            m.puff((x,2.51,z),(.098,.112,.098),'fcc45a',6)
 
 
 def rock_planes(v,f):
@@ -424,59 +599,230 @@ def bridge_scale(x):
     return 1.12+.58*t*t*(3-2*t)
 
 
-def deck_widths():
-    # Adjust both the surveyed surface and its matching instance. Preserve the
-    # landing elevation, horizontal span and measured widths at both banks.
+def prepare_decks():
+    # Update the straight spans in place. The three bent trestles are unique
+    # meshes built from their measured centre lines in the same scatter files.
     max_grade=math.tan(math.radians(19.5))
+    trestles={}
     for tile in range(16):
         path=ROOT/f'CampaignProps4_{tile}.bytes'
         original=gzip.decompress(path.read_bytes())
         data=bytearray(original)
         _,_,groups,count=struct.unpack_from('<4sBHH',data)
         off=9
-        straight=[]
+        spans=[]
         for _ in range(groups):
             off+=1+data[off]
             name=data[off+1:off+1+data[off]].decode()
             off+=1+data[off]
             n=struct.unpack_from('<I',data,off)[0]
             off+=4
-            if name in ('ArchBridge','Bridge','BridgeCreek'):
+            if name.startswith(('Bridge','ArchBridge')):
                 for idx in range(off,off+n*28,28):
-                    x,h,z,yaw,sx,sy,sz=struct.unpack_from('<7f',data,idx)
-                    straight.append((x,-z,sx,sz*(1.14 if name=='ArchBridge' else 1.09),idx))
+                    spans.append((name,idx,*struct.unpack_from('<7f',data,idx)))
             off+=28*n
         for _ in range(count):
             n=struct.unpack_from('<H',data,off)[0]
             off+=2
-            if n in (42,56):
-                u,v=struct.unpack_from('<ff',data,off+16*(n//2))
-                center=min(straight,key=lambda c:math.hypot(u-c[0],v-c[1]))
-                straight.remove(center)
-                x,y,sx,w,idx=center
-                samples=np.frombuffer(data,'<f4',n*4,off).reshape(-1,4)
-                step=np.diff(samples[:,:3].astype(float),axis=0)
-                slope=np.max(np.abs(step[:,2])/np.hypot(step[:,0],step[:,1]))
-                if slope>max_grade+.00001:
-                    flatten=max_grade/slope
-                    pivot=float(samples[0,2])
-                    for pos in (idx+4,idx+20):
-                        value=struct.unpack_from('<f',data,pos)[0]
-                        baseline=pivot if pos==idx+4 else 0
-                        struct.pack_into('<f',data,pos,baseline+(value-baseline)*flatten)
-                    samples[:,2]=pivot+(samples[:,2].astype(float)-pivot)*flatten
-                assert math.hypot(u-x,v-y)<.7
-                for j in range(off,off+n*16,16):
-                    a,b=struct.unpack_from('<ff',data,j)
-                    struct.pack_into('<f',data,j+12,w*bridge_scale(math.hypot(a-x,b-y)/sx))
+            samples=np.frombuffer(data,'<f4',n*4,off).reshape(-1,4)
             off+=16*n
-        assert not straight and off==len(data)
+            u,v=map(float,samples[n//2,:2])
+            span=min(spans,key=lambda s:math.hypot(u-s[2],v+s[4]))
+            spans.remove(span)
+            name,idx,x,h,z,yaw,sx,sy,sz=span
+            assert math.hypot(u-x,v+z)<.7
+            survey=samples.astype(float)
+            if name.startswith('BridgeTrestle_'):
+                assert name not in trestles and (yaw,sx,sy,sz)==(0,1,1,1)
+                # Change east, south, elevation to the local X, Y, Z frame.
+                line=survey[:,[0,2,1]]
+                line[:,2]*=-1
+                trestles[name]=(line-[x,h,z],survey[:,3])
+                continue
+            assert n in (42,56)
+            step=np.diff(survey[:,:3],axis=0)
+            slope=np.max(np.abs(step[:,2])/np.hypot(step[:,0],step[:,1]))
+            if slope>max_grade+.00001:
+                flatten=max_grade/slope
+                pivot=survey[0,2]
+                struct.pack_into('<f',data,idx+4,pivot+(h-pivot)*flatten)
+                struct.pack_into('<f',data,idx+20,sy*flatten)
+                samples[:,2]=pivot+(survey[:,2]-pivot)*flatten
+            w=sz*(1.14 if name=='ArchBridge' else 1.09)
+            for j,(a,b) in enumerate(survey[:,:2]):
+                samples[j,3]=w*bridge_scale(math.hypot(a-x,b+z)/sx)
+        assert not spans and off==len(data)
         if data!=original: path.write_bytes(gzip.compress(data,6,mtime=0))
+    return trestles
+
+
+def trestle(path,width):
+    m=Shape()
+    # Average over ~2.2 units on each side of a joint so inner boards cannot
+    # double back in a tight turn. Keep every survey sample on the deck.
+    end=len(path)-1
+    t=np.arange(end+1)
+    d=path[np.minimum(end,t+6)]-path[np.maximum(0,t-6)]
+    d[:,1]=0
+    d/=np.linalg.norm(d,axis=1)[:,None]
+    right=np.cross(np.array([0,1,0]),d)
+    def point(i,w,h):
+        return path[i]+w*right[i]+(0,h,0)
+    def quad(a,b,c,d,color):
+        q=len(m.p)
+        m.p.extend(p.tolist() for p in (a,b,c,d))
+        m.c.extend([bytes.fromhex(color)]*4)
+        m.f.extend(((q,q+1,q+2),(q,q+2,q+3)))
+    # Both boards use exactly the same two edge points at a joint. Set the
+    # ends on solid timber; avoid coplanar interior faces along the path.
+    down=np.array((0,-.163,0))
+    for i in range(end):
+        j=i+1
+        l,r=(point(i,s*(width[i]+.4),0) for s in (-1,1))
+        a,b=(point(j,s*(width[j]+.4),0) for s in (-1,1))
+        assert np.dot(a-l,d[i])>0 and np.dot(b-r,d[i])>0
+        quad(l,a,b,r,('df9f53','edb568','cf8749','e8a960')[i%4])
+        quad(l+down,r+down,b+down,a+down,'845036')
+        quad(l,l+down,a+down,a,'b46b39')
+        quad(r,b,b+down,r+down,'b46b39')
+        if i==0: quad(l+down,l,r,r+down,'a66941')
+        if j==end: quad(a+down,b+down,b,a,'a66941')
+    def rails(first,last,u):
+        # Subdivide a rail wherever a straight chord would cut the inside
+        # of the walkable path. Most adjacent posts need only one span.
+        a,b=point(first,u,0),point(last,u,0)
+        for j in range(first+1,last):
+            err=point(j,u,0)-(a+(b-a)*(j-first)/(last-first))
+            if np.linalg.norm(err)>.036:
+                mid=(first+last)//2
+                rails(first,mid,u)
+                rails(mid,last,u)
+                return
+        for h,r,c in ((.55,.084,'a95231'),(.25,.059,'cd8742')):
+            m.link(point(first,u,h),point(last,u,h),r,c)
+    # A full bent every third railing section, plus a pair at the banks.
+    last=0
+    joints=list(range(0,end-1,6))+[end]
+    for n,i in enumerate(joints):
+        pier=n%3==0 or i==end
+        w=width[i]+.29
+        if pier:
+            m.link(point(i,-2.22,-.28),point(i,2.22,-.28),.196,'794833')
+        for side in (-1,1):
+            u=w*side
+            if pier:
+                x,_,z=point(i,side*1.61,0)
+                m.link((x,-3.75,z),point(i,side*1.61,-.22),.191,'845338')
+            if n:
+                rails(last,i,u)
+            m.link(point(i,u,-.09),point(i,u,.78),.115,'bf5030')
+            m.link(point(i,u,.704),point(i,u,.8),.145,'f9bd51')
+            if pier:
+                m.puff(point(i,u,.856),(.139,.12,.139),TILE,6)
+        last=i
+    return m.bake()
+
+
+def arch(m,height):
+    # A continuous stone vault below the deck. The radial blocks have a broad
+    # central keystone and wrap over a shaded reveal at the underside.
+    def inner(x):
+        return max(-.59-height(x),-.68-.046*x*x)
+    def arch_block(x,w,lower,upper,z,depth,col):
+        start=len(m.p)
+        m.beam((x,.5,z),(w,.5,depth),col,roundness=.13)
+        for p in m.p[start:]:
+            p[1]=lower(p[0])*(1-p[1])+upper(p[0])*p[1]
+    for i in range(40):
+        x=-4.875+i*.25
+        arch_block(x,.131,inner,lambda t:-.003,0,1.409,'b4a89b')
+    for side in (-1,1):
+        z=1.414*side
+        for j in range(-10,11):
+            x=j*.46
+            col=('e2d6c3','f5e5c8','e9ddce','d9ccbb')[(j+10)%4]
+            foot=lambda t:inner(t)-(.058 if j==0 else 0.)
+            top=lambda t:min(-.017,inner(t)+(.63 if j==0 else .415))
+            arch_block(x,.229,foot,top,z,.122 if j==0 else .087,col)
+            if abs(j)>=2:
+                arch_block(x,.228,top,lambda t:-.038,z,.045,'cebfae' if j%2 else 'd8cdbc')
+        # Low parapet: inset panels between ivory posts, lightly flared caps.
+        for j in range(10):
+            x=j-4.5
+            m.beam((x,.191,z),(.505,.221,.137),'dbceba' if j%2 else 'e3d6c2')
+            m.beam((x,.414,z),(.513,.084,.167),'f6e9d4',0)
+        for j in range(6):
+            x=(j-2.5)*1.92
+            m.beam((x,.335,z),(.16,.42,.158),'eee0c6')
+            m.beam((x,.722,z),(.18,.055,.172),'d9c9ac')
+            m.lathe((x,.782,z),(.21,.105,.188),'fff0d7',
+                    [(-.42,.89),(0,1),(.45,.94),(1,.66)],8,.25)
+    # Staggered paving breaks the long grid without interrupting its surface.
+    for row in range(-1,2):
+        n=18 if row else 19
+        for j in range(n):
+            x=-5+(j+.5)*10/n
+            m.beam((x,-.034,row*.784),(5/n-.001,.046,.389),
+                   ('eee1d2','ecd9c4','f6e8d8','e5d3bf')[(j+row)%4])
+
+
+def deck_bed(m,stone):
+    # A continuous strip below the bevels. Adjacent planks and capstones have
+    # rounded ends which must not expose a slit down to the river.
+    z=1.33
+    col='ac9d87' if stone else '934d2a'
+    for i in range(41):
+        x=(i-20)*.25
+        q=len(m.p)
+        m.p.extend([[x,-.009,-z],[x,-.009,z],[x,-.142,-z],[x,-.142,z]])
+        m.c.extend([bytes.fromhex(col)]*4)
+        if i:
+            m.f.extend(((q-4,q-3,q),(q,q-3,q+1),
+                        (q-2,q+2,q-1),(q-1,q+2,q+3)))
+
+
+def timber(m,creek):
+    # The creek bridge uses amber posts. Main roads use lacquered rails.
+    wood='a86437' if creek else 'bf4f29'
+    for j in range(54):
+        x=-5+(j+.5)*10/54
+        m.beam((x,-.086,0),(5/54+.001,.086,1.401),
+               ('cf8e47','df9e57','ebb566','d6944f')[j%4],roundness=.14)
+    for side in (-1,1):
+        z=side*1.364
+        for i in range(16):
+            x=-5+i*.625
+            m.beam((x+.3125,-.22,z),(.32,.088,.126),'794735',0)
+            m.beam((x+.3125,.651,z),(.326,.084,.12),wood,0)
+            m.beam((x+.3125,.331,z),(.326,.052,.072),'dca451',0)
+        for i in range(-4,5):
+            x=1.2*i
+            m.beam((x,.33,z),(.105,.52,.11),wood)
+            m.beam((x,.773,z),(.136,.062,.142),'f6b848')
+            if i%2:
+                m.puff((x,.952,z),(.143,.157,.144),'548b73' if creek else TILE,6)
+            elif abs(i)<4:
+                m.beam((x,.928,z),(.148,.124,.144),'ea9243' if creek else RED)
+                m.beam((x,1.066,z),(.159,.042,.158),'ffce58')
+        # Lanterns at either bank stay clear of the swept width of the lane.
+        z=side*1.47
+        for x in (-4.46,4.46):
+            m.beam((x,.211,z),(.205,.31,.204),'948274')
+            m.beam((x,.92,z),(.098,.64,.103),wood)
+            for y in (.57,1.48,2.17):
+                m.beam((x,y,z),(.158,.059,.148),GOLD)
+            m.lathe((x,1.83,z),(.261,.346,.231),'ff5d2a' if creek else 'fc4726',
+                    [(-1,.56),(-.76,.88),(0,1),(.76,.88),(1,.56)],12)
+            for y in (1.61,2.01):
+                m.beam((x,y,z),(.228,.024,.203),'ffc750',roundness=1)
+            m.lathe((x,2.19,z),(.333,.415,.328),TILE,[(0,1),(.2,.96),(.66,.37),(1,.13)],12,.34,upturn=.34)
+            m.puff((x,2.63,z),(.082,.13,.082),GOLD)
 
 
 def crossings():
     from q_buildings import Kit
     from natural_bridges import _arch, _road
+    bends=prepare_decks()
     items={}
     for k,v,f in read('Bridges'):
         if k in ('Sampan','Junk'):
@@ -486,106 +832,30 @@ def crossings():
             items[k]=m.bake(v['p'].min(0),v['p'].max(0))
             continue
         if k.startswith('BridgeTrestle'):
-            # Keep the surveyed bends, foundations and rail heights.
-            a=v.copy()
-            norms=np.linalg.norm(a['n'],axis=1)
-            if np.any(abs(norms-1)>1e-5):
-                a['n']/=norms[:,None]
-            rgb=a['c'][:,:3].astype(float)
-            rgb[:]=np.where((rgb[:,0]>rgb[:,2]*1.12)[:,None],
-                            np.array([189,102,45]),np.array([178,167,145]))
-            a['c'][:,:3]=rgb
-            items[k]=(a,f)
+            items[k]=trestle(*bends.pop(k))
             continue
         stone=k=='ArchBridge'
         height=_arch if stone else _road
-        c='d6cabc' if stone else 'a04e23'
+        c='c9baa4' if stone else '975534'
         m=Shape()
-        # Warp a continuous slab and separate stone courses onto the surveyed profile.
-        for i in range(40):
-            x=-4.875+.25*i
-            t=.17+(.26+.06*abs(x) if stone else 0)
-            m.beam((x,-t/2,0),(.132,t/2,1.36),
-                   (c if i%3 else 'd9cbb6') if stone else (c if i%2 else 'bc7540'))
-        for side in (-1,1):
-            z=1.32*side
-            for j in range(11):
-                x=j-5
-                if j<10:
-                    m.beam((x+.5,.56,z),(.54,.114,.146),'f3e5ce' if stone else WOOD,0)
-                    if not stone:
-                        m.link((x,.06,z),(x+1,.51,z),.055,'884225')
-                        m.link((x,.51,z),(x+1,.06,z),.055,'884225')
-                    if stone:
-                        m.beam((x+.5,.24,z),(.49,.26,.105),
-                               ('d9c9bf','cdbeb4','dfd2c3')[j%3])
-                if j%2==0:
-                    x=max(-4.82,min(4.82,x))
-                    m.beam((x,.37,z),(.14,.46,.135),c)
-                    if stone: m.beam((x,.83,z),(.19,.1,.18),'f7e8d5')
-                    else: m.puff((x,.89,z),(.193,.19,.193),GOLD)
-        if stone:
-            # Radial voussoirs on each face follow the measured deck.
-            for side in (-1,1):
-                for j in range(25):
-                    x=(j-12)*.36
-                    start=len(m.p)
-                    m.beam((x,-.42-.028*x*x,side*1.33),(.177,.27,.105),
-                           ('d8cabc','cabbac','b8a699')[j%3])
-                    for v in m.p[start:]:
-                        v[1]-=.056*x*(v[0]-x)
-            # A recessed shadow under the arch separates the warm stone ring
-            # from the bright deck at the actual strategic camera angle.
-            for side in (-1,1):
-                for j in range(19):
-                    x=(j-9)*.43
-                    m.beam((x,-.78-.035*x*x,side*1.345),(.211,.115,.055),
-                           '8f654b' if j%2 else 'a97853')
-        if not stone:
-            for side in (-1,1):
-                for j in range(20):
-                    x=-4.75+j*.5
-                    m.beam((x,.015,side*1.035),(.249,.028,.078),'edb366',0)
-                    m.puff((x,.047,side*1.035),(.036,.019,.036),'694032',6)
-        # Low alabaster parapets keep the arch clear. Timber crossings
-        # retain the lanterns so the two types read differently at a distance.
-        for side in (() if stone else (-1,1)):
-            z=1.32*side
-            for x in (-4.32,4.32):
-                m.beam((x,.28,z),(.22,.34,.23),'978179')
-                m.beam((x,1.07,z),(.108,.57,.108),RED)
-                for y in (.65,1.47,2.14):
-                    m.beam((x,y,z),(.153,.065,.153),GOLD)
-                m.lathe((x,1.81,z),(.235,.32,.212),'ff5525',
-                        [(-1,.54),(-.76,.87),(0,1),(.76,.87),(1,.54)],12)
-                for y in (1.61,2.01):
-                    m.beam((x,y,z),(.208,.024,.189),'ffc750',roundness=1)
-                m.lathe((x,2.19,z),(.32,.41,.31),TILE,[(0,1),(.2,.96),(.66,.37),(1,.13)],12,.34,upturn=.34)
-                m.puff((x,2.63,z),(.078,.12,.078),GOLD)
-            for x in (-2,0,2):
-                m.beam((x,.32,z),(.165,.38,.148),RED)
-                m.beam((x,.75,z),(.2,.07,.158),GOLD)
-                m.puff((x,.97,z),(.15,.17,.13),TILE)
-            for j in range(10):
-                m.beam((j-4.5,.708,z),(.515,.031,.095),GOLD,0)
-        if stone:
-            for j in range(20):
-                for row in range(-2,3):
-                    x=-4.75+j*.5
-                    m.beam((x,-.028,row*.452),(.248,.045,.223),
-                           ('ebdccb','e7d3bf','f1dfcc')[(j+row)%3])
+        deck_bed(m,stone)
+        if stone: arch(m,height)
+        else: timber(m,k=='BridgeCreek')
         for xyz in m.p:
             xyz[1]+=height(xyz[0])
         for x in ([-4.3,4.3] if stone else [-4.45,-2.5,0,2.5,4.45]):
             low=-4.35 if k=='BridgeCreek' else -.56
             top=height(x)-.14
             for z in (-1,1):
+                start=len(m.p)
                 m.beam((x,(low+top)*.5,z),(.46 if stone else .14,(top-low)*.5,.25),c)
+                for p in m.p[start:]:
+                    p[1]=min(p[1],height(p[0])-.14)
         for point in m.p:
             point[2]*=bridge_scale(point[0])
         items[k]=m.bake()
+    assert not bends
     write('Bridges',items)
-    deck_widths()
 
 
 
