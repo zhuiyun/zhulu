@@ -27,6 +27,14 @@ namespace Zhulu.Presentation {
             int alert=FeaturedVoice.Priority(true,"alert"), attack=FeaturedVoice.Priority(true,"incoming"),
                 idle=FeaturedVoice.Priority(false,"idle"), move=FeaturedVoice.Priority(false,"move"),
                 train=FeaturedVoice.Priority(true,"trained");
+            foreach(string work in new[]{"coin","grain","stone","tree","grass"}) {
+                int order=FeaturedVoice.Priority(false,work),talk=FeaturedVoice.Priority(false,work,true);
+                Check(talk==idle && order==move && !FeaturedVoice.CanInterrupt(talk,order) &&
+                    FeaturedVoice.CanInterrupt(order,talk),"work interrupted a command");
+                string token="farmer/"+work;
+                Check(FeaturedVoice.CooldownKey(token,false)==token &&
+                    FeaturedVoice.CooldownKey(token,true)!=token,"worker blocked the next order");
+            }
             Check(alert>attack && attack>train && train>move && move>idle,"priority");
             Check(FeaturedVoice.CanInterrupt(alert,attack) && !FeaturedVoice.CanInterrupt(idle,move) &&
                   !FeaturedVoice.CanInterrupt(move,alert) && FeaturedVoice.CanInterrupt(move,move) &&

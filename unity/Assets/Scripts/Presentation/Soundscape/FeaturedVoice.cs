@@ -48,7 +48,10 @@ namespace Zhulu.Presentation
             return "ZhuluComic/"+role+"/"+evt+"_"+take.ToString("D2");
         }
 
-        internal static int Priority(bool report,string evt)
+        internal static string CooldownKey(string token,bool chatter) =>
+            chatter ? "chatter/"+token : token;
+
+        internal static int Priority(bool report,string evt,bool chatter=false)
         {
             if(report)return evt switch
             {
@@ -56,6 +59,7 @@ namespace Zhulu.Presentation
                 "incoming" or "fight" => 104,
                 _ => 94
             };
+            if(chatter)return 15;
             return evt switch
             {
                 "idle" or "rest" => 15,

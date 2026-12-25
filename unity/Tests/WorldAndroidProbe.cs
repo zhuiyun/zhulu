@@ -469,6 +469,42 @@ namespace Zhulu.Presentation
             return false;
         }
 
+        // Read live ownership each time. A nearby AI can take a village
+        // between selecting it, loading the relief and capturing the frame.
+        static Province NextNeutralShot(System.Collections.Generic.List<Province> cells,
+            WorldSite kind,System.Collections.Generic.HashSet<int> visited)
+        {
+            Province place=null;
+            float distance=float.MaxValue;
+            foreach(var site in cells)
+            {
+                if(site.Owner>=0 || site.Site!=kind || !site.Visible || visited.Contains(site.Id))continue;
+                float x=site.X-1341,y=site.Y-601,d=x*x+y*y;
+                if(d>=distance)continue;
+                distance=d;
+                place=site;
+            }
+            if(place!=null)visited.Add(place.Id);
+            return place;
+        }
+
+        static Province ReviewBattleTarget(RealmState field)
+        {
+            Province destination=null;
+            float nearest=float.MaxValue;
+            foreach(var site in field.Cells)
+            {
+                if(site.Owner>=0 || site.Capital || !site.Visible || site.Garrison!=2 ||
+                   !(site.Site is WorldSite.City or WorldSite.Ruins or WorldSite.Village or WorldSite.Market or WorldSite.Farm) ||
+                   field.TerrainBlocked(site.X+4,site.Y) || field.ObstacleAt(site.X+4,site.Y))continue;
+                float dx=site.X-field.Local.HomeX,dy=site.Y-field.Local.HomeY;
+                if(dx*dx+dy*dy>=nearest)continue;
+                nearest=dx*dx+dy*dy;
+                destination=site;
+            }
+            return destination;
+        }
+
         WorldBuilding PlaceReviewSite(string kind)
         {
             var town=_realm.Local;
@@ -532,6 +568,9 @@ namespace Zhulu.Presentation
                 yield return new WaitForSecondsRealtime(3.5f);
                 _mixProbe.FinishTake();
             }
+            _audioPage=3;
+            yield return new WaitForEndOfFrame();
+            CaptureMapFrame("voice-preview");
             foreach(var cue in new[]{("farmer","idle"),("medic","idle"),("announcer","coin")})
             {
                 _mixProbe.StartTake("comic-"+cue.Item1);
@@ -615,17 +654,13 @@ namespace Zhulu.Presentation
             _mixProbe.StartTake("farmer");
             Tap(_worldView.ProbeFarmer);
             if(_worldPawn!=0) { Debug.LogError("MAP_FAIL farmer "+map); yield break; }
+            // Let the representative finish before the next gesture. Three
+            // consecutive orders in the same frame only play the last reply.
+            yield return new WaitForSecondsRealtime(1.6f);
             Tap(GatherPoint(_realm.Cells[_realm.Local.Capital],2));
             if(_realm.WorkerResource(0)!=2) { Debug.LogError("MAP_FAIL mine "+map+" "+_notice); yield break; }
             var farmer=_realm.Pawn(0);
             var iron=_realm.Local.Coins;
-            var food=_realm.Local.Food;
-            var wood=_realm.Local.Coins;
-            SelectWorldPawn(1); GatherResource(0);
-            SelectWorldPawn(2); GatherResource(1);
-            if(_realm.WorkerResource(1)!=0 || _realm.WorkerResource(2)!=1)
-            { Debug.LogError("MAP_FAIL field or timber "+_notice); yield break; }
-            SelectWorldPawn(0);
             string motionFailure=null;
             for(int step=0;step<2;step++)
             {
@@ -665,6 +700,13 @@ namespace Zhulu.Presentation
             if(_realm.Time<due && _realm.Local.Coins==iron) _realm.Advance(due-_realm.Time);
             if(_realm.Local.Coins<=iron) { Debug.LogError("MAP_FAIL unpaid trade"); yield break; }
             Debug.Log($"MAP_TRADE coins={iron}->{_realm.Local.Coins}");
+            var food=_realm.Local.Food;
+            var wood=_realm.Local.Coins;
+            SelectWorldPawn(1); GatherResource(0);
+            SelectWorldPawn(2); GatherResource(1);
+            if(_realm.WorkerResource(1)!=0 || _realm.WorkerResource(2)!=1)
+            { Debug.LogError("MAP_FAIL field or timber "+_notice); yield break; }
+            SelectWorldPawn(0);
             long finish=System.Math.Max(_realm.Pawn(1).Arrives,_realm.Pawn(2).Arrives)+RealmState.WorkerSeconds;
             if(finish>_realm.Time) _realm.Advance(finish-_realm.Time);
             float foodMotion=0,woodMotion=0;
@@ -859,29 +901,33 @@ namespace Zhulu.Presentation
                 (shot:"neutral-camp",kind:WorldSite.Bandits,mesh:"Bandits",height:1.36f),
                 (shot:"neutral-pass",kind:WorldSite.Pass,mesh:"Checkpoint",height:1.86f) })
             {
-                Province place=null;
-                float distance=float.MaxValue;
-                foreach(var candidate in _realm.Cells)
+                var visited=new System.Collections.Generic.HashSet<int>();
+                while(true)
                 {
-                    if(candidate.Owner>=0 || candidate.Site!=entry.kind || !candidate.Visible) continue;
-                    float d=(new Vector2(candidate.X,candidate.Y)-new Vector2(1341,601)).sqrMagnitude;
-                    if(d>=distance) continue;
-                    place=candidate;
-                    distance=d;
+                    var place=NextNeutralShot(_realm.Cells,entry.kind,visited);
+                    if(place==null){Debug.LogError($"MAP_FAIL no {entry.mesh} at {_realm.Time}");yield break;}
+                    _cellSize=Mathf.Min(MaxWorldScale,Mathf.Min(_worldFrame.width,_worldFrame.height)/8.5f);
+                    // The second pass recentres on the loaded relief. Only a real
+                    // ownership change permits another target. A mesh, clipping
+                    // or hit-test failure on a neutral site must still fail QA.
+                    for(int pass=0;pass<2;pass++)
+                    {
+                        WorldFocus=_worldView.SitePoint(place)-Vector2.up*(entry.height*WorldAtlasView.ProjectionSlope);
+                        ClampAtlas();
+                        yield return WaitForMapFrame(()=>place.Owner>=0 || _worldView.ProbeNeutral(place,entry.mesh));
+                        if(place.Owner>=0)break;
+                        if(!_worldView.ProbeNeutral(place,entry.mesh))
+                        {Debug.LogError($"MAP_FAIL {entry.mesh} id={place.Id} owner={place.Owner} {_worldView.ProbeState}");yield break;}
+                    }
+                    if(place.Owner>=0)
+                    {
+                        Debug.Log($"MAP_RESELECT {entry.mesh} id={place.Id} owner={place.Owner} time={_realm.Time}");
+                        continue;
+                    }
+                    if(!CheckMapShot(entry.shot,_worldView.ProbeNeutral(place,entry.mesh)))yield break;
+                    Debug.Log($"MAP_NEUTRAL {entry.mesh} id={place.Id} owner={place.Owner} garrison={place.Garrison}");
+                    break;
                 }
-                if(place==null){Debug.LogError($"MAP_FAIL no {entry.mesh} at {_realm.Time}");yield break;}
-                _cellSize=Mathf.Min(MaxWorldScale,Mathf.Min(_worldFrame.width,_worldFrame.height)/8.5f);
-                WorldFocus=_worldView.SitePoint(place)-Vector2.up*(entry.height*WorldAtlasView.ProjectionSlope);
-                ClampAtlas();
-                yield return WaitForMapFrame(()=>_worldView.ProbeNeutral(place,entry.mesh));
-                if(!_worldView.ProbeNeutral(place,entry.mesh))
-                {Debug.LogError($"MAP_FAIL {entry.mesh} id={place.Id} owner={place.Owner} {_worldView.ProbeState}");yield break;}
-                // Recenter using the loaded relief after the overview has been replaced.
-                WorldFocus=_worldView.SitePoint(place)-Vector2.up*(entry.height*WorldAtlasView.ProjectionSlope);
-                ClampAtlas();
-                yield return WaitForMapFrame(()=>_worldView.ProbeNeutral(place,entry.mesh));
-                if(!CheckMapShot(entry.shot,_worldView.ProbeNeutral(place,entry.mesh)))yield break;
-                Debug.Log($"MAP_NEUTRAL {entry.mesh} id={place.Id} owner={place.Owner} garrison={place.Garrison}");
             }
             WorldHome();
             yield return WaitForMapFrame(()=>_worldView.ProbeCity);
@@ -1046,20 +1092,9 @@ namespace Zhulu.Presentation
             // garrison in this same match to isolate one real 4 v 2 contact.
             var field=_realm;
             ClearWorldSelection();
-            Province destination=null;
-            float nearest=float.MaxValue;
-            foreach(var site in field.Cells)
-            {
-                if(site.Owner>=0 || site.Capital || !site.Visible ||
-                   !(site.Site is WorldSite.City or WorldSite.Ruins or WorldSite.Village or WorldSite.Market or WorldSite.Farm) ||
-                   field.TerrainBlocked(site.X+4,site.Y) || field.ObstacleAt(site.X+4,site.Y))continue;
-                float dx=site.X-field.Local.HomeX,dy=site.Y-field.Local.HomeY;
-                if(dx*dx+dy*dy>=nearest)continue;
-                nearest=dx*dx+dy*dy;
-                destination=site;
-            }
+            var destination=ReviewBattleTarget(field);
             if(destination==null){Debug.LogError("MAP_FAIL field target");yield break;}
-            destination.Garrison=2;
+            Debug.Log($"MAP_DEFENDERS id={destination.Id} owner={destination.Owner} garrison={destination.Garrison}");
             int sent=0;
             long arrival=field.Time;
             // Include the archer just trained in the player's own barracks.
@@ -1074,7 +1109,7 @@ namespace Zhulu.Presentation
             if(sent!=4){Debug.LogError("MAP_FAIL field muster");yield break;}
             field.Advance(arrival-field.Time);
             var assault=field.Jobs.Find(j=>j.Kind=="move" && j.To==destination.Id && j.Side==field.Player);
-            if(assault==null || assault.Due!=field.Time+1 || assault.Number!=4)
+            if(assault==null || assault.Due!=field.Time+1 || assault.Number!=4 || destination.Owner>=0 || destination.Garrison!=2)
             {Debug.LogError("MAP_FAIL field approach "+destination.Id);yield break;}
             _accumulator=0;
             _cellSize=72;
