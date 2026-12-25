@@ -25,10 +25,18 @@ class Landscape(unittest.TestCase):
                     self.assertEqual(m%3,0)
                     self.assertGreater(m,0)
                     triangles[key] = m//3
+                    if key=='Junk':
+                        self.assertLess(triangles[key], 8_000)
                     if key.startswith('BridgeTrestle'):
                         self.assertLess(n, 14_000, key)
                     vertices = list(struct.iter_unpack('<6f4B',f.read(n*28)))
                     self.assertEqual(len(vertices),n)
+                    if key=='Junk':
+                        # The river junk carries an ivory sail and a blue flag.
+                        self.assertTrue(any(y>4 and r>190 and g>173 and b>110
+                                            for _,y,_,_,_,_,r,g,b,_ in vertices))
+                        self.assertTrue(any(y>5 and b>r*1.65
+                                            for _,y,_,_,_,_,r,g,b,_ in vertices))
                     if key.startswith('BridgeTrestle'):
                         # The surveyed timber, bronze rail caps and posts must
                         # not collapse to a single flat colour during export.

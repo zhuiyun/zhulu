@@ -3,7 +3,8 @@ set -euo pipefail
 mkdir -p evidence
 pkg=com.zhuiyun.zhulu
 sites=(site-{house,farm,market,workshop,clinic,wall,gate,tower,stakes,trap})
-mapShots=("${sites[@]}" city-4 overview city-return northwest crossing home-return city-framed city-orbit city-close camp-close camp-orbit wheat stone-arch)
+neutralShots=(neutral-{hamlet,city,camp,pass} spring-ridge river-junk)
+mapShots=("${neutralShots[@]}" "${sites[@]}" city-4 overview city-return northwest crossing home-return city-framed city-orbit city-close camp-close camp-orbit wheat stone-arch)
 watchShots=(watch-lobby watch-world-march watch-world-overview)
 shots=(linked-world field-ready field-draw field-shot field-strike field-contact actor-close home audio-levels audio-options command-wheel army-filter march-plan settings guide slots setup barracks-preview barracks training build-grid capital-menu pause-menu world-4 motion-{0..3} preview-4 "${mapShots[@]}" "${watchShots[@]}")
 adb install -r apk/*.apk
@@ -33,7 +34,7 @@ collect() {
     adb pull "/sdcard/Android/data/$pkg/files/$shot.png" evidence/ || true
   done
   mkdir -p review
-  for shot in "${sites[@]}" actor-close field-ready field-draw field-shot field-strike field-contact home command-wheel army-filter march-plan capital-menu build-grid barracks training overview crossing home-return city-framed city-orbit city-close camp-close camp-orbit wheat stone-arch; do
+  for shot in "${neutralShots[@]}" "${sites[@]}" actor-close field-ready field-draw field-shot field-strike field-contact home command-wheel army-filter march-plan capital-menu build-grid barracks training overview crossing home-return city-framed city-orbit city-close camp-close camp-orbit wheat stone-arch; do
     adb pull "/sdcard/Android/data/$pkg/files/$shot.jpg" review/ || true
   done
 }
@@ -110,6 +111,9 @@ while (( SECONDS < deadline )); do
     grep -q 'MAP_FIELD capture=world host=none' evidence/logcat.txt
     grep -q 'MAP_TAP_PASS capital zoom=16' evidence/logcat.txt
     grep -q 'MAP_TAP_PASS barracks bearing=57' evidence/logcat.txt
+    for mesh in Hamlet City Bandits Checkpoint; do
+      grep -q "MAP_NEUTRAL $mesh .*owner=-1 " evidence/logcat.txt
+    done
     grep -q 'MAP_PASS 4 ' evidence/logcat.txt
     grep -q 'WATCH_PASS' evidence/logcat.txt
     if grep -E 'Missing sound |Unknown sound key |MissingReferenceException|ArgumentException:.*AudioClip' evidence/logcat.txt; then

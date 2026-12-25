@@ -92,6 +92,7 @@
 - 用 unity/Tools/q_world.py 烘焙圆润山林、田地和桥船，使用 unity/Tools/q_overview.py 重建全图。近中远景保持相同包围盒，检查江亭村桥头、农田、山口与全图缩放。运行 unity/Tests/test_q_landscape.py 和原地表、开垦测试。
 - 万里山河采用春绿、桃粉、麦黄与青灰山脊，暖土色道路贯通桥头。用 autumn_ground.py 从未调色的原始导出目录生成近景地表。直桥中段加宽 70%，桥头渐收，q_world.py 同步重烘桥面宽度。检查 test_campaign_packets.py 的跨区采样及近景桥栏、农田、树冠。
 - 三座弯栈桥按实际测量线生成，弯处栏杆随桥面分段，直桥保留桥板与拱石下的连续承托面。用 test_campaign_packets.py 检查各类桥的中心、两侧和板缝高度，test_q_landscape.py 检查树冠三档面数、栈桥顶点与配色。
+- 安卓 PR 在同一局拍摄未占领的村庄、城池、山贼营地和关隘，核对 MAP_NEUTRAL 对应的模型、归属和守军。河面帆船沿用浅色弧帆、蓝旗与木船身。实景检查 spring-ridge、river-junk 和四张 neutral-* 原图。
 
 ## 万里山河长期发展
 - 新地图主城可升至十级。保留同价、人口、欠粮和势力总数校验。AI 分批决策，玩家、联机访客及其手动指令不得被接管。观察模式仍沿用真实战局。

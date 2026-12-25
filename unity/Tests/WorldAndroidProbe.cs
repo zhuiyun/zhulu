@@ -81,6 +81,15 @@ namespace Zhulu.Presentation
         internal bool ProbeOverview => ProbeRendered && !_art.Detailed && _art.ProbeResident==0;
         internal bool ProbeEdge => ProbeRendered && _art.ProbeBounded && _art.ReadyAt(12,12);
         internal bool ProbeBridge => ProbeRendered && _art.ProbeBounded && _art.ProbeCrossing;
+        internal bool ProbeNeutral(Province site,string model)
+        {
+            return ProbeRendered && _art.ProbeBounded && site.Owner<0 &&
+                _art.ProbeSurfaceReady(new Vector2(site.X,site.Y)) &&
+                _neutralSites.TryGetValue(site.Id,out var slot) && slot.gameObject.activeSelf &&
+                slot.sharedMesh!=null && slot.sharedMesh.name==model &&
+                _siteHits.Exists(hit=>hit.Id==site.Id);
+        }
+
         internal bool ProbeScenery(string key,Vector2 point)
         {
             if(!ProbeRendered || !_art.ProbeBounded || !_art.ProbeSurfaceReady(point)) return false;
@@ -329,7 +338,8 @@ namespace Zhulu.Presentation
                 image.ReadPixels(new Rect(0,0,Screen.width,Screen.height),0,0,false);
                 image.Apply(false,false);
                 File.WriteAllBytes(Path.Combine(Application.persistentDataPath,name+".png"),image.EncodeToPNG());
-                if(name.StartsWith("site-") || name.StartsWith("field-") || name=="actor-close" || name=="camp-close" || name=="camp-orbit" || name=="march-plan" || name=="command-wheel" || name=="army-filter" || name=="barracks" || name=="training" || name=="build-grid" || name=="home" || name=="capital-menu" || name=="stone-arch" || name=="wheat" || name=="city-close" || name=="city-orbit" || name=="city-framed" || name=="home-return" || name=="overview" || name=="crossing")
+                if(name.StartsWith("neutral-") || name=="spring-ridge" || name=="river-junk" ||
+                    name.StartsWith("site-") || name.StartsWith("field-") || name=="actor-close" || name=="camp-close" || name=="camp-orbit" || name=="march-plan" || name=="command-wheel" || name=="army-filter" || name=="barracks" || name=="training" || name=="build-grid" || name=="home" || name=="capital-menu" || name=="stone-arch" || name=="wheat" || name=="city-close" || name=="city-orbit" || name=="city-framed" || name=="home-return" || name=="overview" || name=="crossing")
                     File.WriteAllBytes(Path.Combine(Application.persistentDataPath,name+".jpg"),image.EncodeToJPG(92));
                 if(name=="camp-close" || name=="camp-orbit" || name=="city-close" || name=="stone-arch")
                     return GroundFillsDisplay(image,name);
@@ -706,6 +716,8 @@ namespace Zhulu.Presentation
             yield return new WaitForEndOfFrame();
             // Inspect the authored full meshes, never a replacement scene.
             foreach(var spot in new[] {
+                (shot:"river-junk",mesh:"Junk",at:new Vector2(2050,760),height:4f,width:20f),
+                (shot:"spring-ridge",mesh:"CliffA",at:new Vector2(1308.548f,595.321f),height:8f,width:32f),
                 (shot:"wheat",mesh:"FieldFarm",at:new Vector2(1497.82f,528.674f),height:3.5f,width:15f),
                 (shot:"stone-arch",mesh:"ArchBridge",at:new Vector2(1341.172f,600.993f),height:2f,width:23f) })
             {
@@ -717,6 +729,39 @@ namespace Zhulu.Presentation
                 yield return WaitForMapFrame(()=>_worldView.ProbeScenery(spot.mesh,spot.at));
                 if(!CheckMapShot(spot.shot,_worldView.ProbeScenery(spot.mesh,spot.at))) yield break;
                 if(arch) TurnAtlas(63,anchor);
+            }
+            // Inspect real, unowned sites with their live garrisons. The four
+            // names must resolve to neutral meshes, including the two aliases
+            // whose source map IDs are shared with player structures.
+            foreach(var entry in new[] {
+                (shot:"neutral-hamlet",kind:WorldSite.Village,mesh:"Hamlet",height:1.27f),
+                (shot:"neutral-city",kind:WorldSite.City,mesh:"City",height:1.72f),
+                (shot:"neutral-camp",kind:WorldSite.Bandits,mesh:"Bandits",height:1.36f),
+                (shot:"neutral-pass",kind:WorldSite.Pass,mesh:"Checkpoint",height:1.86f) })
+            {
+                Province place=null;
+                float distance=float.MaxValue;
+                foreach(var candidate in _realm.Cells)
+                {
+                    if(candidate.Owner>=0 || candidate.Site!=entry.kind || !candidate.Visible) continue;
+                    float d=(new Vector2(candidate.X,candidate.Y)-new Vector2(1341,601)).sqrMagnitude;
+                    if(d>=distance) continue;
+                    place=candidate;
+                    distance=d;
+                }
+                if(place==null){Debug.LogError($"MAP_FAIL no {entry.mesh} at {_realm.Time}");yield break;}
+                _cellSize=Mathf.Min(MaxWorldScale,Mathf.Min(_worldFrame.width,_worldFrame.height)/8.5f);
+                WorldFocus=_worldView.SitePoint(place)-Vector2.up*(entry.height*WorldAtlasView.ProjectionSlope);
+                ClampAtlas();
+                yield return WaitForMapFrame(()=>_worldView.ProbeNeutral(place,entry.mesh));
+                if(!_worldView.ProbeNeutral(place,entry.mesh))
+                {Debug.LogError($"MAP_FAIL {entry.mesh} id={place.Id} owner={place.Owner} {_worldView.ProbeState}");yield break;}
+                // Recenter using the loaded relief after the overview has been replaced.
+                WorldFocus=_worldView.SitePoint(place)-Vector2.up*(entry.height*WorldAtlasView.ProjectionSlope);
+                ClampAtlas();
+                yield return WaitForMapFrame(()=>_worldView.ProbeNeutral(place,entry.mesh));
+                if(!CheckMapShot(entry.shot,_worldView.ProbeNeutral(place,entry.mesh)))yield break;
+                Debug.Log($"MAP_NEUTRAL {entry.mesh} id={place.Id} owner={place.Owner} garrison={place.Garrison}");
             }
             WorldHome();
             yield return WaitForMapFrame(()=>_worldView.ProbeCity);

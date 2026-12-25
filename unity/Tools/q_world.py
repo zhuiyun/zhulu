@@ -462,7 +462,72 @@ def garden(m,k,lod,rng):
             m.puff((x,y+.124,z),(.142,.095,.142),GOLD,6)
 
 
-def boat(m,junk):
+def ferry_boat(m):
+    # A shallow river hull, curved gunwales and a small raised steering deck.
+    def sheer(x):
+        return (.52+.19*x/4.88)*(x/4.88)**4
+    def breadth(x):
+        return 1.18-.94*(x/4.88)**4
+    for y,half,width,col in ((.31,.29,.89,'774731'),(.68,.16,1.,'a45d30'),
+                             (.88,.066,1.04,'edb35b'),(1.01,.09,1.01,'814427')):
+        a=len(m.p)
+        m.lathe((0,y,0),(4.88,half,width),col,
+                [(u,1-.8*u**4) for u in np.linspace(-1,1,23)],10,.49,axis=0)
+        for p in m.p[a:]:
+            p[2]*=1.18*(1-.22*max(0,.67-p[1]))
+            p[1]+=sheer(p[0])
+    for j in range(-10,11):
+        x=j*.422
+        m.beam((x,1.107+sheer(x),0),(.217,.055,breadth(x)*.88),
+               'd9934d' if j%2 else 'e9ab60',roundness=.12)
+    for sign in (-1,1):
+        # Tie the narrowing side strakes into a continuous stem at the ends.
+        end=4.73*sign
+        m.rod((4.46*sign,.55+sheer(end),0),(4.91*sign,1.42+sheer(end),0),
+              .391,'95542c',.51)
+        m.tub(4.86*sign,1.29+sheer(end),0,.23,.124,'e8ab50')
+        def rail(t):
+            return (t,1.19+sheer(t),sign*breadth(t))
+        for i in range(20):
+            x=(i-10)*.475
+            m.link(rail(x),rail(x+.475),.086,'e2a452')
+        m.link((-3.6,1.39,sign*.71),(-2.42,1.39,sign*.71),.092,'72452a')
+        m.link((-.15,5.38,-.01),(sign*3.67,1.33,-.11),.033,'d6af76')
+        m.rod((sign*3.72,1.24,.02),(sign*3.72,1.78,.02),.118,WOOD,.93,6)
+        m.link((sign*3.72,1.68,.02),(sign*3.72,1.78,.02),.138,'f7bf59')
+    m.box(-3.04,1.355,0,1.31,.23,1.38,'ac632f')
+    for j in range(2):
+        m.tub(-2.66+j*.64,1.47,-.04,.298,.49,'d99545')
+        for y in (1.54,1.85): m.tub(-2.66+j*.64,y,-.04,.31,.06,'775235')
+    m.tub(-.15,1.,-.015,.129,4.88,'734128',.78)
+    m.flag(-.15,5.57,-.015,1.04,'4179ac')
+    # A continuous cloth surface with a shallow billow between the five
+    # battens. Separate front/back vertices preserve normals under rotation.
+    def silk(u,v):
+        return (.14-.33*v+(2.28-.39*v)*u,
+                1.98+3.42*v+(.31+.17*v)*u+.065*u*u,
+                .116+.46*(1-u*u)+.082*math.sin(math.pi*4*v)**2)
+    for side in (-1,1):
+        for j in range(13):
+            for i in range(13):
+                x,y,z=silk(i/6-1,j/12)
+                m.p.append([x,y,z+side*.028])
+                m.c.append(bytes.fromhex('f5cf86' if i in (0,12) or j%3==0 else
+                                         'fff1c0' if j>6 else 'ffe3a0'))
+                if i and j:
+                    p=len(m.p)-1
+                    b,c=(p-1,p-13) if side==1 else (p-13,p-1)
+                    m.f.extend(((p,b,c),(b,p-14,c)))
+    for j in range(5):
+        mid=silk(0,j/4)
+        m.link((-.15,mid[1],0),mid,.043,'a16838')
+        for i in range(12):
+            m.link(silk(i/6-1,j/4),silk((i+1)/6-1,j/4),.048,'b16e34')
+    for u in (-1,1):
+        for j in range(4): m.link(silk(u,j/4),silk(u,(j+1)/4),.054,'925530')
+
+
+def sampan(m):
     # Sweep a changing cross-section from stern to prow.
     for y,h,r,c in ((.21,.22,.85,'703425'),(.51,.13,.96,'bb5825'),
                     (.68,.048,1,'ffb530'),(.85,.14,1.04,'903821'),(1.01,.054,1.06,'e99438')):
@@ -480,56 +545,29 @@ def boat(m,junk):
             m.tub(i,1.02,side*1.07,.074,.45,RED)
             m.tub(i,1.44,side*1.07,.088,.07,GOLD)
         m.rod((-3,1.34,side*1.07),(3,1.34,side*1.07),.071,WOOD)
-        if junk:
-            m.rod((0,5.71,0),(side*3.86,1.29,0),.043,'ffe3ae')
-            m.ball(side*3.54,1.57,0,.26,RED)
-    if junk:
-        m.tub(0,.88,0,.157,4.91,WOOD)
-        for j in range(5):
-            w=5.5-.36*j
-            for t in range(12):
-                x=((t+.5)/12-.5)*w
-                start=len(m.p)
-                m.box(x,1.97+j*.75,0,w/12+.017,.762,.09,
-                      'c73421' if j in (0,4) or t in (0,11) else 'ffdea1')
-                for p in m.p[start:]:
-                    p[2]=p[2]+.18+.68*(1-(2*p[0]/w)**2)
-                    p[1]+=.12*p[0]
-                def rib(u):
-                    return (u,2.34+j*.75+.12*u,.18+.68*(1-(2*u/w)**2))
-                m.rod(rib(x-w/24),rib(x+w/24),.046,WOOD)
-        m.drum(0,3.43,1,.76,RED)
-        m.drum(0,3.43,1.07,.49,GOLD)
-        m.tub(0,5.65,0,.095,.93,WOOD)
-        m.flag(0,5.48,0,1.18,RED)
-        for x in (-3.38,3.38):
-            m.tub(x,1.23,0,.099,.98,WOOD)
-            m.ball(x,2.12,0,.225,RED)
-            m.tub(x,2.3,0,.13,.09,GOLD)
-    else:
-        # Woven canopy with an open end. Keep enough space underneath to see
-        # the back of the boat, even on a steep camera.
-        for i in range(7):
-            a=-1.44+i*.54
-            def edge(t):
-                return (a,1.22+1.39*math.sin(t),1.02*math.cos(t))
-            for j in range(8):
-                u,v=j*math.pi/8,(j+1)*math.pi/8
-                start=len(m.p)
-                m.rod(edge(u),edge(v),.129,'e6aa58' if (i+j)%2 else 'efbb67',1,5)
-                for p in m.p[start:]:
-                    p[0]=a+(p[0]-a)*2.72
-        for x in (-1.69,.18,2.05):
-            def rib(t):
-                return (x,1.22+1.49*math.sin(t),1.09*math.cos(t))
-            for j in range(8):
-                m.link(rib(j*math.pi/8),rib((j+1)*math.pi/8),.072,'7c462b')
-        m.rod((-3.67,1.29,.07),(-3.67,2.63,.07),.059,WOOD)
-        m.link((-3.75,2.57,.07),(-3.02,2.57,.07),.058,WOOD)
-        m.rod((-3.21,1.96,.07),(-3.21,2.54,.07),.2,RED)
-        m.tub(-3.21,2.39,.07,.189,.089,'ffcc55')
-        m.rod((3.17,1.27,-.2),(1.1,.48,-2.27),.067,'84492d')
-        m.rod((1.67,.7,-1.7),(.79,.37,-2.58),.106,'a86836',1.67)
+    # Woven canopy with an open end. Keep enough space underneath to see
+    # the back of the boat, even on a steep camera.
+    for i in range(7):
+        a=-1.44+i*.54
+        def edge(t):
+            return (a,1.22+1.39*math.sin(t),1.02*math.cos(t))
+        for j in range(8):
+            u,v=j*math.pi/8,(j+1)*math.pi/8
+            start=len(m.p)
+            m.rod(edge(u),edge(v),.129,'e6aa58' if (i+j)%2 else 'efbb67',1,5)
+            for p in m.p[start:]:
+                p[0]=a+(p[0]-a)*2.72
+    for x in (-1.69,.18,2.05):
+        def rib(t):
+            return (x,1.22+1.49*math.sin(t),1.09*math.cos(t))
+        for j in range(8):
+            m.link(rib(j*math.pi/8),rib((j+1)*math.pi/8),.072,'7c462b')
+    m.rod((-3.67,1.29,.07),(-3.67,2.63,.07),.059,WOOD)
+    m.link((-3.75,2.57,.07),(-3.02,2.57,.07),.058,WOOD)
+    m.rod((-3.21,1.96,.07),(-3.21,2.54,.07),.2,RED)
+    m.tub(-3.21,2.39,.07,.189,.089,'ffcc55')
+    m.rod((3.17,1.27,-.2),(1.1,.48,-2.27),.067,'84492d')
+    m.rod((1.67,.7,-1.7),(.79,.37,-2.58),.106,'a86836',1.67)
 
 
 def avenue(m):
@@ -828,7 +866,8 @@ def crossings():
         if k in ('Sampan','Junk'):
             m=Kit()
             m.coarse=False
-            boat(m,k=='Junk')
+            if k=='Junk': ferry_boat(m)
+            else: sampan(m)
             items[k]=m.bake(v['p'].min(0),v['p'].max(0))
             continue
         if k.startswith('BridgeTrestle'):
