@@ -9,7 +9,7 @@ from heapq import heappush, heappop
 import struct
 import numpy as np
 from scipy.ndimage import (distance_transform_edt as distance, gaussian_filter,
-                           label, maximum_filter, find_objects, binary_dilation)
+                           label, maximum_filter, find_objects, binary_dilation, convolve)
 from PIL import Image, ImageDraw
 
 ROOT = Path(__file__).resolve().parents[1]/'Assets/Resources/ZhuluWorld/Stream'
@@ -130,7 +130,117 @@ def fit_abutments(bed,decks):
         raise ValueError('Incompatible bridge abutments',error)
 
 
-def road_mask(ink,wet,decks):
+def road_centres(network):
+    # Two-pass Zhang-Suen thinning keeps junctions and reveals the cut
+    # ends of variable-width brush strokes. Only examine occupied pixels.
+    bits=(np.arange(256)[None,:]>>np.arange(8)[:,None])&1
+    degree=bits.sum(axis=0)
+    transitions=((bits==0)&(np.roll(bits,-1,axis=0)==1)).sum(axis=0)
+    n,e,s,w=bits[::2]
+    edge=(degree>=2)&(degree<=6)&(transitions==1)
+    rules=(edge&(n*e*s==0)&(e*s*w==0),edge&(n*e*w==0)&(n*s*w==0))
+    plane=np.pad(network.astype('u1'),1)
+    width=plane.shape[1]
+    pixels=plane.ravel()
+    active=np.flatnonzero(pixels)
+    while True:
+        before=len(active)
+        for drop in rules:
+            codes=pixels[active-width].copy()
+            for bit,d in enumerate((1-width,1,width+1,width,width-1,-1,-width-1),1):
+                codes|=pixels[active+d]<<bit
+            delete=drop[codes]
+            pixels[active[delete]]=0
+            active=active[~delete]
+        if len(active)==before:
+            return plane[1:-1,1:-1]
+
+
+def approach_vector(network,y,x,r=8):
+    # An uneven edge may produce a short side branch in the skeleton.
+    # Ignore it if the actual full-width road goes off in both directions.
+    pad=network[y-r:y+r+1,x-r:x+r+1]
+    if pad.shape!=(2*r+1,2*r+1):return None
+    yy,xx=np.ogrid[-r:r+1,-r:r+1]
+    d=xx*xx+yy*yy
+    areas,_=label(pad&(d<=r*r),np.ones((3,3)))
+    ring=(areas==areas[r,r])&(d>=(r-1.45)**2)
+    if not ring.any():return None
+    rows,cols=np.nonzero(ring)
+    rows,cols=rows-r,cols-r
+    lengths=np.hypot(cols,rows)
+    dx,dy=-(cols/lengths).mean(),-(rows/lengths).mean()
+    if np.hypot(dx,dy)>.8:
+        return dx,dy
+
+
+def bank_connections(lanes,dry,span,destinations,protected):
+    # A road cut by water may have an open end on either bank even when
+    # both pieces already belong to the same global network.
+    # Keep intentional approaches to sites, deposits, and measured decks.
+    network=lanes|span
+    spine=road_centres(network)
+    ends=(spine==1)&(convolve(spine,np.ones((3,3),'u1'),mode='constant')==2)
+    ends&=~destinations
+    joined=0
+    missing=[]
+    for y,x in np.argwhere(ends):
+        if not ends[y,x]:continue
+        vector=approach_vector(network,y,x)
+        if vector is None or approach_vector(network,y,x,6) is None:continue
+        dx,dy=vector
+        # Look along the bank and beyond the origin. Don't join the same
+        # approach behind the cut end or create a hairpin beside the river.
+        pad=72
+        top,left=max(0,y-pad),max(0,x-pad)
+        box=np.s_[top:y+pad+1,left:x+pad+1]
+        road=lanes[box]
+        origin=(y-top,x-left)
+        v,u=np.ogrid[-origin[0]:road.shape[0]-origin[0],-origin[1]:road.shape[1]-origin[1]]
+        r=np.hypot(u,v)
+        forward=dx*u+dy*v
+        approach,_=label(road&(r<18),np.ones((3,3)))
+        inbound=approach==approach[origin]
+        goal=road&~inbound&(r<=pad)
+        start=r==0
+        extension=None
+        # Pair both ends of a severed road around the same headwater.
+        # Otherwise the first join can leave a short stub on the other side
+        # which then makes a second, nearly parallel return lane.
+        opposite=ends[box]&~inbound&(r<=14)
+        if opposite.any():
+            free=dry[box]&(~protected[box]|road)&(r<=21)
+            extension=land_path(start,opposite&free,free)
+            if extension is not None and extension.sum()>30:extension=None
+        lateral=np.abs(u*dy-v*dx)
+        blocked=binary_dilation(inbound,iterations=2)&(r>4)
+        for reach,side in ((24,.58),(44,.82),(72,.93),(72,1.)):
+            if extension is not None:break
+            free=dry[box]&(~protected[box]|road)&(r<=reach)
+            free&=(forward>=-r*side-1)
+            if side==1.:
+                goal=road&(lateral>4.5)&(r>=6)
+                free&=~((r>4)&(lateral<3)&(forward<0))
+            else:free&=~blocked
+            if not (goal&free).any():continue
+            extension=land_path(start,goal&free,free)
+        if extension is None:
+            missing.append((int(x),int(y)))
+            continue
+        # Round the shoulder around the actual centreline. At each bend
+        # keep both axial cells of a diagonal step walkable on dry land.
+        shoulder=distance(~extension)<=1.5
+        smooth=gaussian_filter((shoulder|road).astype('f'),1.58)>.36
+        path=(smooth|shoulder)&binary_dilation(extension,iterations=4)&dry[box]&~protected[box]
+        path|=extension
+        road|=path
+        network[box]|=path
+        ends[box]&=~extension
+        joined+=1
+    return joined,missing
+
+
+def road_mask(ink,wet,decks,goals,preserve):
     # Compute coverage on the same 1.25-unit lattice as the refined 3D ground.
     # Protect the entire measured bridge span from filling with earth.
     def sample_cells(values):
@@ -202,6 +312,20 @@ def road_mask(ink,wet,decks):
     # Do not retain single-triangle scraps left behind by the vector clipping.
     parts,_=label(lanes|bridges)
     lanes &= np.bincount(parts.ravel())[parts]>=8
+    # Recheck after each pass. Joining two cut roads can reveal a much
+    # shorter branch of the same fork. Never fill a river with road here.
+    destinations=(sample_cells(goals)!=0)|bridges
+    protected=sample_cells(preserve)!=0
+    original=lanes.copy()
+    total=0
+    for _ in range(4):
+        joined,missing=bank_connections(lanes,dry,bridges,destinations,protected)
+        if not joined:break
+        total+=joined
+    if joined or missing:
+        raise ValueError('Unfinished bank connections on road grid',missing)
+    assert not np.any((lanes&~original)&(~dry|protected))
+    print('Rejoined bank approaches',total,'added samples',int((lanes&~original).sum()))
     # Smooth the signed distance to the shoulder before cutting the terrain
     # triangles. Keep every original inside/outside classification, including
     # one-sample paths and the protected dry approach to each measured deck.

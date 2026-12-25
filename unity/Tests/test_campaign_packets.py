@@ -286,6 +286,36 @@ class CampaignPackets(unittest.TestCase):
                                        places=4)
         return crossings
 
+    def test_dry_detours_at_severed_roads(self):
+        # A single global component also passes when both roads stop at the
+        # water and connect kilometres away. Require a short, *local* dry
+        # walk around the headwater and through the spur beside the ridge.
+        land = gzip.decompress((STREAM.parent/'LivingPlains.bytes').read_bytes())
+        self.assertEqual(land[:4], b'ZLP2')
+        start = 4+641*961*2+1921*1281
+        cost = memoryview(land)[start:start+2400*1600]
+        wet = memoryview(land)[-480000:]
+        for a,b,limit in [((1286,609),(1274,632),42),
+                          ((1828,32),(1833,38),56),
+                          ((1597,1008),(1605,1004),54),
+                          ((520,1267),(516,1258),52)]:
+            with self.subTest(origin=a, destination=b):
+                source,goal = (y*2400+x for x,y in (a,b))
+                self.assertEqual(cost[source],1)
+                reached, frontier = {source}, {source}
+                for _ in range(limit):
+                    new = set()
+                    for i in frontier:
+                        for n in (i-1,i+1,i-2400,i+2400):
+                            if n in reached or not 0 <= n < len(cost) or cost[n]!=1:
+                                continue
+                            self.assertFalse(wet[n//8] & (1 << (n%8)))
+                            new.add(n)
+                    reached.update(new)
+                    frontier = new
+                    if goal in reached:break
+                self.assertTrue(goal in reached,'Road stops before a dry connection')
+
     def test_scatter_and_bridges(self):
         expected = set()
         for group in GROUPS:

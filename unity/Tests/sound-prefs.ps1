@@ -44,7 +44,7 @@ namespace Zhulu.Presentation
     static class Soundscape
     {
         public static List<string> Played=new();
-        public static void Say(string role,int id,string evt)=>Played.Add(role+"/"+id);
+        public static void Audition(string role,int id,string evt)=>Played.Add(role+"/"+id);
     }
     static class ChibiTheme
     {
@@ -88,12 +88,18 @@ namespace Zhulu.Presentation
             for(int i=8;i<20;i++)ui.VoiceSample(i);
             ui.VoiceSample(0);
             Check(Soundscape.Played[8]=="TigerChief/0"&&Soundscape.Played[13]=="Guard/0"&&Soundscape.Played[19]=="Scholar/0"&&Soundscape.Played[20]=="guard/1","role and voice rotation");
+            Check(SoundPrefs.Enabled("comic"),"comic voices default");
+            ui.PreviewLine("farmer","idle");ui.PreviewLine("medic","idle");ui.PreviewLine("announcer","coin");
+            Check(Soundscape.Played[21]=="farmer/0" && Soundscape.Played[22]=="medic/0" &&
+                Soundscape.Played[23]=="announcer/0","featured preview");
+            SoundPrefs.Set("report",false);ui.PreviewLine("announcer","coin");
+            Check(Soundscape.Played.Count==24,"muted report preview leaked");
             ui._audioPage=1;ui.DrawSoundPage();
             Check(ui.rects.Count==16,"gain control count");
             ui.rects.Clear();ui._audioPage=2;ui.DrawSoundPage();
-            Check(ui.rects.Count==13,"flag control count");
+            Check(ui.rects.Count==14,"flag control count");
             ui.rects.Clear();ui._audioPage=3;ui.DrawSoundPage();
-            Check(ui.rects.Count==21,"speaker count");
+            Check(ui.rects.Count==24,"speaker count");
         }
     }
 }
@@ -102,4 +108,4 @@ $code=([IO.File]::ReadAllText("$dir/SoundPrefs.cs")) + [Environment]::NewLine +
     ([IO.File]::ReadAllText("$dir/SoundPanel.cs") -replace '(?m)^using .*?;\r?$','') + [Environment]::NewLine + $stub
 Add-Type -TypeDefinition ("using Zhulu.Simulation;`n"+$code)
 [Zhulu.Presentation.RealmBootstrap]::Validate()
-Write-Output 'PASS audio preferences: 11 volumes, 9 flags, legacy migration, one flush, layout, preview'
+Write-Output 'PASS audio preferences: 11 volumes, 10 flags, legacy migration, one flush, layout, preview'

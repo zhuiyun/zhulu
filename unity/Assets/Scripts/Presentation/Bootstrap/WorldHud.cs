@@ -612,6 +612,13 @@ namespace Zhulu.Presentation
             }
         }
 
+        private Vector2 WatchMarchPoint(RealmJob job)
+        {
+            _realm.FieldPosition(job,_realm.Time+_accumulator,out float x,out float y);
+            var position=new Vector2(x,y);
+            return _worldView!=null ? _worldView.WatchFoot(position,out _) : MapBearing.Forward(position);
+        }
+
         private void WatchNextConflict()
         {
             int count=_realm.Jobs.Count;
@@ -622,12 +629,10 @@ namespace Zhulu.Presentation
                 if(j.Kind!="move" || _realm.Cells[j.To].Owner==j.Side) continue;
                 _marchIndex=index+1;
                 _land=j.To;
-                var a=WorldPoint(_realm.Cells[j.At]);
-                var b=WorldPoint(_realm.Cells[j.Next]);
-                FocusWorldPoint((a+b)*.5f);
-                _cellSize=Mathf.Clamp(Mathf.Min((W-120)/(Mathf.Abs(a.x-b.x)+30),
-                    (H-110)/(Mathf.Abs(a.y-b.y)+30)),WorldFit,10);
-                WorldFocus=(a+b)*.5f;
+                // A road may curve around water, or a column may have just
+                // started a long leg. Frame the marching models, not the chord.
+                FocusWorldPoint(WatchMarchPoint(j));
+                if(_watchFollow)_following=j;
                 _notice=$"{_realm.Powers[j.Side].Name} · {j.Number} 队进攻{_realm.Cells[j.To].Name}";
                 return;
             }
@@ -697,12 +702,7 @@ namespace Zhulu.Presentation
             if(_realm.WatchWorld && _watchFollow && _following!=null)
             {
                 if(!_realm.Jobs.Contains(_following))_following=null;
-                else if(_following.Track!=null&&_following.Track.Length>=4)
-                {
-                    _realm.FieldPosition(_following,_realm.Time+_accumulator,out float mx,out float my);
-                    WorldFocus=_worldView.WatchFoot(new Vector2(mx,my),out _);
-                }
-                else WorldFocus=Vector2.Lerp(WorldPoint(_realm.Cells[_following.At]),WorldPoint(_realm.Cells[_following.Next]),_realm.MarchProgress(_following,_realm.Time));
+                else WorldFocus=WatchMarchPoint(_following);
             }
             if(_planning&&(!Paused||_realm.WatchWorld))LeavePlan();
             ClampAtlas();

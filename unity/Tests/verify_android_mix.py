@@ -84,11 +84,16 @@ def verify(folder):
         except (ValueError, OSError, subprocess.CalledProcessError) as err:
             failures.append(str(err))
     voices = set()
+    featured = set()
     with (folder/'events.tsv').open(encoding='utf-8-sig') as events:
         for event in csv.DictReader(events, delimiter='\t'):
             if not float(event['gain']) > 0:
                 continue
             bus, take = event['bus'], event['window']
+            if event['asset'].startswith('ZhuluComic/'):
+                bank = event['asset'].split('/')[1]
+                if take == 'comic-'+bank and bus == ('report' if bank == 'announcer' else 'voice'):
+                    featured.add(bank)
             if take.startswith('sample') and bus == 'voice':
                 voices.add(event['asset'].rsplit('/', 1)[0])
             totals = channels.setdefault(take, {})
@@ -99,6 +104,9 @@ def verify(folder):
         name = f'sample{index:02d}'
         if name not in stats or not channels.get(name, {}).get('voice'):
             failures.append('Missing individual voice ' + name)
+    for bank in ('farmer','medic','announcer'):
+        if bank not in featured or 'comic-'+bank not in stats:
+            failures.append(f'Missing playable comic recording for {bank}')
     if len(voices) != 35:
         failures.append(f'Expected 35 voice banks, got {len(voices)}')
     if not any('music' in buses for buses in channels.values()):

@@ -16,6 +16,10 @@ bridges=Image.new('L',(W,H))
 decks=ImageDraw.Draw(bridges)
 peaks=Image.new('L',(W,H))
 rock=ImageDraw.Draw(peaks)
+goals=Image.new('L',(W,H))
+goal=ImageDraw.Draw(goals)
+preserve=Image.new('L',(W,H))
+keep=ImageDraw.Draw(preserve)
 def disk(draw,x,y,r):
     draw.ellipse((x-r,y-r,x+r,y+r),fill=1)
 for i in range(16):
@@ -46,6 +50,7 @@ for i in range(16):
         if key.startswith('Field') or pack=='Ridges' and not key.startswith('Boulder'):
             for px,h,pz,yaw,sx,sy,sz in struct.iter_unpack('<7f',data[off:off+n*28]):
                 disk(rock if pack=='Ridges' else ink,px,-pz,max(sx,sz)*1.55)
+                if key.startswith('Field'):disk(keep,px,-pz,max(sx,sz)*1.55)
         off+=n*28
     for _ in range(nb):
         n,=struct.unpack_from('<H',data,off);off+=2
@@ -59,8 +64,13 @@ for i in range(towns+sites):
     x,y,h,k,n=struct.unpack_from('<HHfBB',data,off)
     off+=10+n;off+=1+data[off]*2
     disk(ink,x,y,6 if i<towns else 18)
+    disk(goal,x,y,8)
+    disk(keep,x,y,4.2)
     if i>=towns:
-        for u,v in struct.iter_unpack('<HH',data[off:off+12]):disk(ink,u,v,4)
+        for u,v in struct.iter_unpack('<HH',data[off:off+12]):
+            disk(ink,u,v,4)
+            disk(goal,u,v,8)
+            disk(keep,u,v,2)
         off+=12+4*(2*radius+1)
 assert off+starts*24==len(data)
 # Protect roads, bridges, camps and a wide transition strip. Retain the coast and main channels.
@@ -124,7 +134,10 @@ print('Restored mountain grid points',int((lift>.01).sum()))
 print('Wet including coast',int((grid<=0).sum()),int((graded<=0).sum()),'highland',int((grid>16).sum()),int((graded>16).sum()),'new plots',extra.sum())
 from campaign_terrain import decks_and_spurs, road_mask, grade_roads, travel_map
 profiles,spurs=decks_and_spurs()
-road,span=road_mask(tracks,wet,profiles)
+for pts in profiles:
+    for x,y,_,_ in pts[[0,-1]]:disk(goal,x,y,7.5)
+for x,y,scale,cliff in spurs:disk(keep,x,y,max(3.6,scale*4.8))
+road,span=road_mask(tracks,wet,profiles,np.asarray(goals),np.asarray(preserve))
 graded=grade_roads(graded,road,profiles)
 delta=np.rint((graded-grid)*512).astype('<i2')
 assert np.array_equal(grid+delta/512.,graded)

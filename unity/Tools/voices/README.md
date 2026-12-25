@@ -1,6 +1,14 @@
 # 《逐鹿》中文角色语音
 
-## 音源与范围
+## 诙谐配音
+
+声音选项中的「诙谐配音」默认开启，可切回原声。音量页的「角色试听」能轮换不同角色，也可单独听农民、军医和军报。试听不占用实战台词的冷却时间。军报和角色仍分别调节音量。
+
+首批选用原创合成声线农民 A、军医 B、军报 A。农民说话爱惦记吃饭，军医一本正经地打趣，军报只在日常消息里加包袱，紧急消息保持简短。农民 30 条、军医 38 条、军报 35 条，共 40 类事件。资源位于 `Assets/Resources/ZhuluComic`，台词及实际时长见 `featured.tsv`。角色编号按 `VoiceBook` 原有取余规则选择，首位农民和首位军医使用新录音，其余声线保留。农民到达和发现敌情保留原录音。
+
+新录音为单声道 24 kHz Vorbis。修改时同步更新 `FeaturedVoice.cs` 和台词表，运行 `Tests/comic-voices.ps1`、`Tests/test_comic_audio.py` 并检查安卓监听器输出。原录音包单独生成，不能覆盖此目录。
+
+## 原配音音源与范围
 
 使用 [Kokoro-82M-v1.1-zh](https://huggingface.co/hexgrad/Kokoro-82M-v1.1-zh) 的中文说话人，模型作者标注 Apache License 2.0。[sherpa-onnx 模型说明](https://k2-fsa.github.io/sherpa/onnx/tts/all/Chinese-English/kokoro-multi-lang-v1_1.html) 列出中文声线 ID，3 至 57 为女性，58 至 102 为男性。合成过程在制作机本地运行，游戏只加载已烘焙的录音。模型、推理引擎及其词典无需打入 APK。角色是合成配音，实际情绪、发音与年龄感仍需听审。
 

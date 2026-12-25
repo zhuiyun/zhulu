@@ -1,13 +1,13 @@
 """Zhulu original procedural foley. Python 3.10+, numpy/scipy and ffmpeg/libvorbis.
 Run python foley.py [--out DIR] [--wav DIR] [--only grass,dirt].
-No sampled audio. Seeds are per take, so filtering or adding variants is safe.
+Original Sound instrument takes and procedural layers. Seeds are per take, so filtering or adding variants is safe.
 """
 import argparse,subprocess,hashlib,math
 from pathlib import Path
 from functools import lru_cache
 import numpy as np
 from scipy.signal import butter,sosfilt
-from scipy.io.wavfile import write
+from scipy.io.wavfile import read,write
 from catalog import ITEMS,LOOPS
 
 SR=24000
@@ -234,7 +234,7 @@ def build(k):
         for i in range(4):knock(s+.056*i,R(.42,.9),R(784,1360),'porcelain',.21)
     elif k=='built':
         knock(s,1,151,'wood',.57)
-        for i,f in enumerate([392,587.33,784]):bell(.079+.108*i,.51,f,1.05)
+        knock(.077,.41,294,'hide',.274)
     elif k=='cancelbuild':
         sweep(0,.34,.46,1400,4400,.19);knock(.22,.96,247);knock(.32,.54,186)
     elif k=='forge':
@@ -345,23 +345,117 @@ def train(k,d):
     elif k=='shortage':
         knock(.01,1,355,'wood');knock(.139,1,206,'wood');note(.131,.35,.47,196,.83)
     else:raise KeyError(k)
+@lru_cache(maxsize=9)
+def instrument(name):
+    rate,src=read(Path(__file__).with_name("instruments")/(name+".wav"))
+    if rate!=SR or src.dtype!=np.int16 or src.ndim!=1 or not .05*SR<len(src)<2*SR:
+        raise ValueError("Invalid comic percussion stem: "+name)
+    return src.astype(np.float64)/27500
+
+def accent(name,at,gain,speed=1,length=None):
+    # Offline instruments only. This never processes spoken dialogue.
+    src=instrument(name)
+    speed*=jitter(.028)
+    end=len(src) if length is None else min(len(src),samples(length)*speed)
+    p=np.arange(0,end,speed)
+    x=np.interp(p,np.arange(len(src)),src)
+    fade=min(len(x)//3,samples(.024))
+    x[-fade:]*=.5+.5*np.cos(np.linspace(0,np.pi,fade))
+    mix(at,x*gain)
+
 def ui(k,i):
-    if k in ('open','close'):
+    # The short first transient confirms input. Only infrequent actions
+    # get a full answer, leaving room for the next spoken acknowledgement.
+    if k=='tap':
+        accent('click',.001,.8,1+i*.05,.096)
+        knock(.004,.34,425+i*22,'wood',.102)
+    elif k=='tab':
+        accent('knock',.002,.87,1.33+i*.09,.126)
+        note(.008,.11,.19,690,1.18)
+    elif k in ('open','close'):
         up=k=='open'
-        sweep(.005,.181,.36,280 if up else 790,1830 if up else 3810,2 if up else .41)
-        knock(.163,.64,638 if up else 367)
-    elif k=='alert':
-        for j,f in enumerate([392,523,392]):
-            s=.006+j*.155;bell(s,.68,f,.55);knock(s,1,171,'hide')
+        sweep(.001,.153,.21,310 if up else 720,1610 if up else 2510,2 if up else .42)
+        if up:
+            accent('knock',.002,.6,1.1,.145)
+            accent('click',.085,.65,1.17,.118)
+            note(.018,.154,.25,370,1.79)
+        else:
+            accent('click',.002,.55,1.2,.103)
+            accent('knock',.089,.85,.92,.145)
+            note(.006,.173,.21,561,.57)
+    elif k=='select':
+        accent('knock',.002,.86,1+i*.042,.169)
+        note(.008,.147,.19,479,1.09)
+    elif k=='order':
+        accent('double',.002,.91,1.64+i*.09,.241)
+        knock(.008,.33,217,'hide',.151)
+    elif k=='group':
+        accent('clap',.003,.86,1.38,.32)
+        knock(.017,.38,256,'hide',.225)
+    elif k=='confirm':
+        accent('click',.001,.52,1.1,.125)
+        accent('knock',.055,.74,1.38,.158)
+        note(.067,.18,.28,782,1.04)
     elif k=='reject':
-        knock(.008,1,269,'wood');knock(.096,.86,164,'wood');note(.008,.22,.49,256,.57)
-    else:
-        data={'tap':[580],'confirm':[587,880],'tab':[784],'select':[659],'group':[523,659,784],'order':[392,523]}
-        for j,f in enumerate(data[k]):
-            s=.005+.054*j
-            knock(s,.63,f*.68,'wood',.15)
-            if k!='tap':knock(s,.52,f,'porcelain',.21 if k in ('select','tab') else .31)
-            if k in ('order','group'):tap(s,.142,.38,127,492)
+        accent('drop',.004,.86,1.26,.32)
+        knock(.012,.23,297,'wood',.15)
+    elif k=='alert':
+        for j,f in enumerate((392,523,392)):
+            s=.006+j*.149
+            bell(s,.49,f,.46)
+            knock(s,1,171,'hide',.34)
+    else:raise KeyError(k)
+
+def comic_details(k,i):
+    # Little question/answer gestures for discrete events. Keep sustained
+    # ambience, footsteps and rapid exchanges clear of melodic punch lines.
+    if k=='built':
+        accent('pipa',.043,1.58,1.17,1.12)
+    elif k=='workdone':
+        accent('scoop',.036,1.2,1.33,.48)
+    elif k=='cancelbuild':
+        accent('drop',.121,1.15,1.15)
+    elif k=='trained':
+        accent('roll',.004,1.3,1.38,.31)
+        accent('click',.315,.78,1.11,.128)
+    elif k=='queue':
+        accent('double',.004,1.2,1.64,.253)
+    elif k=='shortage':
+        accent('drop',.008,1.12,.92)
+    elif k=='deploy':
+        accent('clap',.15,.77,1.56)
+    elif k=='rider':
+        accent('click',.006,1.24,.89)
+        accent('click',.052,.78,1.26)
+    elif k=='gear':
+        accent('roll',.011,.94,1.26)
+    elif k=='grain':
+        accent('knock',.404,.91,.89,.193)
+        note(.424,.164,.14,390,1.76)
+    elif k=='coin':
+        accent('click',.001,.78,1.19)
+        note(.029,.19,.34,975,1.47)
+    elif k=='heal':
+        accent('flutter',.006,.62,1.44,.26)
+    elif k=='launch':
+        accent('scoop',.027,.83,1.57,.367)
+    elif k=='ram':
+        accent('knock',.014,1.08,.69,.29)
+    elif k=='shieldhit' and i%3==0:
+        accent('knock',.033,.7,.72,.21)
+    elif k=='foundation':
+        accent('roll',.03,.92,.89)
+    elif k=='tile':
+        accent('double',.062,.8,1.52,.25)
+    elif k=='fell':
+        accent('drop',.29,.86,.81)
+    elif k=='mortar':
+        accent('knock',.036,.9,1.26,.158)
+    elif k=='brake':
+        accent('flutter',.008,.86,.96)
+    elif k=='rubble':
+        accent('clap',.017,.8,.96)
+
 def synth(cat,k,i):
     global rng,R,Y
     name=k+str(i)
@@ -378,6 +472,7 @@ def synth(cat,k,i):
     elif cat=='ui':ui(k,i)
     elif cat in ('labor','weapon','build'):globals()[cat](k)
     else:globals()[cat](k,d)
+    if not loop:comic_details(k,i)
     # Low level diffuse early reflections reduce fatigue on repeated impulses.
     if cat not in ('nature','weather','ui'):
         dry=Y.copy()
