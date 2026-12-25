@@ -282,15 +282,20 @@ namespace Zhulu.Editor
         [MenuItem("逐鹿 (Zhulu)/2. 生成万里山河场景")]
         public static void CreateCampaignScene()
         {
-            MobileLandscapeBuild.Apply();
+            var target=EditorUserBuildSettings.activeBuildTarget;
             PlayerSettings.companyName = "zhuiyun";
             PlayerSettings.productName = "逐鹿";
-            PlayerSettings.SetApplicationIdentifier(UnityEditor.Build.NamedBuildTarget.Android, "com.zhuiyun.zhulu");
             PlayerSettings.bundleVersion = "0.9.9";
-            PlayerSettings.Android.bundleVersionCode = 27;
+            if(target==BuildTarget.StandaloneOSX) MacPlayerSettings.Apply();
+            if(target==BuildTarget.Android || target==BuildTarget.iOS) MobileLandscapeBuild.Apply();
+            if(target==BuildTarget.Android)
+            {
+                PlayerSettings.SetApplicationIdentifier(UnityEditor.Build.NamedBuildTarget.Android, "com.zhuiyun.zhulu");
+                PlayerSettings.Android.bundleVersionCode = 27;
+                PlayerSettings.Android.minSdkVersion = AndroidSdkVersions.AndroidApiLevel24;
+            }
             var crest = Brand("ZhuluIcon");
             PlayerSettings.SetIcons(UnityEditor.Build.NamedBuildTarget.Unknown, new[] { crest }, IconKind.Application);
-            PlayerSettings.Android.minSdkVersion = AndroidSdkVersions.AndroidApiLevel24;
             BuildArtCatalog();
             EnsureFolder("Assets/Scenes");
 
@@ -313,47 +318,54 @@ namespace Zhulu.Editor
             Debug.Log($"[Zhulu] Created {ScenePath}. Press Play to enter the campaign map.");
         }
 
-        /// <summary>
-        /// Headless entry point invoked by game-ci/unity-builder on GitHub Actions.
-        /// </summary>
-        public static void BuildAndroidCI()
+        // Both players stage the same resources, generate the same scene and
+        // exercise the same save round-trip before invoking Unity's packager.
+        public static void BuildAndroidCI() => BuildCampaign(BuildTarget.Android);
+        public static void BuildMacOSCI() => BuildCampaign(BuildTarget.StandaloneOSX);
+
+        private static void BuildCampaign(BuildTarget target)
         {
+            if(EditorUserBuildSettings.activeBuildTarget!=target)
+                throw new InvalidOperationException($"Use -buildTarget {target} before importing the project.");
+            bool mac=target==BuildTarget.StandaloneOSX;
             MobileModelTextures.Prepare();
             CreateCampaignScene();
             MobileModelTextures.Validate();
             SaveRoundTrip.Check();
 
-            // Bound the child .NET converter on shared Linux build hosts.
-            if (Application.isBatchMode && Application.platform == RuntimePlatform.LinuxEditor)
+            if(!mac)
             {
-                System.Environment.SetEnvironmentVariable("DOTNET_PROCESSOR_COUNT","2");
-                System.Environment.SetEnvironmentVariable("DOTNET_EnableDiagnostics","0");
+                if(Application.isBatchMode && Application.platform==RuntimePlatform.LinuxEditor)
+                {
+                    Environment.SetEnvironmentVariable("DOTNET_PROCESSOR_COUNT","2");
+                    Environment.SetEnvironmentVariable("DOTNET_EnableDiagnostics","0");
+                }
+                PlayerSettings.SetScriptingBackend(UnityEditor.Build.NamedBuildTarget.Android, ScriptingImplementation.IL2CPP);
+                PlayerSettings.Android.targetArchitectures = AndroidArchitecture.ARM64 | AndroidArchitecture.X86_64;
+                PlayerSettings.Android.buildApkPerCpuArchitecture = false;
             }
 
-            // Keep one APK for arm64 handsets and native x86_64 Android emulators.
-            PlayerSettings.SetScriptingBackend(UnityEditor.Build.NamedBuildTarget.Android, ScriptingImplementation.IL2CPP);
-            PlayerSettings.Android.targetArchitectures = AndroidArchitecture.ARM64 | AndroidArchitecture.X86_64;
-            PlayerSettings.Android.buildApkPerCpuArchitecture = false;
-
-            string outputPath = GetArg("-customBuildPath") ?? "build/Android/zhulu-unity.apk";
-            string dir = Path.GetDirectoryName(outputPath);
-            if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
-
-            var options = new BuildPlayerOptions
+            string outputPath=GetArg("-customBuildPath") ??
+                (mac ? "build/StandaloneOSX/Zhulu.app" : "build/Android/zhulu-unity.apk");
+            if(mac && !outputPath.EndsWith(".app",StringComparison.OrdinalIgnoreCase)) outputPath+=".app";
+            string dir=Path.GetDirectoryName(outputPath);
+            if(!string.IsNullOrEmpty(dir))Directory.CreateDirectory(dir);
+            var report=BuildPipeline.BuildPlayer(new BuildPlayerOptions
             {
-                scenes = new[] { ScenePath },
-                locationPathName = outputPath,
-                target = BuildTarget.Android,
-                options = BuildOptions.None
-            };
-
-            BuildReport report = BuildPipeline.BuildPlayer(options);
-            if (report.summary.result != BuildResult.Succeeded)
+                scenes=new[]{ScenePath},
+                locationPathName=outputPath,
+                target=target,
+                options=BuildOptions.None
+            });
+            if(report.summary.result!=BuildResult.Succeeded)
+                throw new Exception($"[Zhulu] {target} build failed: {report.summary.result} (errors: {report.summary.totalErrors})");
+            if(mac)
             {
-                throw new Exception($"[Zhulu] Android CI build failed: {report.summary.result} (errors: {report.summary.totalErrors})");
+                if(!File.Exists(Path.Combine(outputPath,"Contents","Info.plist")))
+                    throw new InvalidDataException("Missing macOS application at "+outputPath);
+                Debug.Log($"[Zhulu] macOS CI build succeeded: {outputPath} ({report.summary.totalSize} bytes)");
             }
-
-            Debug.Log($"[Zhulu] Android CI build succeeded: {outputPath} (APK: {new FileInfo(outputPath).Length} bytes; build report total: {report.summary.totalSize} bytes)");
+            else Debug.Log($"[Zhulu] Android CI build succeeded: {outputPath} (APK: {new FileInfo(outputPath).Length} bytes; build report total: {report.summary.totalSize} bytes)");
         }
 
         private static Texture2D Brand(string name)

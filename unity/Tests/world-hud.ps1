@@ -1,5 +1,6 @@
 ﻿using namespace Microsoft.CodeAnalysis.CSharp
 using namespace Microsoft.CodeAnalysis.CSharp.Syntax
+param([switch]$Mac)
 $ErrorActionPreference='Stop'
 $scripts=Join-Path $PSScriptRoot '../Assets/Scripts'
 function Members($file,$names) {
@@ -54,10 +55,16 @@ namespace UnityEngine {
         public TouchPhase phase;
     }
     public static class GUIUtility { public static int hotControl; }
-    public enum EventType { MouseDown, MouseDrag, MouseUp, ScrollWheel, Repaint, Used }
+    public enum KeyCode { None, W, A, S, D, UpArrow, DownArrow, LeftArrow, RightArrow, Q, E, N,
+        Plus, Equals, KeypadPlus, Minus, KeypadMinus, M, H, Home, B, Space, Escape }
+    public static class QualitySettings { public static int vSyncCount=1; }
+    public static class Application { public static int targetFrameRate=60; }
+    public enum EventType { KeyUp, KeyDown, Ignore, MouseDown, MouseDrag, MouseUp, ScrollWheel, Repaint, Used }
     public class Event {
         public static Event current;
         public EventType type;
+        public KeyCode keyCode;
+        public bool command,control,alt,shift;
         public Vector2 mousePosition,delta;
         public int button;
         public bool isMouse=>type==EventType.MouseDown || type==EventType.MouseDrag || type==EventType.MouseUp;
@@ -89,6 +96,8 @@ namespace UnityEngine {
         public bool Contains(Vector2 p)=>p.x>=x && p.x<x+width && p.y>=y && p.y<y+height;
     }
     public static class Mathf {
+        public static float Abs(float a)=>Math.Abs(a);
+        public static float Pow(float a,float b)=>(float)Math.Pow(a,b);
         public static float Max(float a,float b)=>Math.Max(a,b);
         public static float Min(float a,float b)=>Math.Min(a,b);
         public static float Clamp(float a,float b,float c)=>Math.Clamp(a,b,c);
@@ -96,7 +105,7 @@ namespace UnityEngine {
         public static int FloorToInt(float a)=>(int)Math.Floor(a);
         public static int RoundToInt(float a)=>(int)Math.Round(a);
     }
-    public static class Time {public static double realtimeSinceStartupAsDouble; public static float unscaledTime;}
+    public static class Time {public static double realtimeSinceStartupAsDouble; public static float unscaledTime,unscaledDeltaTime=.02f;}
 }
 namespace Zhulu.Presentation {
     using UnityEngine;
@@ -107,6 +116,8 @@ namespace Zhulu.Presentation {
         int _buildFacing,_facingPreview;
         bool _watchClean,_buildRotating,_dragRotate;
         class WorldAtlasView {
+            public WorldAtlasView() {}
+            public WorldAtlasView(RealmState realm,object catalog) { _realm=realm; }
             public const float OverviewScale=1.25f;
             public AtlasBearing Bearing;
             public RealmState _realm;
@@ -199,7 +210,11 @@ namespace Zhulu.Presentation {
         bool InspectTerritory(Vector2 cell)=>false;
         Vector2 lastTap;
         void SelectWorldPosition(Vector2 p) { lastTap=p; _orders++; }
-        void InspectLand(int i) {throw new Exception("world tap leaked to old map");}
+        void InspectLand(int i) {
+#if UNITY_STANDALONE_OSX
+            if(i==_realm.Local.Capital)return;
+#endif
+            throw new Exception("world tap leaked to old map");}
         int _worldPawn=-1,_worldWorker=-1,_worldBuilding=-1,_lastWorldTap=-1,_lastWorldTapClass=-1;
         double _lastWorldTapAt=-10;
         bool _worldBuildOpen,_placingCapital,_worldSiteSelected;
@@ -244,6 +259,115 @@ namespace Zhulu.Presentation {
         bool _placing;
         float _scale=8;
         List<Hit> _pawnHits=new(),_buildingHits=new(),_buildingLabels=new(),_siteHits=new(),_resourceHits=new(),_campLabels=new(),_siteLabels=new(),_resourceLabels=new();
+#if UNITY_STANDALONE_OSX
+        bool _choosingTarget;
+        object Catalog;
+        enum Page { World, Home, Pause, Sound, Help, Slots }
+        Page _page=Page.World,_resume;
+        bool _manualOutcome,_retireConfirm,_economyDetail,_layerMenu,_radarOpen,_watchFollow,_watchDirector;
+        bool IsNetworked,RemoteViewer,IsSpectating,WaitingForRecoveryChoice,_skipResumeDelta;
+        bool InRealm=>_realm!=null;
+        int _audioPage,_guideTab,_overwrite=-1;
+        object _store=new object();
+        class Link {public bool Server;}
+        Link _link=new Link();
+        void AutoSave(bool asyncDisk)=>AutoSave();
+        void EmpireClose()=>ClearWorldSelection();
+        void ReturnPage()=>_page=Page.Home;
+        void ShowMenu(){_resume=_page;_page=Page.Pause;}
+        void OpenWorldBuild()=>_worldBuildOpen=true;
+        /* desktop */
+        void CheckDesktop(byte[] map,byte[] overview)
+        {
+            _realm=RealmState.CreateWorld(0,RealmState.CampaignWorld,0,0,1,map);
+            _realm.EnableDirectControl();
+            _realm.Empire=true;
+            _realm.Local.Founded=true;
+            _viewingRealm=_worldView._realm=_realm;
+            _worldView.Load(overview);
+            ResizeAtlas(new Rect(0,0,W,H));
+            _cellSize=16;
+            WorldFocus=new Vector2(900,700);
+            var pt=_worldFrame.center;
+            bool Key(KeyCode k,EventType type=EventType.KeyDown,bool command=false,bool waiting=false)=>
+                DesktopInput(new Event{type=type,keyCode=k,command=command},waiting);
+            void PressKey(KeyCode k){
+                Check(Key(k),"Mac did not handle "+k);
+                Key(k,EventType.KeyUp);
+            }
+            void Mouse(EventType type,Vector2 point,bool shift=false,bool alt=false,float wheel=0){
+                Event.current=new Event{type=type,mousePosition=point,shift=shift,alt=alt,delta=new Vector2(0,wheel)};
+                AtlasInput(_worldViewport);
+            }
+            Check(!Key(KeyCode.M,command:true) && !Key(KeyCode.Space,waiting:true),"Mac system shortcut or waiting blocked");
+            _page=Page.Home;
+            Check(!Key(KeyCode.A) && !Key(KeyCode.H),"typed text changed game");
+            _page=Page.World;
+            Check(Key(KeyCode.E) && Key(KeyCode.E) && Math.Abs(MapBearing.Degrees-15)<.005f,"key repeat rotates camera");
+            Key(KeyCode.E,EventType.KeyUp);
+            PressKey(KeyCode.N);
+            Check(Math.Abs(MapBearing.Degrees)<.01f,"north reset");
+            var offset=new Vector2(88,55);
+            var cursor=pt+offset;
+            var anchor=_atlasCenter+AtlasBearing.Units(cursor-_worldViewport.center,_cellSize);
+            Mouse(EventType.ScrollWheel,cursor,wheel:-.4f);
+            Check(_cellSize>16 && _cellSize<17 &&
+                (_atlasCenter+AtlasBearing.Units(cursor-_worldViewport.center,_cellSize)-anchor).sqrMagnitude<.001f,"trackpad anchor");
+            _invertZoom=true;
+            Mouse(EventType.ScrollWheel,cursor,wheel:-.4f);
+            Check(Math.Abs(_cellSize-16)<.001f,"reverse zoom");
+            Mouse(EventType.ScrollWheel,cursor,true,wheel:3);
+            Check(Math.Abs(MapBearing.Degrees-12)<.01f,"shift-scroll rotation");
+            Mouse(EventType.MouseDown,pt,alt:true);
+            Mouse(EventType.MouseDrag,pt+offset);
+            Mouse(EventType.MouseUp,pt+offset);
+            Check(!_rightDrag && _orders==0 && Math.Abs(MapBearing.Degrees-42.8f)<.01f,"Option drag ownership");
+            foreach(bool swap in new[]{false,true}) {
+                _dragBox=swap;
+                var center=_atlasCenter;
+                Mouse(EventType.MouseDown,pt,!swap);
+                Mouse(EventType.MouseDrag,pt+offset);
+                Check(_mapTool==MapTool.Box && (_atlasCenter-center).sqrMagnitude<.0001f,"Mac box panned");
+                Mouse(EventType.MouseUp,pt+offset);
+                Check(!_grabbed && _mapTool==MapTool.Pan,"box stuck after mouse up");
+                int orders=_orders;
+                Mouse(EventType.MouseDown,pt);
+                Mouse(EventType.MouseUp,pt);
+                Check(_orders==orders+1,"Mac box preference ate normal click");
+            }
+            var before=WorldFocus;
+            Key(KeyCode.D);
+            DesktopInput(new Event{type=EventType.Repaint},false);
+            Check((WorldFocus-before).sqrMagnitude>.001f,"keyboard movement");
+            Mouse(EventType.MouseDown,pt);
+            int prior=_orders;
+            OnApplicationFocus(false);
+            Check(!_grabbed && _desktopHeld.Count==0 && Application.targetFrameRate==15 &&
+                !Key(KeyCode.M) && _autoSaves==1,"lost focus");
+            OnApplicationFocus(true);
+            Mouse(EventType.MouseUp,pt);
+            Check(_orders==prior && _skipResumeDelta && Application.targetFrameRate==60 &&
+                QualitySettings.vSyncCount==1,"background click or cap");
+            IsNetworked=true;
+            Check(!Key(KeyCode.Space) && !Paused,"guest paused host");
+            _link.Server=true;
+            PressKey(KeyCode.Space);Check(Paused,"host pause");
+            PressKey(KeyCode.Space);Check(!Paused,"host resume");
+            IsNetworked=false;
+            _realm.WatchWorld=true;
+            Check(!Key(KeyCode.H) && !Key(KeyCode.B),"watch issued order");
+            _realm.WatchWorld=false;
+            PressKey(KeyCode.M);
+            Check(AtWorldOverview,"M overview");
+            PressKey(KeyCode.H);
+            Check(!AtWorldOverview && Math.Abs(_cellSize-16)<.001f,"H lost command zoom");
+            PressKey(KeyCode.B);Check(_worldBuildOpen,"B build");
+            _worldBuildOpen=false;
+            PressKey(KeyCode.Escape);Check(_page==Page.Pause,"Escape menu");
+            PressKey(KeyCode.Escape);Check(_page==Page.World,"Escape resume");
+            Console.WriteLine("PASS macOS camera, keys, modifiers, box, clicks, LAN authority, focus and overview");
+        }
+#endif
         /* controls */
         /* pick */
         static void Check(bool ok,string why) {if(!ok) throw new Exception(why);}
@@ -951,6 +1075,9 @@ namespace Zhulu.Presentation {
             t._realm.WatchWorld=t._realm.Empire=false;
             t.CheckEdges(2400,1600);
             t.CheckGestures();
+#if UNITY_STANDALONE_OSX
+            new WorldHudProbe().CheckDesktop(map,overview);
+#endif
             t.CheckCloseProjection();
             t.CheckWorldGroups();
             t.CheckTacticalPause(map);
@@ -966,6 +1093,13 @@ namespace Zhulu.Presentation {
     }
 }
 '@
+if ($Mac) {
+    $controls+=Members 'Bootstrap/WorldMenu' @('WorldHome')
+    $inputFile=[IO.File]::ReadAllText("$scripts/Presentation/Bootstrap/DesktopInput.cs")
+    $start=$inputFile.IndexOf('readonly HashSet<KeyCode>')
+    $body=$inputFile.Substring($start,$inputFile.LastIndexOf('    }')-$start)
+    $source="#define UNITY_STANDALONE_OSX`n"+$source.Replace('/* desktop */',$body)
+}
 $source=$source.Replace('// HIT_TYPE',$hitType)
 $source=$source.Replace('/* controls */',($controls -join "`n")).Replace('/* pick */',($pick -join "`n")).Replace('/* projection */',($project -join "`n")).Replace('/* bearing */',$bearing)
 $files=@((Get-ChildItem "$scripts/Simulation" -Recurse -Filter '*.cs').FullName)

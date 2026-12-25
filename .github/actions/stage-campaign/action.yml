@@ -1,0 +1,61 @@
+name: Stage Zhulu
+description: Validate the simulation and prepare the same Wanli Shanhe assets for all players.
+inputs:
+  project:
+    description: Staging project path
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Sync 3D GLB & texture assets into Unity project
+      shell: bash
+      run: bash unity/sync-assets.sh
+
+    - uses: actions/download-artifact@v4
+      with:
+        pattern: sound-bank-*
+        merge-multiple: true
+        path: unity/Assets/Resources
+    - name: Validate complete voice bank, music and sound effects
+      shell: bash
+      run: |
+        python3 unity/Tools/voices/book.py --check
+        pwsh -NoProfile -File unity/Tools/voices/check-index.ps1
+        test "$(find unity/Assets/Resources/ZhuluVoices -name '*.ogg' | wc -l)" = 1670
+        test "$(find unity/Assets/Resources/ZhuluAudio -name '*.ogg' | wc -l)" = 444
+
+    - name: Check Zhulu simulation, saves, assets and LAN loopback
+      shell: bash
+      run: pwsh -NoProfile -File unity/Tests/run.ps1
+
+    - name: Verify campaign meshes and stage shared textures
+      shell: bash
+      env:
+        STAGING_PROJECT: ${{ inputs.project }}
+      run: |
+        python3 -m unittest discover -s unity/Tests -p 'test_*.py' -v
+        python3 unity/Tools/prepare_android_textures.py --source unity --output "$STAGING_PROJECT"
+
+    - name: Verify only Wanli Shanhe is packaged
+      shell: bash
+      env:
+        STAGING_PROJECT: ${{ inputs.project }}
+      run: |
+        python3 - <<'PY'
+        from pathlib import Path
+        import os
+        root = Path(os.environ['STAGING_PROJECT']) / 'Assets/Resources/ZhuluWorld'
+        expected = {'Map4.bytes', 'Card4.bytes', 'Stream/Overview4.bytes', 'Stream/Roads4.bytes',
+                    'CampaignPlots.bytes', 'OpenPlots.bytes', 'Stream/CampaignOverview.bytes'}
+        for layer in ('Tile', 'Relief', 'CampaignGround', 'CampaignProps'):
+            expected.update(f'Stream/{layer}4_{tile}.bytes' for tile in range(16))
+        for model in ('base', 'Avenue', 'Village', 'Distant', 'Canopy', 'Ridges', 'Bridges', 'Herbs'):
+            expected.add(f'Stream/CampaignModel_{model}.bytes')
+        actual = {path.relative_to(root).as_posix() for path in root.rglob('*.bytes')
+                  if path.name.startswith(('Map', 'Card', 'Overview', 'Roads', 'Tile', 'Relief', 'Campaign', 'OpenPlots'))}
+        if actual != expected:
+            raise SystemExit(f'Missing campaign resources {sorted(expected-actual)}, unexpected maps {sorted(actual-expected)}')
+        for name in expected:
+            if not (root / name).stat().st_size or not (root / (name+'.meta')).is_file():
+                raise SystemExit(f'Empty campaign resource or missing Unity metadata: {name}')
+        PY

@@ -85,6 +85,9 @@ namespace Zhulu.Presentation
         private void Update()
         {
             if(_background) return;
+#if UNITY_STANDALONE_OSX
+            if(_desktopAway && !IsNetworked && !RemoteViewer)return;
+#endif
             ClearWorldCards(false);
             if(_worldView!=null && !InRealm)ReleaseWorldView();
             if(IsNetworked) PumpNetwork();

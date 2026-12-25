@@ -28,6 +28,7 @@ namespace Zhulu.Editor
             // Background art and terrain can fill the window. ScreenLayout keeps
             // controls within reported insets even when the system bars reappear.
             PlayerSettings.SplashScreen.backgroundColor = new UnityEngine.Color32(13,96,101,255);
+            PlayerSettings.runInBackground = false;
             PlayerSettings.Android.startInFullscreen = true;
             PlayerSettings.Android.renderOutsideSafeArea = true;
             PlayerSettings.Android.forceInternetPermission = true;

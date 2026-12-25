@@ -1,0 +1,186 @@
+// Staged for the Mac QA job only. Normal game launches never enter this probe.
+#if UNITY_STANDALONE_OSX && !UNITY_EDITOR
+using System;
+using System.Collections;
+using System.IO;
+using System.IO.Compression;
+using UnityEngine;
+using Zhulu.Simulation;
+
+namespace Zhulu.Presentation
+{
+    internal sealed partial class WorldAtlasView
+    {
+        internal bool MacReady(bool overview) => _ready && _art!=null &&
+            _drawn==_requested && _drawnBearing.Degrees==Bearing.Degrees &&
+            _target!=null && _target.IsCreated() && (overview ? !_art.Detailed :
+                _art.Detailed && _art.CapitalBuilt && _art.AvenueVisible && _art.DetailFaces>0 &&
+                _siteHits.Exists(h=>h.Id==_realm.Local.Capital) && _art.VisibleScenery>0);
+    }
+
+    public sealed partial class RealmBootstrap
+    {
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
+        static void CheckMacArguments()
+        {
+            if(Environment.GetEnvironmentVariable("GITHUB_ACTIONS")!="true" ||
+                !Array.Exists(Environment.GetCommandLineArgs(),arg=>arg=="-zhuluMacProbe"))return;
+            string dir=Environment.GetEnvironmentVariable("ZHULU_MAC_PROBE_DIR");
+            var app=UnityEngine.Object.FindFirstObjectByType<RealmBootstrap>();
+            if(app==null || string.IsNullOrEmpty(dir) || !Directory.Exists(dir))
+            {
+                Debug.LogError("MAC_FAIL bootstrap");
+                Application.Quit(3);
+                return;
+            }
+            app.StartCoroutine(app.CheckMacPlayer(dir));
+        }
+
+        static void MacAssert(bool valid,string reason)
+        {
+            if(!valid)throw new InvalidDataException(reason);
+        }
+
+        IEnumerator CheckMacPlayer(string dir)
+        {
+            var scenario=RunMacScenario(dir);
+            while(true)
+            {
+                bool next;
+                try { next=scenario.MoveNext(); }
+                catch(Exception error)
+                {
+                    Debug.LogError("MAC_FAIL "+error);
+                    Application.Quit(3);
+                    yield break;
+                }
+                if(!next)break;
+                yield return scenario.Current;
+            }
+            Debug.Log("MAC_PASS mode="+(Application.isBatchMode?"headless":"metal"));
+            Application.Quit(0);
+        }
+
+        static void CheckMacPackets()
+        {
+            const string stream="ZhuluWorld/Stream/Campaign";
+            int models=0;
+            foreach(string group in new[]{"base","Bridges","Avenue","Canopy","Village","Ridges","Herbs","Distant"})
+            {
+                var packet=Resources.Load<TextAsset>(stream+"Model_"+group);
+                MacAssert(packet!=null,"missing model pack "+group);
+                using(var input=new BinaryReader(new GZipStream(new MemoryStream(packet.bytes),CompressionMode.Decompress)))
+                {
+                    MacAssert(input.ReadUInt32()==0x314d435a,"invalid model pack "+group);
+                    models+=input.ReadUInt16();
+                }
+                Resources.UnloadAsset(packet);
+            }
+            MacAssert(models==186,"campaign meshes "+models);
+            foreach(string kind in new[]{"Ground4_","Props4_"})
+                for(int i=0;i<16;i++)
+                {
+                    var packet=Resources.Load<TextAsset>(stream+kind+i);
+                    MacAssert(packet!=null && packet.bytes.Length>16,"missing tile "+kind+i);
+                    Resources.UnloadAsset(packet);
+                }
+            Debug.Log($"MAC_PACKETS meshes={models} ground=16 props=16");
+        }
+
+        static void MacCapture(string dir,string name)
+        {
+            var image=new Texture2D(Screen.width,Screen.height,TextureFormat.RGBA32,false);
+            try
+            {
+                image.ReadPixels(new Rect(0,0,image.width,image.height),0,0);
+                image.Apply();
+                var data=image.GetPixels32();
+                int samples=0,bright=0,magenta=0,low=255,high=0;
+                for(int y=image.height/5;y<image.height*4/5;y+=13)
+                    for(int x=image.width/5;x<image.width*4/5;x+=13)
+                    {
+                        var p=data[y*image.width+x];
+                        int light=(p.r+p.g+p.b)/3;
+                        low=Math.Min(low,light);
+                        high=Math.Max(high,light);
+                        if(light>20)bright++;
+                        if(p.r>225 && p.g<20 && p.b>225)magenta++;
+                        samples++;
+                    }
+                File.WriteAllBytes(Path.Combine(dir,name+".png"),image.EncodeToPNG());
+                Debug.Log($"MAC_FRAME {name} size={image.width}x{image.height} lit={bright}/{samples} range={low}-{high} magenta={magenta}");
+                MacAssert(samples>0 && bright>samples/2 && high-low>24 && magenta<samples/100+1,"frame "+name);
+            }
+            finally { Destroy(image); }
+        }
+
+        void MacPress(KeyCode key)
+        {
+            bool handled=DesktopInput(new Event{type=EventType.KeyDown,keyCode=key},false);
+            DesktopInput(new Event{type=EventType.KeyUp,keyCode=key},false);
+            MacAssert(handled,"shortcut "+key);
+        }
+
+        IEnumerator RunMacScenario(string dir)
+        {
+            yield return null; // Let Start load the actual preferences, menu and audio.
+            _store=new SlotStore(Path.Combine(dir,"slots"));
+            Debug.Log($"MAC_PLATFORM {Application.platform} {SystemInfo.operatingSystem} cpu={SystemInfo.processorType} graphics={SystemInfo.graphicsDeviceType}");
+            MacAssert(Application.platform==RuntimePlatform.OSXPlayer && _page==Page.Home,"Mac menu");
+            if(!Application.isBatchMode)
+            {
+                MacAssert(SystemInfo.graphicsDeviceType==UnityEngine.Rendering.GraphicsDeviceType.Metal,"Metal");
+                yield return new WaitForEndOfFrame();
+                MacCapture(dir,"home");
+            }
+            CheckMacPackets();
+            OpenCampaignSetup();
+            _seedField="2718";
+            _worldName="云";
+            BeginCampaign();
+            MacAssert(_page==Page.World && !IsNetworked && _realm!=null && _realm.DirectControl &&
+                _realm.WorldIndex==RealmState.CampaignWorld && _realm.Width==2400 && _realm.WorldHeight==1600 &&
+                _realm.Powers.Count==72 && _realm.HasCampaignPlots && _realm.Local.Founded,"campaign "+_notice);
+            var original=_realm;
+            var start=_realm.Time;
+            _realm.Advance(60);
+            var saved=_realm.Time;
+            MacAssert(saved>start && AutoSave(),"save "+_notice);
+            string key=PlayerPrefs.GetString(LatestKey,"");
+            LoadSlot(key,true);
+            MacAssert(_page==Page.World && _realm!=null && _realm!=original && _realm.Time==saved &&
+                _realm.ValidWorld() && _realm.DirectControl && _realm.Local.Name==original.Local.Name &&
+                _realm.Local.Capital==original.Local.Capital,"restore "+_notice);
+            Debug.Log($"MAC_CAMPAIGN 2400x1600 powers={_realm.Powers.Count} time={saved} restored={key}");
+            if(Application.isBatchMode)yield break;
+
+            foreach(string shot in new[]{"city","orbit","overview","return"})
+            {
+                if(shot=="orbit")MacPress(KeyCode.E);
+                if(shot=="overview")
+                {
+                    MacPress(KeyCode.M);
+                    Screen.SetResolution(1024,640,FullScreenMode.Windowed);
+                }
+                if(shot=="return")
+                {
+                    MacPress(KeyCode.N);
+                    MacPress(KeyCode.H);
+                }
+                bool overview=shot=="overview";
+                float deadline=Time.realtimeSinceStartup+100;
+                int ready=0;
+                while(ready<3)
+                {
+                    yield return new WaitForEndOfFrame();
+                    MacAssert(Time.realtimeSinceStartup<deadline,"frame timeout "+shot);
+                    ready=_worldView!=null && _worldView.MacReady(overview)?ready+1:0;
+                }
+                if(shot=="orbit")MacAssert(Mathf.Abs(MapBearing.Degrees-15)<.01f,"orbit");
+                if(shot=="return")MacAssert(Mathf.Abs(_cellSize-16)<.01f && Mathf.Abs(MapBearing.Degrees)<.01f,"home");
+                MacCapture(dir,shot);
+            }
+        }
+    }
+}
+#endif

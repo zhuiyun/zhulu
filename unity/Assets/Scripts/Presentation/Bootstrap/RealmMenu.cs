@@ -329,7 +329,14 @@ namespace Zhulu.Presentation
                 return;
             }
             Vector2 p = ev.mousePosition;
-            if (_realm.Sandbox && ev.button==1 && ev.isMouse)
+            bool rotate=ev.button==1;
+#if UNITY_STANDALONE_OSX
+            // The secondary mouse button and Option-drag share one pivot.
+            // Retain ownership if Option is released before the mouse button.
+            rotate|=_rightDrag || (ev.button==0 && ev.alt && ev.type==EventType.MouseDown);
+            if(!rotate)DesktopDrag(ev,p);
+#endif
+            if (_realm.Sandbox && rotate && ev.isMouse)
             {
                 if(ev.type==EventType.MouseDown && AtlasAccepts(viewport,p))
                 {
@@ -352,8 +359,12 @@ namespace Zhulu.Presentation
             }
             if (ev.type == EventType.ScrollWheel && AtlasAccepts(viewport,p))
             {
+#if UNITY_STANDALONE_OSX
+                DesktopScroll(ev,p-viewport.center);
+#else
                 if (ev.delta.y != 0)
                     ZoomAtlas(ev.delta.y > 0 ? .8f : 1.25f, p - viewport.center);
+#endif
                 // If a wheel event arrives while dragging, subsequent deltas
                 // must start at the new camera transform.
                 if (_grabbed && !_dragPreview)
@@ -380,7 +391,11 @@ namespace Zhulu.Presentation
             else if (ev.type == EventType.MouseUp && _grabbed)
             {
                 _grabbed = false;
+#if UNITY_STANDALONE_OSX
+                ContinueAtlasDrag(viewport,p,true);
+#else
                 ContinueAtlasDrag(viewport,p);
+#endif
                 FinishTrace(viewport);
                 bool grabbedPreview=_dragPreview || _dragRotate;
                 _dragPreview=false;

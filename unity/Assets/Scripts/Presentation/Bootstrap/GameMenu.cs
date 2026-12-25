@@ -114,6 +114,9 @@ namespace Zhulu.Presentation
                 if (_menuRevision >= 0)
                 {
                     GUIUtility.hotControl = 0;
+#if UNITY_STANDALONE_OSX
+                    _desktopHeld.Clear();
+#endif
                     CancelAtlasInput();
                 }
                 _menuRevision = ScreenLayout.Revision;
@@ -142,6 +145,9 @@ namespace Zhulu.Presentation
             try
             {
                 if(DrawRecovery()) return;
+#if UNITY_STANDALONE_OSX
+                if(DesktopInput(Event.current,waiting))return;
+#endif
                 switch(_page)
                 {
                     case Page.Home: KingdomHome(); break;

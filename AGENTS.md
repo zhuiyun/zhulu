@@ -106,3 +106,9 @@
 - 改动作后验证 test_field_actions.py、world-combat-motion.ps1、environment-models.ps1、realm-combat.ps1、world-direct.ps1 和 world-neutrals.ps1。安卓 PR 双后端核对 MAP_STRIKE、MAP_FIELD 及 field-ready、field-draw、field-shot、field-strike、field-contact 实景。离线模型动画只作为动作设计预览。实战帧验证新训弓手与飞箭，保留 field 监听器录音。联机主城及观战行军在真实模型载入后截图，核对 MAP_SHOT linked-world 和 WATCH_MARCH。
 - 单指松手只能提交点选或结束已有手势。渲染延迟不能让松手触发轮盘或插旗，首个移动采样已超出长按范围时应按拖图处理。长按需在手指仍按住时触发，双指、取消、拖图不得误发命令。运行 world-hud.ps1 覆盖延迟点按、插旗和长按。
 - 安卓模拟器使用系统输入单次点按最高倍率下的主城和旋转 57° 后的军营，检查 MAP_TOUCH、MAP_TAP_PASS 与实际倍率、招募面板。禁止直接写入选中结果代替触摸验收。模拟器输入与物理设备触摸分开记录。
+
+## 多端与 macOS
+
+- Android 与 macOS 用同一个 Unity 工程、场景、地图包、动画、存档和联机协议。键盘、鼠标与触控都调用原指挥逻辑。桌面平台差异限于窗口、输入、焦点、纹理和构建配置。禁止另做演示场景代替验收。
+- macOS 同一份应用支持 Apple 芯片和 Intel，默认 1280×720 可调整窗口，允许全屏，适配 Retina。失焦时终止按键和拖拽，离线冻结并保护存档，联机继续收发。主城快捷键继承短按主城的 16 倍率；观战禁止下令。缩放、框选、画路与旋转共用斜视投影。
+- 运行 fullscreen.ps1 和 world-hud.ps1 的普通及 -Mac 两种模式。验收同一 ZIP 的 SHA-256、双架构、签名、原生启动、资源、开局及存读档。只有 Metal 真正完成绘制且检查截图后才记录画面通过。测试签名、正式签名、合并和发布分别按用户授权操作。
