@@ -2,6 +2,7 @@
 from collections import Counter
 import gzip
 import math
+import re
 from pathlib import Path
 import struct
 import unittest
@@ -83,6 +84,18 @@ def deck_hit(grid, east, north):
 
 
 class CampaignPackets(unittest.TestCase):
+    def test_mac_packet_manifest(self):
+        tests=Path(__file__).resolve().parent
+        probe=(tests/'MacPlayerProbe.cs').read_text(encoding='utf-8')
+        manifest=probe.split('foreach(var (group,expected)',1)[1].split('var packet=',1)[0]
+        counts={key:int(n) for key,n in re.findall(r'\("([A-Za-z]+)",(\d+)\)',manifest)}
+        self.assertCountEqual(counts,GROUPS+UNIQUE)
+        for group,n in counts.items():
+            with gzip.open(STREAM/f'CampaignModel_{group}.bytes') as f:
+                self.assertEqual(struct.unpack('<4sH',f.read(6)),(b'ZCM1',n),group)
+        smoke=(tests/'mac-smoke.py').read_text(encoding='utf-8')
+        self.assertIn(f'MAC_PACKETS meshes={sum(counts.values())} ground=16 props=16',smoke)
+
     def test_mesh_upload_layout(self):
         # CampaignArt addresses uploaded meshes by name across all bundles.
         names = set()

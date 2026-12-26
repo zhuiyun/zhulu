@@ -9,8 +9,18 @@ using Zhulu.Simulation;
 
 namespace Zhulu.Presentation
 {
+    internal sealed partial class WorldArt
+    {
+        internal void LogMacSky()
+        {
+            var renderer=_windowSky?.GetComponent<MeshRenderer>();
+            Debug.Log($"MAC_SKY active={_windowSky?.activeInHierarchy} visible={renderer?.isVisible} shader={_skyPaint?.shader?.name} view={_view}");
+        }
+    }
+
     internal sealed partial class WorldAtlasView
     {
+        internal void LogMacSky() => _art?.LogMacSky();
         internal bool MacReady(bool overview) => _ready && _art!=null &&
             _drawn==_requested && _drawnBearing.Degrees==Bearing.Degrees &&
             _target!=null && _target.IsCreated() && (overview ? !_art.Detailed :
@@ -65,18 +75,22 @@ namespace Zhulu.Presentation
         {
             const string stream="ZhuluWorld/Stream/Campaign";
             int models=0;
-            foreach(string group in new[]{"base","Bridges","Avenue","Canopy","Village","Ridges","Herbs","Distant"})
+            // Validate each packet so an extra model cannot mask a missing tier.
+            foreach(var (group,expected) in new[]{
+                ("base",32),("Village",32),("Distant",32),("Avenue",1),
+                ("Bridges",8),("Canopy",33),("Ridges",30),("Herbs",49)})
             {
                 var packet=Resources.Load<TextAsset>(stream+"Model_"+group);
                 MacAssert(packet!=null,"missing model pack "+group);
                 using(var input=new BinaryReader(new GZipStream(new MemoryStream(packet.bytes),CompressionMode.Decompress)))
                 {
                     MacAssert(input.ReadUInt32()==0x314d435a,"invalid model pack "+group);
-                    models+=input.ReadUInt16();
+                    int count=input.ReadUInt16();
+                    MacAssert(count==expected,$"campaign {group}: expected {expected}, got {count}");
+                    models+=count;
                 }
                 Resources.UnloadAsset(packet);
             }
-            MacAssert(models==186,"campaign meshes "+models);
             foreach(string kind in new[]{"Ground4_","Props4_"})
                 for(int i=0;i<16;i++)
                 {
@@ -199,6 +213,7 @@ namespace Zhulu.Presentation
                 if(shot=="orbit" || shot=="overview")MacAssert(Mathf.Abs(MapBearing.Degrees-15)<.01f,"orbit");
                 if(shot=="north")MacAssert(Mathf.Abs(MapBearing.Degrees)<.01f,"north");
                 if(shot=="return")MacAssert(Mathf.Abs(_cellSize-16)<.01f && Mathf.Abs(MapBearing.Degrees)<.01f,"home");
+                if(overview) _worldView.LogMacSky();
                 MacCapture(dir,shot);
             }
         }

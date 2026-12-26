@@ -24,7 +24,7 @@ def has_metal():
 
 
 def validate(folder, mode, log):
-    for marker in ("MAC_PACKETS meshes=186 ground=16 props=16", "MAC_AUDIO comic=103 banks=3",
+    for marker in ("MAC_PACKETS meshes=217 ground=16 props=16", "MAC_AUDIO comic=103 banks=3",
                    "MAC_CAMPAIGN 2400x1600 powers=72 time=60 restored=campaignA",
                    f"MAC_PASS mode={mode}"):
         check(marker in log, f"{mode} did not report {marker}")
