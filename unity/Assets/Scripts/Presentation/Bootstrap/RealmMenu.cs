@@ -86,10 +86,12 @@ namespace Zhulu.Presentation
             _dragPreview=_worldView.HitPreview(point,_candidate,_cellSize);
         }
 
-        private void ContinueAtlasDrag(Rect viewport,Vector2 p)
+        private void ContinueAtlasDrag(Rect viewport,Vector2 p,bool touchReleased=false)
         {
-            if(TraceDrag(p))return;
-            if ((p-_pointerStart).sqrMagnitude>36) _moving=true;
+            if(TraceDrag(p,touchReleased))return;
+            // A finger can drift while lifting. Keep mouse and blueprint dragging precise.
+            float slop=_realm.Sandbox && _atlasFinger>=0 && !_dragPreview && !_dragRotate ? 14f : 6f;
+            if ((p-_pointerStart).sqrMagnitude>slop*slop) _moving=true;
             if (!_moving) return;
             if (_dragRotate && _worldView!=null)
             {
@@ -230,6 +232,9 @@ namespace Zhulu.Presentation
             return GUI.matrix.inverse.MultiplyPoint3x4(new Vector3(screen.x, Screen.height - screen.y, 0));
         }
 
+        // Only the Android PR probe implements this. No logging in player builds.
+        partial void ObserveAtlasTouch(string phase,int id,int count,Vector2 point);
+
         // Read real contacts once on repaint. Ignore the synthetic mouse events
         // during a pinch so the last finger cannot issue a district selection.
         private bool AtlasTouch(Rect viewport)
@@ -261,6 +266,7 @@ namespace Zhulu.Presentation
             if (Event.current.type != EventType.Repaint) return true;
             _rightDrag = _grabbed = false;
             Vector2 p = At(0);
+            ObserveAtlasTouch(phase.ToString(),id,count,p);
             if (phase == WorldPhase.Began && !AtlasAccepts(viewport,p)) _atlasUiGesture = true;
             if (count >= 2 && (!AtlasAccepts(viewport,p) || !AtlasAccepts(viewport,At(1)))) _atlasUiGesture = true;
             if(count>=2||phase==WorldPhase.Canceled||_atlasUiGesture)DropGesture();
@@ -296,12 +302,14 @@ namespace Zhulu.Presentation
             }
             else if (id == _atlasFinger && phase != WorldPhase.Canceled)
             {
-                ContinueAtlasDrag(viewport,p);
+                ContinueAtlasDrag(viewport,p,phase==WorldPhase.Ended);
                 if (phase==WorldPhase.Ended)
                 {
                     FinishTrace(viewport);
-                    if (!_moving && !_dragPreview && AtlasAccepts(viewport,p)) SelectAtlasPosition(viewport,p);
+                    if (!_moving && !_dragPreview && !_dragRotate && AtlasAccepts(viewport,p))
+                        SelectAtlasPosition(viewport,_realm.Sandbox && !_placingCapital ? _pointerStart : p);
                     _dragPreview=false;
+                    _dragRotate=false;
                     _atlasFinger=-1;
                 }
             }
@@ -321,7 +329,14 @@ namespace Zhulu.Presentation
                 return;
             }
             Vector2 p = ev.mousePosition;
-            if (_realm.Sandbox && ev.button==1 && ev.isMouse)
+            bool rotate=ev.button==1;
+#if UNITY_STANDALONE_OSX
+            // The secondary mouse button and Option-drag share one pivot.
+            // Retain ownership if Option is released before the mouse button.
+            rotate|=_rightDrag || (ev.button==0 && ev.alt && ev.type==EventType.MouseDown);
+            if(!rotate)DesktopDrag(ev,p);
+#endif
+            if (_realm.Sandbox && rotate && ev.isMouse)
             {
                 if(ev.type==EventType.MouseDown && AtlasAccepts(viewport,p))
                 {
@@ -344,8 +359,12 @@ namespace Zhulu.Presentation
             }
             if (ev.type == EventType.ScrollWheel && AtlasAccepts(viewport,p))
             {
+#if UNITY_STANDALONE_OSX
+                DesktopScroll(ev,p-viewport.center);
+#else
                 if (ev.delta.y != 0)
                     ZoomAtlas(ev.delta.y > 0 ? .8f : 1.25f, p - viewport.center);
+#endif
                 // If a wheel event arrives while dragging, subsequent deltas
                 // must start at the new camera transform.
                 if (_grabbed && !_dragPreview)
@@ -372,7 +391,11 @@ namespace Zhulu.Presentation
             else if (ev.type == EventType.MouseUp && _grabbed)
             {
                 _grabbed = false;
+#if UNITY_STANDALONE_OSX
+                ContinueAtlasDrag(viewport,p,true);
+#else
                 ContinueAtlasDrag(viewport,p);
+#endif
                 FinishTrace(viewport);
                 bool grabbedPreview=_dragPreview || _dragRotate;
                 _dragPreview=false;

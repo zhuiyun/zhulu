@@ -3,6 +3,7 @@
 # This tests geometry in pixels, not the device OS or Unity's native input/rendering backend.
 using namespace Microsoft.CodeAnalysis.CSharp
 using namespace Microsoft.CodeAnalysis.CSharp.Syntax
+param([switch]$Mac)
 $ErrorActionPreference = 'Stop'
 $root = Join-Path $PSScriptRoot '../Assets/Scripts/Presentation'
 $layout = Get-Content -LiteralPath "$root/UI/ScreenLayout.cs" -Raw
@@ -145,7 +146,12 @@ namespace Zhulu.Presentation
             Check(Screen.reads==reads,$"{name}: repeated cutout allocation");
 
             float scale=ScreenLayout.MenuScale(safe), width=safe.width/scale, height=safe.height/scale;
+#if UNITY_STANDALONE_OSX
+            Check(width>=919.99f && height>=489.99f &&
+                  (Near(scale,1) || Near(width,920) || Near(height,490) || Near(width,1280) || Near(height,720)), "desktop scale");
+#else
             Check(width>=919.99f && height>=489.99f && (Near(width,920) || Near(height,490)), "menu scale");
+#endif
             /* menu transform */
             CheckCorners(safe,width,height);
             Rect worldView=ScreenLayout.WorldViewport(safe,scale,w,h);
@@ -208,6 +214,14 @@ namespace Zhulu.Presentation
             t.RunCase("hinge",2480,1800,default,Rect.MinMaxRect(1130,81,2417,1777),true,left,new Rect(1100,0,30,1800));
             t.RunCase("dual cutout",2560,1080,default,Rect.MinMaxRect(120,49,2460,1066),true,left,
                       new Rect(0,420,120,240),new Rect(2460,440,100,200));
+#if UNITY_STANDALONE_OSX
+            foreach(var window in new[]{(800,450),(1024,640),(1280,720),(1440,900),(1920,1080),
+                                         (2560,1600),(3024,1964),(3456,2234),(3840,2160),(5120,2880)})
+            {
+                var (w,h)=window;
+                t.RunCase($"desktop {w}x{h}",w,h,default,new Rect(0,0,w,h),false);
+            }
+#endif
             t.CheckZoom(new Rect(-95,-7,1120,530),new Rect(-640,-20,1580,866));
             Console.WriteLine($"PASS {t._cases} fullscreen cases, orientation changes, atlas touch mapping (Unity stand-ins)");
         }
@@ -216,5 +230,6 @@ namespace Zhulu.Presentation
 '@
 $source = $source.Replace('/* handlers */',($handlers -join "`n")).
     Replace('/* menu transform */',(Get-GuiTransform $menu.OnGUI))
+if ($Mac) { $layout="#define UNITY_STANDALONE_OSX`n"+$layout }
 Add-Type -TypeDefinition "$layout`n$source"
 [Zhulu.Presentation.FullscreenProbe]::Run()

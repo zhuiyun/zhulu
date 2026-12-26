@@ -12,7 +12,7 @@ namespace Zhulu.Presentation
             "行军声音","战斗声音","角色语音","军情播报","界面操作"};
         static readonly string[] SwitchLabels={
             "全部静音","动态配乐","角色回应","角色闲聊","军情播报",
-            "群体喊声","空间声音","减少重复","音频省电"};
+            "群体喊声","空间声音","减少重复","音频省电","诙谐配音"};
 
         void SettingsVolume(string key,string label,int x,int y,int width,int height)
         {
@@ -33,20 +33,34 @@ namespace Zhulu.Presentation
             _notice="";
             _sampleRole=role;
             string name=role<8?RealmState.Units[role]:SampleNeutral(role).ToString();
-            Soundscape.Say(name,_samples[role]++,"select");
+            Soundscape.Audition(name,_samples[role]++,"select");
+        }
+        void PreviewLine(string role,string evt)
+        {
+            string bus=role=="announcer"?"report":"voice";
+            if(SoundPrefs.Enabled("mute") || !SoundPrefs.Enabled(bus) ||
+                SoundPrefs.Get("master")==0 || SoundPrefs.Get(bus)==0)
+            {
+                _notice=bus=="report"?"请先开启军情播报和音量":"请先开启角色回应和音量";
+                return;
+            }
+            _notice="";
+            Soundscape.Audition(role,0,evt);
         }
         void DrawSoundPage()
         {
             if(_audioPage==3)
             {
-                if(EmpireHeader("角色试听")){_audioPage=1;_notice="";return;}
+                if(EmpireHeader("角色试听 · 再点轮换声线")){_audioPage=1;_notice="";return;}
                 for(int i=0;i<_samples.Length;i++)
                 {
                     string name=i<8?RealmState.UnitLabels[i]:WorldNeutrals.Title(SampleNeutral(i));
                     if(EB(85+168*(i%5),104+63*(i/5),158,54,name,i==_sampleRole))VoiceSample(i);
                 }
-                if(EB(151,371,210,48,"返回音量")){_audioPage=1;_notice="";}
-                JadeText(370,371,480,48,"再次点选兵种可轮换声线",18);
+                if(EB(88,371,183,48,"返回音量")){_audioPage=1;_notice="";}
+                if(EB(282,371,183,48,"农民闲聊"))PreviewLine("farmer","idle");
+                if(EB(476,371,183,48,"军医闲聊"))PreviewLine("medic","idle");
+                if(EB(670,371,183,48,"军报试听"))PreviewLine("announcer","coin");
                 return;
             }
             bool mix=_audioPage==1;
@@ -70,7 +84,7 @@ namespace Zhulu.Presentation
                         _notice="";
                     }
                 }
-                JadeText(92,302,816,45,"省电模式会减少同时播放的声音数量",18);
+                JadeText(374,310,524,45,"诙谐配音用于农民、军医和军报，关闭后恢复原声",17);
             }
             if(EB(90,371,190,48,"返回设置")){_audioPage=0;_notice="";}
             if(EB(297,371,190,48,mix?"声音选项":"音量调节")){_audioPage=mix?2:1;_notice="";}

@@ -12,11 +12,15 @@ on:
     paths:
       - 'unity/**'
       - '.github/workflows/unity-android.yml'
+      - '.github/workflows/unity-audio.yml'
+      - '.github/actions/stage-campaign/**'
   push:
     branches: [ master, main ]
     paths:
       - 'unity/**'
       - '.github/workflows/unity-android.yml'
+      - '.github/workflows/unity-audio.yml'
+      - '.github/actions/stage-campaign/**'
 
 env:
   POWERSHELL_TELEMETRY_OPTOUT: "1"
@@ -25,47 +29,7 @@ env:
 jobs:
   render-audio:
     if: ${{ !inputs.verify_signing_only && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-    strategy:
-      fail-fast: false
-      matrix:
-        part: [0, 1, 2, 3, 4, 5, score]
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          sparse-checkout: |
-            unity/Tools/voices
-            unity/Tools/sound
-            unity/Assets/Scripts/Presentation/Soundscape
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
-      - uses: actions/cache@v4
-        id: audio
-        with:
-          path: |
-            unity/Assets/Resources/ZhuluVoices
-            unity/Assets/Resources/ZhuluAudio
-          key: zhulu-audio-v2-${{ matrix.part }}-${{ hashFiles('unity/Tools/voices/**', 'unity/Tools/sound/**') }}
-      - name: Render local Mandarin dialogue
-        if: steps.audio.outputs.cache-hit != 'true' && matrix.part != 'score'
-        run: bash unity/Tools/voices/render.sh --parts 6 --shard ${{ matrix.part }}
-      - name: Compose score and effects
-        if: steps.audio.outputs.cache-hit != 'true' && matrix.part == 'score'
-        run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq --no-install-recommends ffmpeg
-          python3 -m pip install numpy==2.2.6 scipy==1.15.3
-          mkdir -p unity/Assets/Resources
-          bash unity/Tools/sound/bake.sh
-      - uses: actions/upload-artifact@v4
-        with:
-          name: sound-bank-${{ matrix.part }}
-          path: unity/Assets/Resources
-          if-no-files-found: error
-          retention-days: 2
+    uses: ./.github/workflows/unity-audio.yml
 
   build-android:
     needs: render-audio
@@ -80,48 +44,9 @@ jobs:
         with:
           lfs: true
 
-      - name: Sync 3D GLB & texture assets into Unity project
-        run: bash unity/sync-assets.sh
-
-      - uses: actions/download-artifact@v4
+      - uses: ./.github/actions/stage-campaign
         with:
-          pattern: sound-bank-*
-          merge-multiple: true
-          path: unity/Assets/Resources
-      - name: Validate complete voice bank, music and sound effects
-        run: |
-          python3 unity/Tools/voices/book.py --check
-          pwsh -NoProfile -File unity/Tools/voices/check-index.ps1
-          test "$(find unity/Assets/Resources/ZhuluVoices -name '*.ogg' | wc -l)" = 1670
-          test "$(find unity/Assets/Resources/ZhuluAudio -name '*.ogg' | wc -l)" = 444
-
-      - name: Check Zhulu simulation, saves, assets and LAN loopback
-        run: pwsh -NoProfile -File unity/Tests/run.ps1
-
-      - name: Verify campaign meshes and stage shared Android textures
-        run: |
-          python3 -m unittest discover -s unity/Tests -p 'test_*.py' -v
-          python3 unity/Tools/prepare_android_textures.py --source unity --output build/AndroidProject
-
-      - name: Verify only Wanli Shanhe is packaged
-        run: |
-          python3 - <<'PY'
-          from pathlib import Path
-          root = Path('build/AndroidProject/Assets/Resources/ZhuluWorld')
-          expected = {'Map4.bytes', 'Card4.bytes', 'Stream/Overview4.bytes', 'Stream/Roads4.bytes',
-                      'CampaignPlots.bytes', 'OpenPlots.bytes', 'Stream/CampaignOverview.bytes'}
-          for layer in ('Tile', 'Relief', 'CampaignGround', 'CampaignProps'):
-              expected.update(f'Stream/{layer}4_{tile}.bytes' for tile in range(16))
-          for model in ('base', 'Avenue', 'Village', 'Distant', 'Canopy', 'Ridges', 'Bridges', 'Herbs'):
-              expected.add(f'Stream/CampaignModel_{model}.bytes')
-          actual = {path.relative_to(root).as_posix() for path in root.rglob('*.bytes')
-                    if path.name.startswith(('Map', 'Card', 'Overview', 'Roads', 'Tile', 'Relief', 'Campaign', 'OpenPlots'))}
-          if actual != expected:
-              raise SystemExit(f'Missing campaign resources {sorted(expected-actual)}, unexpected maps {sorted(actual-expected)}')
-          for name in expected:
-              if not (root / name).stat().st_size or not (root / (name+'.meta')).is_file():
-                  raise SystemExit(f'Empty campaign resource or missing Unity metadata: {name}')
-          PY
+          project: build/AndroidProject
 
       - name: Stage emulator probe only for pull requests
         if: github.event_name == 'pull_request'

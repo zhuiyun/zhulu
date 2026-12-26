@@ -94,7 +94,7 @@ namespace Zhulu.Simulation
                 for(int j=0;j<points.Length;j+=2){
                     float tx=points[j],ty=points[j+1];
                     if(!Finite(tx)||!Finite(ty)||tx<0||ty<0||tx>=Width||ty>=WorldHeight)return "路标越界";
-                    var part=WorldRouting.Find(x,y,tx,ty,Open,.5f,Width,WorldHeight);
+                    var part=WorldRouting.Find(x,y,tx,ty,Open,.5f,Width,WorldHeight,ActiveTerrain,ClearCapital);
                     if(part==null)return "路线受阻，保留原令";
                     for(int k=2;k<part.Length;k++)path.Add(part[k]);
                     x=tx;y=ty;

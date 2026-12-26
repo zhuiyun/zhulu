@@ -14,8 +14,36 @@ namespace Zhulu.Simulation
             {
                 var f=Powers[c.Owner];x=f.HomeX;y=f.HomeY+9;
             }
+            else if(TerrainBlocked(x,y))
+            {
+                // The marker of a port may be in the channel. Its garrison
+                // arrives at and leaves by the nearest dry landing.
+                float best=float.MaxValue;
+                for(int dy=-12;dy<=12;dy++)for(int dx=-12;dx<=12;dx++)
+                {
+                    float px=c.X+dx+.5f,py=c.Y+dy+.5f;
+                    if(TerrainBlocked(px,py) || ObstacleAt(px,py)) continue;
+                    float score=dx*dx+dy*dy+(ActiveTerrain.Surface(px,py)==Plains.Ground.Road?0:16);
+                    if(score<best){best=score;x=px;y=py;}
+                }
+            }
         }
-        bool FieldRoute(RealmJob job)
+        // A marching column keeps formation. Road cost already includes the
+        // strategic clock, so apply only the new reduction and relative pace.
+        static double ColumnSpeed(RealmJob job)
+        {
+            double slowest=RolePace("guard");
+            if(job.Number>0 && job.Units!=null)
+            {
+                slowest=RolePace(MarchKind(job,0));
+                if(job.Number>job.Units.Length)slowest=Math.Min(slowest,RolePace("guard"));
+                for(int i=1;i<Math.Min(job.Number,job.Units.Length);i++)
+                    slowest=Math.Min(slowest,RolePace(MarchKind(job,i)));
+            }
+            return MovementRate*slowest/RolePace("guard");
+        }
+
+        bool FieldRoute(RealmJob job,Province departure=null)
         {
             if(!LivingWorld)return true;
             FieldPoint(job.At,out float sx,out float sy);
@@ -37,7 +65,7 @@ namespace Zhulu.Simulation
             bool Walk(float x,float y)
             {
                 foreach(var seat in walls)if(InsideWalls(x-seat.HomeX,y-seat.HomeY))return false;
-                if(Flooded(x,y)||ObstacleAt(x,y))return false;
+                if(TerrainBlocked(x,y)||ObstacleAt(x,y))return false;
                 foreach(var b in nearby)if(Math.Max(Math.Abs(b.X-x),Math.Abs(b.Y-y))<BuildingRadius(b.Kind))return false;
                 return true;
             }
@@ -50,13 +78,16 @@ namespace Zhulu.Simulation
                 float r=Cells[job.Next].Capital?1.5f:5f;
                 float x=tx+r*(float)Math.Cos(a),y=ty+r*(float)Math.Sin(a);
                 if(!Walk(x,y))continue;
-                path=WorldRouting.Search(sx,sy,x,y,Walk,2,Width,WorldHeight,ComputerSeat(job.Side)?2400:12000);
-                break;
+                path=job.Kind=="aid" ? WorldRouting.Find(sx,sy,x,y,Walk,2,Width,WorldHeight,ActiveTerrain) :
+                    WorldRouting.Search(sx,sy,x,y,Walk,2,Width,WorldHeight,ComputerSeat(job.Side)?2400:12000,ActiveTerrain);
+                if(path!=null || job.Kind!="aid")break;
             }
             if(path==null)return false;
+            // Take the roster only after the route succeeds, before timing the first leg.
+            if(departure!=null)job.Units=Depart(departure,job.Number);
             job.Track=path;job.Distance=PathDistance(path);job.LegStart=Time;
             double direct=Math.Max(1,Math.Sqrt(dx*dx+dy*dy));
-            job.Due=Time+Math.Max(1,(long)Math.Ceiling(Leg(Cells[job.Next],job.Side)*Math.Max(1,job.Distance/direct)/TravelFactor));
+            job.Due=Time+Math.Max(1,(long)Math.Ceiling(Leg(Cells[job.Next],job.Side)*Math.Max(1,TravelDistance(path)/direct)/(TravelFactor*ColumnSpeed(job))));
             return true;
         }
         public void FieldPosition(RealmJob job,double now,out float x,out float y)
@@ -64,7 +95,9 @@ namespace Zhulu.Simulation
             float t=MarchProgress(job,now);
             if(job.Track==null||job.Track.Length<4)
             {
-                FieldPoint(job.At,out float ax,out float ay);FieldPoint(job.Next,out float bx,out float by);
+                // Earlier reinforcements only serialized From and To.
+                FieldPoint(job.Kind=="aid"?job.From:job.At,out float ax,out float ay);
+                FieldPoint(job.Kind=="aid"?job.To:job.Next,out float bx,out float by);
                 x=ax+(bx-ax)*t;y=ay+(by-ay)*t;return;
             }
             float d=t*job.Distance;
@@ -83,7 +116,7 @@ namespace Zhulu.Simulation
             FieldPoint(f.Capital,out float tx,out float ty);
             bool Free(float px,float py)
             {
-                if(Flooded(px,py)||ObstacleAt(px,py)||InsideWalls(px-f.HomeX,py-f.HomeY))return false;
+                if(TerrainBlocked(px,py)||ObstacleAt(px,py)||InsideWalls(px-f.HomeX,py-f.HomeY))return false;
                 foreach(var site in f.Town)
                     if(site.Health>0&&site.Kind!="gate"&&site.Kind!="trap"&&
                        Math.Max(Math.Abs(px-site.X),Math.Abs(py-site.Y))<BuildingRadius(site.Kind))return false;
@@ -104,7 +137,7 @@ namespace Zhulu.Simulation
                     {
                         float gx=tx+((i+1)/2)*(i%2==0?1:-1);
                         if(!Free(gx,gy))continue;
-                        var path=WorldRouting.Search(x,y,gx,gy,Free,.8f,Width,WorldHeight,1200);
+                        var path=WorldRouting.Search(x,y,gx,gy,Free,.8f,Width,WorldHeight,1200,ActiveTerrain);
                         if(path!=null)return path;
                         break;
                     }
@@ -119,7 +152,7 @@ namespace Zhulu.Simulation
             var path=RallyRoute(f,b);
             float length=path==null?0:PathDistance(path);
             string troop=Units[o.Unit];
-            long travel=path==null?60:Math.Max(1,(long)Math.Ceiling(length/PawnSpeed(new WorldPawn{Kind=WorldPawnKind.Army,Troop=troop})));
+            long travel=path==null?60:Math.Max(1,(long)Math.Ceiling(TravelDistance(path)/PawnSpeed(new WorldPawn{Kind=WorldPawnKind.Army,Troop=troop})));
             Jobs.Add(new RealmJob{Side=o.Side,From=f.Capital,At=f.Capital,Next=f.Capital,To=f.Capital,Number=1,
                 Kind="deploy",Track=path,Distance=length,LegStart=Time,Due=Time+travel,Facility=b.Id,Unit=o.Unit});
         }

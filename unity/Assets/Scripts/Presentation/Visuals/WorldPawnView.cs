@@ -13,12 +13,33 @@ namespace Zhulu.Presentation
             public Rect Bounds;
             public Rect Body;
             public Vector2 Foot;
+            // The projected box has up to six edges. Its vertical edges are
+            // bounded by Body. The other two pairs clip off empty corners
+            // when either the camera or the building has turned.
+            public Vector2 NormalX,NormalZ;
+            public float LimitX,LimitZ;
+            static float Dot(Vector2 a,Vector2 b)=>a.x*b.x+a.y*b.y;
+            static Vector2 Normal(Vector2 edge)
+            {
+                float length=(float)Math.Sqrt(edge.sqrMagnitude);
+                return length<.0001f?Vector2.zero:new Vector2(-edge.y,edge.x)/length;
+            }
+            public void ProjectEdges(Vector2 x,Vector2 y,Vector2 z,float pad)
+            {
+                NormalX=Normal(x); NormalZ=Normal(z);
+                LimitX=pad+Math.Abs(Dot(NormalX,y))+Math.Abs(Dot(NormalX,z));
+                LimitZ=pad+Math.Abs(Dot(NormalZ,x))+Math.Abs(Dot(NormalZ,y));
+            }
+            public float Outside(Vector2 delta)=>Math.Max(0,Math.Max(
+                Math.Abs(Dot(NormalX,delta))-LimitX,Math.Abs(Dot(NormalZ,delta))-LimitZ));
+            public bool OnModel(Vector2 point,float scale)=>Body.Contains(point) &&
+                Outside(AtlasBearing.Pixels(point-Body.center,scale))<=.0001f;
         }
         readonly List<GameObject> _contacts=new List<GameObject>();
         Mesh _contactMesh;
         Material _contactMaterial;
         int _contactCount;
-        void Contact(MeshFilter model) => Contact(model.sharedMesh.bounds,model.transform);
+        void Contact(MeshFilter model) => Contact(_art.ModelBounds(model.sharedMesh),model.transform);
         void PrepareContact()
         {
             if (_contactMesh==null)
@@ -60,6 +81,8 @@ namespace Zhulu.Presentation
         readonly List<Hit> _pawnHits=new List<Hit>();
         readonly List<Hit> _buildingHits=new List<Hit>();
         readonly List<(Hit Model,int Owner)> _enemyBuildings=new List<(Hit,int)>();
+        readonly List<Hit> _marchHits=new();
+        readonly List<RealmJob> _marchOrders=new();
         readonly List<Hit> _siteHits=new List<Hit>();
         readonly List<Hit> _resourceHits=new List<Hit>();
         double _clock, _paintClock=-1;
@@ -68,15 +91,31 @@ namespace Zhulu.Presentation
         readonly HashSet<int> _selectedPawnIds=new HashSet<int>(), _selectedBuildingIds=new HashSet<int>();
         public void SetSelections(IReadOnlyList<int> pawns,IReadOnlyList<int> buildings)
         {
-            if(!_selectedPawnIds.SetEquals(pawns) || !_selectedBuildingIds.SetEquals(buildings)) _streamChanged=true;
-            _selectedPawnIds.Clear(); _selectedBuildingIds.Clear();
-            foreach (int id in pawns) _selectedPawnIds.Add(id);
-            foreach (int id in buildings) _selectedBuildingIds.Add(id);
+            bool changed=CopySelection(_selectedPawnIds,pawns);
+            if(CopySelection(_selectedBuildingIds,buildings) || changed) _streamChanged=true;
+        }
+
+        // Called by IMGUI on layout, input and paint. Read the selection lists
+        // by index to avoid boxed enumerators and rebuilding identical sets.
+        static bool CopySelection(HashSet<int> current,IReadOnlyList<int> next)
+        {
+            bool same=current.Count==next.Count;
+            for(int i=0;same && i<next.Count;i++) same=current.Contains(next[i]);
+            if(same) return false;
+            current.Clear();
+            for(int i=0;i<next.Count;i++) current.Add(next[i]);
+            return true;
         }
         public bool PawnVisible(int id) => _pawnHits.Exists(h=>h.Id==id && OnScreen(ScreenPoint(h.Foot),0));
-        public bool BuildingVisible(int id) => _buildingHits.Exists(h=>h.Id==id && OnScreen(ScreenPoint(h.Foot),0));
+        public bool BuildingVisible(int id)
+        {
+            // A rotated roof may still be visible when its pivot is below the viewport.
+            foreach(var hit in _buildingHits)
+                if(hit.Id==id && hit.Body.Overlaps(_requested)) return true;
+            return false;
+        }
 
-        Hit ModelHit(int id,MeshFilter filter) => ModelHit(id,filter.sharedMesh.bounds,filter.transform);
+        Hit ModelHit(int id,MeshFilter filter) => ModelHit(id,_art.ModelBounds(filter.sharedMesh),filter.transform);
         Hit ModelHit(int id,Bounds b,Transform t)
         {
             // The atlas projection is affine. Project the three half axes
@@ -88,10 +127,13 @@ namespace Zhulu.Presentation
             var half=Vector3.Scale(b.extents,scale);
             var mid=Project(new Vector2(center.x,-center.z),center.y);
             var span=Vector2.zero;
+            Vector2 x=default,y=default,z=default;
             for(int i=0;i<3;i++)
             {
                 var axis=rotation*(i==0?new Vector3(half.x,0,0):i==1?new Vector3(0,half.y,0):new Vector3(0,0,half.z));
                 var offset=Project(new Vector2(center.x+axis.x,-center.z-axis.z),center.y+axis.y)-mid;
+                var pixel=AtlasBearing.Pixels(offset,_scale);
+                if(i==0)x=pixel;else if(i==1)y=pixel;else z=pixel;
                 span.x+=Math.Abs(offset.x);
                 span.y+=Math.Abs(offset.y);
             }
@@ -99,8 +141,10 @@ namespace Zhulu.Presentation
             var max=mid+span;
             var pad=AtlasBearing.Units(new Vector2(4,4),_scale);
             var rect=Rect.MinMaxRect(min.x-pad.x,min.y-pad.y,max.x+pad.x,max.y+pad.y);
-            var size=Vector2.Max(rect.size,AtlasBearing.Units(new Vector2(42,42),_scale));
-            return new Hit {Id=id,Body=rect,Bounds=new Rect(rect.center-size*.5f,size),Foot=Project(new Vector2(at.x,-at.z),at.y)};
+            var size=Vector2.Max(rect.size,AtlasBearing.Units(new Vector2(52,52),_scale));
+            var hit=new Hit {Id=id,Body=rect,Bounds=new Rect(rect.center-size*.5f,size),Foot=Project(new Vector2(at.x,-at.z),at.y)};
+            hit.ProjectEdges(x,y,z,4);
+            return hit;
         }
 
         Hit BuildingHit(int id,MeshFilter filter)
@@ -115,13 +159,14 @@ namespace Zhulu.Presentation
         static Rect BuildingTarget(Rect body,float scale)
         {
             var size=AtlasBearing.Pixels(new Vector2(body.width,body.height),scale);
-            size=AtlasBearing.Units(new Vector2(Math.Max(64,size.x+24),Math.Max(64,size.y+24)),scale);
+            size=AtlasBearing.Units(new Vector2(Math.Max(76,size.x+36),Math.Max(76,size.y+36)),scale);
             return new Rect(body.center.x-size.x*.5f,body.center.y-size.y*.5f,size.x,size.y);
         }
 
         readonly List<Hit> _resourceLabels=new List<Hit>(3);
         readonly List<Hit> _buildingLabels=new List<Hit>();
-        readonly List<Hit> _campLabels=new List<Hit>(1);
+        readonly List<Hit> _campLabels=new List<Hit>(1); // Unfounded, legacy saves only.
+        readonly List<Hit> _siteLabels=new();
         void AddLabelHit(List<Hit> hits,int id,Vector2 screen,float width)
         {
             if(!OnScreen(screen,0)) return;
@@ -136,32 +181,95 @@ namespace Zhulu.Presentation
             int found=-1;
             foreach (var h in hits)
             {
-                if (!(body?h.Body:h.Bounds).Contains(point)) continue;
+                if (!(body?h.OnModel(point,_scale):h.Bounds.Contains(point))) continue;
                 var delta=point-h.Bounds.center;
                 float distance=AtlasBearing.Pixels(delta,_scale).sqrMagnitude;
                 if (distance<best) { best=distance; found=h.Id; }
             }
             return found;
         }
-        public int PickPawn(Vector2 point)
+        // Resolve once across all targets. A real body wins over any padding.
+        // Between padded hits use distance to the nearest edge, then the center.
+        public (int Pawn,int Building,int Site,int Resource) PickTargets(Vector2 point) =>
+            ResolveTargets(point,null,out _);
+
+        (int Pawn,int Building,int Site,int Resource) ResolveTargets(Vector2 point,List<Hit> marches,out int member)
         {
-            if(_placing || Pick(_buildingLabels,point)>=0 || Pick(_campLabels,point)>=0 || Pick(_resourceLabels,point)>=0) return -1;
-            int body=Pick(_pawnHits,point,true);
-            if(body>=0) return body;
-            // A nearby unit's enlarged touch target must not steal a tap on a
-            // visibly drawn building or resource, especially the main city.
-            if(Pick(_buildingHits,point,true)>=0 || Pick(_siteHits,point,true)>=0 || Pick(_resourceHits,point,true)>=0) return -1;
-            return Pick(_pawnHits,point);
+            member=-1;
+            if(_placing) return (-1,-1,-1,-1);
+            int named=Pick(_buildingLabels,point);
+            if(named>=0) return (-1,named,-1,-1);
+            named=Pick(_campLabels,point);
+            if(named<0)named=Pick(_siteLabels,point);
+            if(named>=0) return (-1,-1,named,-1);
+            named=Pick(_resourceLabels,point);
+            if(named>=0) return (-1,-1,-1,named);
+
+            int id=-1;
+            List<Hit> winner=null;
+            float bestEdge=float.MaxValue,bestCenter=float.MaxValue;
+            bool exact=false;
+            void Consider(List<Hit> hits)
+            {
+                foreach(var hit in hits)
+                {
+                    if(!hit.Bounds.Contains(point)) continue;
+                    var rect=hit.Body;
+                    var delta=point-rect.center;
+                    var offset=AtlasBearing.Pixels(delta,_scale);
+                    float outside=hit.Outside(offset);
+                    bool body=rect.Contains(point) && outside<=.0001f;
+                    if(!body && exact)continue;
+                    float edge=body?0:AtlasBearing.Pixels(new Vector2(
+                        Math.Max(0,Math.Abs(delta.x)-rect.width*.5f),
+                        Math.Max(0,Math.Abs(delta.y)-rect.height*.5f)),_scale).sqrMagnitude;
+                    edge=Math.Max(edge,outside*outside);
+                    float center=offset.sqrMagnitude;
+                    if(body==exact && (edge>bestEdge || (edge==bestEdge && center>=bestCenter))) continue;
+                    winner=hits; id=hit.Id; exact=body; bestEdge=edge; bestCenter=center;
+                }
+            }
+            Consider(_pawnHits);
+            Consider(_buildingHits);
+            Consider(_siteHits);
+            Consider(_resourceHits);
+            if(marches!=null)
+            {
+                Consider(marches);
+                if(winner==marches)member=id;
+            }
+            return (winner==_pawnHits?id:-1,winner==_buildingHits?id:-1,
+                    winner==_siteHits?id:-1,winner==_resourceHits?id:-1);
         }
+        public int PickPawn(Vector2 point) => PickTargets(point).Pawn;
+        public int PickSite(Vector2 point) => PickTargets(point).Site;
+        public int PickBuilding(Vector2 point) => PickTargets(point).Building;
+        public int PickResource(Vector2 point) => PickTargets(point).Resource;
+
         public int PickEnemyMarch(Vector2 point)
         {
             if(_placing || _realm==null || _realm.Jobs==null) return -1;
+            var near=ResolveTargets(point,_marchHits,out int member);
+            if(near.Pawn>=0 || near.Building>=0 || near.Site>=0 || near.Resource>=0)return -1;
+            if(member<0 || !_marchHits[member].OnModel(point,_scale))
+                foreach(var building in _enemyBuildings)
+                    if(building.Model.OnModel(point,_scale))return -1;
+            // The job list can change between rendering and touch-up. Resolve
+            // by identity and recheck visibility instead of reusing its index.
+            if(member>=0)
+            {
+                var target=_marchOrders[member];
+                return target.Side!=_realm.Player && target.Number>0 && (target.Kind is "move" or "aid") &&
+                    MarchVisible(target)?_realm.Jobs.IndexOf(target):-1;
+            }
+            // Distant armies are represented by a single map symbol.
             int best=-1;
             float bestD=38f*38f;
             for(int i=0;i<_realm.Jobs.Count;i++)
             {
                 var j=_realm.Jobs[i];
-                if(j.Side==_realm.Player || (j.Kind!="move" && j.Kind!="aid") || j.Number<=0 || !MarchVisible(j)) continue;
+                if(j.Side==_realm.Player || (j.Kind!="move" && j.Kind!="aid") || j.Number<=0 ||
+                    !MarchVisible(j) || _marchOrders.Contains(j)) continue;
                 _realm.FieldPosition(j,_clock,out float mx,out float my);
                 var foot=WatchFoot(new Vector2(mx,my),out _);
                 float d=AtlasBearing.Pixels(foot-point,_scale).sqrMagnitude;
@@ -174,7 +282,8 @@ namespace Zhulu.Presentation
         {
             powerIdx=buildingId=-1;
             if(_placing || _realm==null || _realm.Powers==null) return false;
-            if(Pick(_buildingLabels,point)>=0 || Pick(_campLabels,point)>=0) return false;
+            if(Pick(_buildingLabels,point)>=0 || Pick(_campLabels,point)>=0 ||
+                Pick(_siteLabels,point)>=0 || Pick(_resourceLabels,point)>=0) return false;
             bool exactOnly=Pick(_buildingHits,point,true)>=0 || Pick(_siteHits,point,true)>=0 ||
                            Pick(_pawnHits,point,true)>=0 || Pick(_resourceHits,point,true)>=0;
             float best=float.MaxValue;
@@ -183,7 +292,7 @@ namespace Zhulu.Presentation
             {
                 var hit=entry.Model;
                 if(!hit.Bounds.Contains(point)) continue;
-                bool body=hit.Body.Contains(point);
+                bool body=hit.OnModel(point,_scale);
                 if(!body && (exactOnly || exact)) continue;
                 int i=entry.Owner;
                 if((uint)i>=_realm.Powers.Count || i==_realm.Player) continue;
@@ -199,45 +308,6 @@ namespace Zhulu.Presentation
                 best=d; exact=body; powerIdx=i; buildingId=hit.Id;
             }
             return powerIdx>=0;
-        }
-
-        int PickStructure(Vector2 point,bool site)
-        {
-            if(_placing) return -1;
-            int named=Pick(_buildingLabels,point);
-            if(named>=0) return site?-1:named;
-            int label=Pick(_campLabels,point);
-            if(label>=0) return site?label:-1;
-            int result=-1;
-            float best=float.MaxValue;
-            bool exact=false;
-            for(int i=0;i<2;i++)
-            {
-                foreach(var hit in i==0?_buildingHits:_siteHits)
-                {
-                    if(!hit.Bounds.Contains(point)) continue;
-                    bool body=hit.Body.Contains(point);
-                    if(!body && exact) continue;
-                    float d=AtlasBearing.Pixels(point-hit.Body.center,_scale).sqrMagnitude;
-                    if(body==exact && d>=best) continue;
-                    best=d; exact=body;
-                    result=(i==1)==site?hit.Id:-1;
-                }
-            }
-            if(!exact && (Pick(_pawnHits,point,true)>=0 || Pick(_resourceHits,point,true)>=0 ||
-                          Pick(_resourceLabels,point)>=0)) return -1;
-            return result;
-        }
-        public int PickBuilding(Vector2 point) => PickStructure(point,false);
-        public int PickSiteTarget(Vector2 point) => PickStructure(point,true);
-        public int PickSite(Vector2 point) => PickStructure(point,true);
-        public int PickResource(Vector2 point) {
-            if(_placing || Pick(_buildingLabels,point)>=0 || Pick(_campLabels,point)>=0) return -1;
-            int label=Pick(_resourceLabels,point);
-            if (label>=0) return label;
-            int body=Pick(_resourceHits,point,true);
-            if (body>=0 || Pick(_siteHits,point,true)>=0 || Pick(_buildingHits,point,true)>=0) return body;
-            return Pick(_resourceHits,point);
         }
 
         // Test only visible meshes on touch. This catches a canopy above the
@@ -265,7 +335,10 @@ namespace Zhulu.Presentation
 
         public bool TraversableGround(float x,float y)
         {
-            if(_art==null)return false;
+            if(_art==null || _realm.TerrainBlocked(x,y))return false;
+            // Unloaded tiles have no renderer heights. Use the same immutable
+            // terrain map as the host for both near and remote destinations.
+            if(_realm.ActiveTerrain?.RoadCoverage!=null) return true;
             float h=_art.WalkingHeight(x,y,0);
             return h>=.12f&&Math.Abs(_art.WalkingHeight(x+1,y,h)-_art.WalkingHeight(x-1,y,h))<=3&&
                 Math.Abs(_art.WalkingHeight(x,y+1,h)-_art.WalkingHeight(x,y-1,h))<=3;
@@ -278,7 +351,7 @@ namespace Zhulu.Presentation
             float ex=target.x,ey=target.y;
             return WorldRouting.Find(sx,sy,ex,ey,(x,y)=>
             {
-                if (_realm.Flooded(x,y) || _realm.ForeignObstacle(x,y) || _realm.ObstacleAt(x,y)) return false;
+                if (_realm.TerrainBlocked(x,y) || _realm.ForeignObstacle(x,y) || _realm.ObstacleAt(x,y)) return false;
                 if (_realm.HasCampaignPlots && _realm.InCapitalFootprint(x,y)) return false;
                 if(!TraversableGround(x,y))return false;
                 bool endpoint=(x-ex)*(x-ex)+(y-ey)*(y-ey)<9;
@@ -303,7 +376,7 @@ namespace Zhulu.Presentation
                     if (_realm.Local.Founded && Blocked(_realm.Local.HomeX,_realm.Local.HomeY,radius*radius*3)) return false;
                 }
                 return true;
-            },Mathf.Max(.4f,2*_realm.WorldUnit),_realm.Width,_realm.WorldHeight);
+            },Mathf.Max(.4f,2*_realm.WorldUnit),_realm.Width,_realm.WorldHeight,_realm.ActiveTerrain,_realm.ClearCapital);
         }
 
         public Vector2 GroundPoint(Vector2 point)
@@ -330,29 +403,31 @@ namespace Zhulu.Presentation
         }
 
         readonly Dictionary<int,WorldBuilding> _visibleBuildings=new Dictionary<int,WorldBuilding>();
-        void DirectModels()
+        void DirectBuildings()
         {
             _visibleBuildings.Clear();
-            BeginActors();
             if (!_realm.DirectControl || !_art.Detailed || Overview) return;
-            float cullR=Mathf.Max(90f,(_drawn.width+_drawn.height)/Mathf.Max(1f,_scale));
             foreach (var b in _realm.Buildings)
             {
                 if(b.ClearDue>0) continue;
-                if(Mathf.Abs(b.X-_center.x)>cullR || Mathf.Abs(b.Y-_center.y)>cullR) continue;
+                if(!Bearing.NearView(_requested,b.X,b.Y)) continue;
                 var at=new Vector3(b.X,Height(b.X,b.Y,0),-b.Y);
                 bool palace=b.Kind=="base" && _realm.HasCampaignPlots;
                 float padding=Mathf.Max(80,(palace?18:7)*_scale);
                 if (!OnScreen(ScreenPoint(Project(new Vector2(b.X,b.Y),at.y)),padding)) continue;
                 int first=_used;
                 float size=BuildingScale(b.Kind);
-                Instance(BuildingModel(b.Kind),at,size*(b.Ready || palace ? 1 : .78f),PreviewFacing>=0&&b.Kind=="stakes"&&_selectedBuildingIds.Contains(b.Id)?PreviewFacing:b.Facing);
+                Instance(BuildingModel(b.Kind),at,size*(b.Ready || palace ? 1 : .78f),PreviewFacing>=0&&b.Kind=="stakes"&&_selectedBuildingIds.Contains(b.Id)?PreviewFacing:b.Facing,true);
                 if (_used>first)
                 {
                     _visibleBuildings[b.Id]=b;
                     _buildingHits.Add(BuildingHit(b.Id,_instances[_used-1]));
                 }
             }
+        }
+
+        void DirectModels()
+        {
             foreach (var p in _realm.Pawns)
             {
                 _realm.PawnPosition(p,_clock,out float x,out float y);

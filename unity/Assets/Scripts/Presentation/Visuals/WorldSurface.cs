@@ -38,6 +38,10 @@ namespace Zhulu.Presentation
             public RoadSurface Road,Decks;
             // Collision data is decoded before the road renderers reach the GPU.
             public int PendingRoads;
+            // Keep the previous, continuous overview until this tile has both
+            // banks and every road section. An abandoned queue retains the
+            // existing ground/water fallback if a GPU upload fails.
+            public bool WaitingForRoads => PendingRoads>0 && Parts.Count>0;
             public byte[] Ground;
             public float[] Land;
             public Part[] Patches;
@@ -49,15 +53,20 @@ namespace Zhulu.Presentation
         sealed class RoadSurface
         {
             const int Across=48, Down=32;
-            readonly List<int>[] _bins=new List<int>[Across*Down];
+            readonly List<int>[] _bins;
+            readonly int[] _rowStart;
+            readonly ushort[] _cells;
             readonly Vector3[] _points;
             readonly ushort[] _indices;
             readonly float _x,_y,_step;
 
-            public RoadSurface(Vector3[] points,int faces,float x,float y,float step)
+            public RoadSurface(Vector3[] points,int faces,float x,float y,float step,
+                int[] rowStart=null,ushort[] cells=null)
             {
                 _points=points; _indices=new ushort[faces*3];
                 _x=x; _y=y; _step=step;
+                _rowStart=rowStart; _cells=cells;
+                if(cells==null) _bins=new List<int>[Across*Down];
             }
             int Col(float x)=>Math.Clamp((int)((x-_x)/_step),0,Across-1);
             int Row(float z)=>Math.Clamp((int)((-z-_y)/_step),0,Down-1);
@@ -66,6 +75,7 @@ namespace Zhulu.Presentation
             {
                 int t=i*3;
                 _indices[t]=ia; _indices[t+1]=ib; _indices[t+2]=ic;
+                if(_cells!=null) return;
                 var a=_points[ia];var b=_points[ib];var c=_points[ic];
                 int left=Col(Math.Min(a.x,Math.Min(b.x,c.x)));
                 int right=Col(Math.Max(a.x,Math.Max(b.x,c.x)));
@@ -76,23 +86,34 @@ namespace Zhulu.Presentation
                         (_bins[y*Across+x]??=new List<int>()).Add(t);
             }
 
+            float SampleFace(int t,float x,float z,float y)
+            {
+                var a=_points[_indices[t]];
+                var b=_points[_indices[t+1]]-a;
+                var c=_points[_indices[t+2]]-a;
+                float determinant=b.x*c.z-b.z*c.x;
+                if(Math.Abs(determinant)<1e-7f) return y;
+                float u=((x-a.x)*c.z-(z-a.z)*c.x)/determinant;
+                if(u<-.0001f || u>1.0001f) return y;
+                float v=(b.x*(z-a.z)-b.z*(x-a.x))/determinant;
+                return v>=-.0001f && u+v<=1.0001f ? Math.Max(y,a.y+u*b.y+v*c.y) : y;
+            }
+
             public float Sample(float x,float z,float y)
             {
-                var bin=_bins[Row(z)*Across+Col(x)];
-                if(bin==null) return y;
-                foreach(int t in bin)
+                if(_cells!=null)
                 {
-                    var a=_points[_indices[t]];
-                    var b=_points[_indices[t+1]]-a;
-                    var c=_points[_indices[t+2]]-a;
-                    float determinant=b.x*c.z-b.z*c.x;
-                    if(Math.Abs(determinant)<1e-7f) continue;
-                    float u=((x-a.x)*c.z-(z-a.z)*c.x)/determinant;
-                    if(u<-.0001f || u>1.0001f) continue;
-                    float v=(b.x*(z-a.z)-b.z*(x-a.x))/determinant;
-                    if(v>=-.0001f && u+v<=1.0001f)
-                        y=Math.Max(y,a.y+u*b.y+v*c.y);
+                    // GradeRoads emits at most four triangles per terrain cell.
+                    int col=Math.Clamp((int)((x-_x)/_step),0,LandX-1);
+                    int row=Math.Clamp((int)((-z-_y)/_step),0,LandY-1);
+                    int k=row*(LandX+1)+col,first=_rowStart[row];
+                    int end=first+_cells[k+1];
+                    for(int t=first+_cells[k];t<end;t+=3) y=SampleFace(t,x,z,y);
+                    return y;
                 }
+                // Arbitrary bridge decks and older roads can span many cells.
+                var bin=_bins[Row(z)*Across+Col(x)];
+                if(bin!=null) foreach(int t in bin) y=SampleFace(t,x,z,y);
                 return y;
             }
         }
@@ -157,7 +178,14 @@ namespace Zhulu.Presentation
             return (PatchY-(k-PatchX))*PatchRow;
         }
 
-        static void SculptLand(Relief r,int tile)
+        static Vector3 LandNormal(float[] height,int b)
+        {
+            float dx=height[b-1]-height[b+1],dz=height[b+LandRow]-height[b-LandRow];
+            float inv=1f/(float)Math.Sqrt(dx*dx+dz*dz+4*LandPitch*LandPitch);
+            return new Vector3(dx,2*LandPitch,dz)*inv;
+        }
+
+        static void SculptLand(Relief r,int tile,byte[] roadField=null)
         {
             int ox=tile%4*LandX,oy=tile/4*LandY;
             var height=r.Land=new float[LandRow*(LandY+3)];
@@ -180,6 +208,8 @@ namespace Zhulu.Presentation
                     // slopes receive deeper cuts than level construction land.
                     float relief=.012f+.022f*bank+.14f*cliff;
                     float offset=(grit+.53f*fold)*relief;
+                    if(roadField!=null && roadField[Math.Clamp(v,0,LandY*4)*(LandX*4+1)+Math.Clamp(u,0,LandX*4)]>0)
+                        offset=0;
                     h+=Math.Clamp(offset,-Math.Abs(h)*.28f,Math.Min(.009f,Math.Abs(h)*.28f));
                 }
                 height[(y+1)*LandRow+x+1]=h;
@@ -196,10 +226,8 @@ namespace Zhulu.Presentation
                 for(int k=0;k<=PatchX;k++)
                 {
                     int x=x0+k,y=y0+j,n=j*PatchRow+k,b=(y+1)*LandRow+x+1;
-                    float dx=height[b-1]-height[b+1],dz=height[b+LandRow]-height[b-LandRow];
-                    float inv=1f/(float)Math.Sqrt(dx*dx+dz*dz+4*LandPitch*LandPitch);
                     part.Vertices[n]=new Vector3((ox+x)*LandPitch,height[b],-(oy+y)*LandPitch);
-                    part.Normals[n]=new Vector3(dx,2*LandPitch,dz)*inv;
+                    part.Normals[n]=LandNormal(height,b);
                     int src=(y/2*FineRow+x/2)*3;
                     int p=src+3*(x&1),q=src+3*FineRow*(y&1);
                     byte[] c=r.Ground;
@@ -216,6 +244,7 @@ namespace Zhulu.Presentation
                 }
             }
             r.Ground=null;
+            if(roadField!=null) GradeRoads(r,tile,roadField);
         }
 
         float FloorAt(Tile t,float x,float y)
@@ -239,7 +268,7 @@ namespace Zhulu.Presentation
         }
 
         static readonly string[] Layers={"水面","河滩与岸坡","驿道与车辙","岩层与碎石","草木"};
-        static Relief DecodeRelief(byte[] data,int world,int tile,float scale)
+        static Relief DecodeRelief(byte[] data,int world,int tile,float scale,bool gradedRoads=false)
         {
             using var r=Open(data,"ZBL1");
             if(r.ReadByte()!=world || r.ReadByte()!=tile) throw new InvalidDataException("地貌块序号错误");
@@ -250,6 +279,13 @@ namespace Zhulu.Presentation
             {
                 int n=r.ReadInt32(),faces=r.ReadInt32();
                 if(n<=0 || n>65535 || faces<=0 || faces>120000) throw new InvalidDataException("地貌网格超限");
+                if(layer==2 && gradedRoads)
+                {
+                    // Keep legacy courses for older maps. The living terrain
+                    // builds its roads from the final shared surface instead.
+                    r.BaseStream.Position+=6L*n+9L*faces;
+                    continue;
+                }
                 bool water=layer==0;
                 var vertices=new Vector3[n];
                 var uv=water?new Vector2[n]:null;
@@ -283,7 +319,6 @@ namespace Zhulu.Presentation
                         if(a>=n || b>=n || c>=n) throw new InvalidDataException("道路索引越界");
                         var tint=new Vector4(r.ReadByte(),r.ReadByte(),r.ReadByte(),1);
                         sums[a]+=tint; sums[b]+=tint; sums[c]+=tint;
-                        result.Road.Add(j,a,b,c);
                         road.Faces[3*j]=a; road.Faces[3*j+1]=c; road.Faces[3*j+2]=b;
                     }
                     for(int j=0;j<n;j++)
@@ -329,6 +364,86 @@ namespace Zhulu.Presentation
             return result;
         }
 
+        // Clip the two triangles of each ground cell against the baked road
+        // edge. Interpolate heights on the same diagonal as FloorAt. Canonical
+        // edge order gives identical vertices on both sides of a tile border.
+        static void GradeRoads(Relief r,int tile,byte[] field)
+        {
+            const int row=LandX*4+1;
+            int ox=tile%4*LandX,oy=tile/4*LandY;
+            var points=new List<Vector3>(24576);
+            var colors=new List<Color32>(24576);
+            var normals=new List<Vector3>(24576);
+            var faces=new List<int>(120000);
+            var edges=new Dictionary<long,int>(24576);
+            var polygon=new int[4];
+            Vector3 Position(int at)
+            {
+                int x=at%row,y=at/row;
+                return new Vector3(x*LandPitch,r.Land[(y-oy+1)*LandRow+x-ox+1]+.052f,-y*LandPitch);
+            }
+            // The halo is shared across tiles. Clipped road vertices use the
+            // same two terrain normals in the same order on either side.
+            Vector3 NormalAt(int at)=>LandNormal(r.Land,(at/row-oy+1)*LandRow+at%row-ox+1);
+            int Vertex(int a,int b)
+            {
+                if(a>b){int t=a;a=b;b=t;}
+                long key=((long)a<<32)|(uint)b;
+                if(edges.TryGetValue(key,out int index))return index;
+                var p=Position(a);
+                var normal=NormalAt(a);
+                if(a!=b)
+                {
+                    float t=Math.Clamp((127.5f-field[a])/(field[b]-field[a]),.06f,.94f);
+                    p+=(Position(b)-p)*t;
+                    normal+=(NormalAt(b)-normal)*t;
+                }
+                index=points.Count;
+                if(index>=65535)throw new InvalidDataException("道路顶点超限");
+                edges.Add(key,index);
+                points.Add(p);
+                normals.Add(normal);
+                colors.Add(a==b?new Color32(247,210,150,255):new Color32(207,188,106,255));
+                return index;
+            }
+            void Face(int a,int b,int c)
+            {
+                if((field[a]|field[b]|field[c])<128)return;
+                int n=0;
+                for(int j=0;j<3;j++)
+                {
+                    bool inside=field[a]>=128;
+                    if(inside)polygon[n++]=Vertex(a,a);
+                    if(inside!=(field[b]>=128))polygon[n++]=Vertex(a,b);
+                    int temp=a;a=b;b=c;c=temp;
+                }
+                faces.Add(polygon[0]);faces.Add(polygon[1]);faces.Add(polygon[2]);
+                if(n==4){faces.Add(polygon[0]);faces.Add(polygon[2]);faces.Add(polygon[3]);}
+            }
+            // Row-relative offsets fit in 16 bits even for an entirely paved
+            // row (480 cells x 4 triangles x 3 indices). Avoid per-bin lists.
+            var rows=new int[LandY];
+            var cells=new ushort[LandY*(LandX+1)];
+            for(int y=0;y<LandY;y++)
+            {
+                rows[y]=faces.Count;
+                for(int x=0;x<LandX;x++)
+                {
+                    int a=(y+oy)*row+x+ox;
+                    Face(a,a+1,a+row);
+                    Face(a+row,a+1,a+row+1);
+                    cells[y*(LandX+1)+x+1]=(ushort)(faces.Count-rows[y]);
+                }
+            }
+            var road=new Part{Name=Layers[2]+" "+tile,Vertices=points.ToArray(),
+                Colors=colors.ToArray(),Normals=normals.ToArray(),Faces=faces.ToArray()};
+            float left=ox*LandPitch,top=oy*LandPitch;
+            r.Road=new RoadSurface(road.Vertices,faces.Count/3,left,top,LandPitch,rows,cells);
+            int before=r.Parts.Count;
+            SplitRoads(r,road,left,top);
+            r.PendingRoads=r.Parts.Count-before;
+        }
+
         // Compute normals on the welded surface first. Vertices shared by two
         // renderers must retain exactly the same lighting at a culling boundary.
         const float MaxRoadSlope = .364f;   // ~20 deg max road slab pitch
@@ -338,7 +453,7 @@ namespace Zhulu.Presentation
         {
             const int cols=4,rows=3;
             var pos=road.Vertices;
-            var normal=new Vector3[pos.Length];
+            var normal=road.Normals??new Vector3[pos.Length];
             var bins=new List<int>[cols*rows];
             var f=road.Faces;
             for(int j=0;j<f.Length;j+=3)
@@ -349,7 +464,9 @@ namespace Zhulu.Presentation
                 float len=(float)Math.Sqrt(cross.x*cross.x+cross.y*cross.y+cross.z*cross.z);
                 // Reject overly steep road triangles so large-angle road surfaces never render.
                 if(len<=1e-9f || Math.Abs(cross.y)/len<MinRoadNormalY) continue;
-                normal[a]+=cross;normal[b]+=cross;normal[c]+=cross;
+                // Sampling and rendering must see exactly the same faces.
+                result.Road.Add(j/3,(ushort)a,(ushort)b,(ushort)c);
+                if(road.Normals==null) { normal[a]+=cross;normal[b]+=cross;normal[c]+=cross; }
                 int x=Math.Clamp((int)((p.x-x0)*cols/600),0,cols-1);
                 int y=Math.Clamp((int)((-p.z-y0)*rows/400),0,rows-1);
                 (bins[x+cols*y]??=new List<int>()).Add(j);
@@ -618,7 +735,9 @@ namespace Zhulu.Presentation
             int ry=Mathf.Min(84,Mathf.CeilToInt(_view.height/16)*8+16);
             var window=new RectInt(cx-rx,cy-ry,rx*2,ry*2);
             var capital=CapitalBuilt ? new Vector3(_capitalX,_capitalY,_avenueLength) : Vector3.zero;
-            bool compact=_scale<16;
+            // Keep the continuous graded mesh at the command zoom. A separate
+            // bevelled slab is useful only when its half-cell depth is legible.
+            bool compact=_scale<22;
             int signature=unchecked((_plotSignature*2+(compact?1:0))*65537+roads);
             if(_grassObject!=null)
             {
@@ -706,6 +825,23 @@ namespace Zhulu.Presentation
             _grassMesh.SetColors(_garden.Colors);
             _grassMesh.SetTriangles(_garden.Faces,0);
             _grassMesh.RecalculateNormals();
+        }
+
+        // Several small road sections can share one upload, but never follow a
+        // large bank mesh with another mesh. Skip intermediate scenery rebuilds.
+        void UploadSurfaceBatch(Tile tile)
+        {
+            const int vertexBudget=16384,partBudget=6;
+            var relief=tile.Relief;
+            int vertices=0;
+            for(int count=0;count<partBudget && relief.Parts.Count>0;count++)
+            {
+                int next=relief.Parts.Peek().Vertices.Length;
+                if(count!=0 && vertices+next>vertexBudget)break;
+                UploadPart(tile,_detailMaterial);
+                vertices+=next;
+                if(!Campaign || !relief.WaitingForRoads)break;
+            }
         }
 
         void UploadPart(Tile tile,Material material)

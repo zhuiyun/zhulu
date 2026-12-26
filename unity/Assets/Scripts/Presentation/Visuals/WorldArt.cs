@@ -179,7 +179,7 @@ namespace Zhulu.Presentation
                         {
                             try
                             {
-                                var relief=DecodeRelief(data,Job.World,Job.TileId,_mapScale);
+                                var relief=DecodeRelief(data,Job.World,Job.TileId,_mapScale,_plains?.RoadCoverage!=null);
                                 if (_ground!=null) DecodeCampaignTile(relief,Job.TileId,Bytes,_ground,_plains);
                                 return relief;
                             }
@@ -235,7 +235,7 @@ namespace Zhulu.Presentation
             {
                 int id=Cell(x,y), col=id%4, row=id/4;
                 float u=x-col*Width,v=y-row*Depth;
-                float height=ReadyAt(x,y) ? FloorAt(_tiles[id],u,v) : OverviewHeight(x,y);
+                float height=ReadyAt(x,y) ? FloorAt(_tiles[id],u,v) : BackdropHeight(x,y);
                 if (!Detailed) return height;
                 // Sample only the owner and active neighbours within reach. The
                 // deck can arrive before the terrain under its far abutment.
@@ -275,6 +275,16 @@ namespace Zhulu.Presentation
             return OverviewHeight(x,y);
         }
 
+        private float BackdropHeight(float x,float y)
+        {
+            float u=Mathf.Clamp(x/(Step*8),0,60),v=Mathf.Clamp(y/(Step*8),0,40);
+            int col=Mathf.Min((int)u,59),row=Mathf.Min((int)v,39),i=row*61+col;
+            u-=col; v-=row;
+            float a=Mathf.Max(0,_low[i]),b=Mathf.Max(0,_low[i+1]);
+            float c=Mathf.Max(0,_low[i+61]),d=Mathf.Max(0,_low[i+62]);
+            return HeightUnit*(u+v<=1 ? a+(b-a)*u+(c-a)*v : d+(c-d)*(1-u)+(b-d)*(1-v));
+        }
+
         private float OverviewHeight(float x,float y)
         {
             // The overview and its resource samples remain in atlas units.
@@ -292,11 +302,13 @@ namespace Zhulu.Presentation
         public void BeginView(Rect screen,float pixelsPerUnit,AtlasBearing bearing)
         {
             _bearing=bearing;
+            _entranceCount=0;
             _projectedView=screen;
             var span=bearing.Span(screen.width,screen.height);
             var view=new Rect(bearing.Inverse(screen.center)-span*.5f,span);
             _queue.Clear();
             _wanted.Clear();
+            _nextBuilding=null;
             _clock++;
             _view=view;
             _scale=pixelsPerUnit;
@@ -343,7 +355,8 @@ namespace Zhulu.Presentation
             }
             for (int i=0;i<TileCount;i++)
             {
-                bool fine=(_desired & (1<<i))!=0 && _tiles[i]!=null;
+                bool fine=(_desired & (1<<i))!=0 && _tiles[i]!=null &&
+                    (!Campaign || !_tiles[i].Relief.WaitingForRoads);
                 if (_tiles[i]!=null) _tiles[i].Root.SetActive(fine);
                 bool low=!fine && (_visible & (1<<i))!=0;
                 if (low && _backdrop[i]==null)
@@ -353,37 +366,17 @@ namespace Zhulu.Presentation
         }
 
         // Player, candidate and strategic sites get first claim on the model budget.
-        readonly Dictionary<string,string> _lowKeys=new Dictionary<string,string>();
-        Mesh StructureMesh(string id,string pack,string key,bool low)
-        {
-            if(!_lowKeys.TryGetValue(id,out string small)) _lowKeys[id]=small=id+"Low";
-            var selected=low?CampaignMesh("Distant",small):CampaignMesh(pack,key);
-            if(selected!=null) return selected;
-            // Keep the previous level visible while the new pack streams.
-            if(_campaignMeshes.TryGetValue(low?key:small,out var previous)) return previous;
-            if(id=="base" && _campaignMeshes.TryGetValue(key=="base"?"baseFar":"base",out previous))
-                return previous;
-            return low && _missing.Contains(Folder+"CampaignModel_Distant")?CampaignMesh(pack,key):null;
-        }
-
         public Mesh MeshFor(string id,float size=1)
         {
             if (!Detailed || string.IsNullOrEmpty(id)) return null;
-            if (Campaign && id=="base")
-            {
-                // Keep the tiered palace, gate towers and roof details at close range.
-                // While a zoom requests another bundle, keep the current silhouette on screen.
-                float width=_scale*size*18.62f;
-                bool near=width>=112f;
-                return StructureMesh(id,near?"base":"Village",near?"base":"baseFar",width<58f);
-            }
+            if (Campaign && id=="base") return BuildingMesh(id,size);
             if (Campaign && (id is "Village" or "Barracks" or "Farm" or "Market" or "Infirmary" or
                 "Arsenal" or "Rampart" or "Pass" or "Beacon" or "Chevaux" or "Pitfall" or
                 "City" or "Hamlet" or "Granary" or "Bazaar" or "Checkpoint" or "Stable" or
                 "Mine" or "Lumber" or "Ferry" or "Harbor" or "Ruins" or "Mountain" or
                 "Bandits" or "Stronghold" or "Pirates" or "Nomads" or "Refugees" or
                 "Uprising" or "Revolt" or "Remnants"))
-                return StructureMesh(id,"Village",id,_scale*size<9f);
+                return BuildingMesh(id,size);
             // Deposits are dynamic. Reuse the plant bundle without baking them into tile scatter.
             if (Campaign && (id=="Food" || id=="Wood" || id=="Ore")) return CampaignMesh("Herbs",id);
             bool first=!_wanted.Contains(id);
@@ -455,11 +448,12 @@ namespace Zhulu.Presentation
             else _queue.Add(job);
         }
 
-        private void Schedule()
+        private void Schedule(string completed=null)
         {
             foreach (var job in _queue)
             {
                 if (_pending.Count>=RequestLimit) break;
+                if (job.Key==completed) continue;
                 bool loading=false;
                 foreach (var request in _pending)
                     if (request.Job.Key==job.Key) { loading=true; break; }
@@ -490,6 +484,9 @@ namespace Zhulu.Presentation
                     if (job.TileId>=0) ReadTile(job.TileId,load.Bytes,load.Decoded.GetAwaiter().GetResult());
                     else if (load.Batch!=null) UploadModels(job.ModelId,load.Batch.GetAwaiter().GetResult());
                     else ReadModel(job.ModelId,load.Bytes);
+                    // Refill the freed slot immediately, especially on a slow
+                    // frame. BeginView will rebuild demand on the next repaint.
+                    Schedule(job.Key);
                     return true;
                 }
                 catch(Exception error)
@@ -501,11 +498,14 @@ namespace Zhulu.Presentation
                 }
             }
             Schedule();
+            if (_nextBuilding!=null) return UploadBuilding();
             for (int i=0;i<_detailCount;i++)
             {
                 var tile=_tiles[_ordered[i]];
-                if (tile==null || !tile.Root.activeSelf || tile.Relief.Parts.Count==0) continue;
-                try { UploadPart(tile,_detailMaterial); }
+                // _ordered[0.._detailCount) is the current demand. Keep pumping
+                // staged tiles even while their overview is still on screen.
+                if (tile==null || tile.Relief.Parts.Count==0) continue;
+                try { UploadSurfaceBatch(tile); }
                 catch(Exception error)
                 {
                     // Keep the ground and water usable on a failed detail upload.
@@ -540,12 +540,12 @@ namespace Zhulu.Presentation
             return true;
         }
 
-        private void TrimInactive()
+        private void TrimInactive(bool closing=false)
         {
             for(int i=0;i<TileCount;i++)
                 if (_tiles[i]!=null && (_desired & (1<<i))==0) DropTile(i);
             while (DropOldestModel()) { }
-            ReleaseCampaignModels();
+            ReleaseCampaignModels(closing);
         }
 
         private static void Free(List<Object> assets)
@@ -626,18 +626,21 @@ namespace Zhulu.Presentation
             sea.SetColor("_BaseColor",new Color(.12f,.48f,.57f));
             sea.SetFloat("_LightAmount",0);sea.SetFloat("_Water",1);
             sea.SetFloat("_MapScale",_mapScale);
-            float edge=60*_mapScale, east=4*Width+edge, south=4*Depth+edge;
+            float edge=Campaign ? 0 : 60*_mapScale, east=4*Width+edge, south=4*Depth+edge;
             var plane=Build("全境水底",new[]{new Vector3(-edge,-.16f,0),new Vector3(east,-.16f,0),new Vector3(-edge,-.16f,-south),new Vector3(east,-.16f,-south)},
                 new[]{Vector3.up,Vector3.up,Vector3.up,Vector3.up},new[]{Vector2.zero,Vector2.right,Vector2.up,Vector2.one},new[]{0,1,2,2,1,3},_permanent,
                 new[]{new Vector2(8,0),new Vector2(8,0),new Vector2(8,0),new Vector2(8,0)});
             Place(_root,plane,sea);
-            // Keep northern border margin blended with inland terrain so close tilt never exposes blue sea.
-            var northApron=new Material(_shader){name="北疆延展"};_permanent.Add(northApron);
-            northApron.SetColor("_BaseColor",new Color32(150,174,126,255));
-            northApron.SetFloat("_LightAmount",0);northApron.SetFloat("_Water",0);
-            var apronMesh=Build("北疆延展面",new[]{new Vector3(-edge,-.12f,edge),new Vector3(east,-.12f,edge),new Vector3(-edge,-.12f,0),new Vector3(east,-.12f,0)},
-                new[]{Vector3.up,Vector3.up,Vector3.up,Vector3.up},new[]{Vector2.zero,Vector2.right,Vector2.up,Vector2.one},new[]{0,1,2,2,1,3},_permanent);
-            Place(_root,apronMesh,northApron);
+            if(!Campaign)
+            {
+                // Keep northern border margin blended with inland terrain so close tilt never exposes blue sea.
+                var northApron=new Material(_shader){name="北疆延展"};_permanent.Add(northApron);
+                northApron.SetColor("_BaseColor",new Color32(150,174,126,255));
+                northApron.SetFloat("_LightAmount",0);northApron.SetFloat("_Water",0);
+                var apronMesh=Build("北疆延展面",new[]{new Vector3(-edge,-.12f,edge),new Vector3(east,-.12f,edge),new Vector3(-edge,-.12f,0),new Vector3(east,-.12f,0)},
+                    new[]{Vector3.up,Vector3.up,Vector3.up,Vector3.up},new[]{Vector2.zero,Vector2.right,Vector2.up,Vector2.one},new[]{0,1,2,2,1,3},_permanent);
+                Place(_root,apronMesh,northApron);
+            }
             int count=input.ReadUInt16();
             for(int i=0;i<count;i++)
             {
@@ -899,7 +902,8 @@ namespace Zhulu.Presentation
             _queue.Clear();
             _desired=0;
             _wanted.Clear();
-            TrimInactive();
+            _nextBuilding=null;
+            TrimInactive(true);
             Free(_permanent);
             _activeProps=0;
             _props.Clear();

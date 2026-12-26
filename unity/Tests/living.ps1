@@ -164,3 +164,32 @@ Check (!$far.HasLegacyFront -and $far.Population -le $before -and $far.Populatio
 $far.Advance(8)
 1..9 | ForEach-Object { $again.Advance(1) }
 Check ($far.ValidWorld() -and (Snapshot $far) -ceq (Snapshot $again)) 'cross-map recovery'
+
+# A real alliance must have a traversable approach before any roster is deducted.
+$r=[RealmState]::CreateWorld(2718,4,0,0,1,$map)
+$r.InstallCampaignPlots($plots)
+$r.AttachOpenPlots($open);$r.AttachClearance($land);$r.AttachLandscape($plains)
+$r.StartLivingWorld()
+$from=$r.Cells[$r.Local.Capital]
+$other=32
+$dest=$r.Cells[$r.Powers[$other].Capital]
+$pact=[Treaty]@{A=$r.Player; B=$other; Peace=100000; Transit=100000}
+$r.Pacts.Add($pact)
+$block=[WorldBuilding]@{Kind="camp"; X=$r.Powers[$other].HomeX; Y=($r.Powers[$other].HomeY+9); Ready=$true}
+$r.Powers[$other].Town.Add($block)
+$before=Snapshot $r
+Check ($r.Sign($other,"aid") -ne "" -and (Snapshot $r) -ceq $before) 'blocked relief consumed units or pact'
+$null=$r.Powers[$other].Town.Remove($block)
+$before=$from.Garrison
+Check ($r.Sign($other,"aid") -eq "") 'aid failed on open road'
+$aid=$r.Jobs.Find({param($job)$job.Kind -eq 'aid'})
+Check ($from.Garrison -eq $before-4 -and $aid.Number -eq 4 -and $aid.Units.Length -eq 4 -and $aid.Track.Length -ge 4 -and
+       $aid.At -eq $from.Id -and $aid.Next -eq $dest.Id -and $r.ValidWorld()) 'relief roster, leg or route'
+Check ([double]::IsFinite($plains.TravelDistance($aid.Track))) 'reinforcement crossed blocked terrain'
+$ax=$ay=0.0
+$r.FieldPosition($aid,0,[ref]$ax,[ref]$ay)
+Check ($ax -eq $r.Local.HomeX -and $ay -eq ($r.Local.HomeY+9)) 'aid start was not the capital'
+$old=[RealmJob]@{Kind="aid";From=$from.Id;To=$dest.Id;Due=999;Number=4}
+$r.FieldPosition($old,999,[ref]$ax,[ref]$ay)
+Check ($ax -eq $r.Powers[$other].HomeX -and $ay -eq ($r.Powers[$other].HomeY+9)) 'legacy relief targeted province zero'
+Write-Host "PASS alliance relief route $($aid.Track.Length/2) points, blocked entrance, legacy destination"

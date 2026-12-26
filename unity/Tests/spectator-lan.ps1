@@ -11,10 +11,10 @@ if (-not ('Zhulu.Presentation.SpectatorLink' -as [type])) {
 function Assert-Watch([bool]$ok, [string]$reason) {
     if (!$ok) { throw "Spectator regression — $reason" }
 }
-function Wait-Watch([scriptblock]$condition, [string]$reason) {
+function Wait-Watch([scriptblock]$condition, [string]$reason, [int]$timeoutMs=14000) {
     $clock = [Diagnostics.Stopwatch]::StartNew()
     while (!(& $condition)) {
-        if ($clock.ElapsedMilliseconds -gt 14000) {
+        if ($clock.ElapsedMilliseconds -gt $timeoutMs) {
             throw "$reason (timeout). Server $($server.Status) / seats $($server.Count) / $($viewers.Status)"
         }
         Start-Sleep -Milliseconds 20
@@ -196,13 +196,18 @@ try {
     Assert-Watch ($packet -ceq 'R') 'spectator input leaked into player traffic'
     $server.Dispose()
     $server.Dispose()
-    Wait-Watch { $viewers[0].Status -like '*请重新加入*' } 'reconnect attempts did not stop'
+    # Windows may spend the full 3 s on each refused TCP connect. Allow the
+    # initial attempt, eight retries and the eight 1 s back-offs, plus 3 s.
+    Wait-Watch { @($viewers | Where-Object { $_.Status -notlike '*请重新加入*' }).Count -eq 0 } 'reconnect attempts did not stop' $(if($IsWindows){38000}else{14000})
     Assert-Watch (!$viewers[0].Online -and $server.Count -eq 0) 'stale online status'
     foreach ($viewer in $viewers) { $viewer.Dispose() }
     $listener = [TcpListener]::new([Net.IPAddress]::Loopback, [SpectatorLink]::Port)
     try {
         $listener.Start()
-        Assert-RejectedFrame $listener ($limit+1) @() 'oversize raw length'
+        # Consecutive immediate connects must not dispose a shared wait handle.
+        foreach ($attempt in 1..8) {
+            Assert-RejectedFrame $listener ($limit+1) @() "oversize raw length $attempt"
+        }
         Assert-RejectedFrame $listener ([int]::MinValue) @() 'compressed length overflow'
         Assert-RejectedFrame $listener 2 @(0xc0,0x80) 'invalid UTF-8'
         $broken = $packed.Clone()

@@ -152,8 +152,27 @@ namespace Zhulu.Presentation
 
         // Ground offset lives on the skeleton, never on the simulation root.
         internal float SamplePhase { get; private set; }
-        public void Sample(int clip,float seconds,float distance)
+        struct Pose { public Vector3 Position; public Quaternion Rotation; }
+        Pose[] previous;
+        int lastClip=-1;
+        float transition=1;
+        Vector3 previousLeft,previousRight;
+
+        public void Sample(int clip,float seconds,float distance,float elapsed=-1)
         {
+            if(elapsed<0) transition=1;
+            else if(lastClip>=0 && lastClip!=clip)
+            {
+                previous??=new Pose[joints.Length];
+                for(int j=0;j<joints.Length;j++)
+                    previous[j]=new Pose {Position=joints[j].localPosition,Rotation=joints[j].localRotation};
+                previousLeft=left;previousRight=right;
+                transition=0;
+            }
+            lastClip=clip;
+            float duration=clip==Hit || clip==Fall ? .055f : clip==Action ? .085f : .13f;
+            transition=Mathf.Min(1,transition+Mathf.Max(0,elapsed)/duration);
+            float mix=Mathf.SmoothStep(0,1,transition);
             var t=asset.Clips[clip];
             float phase=t.Stride>0 ? Mathf.Repeat(distance/(Scale*t.Stride),1) :
                 clip==Idle ? Mathf.Repeat(seconds/t.Duration,1) : Mathf.Clamp01(seconds/t.Duration);
@@ -163,12 +182,19 @@ namespace Zhulu.Presentation
             float blend=frame-f;
             right=Vector3.Lerp(t.Right[f],t.Right[f+1],blend);
             left=Vector3.Lerp(t.Left[f],t.Left[f+1],blend);
+            if(transition<1)
+            {
+                left=Vector3.Lerp(previousLeft,left,mix);
+                right=Vector3.Lerp(previousRight,right,mix);
+            }
             var lift=Vector3.up*Mathf.Lerp(t.Lift[f],t.Lift[f+1],blend);
             for(int j=0;j<joints.Length;j++)
             {
                 int i=f*joints.Length+j,k=i+joints.Length;
-                joints[j].localPosition=Vector3.Lerp(t.Position[i],t.Position[k],blend)+lift;
-                joints[j].localRotation=Quaternion.Slerp(t.Rotation[i],t.Rotation[k],blend);
+                var position=Vector3.Lerp(t.Position[i],t.Position[k],blend)+lift;
+                var rotation=Quaternion.Slerp(t.Rotation[i],t.Rotation[k],blend);
+                joints[j].localPosition=transition<1?Vector3.Lerp(previous[j].Position,position,mix):position;
+                joints[j].localRotation=transition<1?Quaternion.Slerp(previous[j].Rotation,rotation,mix):rotation;
             }
         }
     }

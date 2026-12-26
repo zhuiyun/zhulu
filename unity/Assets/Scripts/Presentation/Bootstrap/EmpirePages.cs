@@ -213,10 +213,19 @@ namespace Zhulu.Presentation
             _buildingNames=Toggle(1,"建筑名称","zl.buildingNames",_buildingNames);
             _alertsEnabled=Toggle(2,"交战提醒","zl.alerts",_alertsEnabled);
             ColorAssist=Toggle(3,"色觉辅助","zl.colors",ColorAssist);
+#if UNITY_STANDALONE_OSX
+            _invertZoom=Toggle(4,"反向缩放","zl.desktop.invertZoom",_invertZoom);
+#else
             Haptics=Toggle(4,"操作震动","zl.touch",Haptics);
+#endif
             TutorialEnabled=Toggle(5,"新手指引","zl.learn",TutorialEnabled);
+#if UNITY_STANDALONE_OSX
+            if(EB(504,295,422,49,_dragBox?"拖动框选 · Shift 拖动平移":"拖动平移 · Shift 拖动框选"))
+            { _dragBox=!_dragBox;PlayerPrefs.SetInt("zl.desktop.dragBox",_dragBox?1:0);PlayerPrefs.Save(); }
+#else
             if(EB(504,295,422,49,DragToMarch?"地图单指拖动 · 行军":"地图单指拖动 · 框选"))
             { DragToMarch=!DragToMarch; PlayerPrefs.SetInt("zl.dragMarch",DragToMarch?1:0);PlayerPrefs.Save(); }
+#endif
             if(EB(109,369,250,48,"声音设置")){_audioPage=1;_notice="";}
             if(EB(374,369,250,48,"角色试听")){_audioPage=3;_notice="";}
             if(EB(639,369,250,48,"完成",true)) ReturnPage();
@@ -229,7 +238,11 @@ namespace Zhulu.Presentation
         }
 
         static readonly string[][] Lessons={
+#if UNITY_STANDALONE_OSX
+            new[]{"移动","WASD 或方向键","滚轮缩放，右键或按住 Option 拖动旋转","选择","单击、双击同类","Shift 拖动切换平移和框选，B 建造","视角","H 主城，M 全图","Q / E 转向，N 正北，空格暂停，Esc 返回"},
+#else
             new[]{"地图","单指拖动","双指缩放、旋转，点正北回正","选中","双击单位","选择附近同类，点主城回城","行动","点击目标","点空地移动，点敌方据点进攻"},
+#endif
             new[]{"内政","居民自动采收","点顶部资源条一键调农商比例","清障","直接点树石或清障","点右下清障圈批量整平建城区","建造","选建筑拖动旋转","0°～359°自由朝向，确认即施工"},
             new[]{"军营","训练四类士兵","盾卫、长枪兵、弓手、骑兵","支援","工坊与医馆","制造冲车、投石车，招募军医","编队","点队号合选或归队","点敌城确认进攻，在原地交战"},
             new[]{"时间","主动暂停","暂停时可布令，离线可补算","存档","游戏菜单","手动存档、自动存档和每日结算","观战","全境观战","独立观看，不覆盖玩家进度"}

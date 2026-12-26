@@ -12,7 +12,7 @@ Shader "Zhulu/URP/WorldMap"
         _Soil("Ground grain", 2D) = "gray" {}
         _Meadow("Vertex albedo", Float) = 0
         _KeepFootprint("Capital X, south Y, active, avenue length", Vector) = (0,0,0,0)
-        _QSurface("Campaign overview, grass, path or model", Float) = 0
+        _QSurface("Campaign overview, grass, path, model or horizon", Float) = 0
         _Provinces("Province pairs", 2D) = "black" {}
         _Heraldry("Faction colours", 2D) = "black" {}
         _MapFog("Map fog", Float) = 0
@@ -58,6 +58,7 @@ Shader "Zhulu/URP/WorldMap"
                 half _Meadow;
                 half _QSurface;
             CBUFFER_END
+            #include "WorldHorizon.hlsl"
 
             struct Input
             {
@@ -108,7 +109,7 @@ Shader "Zhulu/URP/WorldMap"
                     shade=lerp(half3(.32h,.28h,.23h),half3(.38h,.43h,.51h),sky)
                           +sun*half3(1.15h,.98h,.79h);
                 }
-                if (_QSurface>3.5h)
+                if (_QSurface>3.5h && _QSurface<4.5h)
                 {
                     // A broad key plus cool skylight keeps the shapes readable
                     // as the atlas rotates. Use the orthographic view direction.
@@ -136,26 +137,9 @@ Shader "Zhulu/URP/WorldMap"
                     #if !defined(UNITY_COLORSPACE_GAMMA)
                         pigment=SRGBToLinear(pigment);
                     #endif
-                    if (_QSurface>1.5h && _QSurface<2.5h)
-                    {
-                        // Apply the same palette to both sides of each shared tile edge.
-                        half grass=smoothstep(.62h,.94h,n.y)*(1-smoothstep(4,9,profile));
-                        half snow=smoothstep(.50h,.82h,pigment.b);
-                        half3 lime=half3(.41h,.55h,.092h);
-                        half3 granite=half3(.385h,.312h,.252h);
-                        #if defined(UNITY_COLORSPACE_GAMMA)
-                            lime=sqrt(lime); granite=sqrt(granite);
-                        #endif
-                        pigment=lerp(pigment,lerp(granite,lime,grass),.78h*(1-snow));
-                    }
-                    if (_QSurface>2.5h && _QSurface<3.5h)
-                    {
-                        half3 sand=half3(.895h,.565h,.285h);
-                        #if defined(UNITY_COLORSPACE_GAMMA)
-                            sand=sqrt(sand);
-                        #endif
-                        pigment=lerp(pigment,sand,.76h);
-                    }
+                    // Spring ground, granite, pale banks and road shoulders
+                    // share the baked vertex pigments with the strategy map.
+                    // A uniform tint here would erase those regional colours.
                     if (_QSurface>3.5h)
                     {
                         half luma=dot(pigment,half3(.23h,.65h,.12h));
@@ -179,6 +163,7 @@ Shader "Zhulu/URP/WorldMap"
             half4 AtlasFragment(Pixel p) : SV_Target
             {
                 float2 ground=p.uv.zw;
+                UNITY_BRANCH if (_QSurface>4.5h)return WorldHorizon(ground);
                 // Only the dirt-road material receives a nonzero footprint. Preserve the
                 // road shoulders at the gate and the junction at the end of the paving.
                 if (_Meadow>.5h && _GroundDetail>3.5h && _KeepFootprint.z>.5)
@@ -314,8 +299,8 @@ Shader "Zhulu/URP/WorldMap"
                     {
                         // Match the overview's lit Blender riverbed and silt gradient.
                         // Depth is interpolated on the welded water vertices.
-                        deep=half3(.013h,.309h,.278h);
-                        shoal=half3(.128h,.721h,.566h);
+                        deep=half3(.018h,.322h,.423h);
+                        shoal=half3(.169h,.730h,.653h);
                         shallow=1-smoothstep(.02,1.65,depth+.12*(ripple-.5h));
                     }
                     #if defined(UNITY_COLORSPACE_GAMMA)
@@ -368,7 +353,8 @@ Shader "Zhulu/URP/WorldMap"
                 }
                 if (_QSurface>2.5h && _QSurface<3.5h)
                 {
-                    // Offset paving courses. Derivative filtering removes distant shimmer.
+                    // Read as ochre earth at command scale. Reveal subtle seams
+                    // only once the bevelled paving is large enough to resolve.
                     float2 stone=ground*float2(1.25,2.0);
                     float span=max(fwidth(stone.x),fwidth(stone.y));
                     stone.x+=frac(floor(stone.y)*.5);
@@ -376,7 +362,7 @@ Shader "Zhulu/URP/WorldMap"
                     half joint=smoothstep(.425,.498,max(edge.x,edge.y));
                     half bevel=smoothstep(.32,.43,max(edge.x,edge.y))*(1-joint);
                     half slab=frac(dot(floor(stone),float2(.754877,.56984)))-.5h;
-                    rgb*=1.0h+(.065h*slab+.038h*bevel-.23h*joint)*(1-smoothstep(.08,.36,span));
+                    rgb*=1.0h+(.050h*slab+.033h*bevel-.14h*joint)*(1-smoothstep(.038,.13,span));
                 }
                 if (_QSurface>.5h && _QSurface<1.5h)
                 {

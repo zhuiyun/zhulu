@@ -290,8 +290,10 @@ namespace Zhulu.Presentation
                 try
                 {
                     var connect = client.BeginConnect(_address, Port, null, null);
-                    using (var wait = connect.AsyncWaitHandle)
-                        if (!wait.WaitOne(3000)) throw new IOException("连接超时");
+                    // Instant loopback connections can share an already completed
+                    // result. Its wait handle belongs to the async operation.
+                    if (!connect.IsCompleted && !connect.AsyncWaitHandle.WaitOne(3000))
+                        throw new IOException("连接超时");
                     client.EndConnect(connect);
                     var stream = Stream(client);
                     Write(stream, Encoding.UTF8.GetBytes(_hello));

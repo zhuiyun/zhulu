@@ -45,6 +45,8 @@ def pack(actors, city):
         dst = TARGET/(p.stem + '.han3d')
         if not dst.exists() or gzip.decompress(dst.read_bytes()) != raw:
             dst.write_bytes(gzip.compress(raw, compresslevel=6, mtime=0))
+    from field_actions import bake
+    bake()
     print('Installed',len(files),'models in',TARGET)
 
 

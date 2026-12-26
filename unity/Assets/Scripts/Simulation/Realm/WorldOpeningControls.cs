@@ -97,7 +97,7 @@ namespace Zhulu.Simulation
             {
                 double angle=approach+(slot%2==0 ? slot/2 : -(slot+1)/2)*Math.PI/6;
                 float tx=x+(float)Math.Cos(angle)*radius, ty=y+(float)Math.Sin(angle)*radius;
-                if(tx<0 || ty<0 || tx>=Width || ty>=WorldHeight || InCapitalFootprint(tx,ty)) continue;
+                if(tx<0 || ty<0 || tx>=Width || ty>=WorldHeight || InCapitalFootprint(tx,ty) || TerrainBlocked(tx,ty) || ObstacleAt(tx,ty)) continue;
                 float gap=radius*radius;
                 foreach(var q in Pawns)
                     if(q!=p && q.Order==WorldPawnOrder.Gather)
@@ -121,7 +121,7 @@ namespace Zhulu.Simulation
 
         bool WorkPathClear(float x,float y)
         {
-            if(Flooded(x,y) || InCapitalFootprint(x,y) || ObstacleAt(x,y)) return false;
+            if(TerrainBlocked(x,y) || InCapitalFootprint(x,y) || ObstacleAt(x,y)) return false;
             int bc=Buildings.Count;
             for(int i=0;i<bc;i++)
             {
@@ -172,20 +172,20 @@ namespace Zhulu.Simulation
                 float dx=gx-sx,dy=gy-sy;
                 float weight=rank+Math.Min(9f,(float)Math.Sqrt(dx*dx+dy*dy)*.1f);
                 if(weight>=score) continue;
-                var path=WorldRouting.Find(sx,sy,gx,gy,WorkPathClear,.5f,Width,WorldHeight);
+                var path=WorldRouting.Find(sx,sy,gx,gy,WorkPathClear,.5f,Width,WorldHeight,ActiveTerrain,ClearCapital);
                 if(path==null) continue;
                 best=k; score=weight; route=path;
             }
-            if(best>=0 && AssignWorker(pawn.Worker,best)=="") SetPawnRoute(pawn.Id,route);
+            if(best>=0) AssignWorker(pawn.Worker,best,route);
         }
 
-        public string AssignWorker(int worker,int resource) {
-            var error=AssignWorkerFor(Player,worker,resource);
-            if(error=="")Forward?.Invoke(new AtlasOrder{Op="gather",Id=worker,A=resource});
+        public string AssignWorker(int worker,int resource,float[] route=null) {
+            var error=AssignWorkerFor(Player,worker,resource,route);
+            if(error=="")Forward?.Invoke(new AtlasOrder{Op="gather",Id=worker,A=resource,Route=route});
             return error;
         }
 
-        string AssignWorkerFor(int side,int worker,int resource)
+        string AssignWorkerFor(int side,int worker,int resource,float[] route=null)
         {
             if(!Sandbox || (uint)side>=Powers.Count || worker<0 || worker>=(Empire?Powers[side].Workers:Math.Min(4,Powers[side].Workers)))
                 return "请选择己方农民";
@@ -203,6 +203,16 @@ namespace Zhulu.Simulation
             // Repeated taps do not restart an in-progress collection.
             var pawn = DirectControl && side == Player ? Pawns.Find(p => p.Kind == WorldPawnKind.Farmer && p.Worker == worker) : null;
             if(task.Resource==resource && (pawn == null || resource < 0 || pawn.Order == WorldPawnOrder.Gather)) return "";
+            float length=0;
+            if(pawn!=null && resource>=0 && (route?.Length>0 || ActiveTerrain!=null))
+            {
+                PawnPosition(pawn,Time,out float sx,out float sy);
+                GatherTarget(worker,resource,out float gx,out float gy);
+                if(route==null || route.Length==0)
+                    route=WorldRouting.Find(sx,sy,gx,gy,WorkPathClear,.5f,Width,WorldHeight,ActiveTerrain,ClearCapital);
+                string error=ValidateWorldRoute(route,sx,sy,gx,gy,out length);
+                if(error!="")return error;
+            }
             if (pawn != null) CancelWorldConstruction(pawn.Id);
             if(LivingWorld && pawn==null && resource>=0 && (side!=Player||AllAI))
             {
@@ -218,6 +228,7 @@ namespace Zhulu.Simulation
                 {
                     GatherTarget(worker,resource,out float x,out float y);
                     SendPawn(pawn,x,y,WorldPawnOrder.Gather);
+                    if(route?.Length>0) ApplyWorldRoute(pawn,route,length);
                     task.Due = pawn.Arrives + WorkerSeconds;
                 }
             }

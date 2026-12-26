@@ -6,6 +6,7 @@ namespace Zhulu.Simulation
     [Serializable]
     public sealed class Province
     {
+        [field:NonSerialized] public FieldImpact Impact { get; internal set; }
         public int Id, Owner = -1, Garrison, Level = 1, Good;
         // Zero on legacy saves. The settlement stays with the province after conquest.
         public int Borough;
@@ -61,6 +62,7 @@ namespace Zhulu.Simulation
     [Serializable]
     public sealed class RealmJob
     {
+        [field:NonSerialized] public FieldImpact Impact { get; internal set; }
         public int Side, From, To, Number, At, Next, Legs;
         public long Due;
         public long LegStart;
@@ -70,6 +72,12 @@ namespace Zhulu.Simulation
         public int[] Units;
         public int[] FieldGroups;
         public long ContactTime;
+        // Last resolved exchange, used for visual reactions only. Never replay
+        // an impact on restore or change the saved army and network formats.
+        [field:NonSerialized] public long LastExchange { get; internal set; }
+        [field:NonSerialized] public int AttackLost { get; internal set; }
+        [field:NonSerialized] public int DefenseLost { get; internal set; }
+        [field:NonSerialized] public int DefenseRemaining { get; internal set; }
         public float[] Track;
         public float Distance;
         public string Kind;
@@ -200,17 +208,9 @@ namespace Zhulu.Simulation
                             FieldPoint(a,out var tx,out var ty);
                             if(Math.Abs(tx-order.X)>18||Math.Abs(ty-order.Y)>18)return "请在目标附近交战";
                         }
-                        if(order.Route!=null && order.Route.Length>0)
-                        {
-                            PawnPosition(pawn,Time,out float x,out float y);
-                            string why=ValidateWorldRoute(order.Route,x,y,order.X,order.Y,out _);
-                            if(why!="")return why;
-                        }
-                        string error=MovePawn(id,order.X,order.Y,a);
-                        if(error=="" && order.Route!=null && order.Route.Length>0)error=SetPawnRoute(id,order.Route);
-                        return error;
+                        return MovePawn(id,order.X,order.Y,a,order.Route);
                     case "stop":return StopPawn(id);
-                    case "gather":return AssignWorker(id,a);
+                    case "gather":return AssignWorker(id,a,order.Route);
                     case "clear":return SendFarmerToClear(id,a,order.Route);
                     case "build":
                         if((uint)a>=Width || (uint)b>=WorldHeight || string.IsNullOrEmpty(order.Kind))return "无效地块";
@@ -357,8 +357,10 @@ namespace Zhulu.Simulation
         public float MarchProgress(RealmJob job,double clock)
         {
             if(job.ContactTime>0)return 1;
-            long start=LivingWorld||job.LegStart>0 ? job.LegStart : job.Due-Leg(Cells[job.Next],job.Side);
-            return (float)Math.Clamp((clock-start)/Math.Max(1,job.Due-start),0,1);
+            long start=job.Kind=="aid" && job.Track==null ? job.Due-AidDuration(Cells[job.From],Cells[job.To]) :
+                LivingWorld||job.LegStart>0 ? job.LegStart : job.Due-Leg(Cells[job.Next],job.Side);
+            float time=(float)Math.Clamp((clock-start)/Math.Max(1,job.Due-start),0,1);
+            return ActiveTerrain?.Progress(job.Track,time)??time;
         }
 
         public void Observe()

@@ -14,6 +14,7 @@ class Landscape(unittest.TestCase):
     def test_packets(self):
         for name,count in [('Canopy',33),('Ridges',30),('Herbs',49),('Avenue',1),('Bridges',8)]:
             meshes = {}
+            triangles = {}
             with gzip.open(STREAM/f'CampaignModel_{name}.bytes') as f:
                 self.assertEqual(struct.unpack('<4sH', f.read(6)), (b'ZCM1',count))
                 for _ in range(count):
@@ -23,14 +24,36 @@ class Landscape(unittest.TestCase):
                     self.assertLess(n,65536)
                     self.assertEqual(m%3,0)
                     self.assertGreater(m,0)
+                    triangles[key] = m//3
+                    if key=='Junk':
+                        self.assertLess(triangles[key], 8_000)
+                    if key.startswith('BridgeTrestle'):
+                        self.assertLess(n, 14_000, key)
                     vertices = list(struct.iter_unpack('<6f4B',f.read(n*28)))
                     self.assertEqual(len(vertices),n)
+                    if key=='Junk':
+                        # The river junk carries an ivory sail and a blue flag.
+                        self.assertTrue(any(y>4 and r>190 and g>173 and b>110
+                                            for _,y,_,_,_,_,r,g,b,_ in vertices))
+                        self.assertTrue(any(y>5 and b>r*1.65
+                                            for _,y,_,_,_,_,r,g,b,_ in vertices))
+                    if key.startswith('BridgeTrestle'):
+                        # The surveyed timber, bronze rail caps and posts must
+                        # not collapse to a single flat colour during export.
+                        self.assertGreater(len({v[6:9] for v in vertices}), 12, key)
                     for v in vertices:
                         self.assertTrue(all(map(math.isfinite,v[:6])))
                         self.assertAlmostEqual(math.hypot(*v[3:6]),1,places=4)
                     self.assertLess(max(struct.unpack(f'<{m}I',f.read(m*4))),n)
                     meshes[key] = [(min(a),max(a)) for a in list(zip(*vertices))[:3]]
                 self.assertFalse(f.read(1))
+            if name=='Canopy':
+                # One of each species, guarding the cost of dense stands. Keep
+                # the far variants strictly lighter than their nearer versions.
+                for suffix,budget in [('',22_000),('Mid',10_500),('Far',4_800)]:
+                    total = sum(t for k,t in triangles.items()
+                                if (k.endswith(suffix) if suffix else not k.endswith(('Mid','Far'))))
+                    self.assertLessEqual(total,budget,suffix)
             for k,bounds in meshes.items():
                 if k.endswith(('Mid','Far')):
                     for pair,orig in zip(bounds,meshes[k[:-3]]):

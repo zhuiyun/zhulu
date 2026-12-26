@@ -167,27 +167,46 @@ namespace Zhulu.Presentation
             if(n<=0){if(missing.Add(key))Debug.LogError("Unknown sound key "+key);return;}
             StartClip(key,Root+"Sfx/"+key+Pick(key,n),bus,gain,pan,rank,loop,loop?.32f:0);
         }
-        public static void Say(string role,int id,string evt,float pan=0,float volume=1)
-            =>current?.Speak(role,id,evt,pan,volume);
-        void Speak(string role,int id,string evt,float pan,float gain)
+        public static void Say(string role,int id,string evt,float pan=0,float volume=1,bool chatter=false)
+            =>current?.Speak(role,id,evt,pan,volume,chatter);
+        void Speak(string role,int id,string evt,float pan,float gain,bool chatter)
         {
-            bool report=role=="announcer", idle=evt=="idle"||evt=="rest";
+            bool report=role=="announcer", idle=chatter||evt=="idle"||evt=="rest";
             string bus=report?"report":"voice";
             if(Silent||gain<=0||Level(bus)<=0||idle&&!SoundPrefs.Enabled("idle")||
                 role=="group"&&!SoundPrefs.Enabled("group"))return;
-            bool order=evt is "select" or "move" or "attack" or "rally" or "patrol" or "tree" or "stone" or "grass" or "grain" or "coin";
-            int rank=report?(evt=="alert"||evt=="lost"?110:94):order?90:idle?15:55;
+            int rank=FeaturedVoice.Priority(report,evt,chatter);
             string token=role+"/"+evt;
-            if(!Permit(token,report?6:idle?12:order?.7f:1.6f))return;
-            foreach(var s in pool)if(s.bus==bus&&s.source.isPlaying)
-            {
-                if(order&&s.rank<=rank)s.Clear();
-                else if(s.rank>=rank)return;
-            }
+            // A short tactical call takes precedence over an idle punchline.
+            // Reports and units share the same speech space, but retain their
+            // own user volume settings and spectator permissions.
+            foreach(var s in pool)
+                if((s.bus=="voice"||s.bus=="report") && s.source.isPlaying &&
+                    !FeaturedVoice.CanInterrupt(rank,s.rank))return;
+            // A worker can comment on grain while harvesting and use the same
+            // bank to confirm a new order. Keep one rotation but separate cooldowns.
+            if(!Permit(FeaturedVoice.CooldownKey(token,chatter),report?6:idle?12:rank==90?.7f:1.6f))return;
             int seq=sequence.TryGetValue(token,out int prev)?prev+1:random.Next(1000);
+            string path=FeaturedVoice.PathFor(role,id,evt,seq,SoundPrefs.Enabled("comic"));
+            if(path==null)return;
             sequence[token]=seq;
-            string path=VoiceBook.PathFor(role,id,evt,seq);
-            if(path!=null)StartClip(token,path,bus,gain,pan,rank);
+            foreach(var s in pool)if(s.bus=="voice"||s.bus=="report")s.Clear();
+            StartClip(token,path,bus,gain,pan,rank);
+        }
+        // A deliberate preview is independent of gameplay cooldowns and
+        // chatter preferences. It cannot suppress the next actual warning.
+        public static void Audition(string role,int id,string evt)
+        {
+            if(current==null || current.Silent)return;
+            string bus=role=="announcer"?"report":"voice";
+            if(Level(bus)<=0)return;
+            string token="preview/"+role+"/"+evt;
+            current.sequence.TryGetValue(token,out int index);
+            string path=FeaturedVoice.PathFor(role,id,evt,index,SoundPrefs.Enabled("comic"));
+            if(path==null)return;
+            current.sequence[token]=index+1;
+            foreach(var s in current.pool)if(s.bus=="voice"||s.bus=="report")s.Clear();
+            current.StartClip("preview",path,bus,1,0,10);
         }
         public static void Score(int track)=>current?.Choose(track);
         void Choose(int track)

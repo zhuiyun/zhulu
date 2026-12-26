@@ -31,7 +31,15 @@ namespace Zhulu.Presentation
         private readonly List<Rect> _hudBlocks=new List<Rect>();
         private void BlockHud(Rect r){ if(Event.current.type==EventType.Repaint) _hudBlocks.Add(r); }
         private bool _ordersOpen;
-        private Rect CancelSelectionArea => new Rect(LeftHanded?14:W-134,H-181,120,46);
+        private Rect CancelSelectionArea
+        {
+            get
+            {
+                var dock=DockArea;
+                float row=_worldSelectedPawns.Count>1 ? 34 : 0;
+                return new Rect(LeftHanded?dock.x:dock.xMax-120,dock.y-52-row,120,46);
+            }
+        }
         private Rect WorldOrderToggle => new Rect(LeftHanded?12:W-100,H-66,88,52);
         private Rect WorldCommandArea => new Rect(LeftHanded?12:W-444,H-202,432,128);
         private bool WorldCardsVisible => !_worldBuildOpen && !_placingCapital && !_worldSiteSelected &&
@@ -420,9 +428,12 @@ namespace Zhulu.Presentation
             _pressAt=Time.realtimeSinceStartupAsDouble;
             if(CanTrace() && _mapTool!=MapTool.Pan)_stroke.Add(point);
         }
-        bool TraceDrag(Vector2 point)
+        bool TraceDrag(Vector2 point,bool touchReleased)
         {
-            if(_moving&&!_wheel&&_mapTool==MapTool.Pan)return false;
+            // On a slow frame, Android may already have delivered both ends of
+            // a tap. Only a held contact can start the wheel or plant a flag.
+            // A wheel already on screen still needs the final sector position.
+            if((_moving||touchReleased)&&!_wheel&&_mapTool==MapTool.Pan)return false;
             // Selected barracks/clinic/workshop: long-press on map plants rally flag directly.
             if(!CanTrace() && CanCampRallyHold())
             {
@@ -448,8 +459,9 @@ namespace Zhulu.Presentation
             if(!CanTrace()){DropGesture();return false;}
             _tip=point;
             if(_mapTool==MapTool.Pan&&!_wheel){
-                // Prevent accidental wheel/lasso activation when the player is clearly panning the map.
-                if((point-_pointerStart).sqrMagnitude>16f*16f && Time.realtimeSinceStartupAsDouble-_pressAt<.38) return false;
+                // A finger can reach its first pan sample after the hold threshold.
+                // Mouse drags have no stationary events while the button is down.
+                if(_atlasFinger>=0 && (point-_pointerStart).sqrMagnitude>16f*16f)return false;
                 if(Time.realtimeSinceStartupAsDouble-_pressAt<.38)return false;
                 _wheel=true;
             }
@@ -601,7 +613,7 @@ namespace Zhulu.Presentation
                 for(int i=0;i<points.Length;i++){
                     var route=new List<float>();
                     foreach(var mark in marks){
-                        var cell=_worldView.GroundPoint(_atlasCenter+(mark-view.center)/_cellSize);
+                        var cell=_worldView.GroundPoint(_atlasCenter+AtlasBearing.Units(mark-view.center,_cellSize));
                         var to=WorldMoveTarget(cell,i,points.Length);
                         route.Add(to.x);route.Add(to.y);
                     }
@@ -617,7 +629,7 @@ namespace Zhulu.Presentation
                 foreach(var p in _realm.Pawns){
                     if(p.Kind!=WorldPawnKind.Army||_realm.PawnSoldiers(p)<=0)continue;
                     _realm.PawnPosition(p,_realm.Time,out float x,out float y);
-                    var screen=view.center+(_worldView.PreviewFoot(new Vector2(x,y))-_atlasCenter)*_cellSize;
+                    var screen=view.center+AtlasBearing.Pixels(_worldView.PreviewFoot(new Vector2(x,y))-_atlasCenter,_cellSize);
                     if(InsideTrace(screen))ids.Add(p.Id);
                 }
                 if(ids.Count>0){ClearWorldSelection();_worldSelectedPawns.AddRange(ids);SyncWorldLeader();WorldAck("select");}

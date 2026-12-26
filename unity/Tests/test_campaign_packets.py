@@ -2,6 +2,7 @@
 from collections import Counter
 import gzip
 import math
+import re
 from pathlib import Path
 import struct
 import unittest
@@ -12,7 +13,7 @@ VERTEX = struct.Struct('<6f4B')       # Unity position, normal, sRGB + alpha
 TRANSFORM = struct.Struct('<7f')      # east, height, north, degrees, XYZ scale
 PROFILE = struct.Struct('<4f')        # east, south, deck height, usable half-width
 GROUPS = ('Canopy', 'Ridges', 'Herbs', 'Bridges')
-UNIQUE = ('base', 'Avenue', 'Village')
+UNIQUE = ('base', 'Avenue', 'Village', 'Distant')
 DECK_MARGIN = 14  # Extra cells loaded around a tile for neighbouring bridge decks.
 
 
@@ -46,7 +47,55 @@ class Packet:
         return bytes(raw).decode('ascii')
 
 
+def deck_meshes():
+    """Index upward-facing triangles in bridge-local space, including rail caps."""
+    packet = unpack(STREAM / 'CampaignModel_Bridges.bytes', 40 << 20)
+    for _ in range(packet.fields('<4sH')[1]):
+        name = packet.name()
+        n, m = packet.fields('<II')
+        vertices = [v[:3] for v in VERTEX.iter_unpack(packet.take(n*VERTEX.size))]
+        faces = packet.take(m*4)
+        if not name.startswith(('Bridge', 'ArchBridge')):
+            continue
+        grid = {}
+        for a,b,c in struct.iter_unpack('<III', faces):
+            x,y,z = vertices[a]
+            bx,by,bz = vertices[b]
+            cx,cy,cz = vertices[c]
+            u,v,r,s = bx-x,bz-z,cx-x,cz-z
+            det = v*r-u*s
+            if det < 1e-7:
+                continue
+            tri = (x,y,z,u,v,r,s,by-y,cy-y,det)
+            for i in range(math.floor(min(x,bx,cx)), math.floor(max(x,bx,cx))+1):
+                for j in range(math.floor(min(z,bz,cz)), math.floor(max(z,bz,cz))+1):
+                    grid.setdefault((i,j), []).append(tri)
+        yield name,grid
+
+
+def deck_hit(grid, east, north):
+    top = -math.inf
+    for x,y,z,u,v,r,s,b,c,det in grid.get((math.floor(east),math.floor(north)),()):
+        dx,dz = east-x,north-z
+        f,g = (dz*r-dx*s)/det,(dx*v-dz*u)/det
+        if f>=-.0001 and g>=-.0001 and f+g<=1.0001:
+            top = max(top,y+b*f+c*g)
+    return top
+
+
 class CampaignPackets(unittest.TestCase):
+    def test_mac_packet_manifest(self):
+        tests=Path(__file__).resolve().parent
+        probe=(tests/'MacPlayerProbe.cs').read_text(encoding='utf-8')
+        manifest=probe.split('foreach(var (group,expected)',1)[1].split('var packet=',1)[0]
+        counts={key:int(n) for key,n in re.findall(r'\("([A-Za-z]+)",(\d+)\)',manifest)}
+        self.assertCountEqual(counts,GROUPS+UNIQUE)
+        for group,n in counts.items():
+            with gzip.open(STREAM/f'CampaignModel_{group}.bytes') as f:
+                self.assertEqual(struct.unpack('<4sH',f.read(6)),(b'ZCM1',n),group)
+        smoke=(tests/'mac-smoke.py').read_text(encoding='utf-8')
+        self.assertIn(f'MAC_PACKETS meshes={sum(counts.values())} ground=16 props=16',smoke)
+
     def test_mesh_upload_layout(self):
         # CampaignArt addresses uploaded meshes by name across all bundles.
         names = set()
@@ -95,13 +144,13 @@ class CampaignPackets(unittest.TestCase):
                     meshes[key] = (indices//3, lo, hi)
                 self.assertEqual(pack.at, len(pack.data))
                 if group in UNIQUE:
-                    if group=='Village':
-                        # Current Q export packs the build menu and neutral sites together.
-                        expected = ('Barracks Village Farm Market Infirmary Arsenal Rampart Pass '
+                    if group in ('base','Village','Distant'):
+                        expected = ('base Barracks Village Farm Market Infirmary Arsenal Rampart Pass '
                                     'Beacon Chevaux Pitfall City Hamlet Granary Bazaar Checkpoint '
                                     'Stable Mine Lumber Ferry Harbor Ruins Mountain Bandits Stronghold '
-                                    'Pirates Nomads Refugees Uprising Revolt Remnants baseFar')
-                        self.assertCountEqual(meshes.keys(),expected.split())
+                                    'Pirates Nomads Refugees Uprising Revolt Remnants').split()
+                        suffix={'base':'','Village':'Far','Distant':'Low'}[group]
+                        self.assertCountEqual(meshes.keys(),[k+suffix for k in expected])
                     else:
                         self.assertEqual(set(meshes),{group})
                 if group == 'base':
@@ -109,16 +158,17 @@ class CampaignPackets(unittest.TestCase):
                     self.assertTrue(18_000 < triangles < 32_000)
                     near_bounds = lo + hi
                     self.assertTrue(-9.5 < lo[0] < -9 and 9 < hi[0] < 9.5)
-                    self.assertTrue(17 < hi[1] < 17.2 and -11 < lo[2] < -10)
+                    self.assertAlmostEqual(hi[1], 17.45402, places=3)
+                    self.assertTrue(-11 < lo[2] < -10)
                 elif group == 'Avenue':
                     triangles, lo, hi = meshes[group]
                     self.assertTrue(18_000 < triangles < 32_000)
                     self.assertTrue(-3 < lo[0] < -2.8 and 2.8 < hi[0] < 3)
                     self.assertTrue(-31 < lo[2] < -30 and -10 < hi[2] < -9)
                 elif group == 'Village':
-                    self.assertTrue(6.9 < meshes[group][2][1] < 7.1)
+                    self.assertAlmostEqual(meshes['VillageFar'][2][1], 6.42674, places=3)
                     faces, lo, hi = meshes['baseFar']
-                    self.assertTrue(2_900 < faces < 4_000)
+                    self.assertTrue(1_000 < faces < 2_000)
                     self.assertEqual(lo + hi, near_bounds)
                 elif group in ('Canopy', 'Ridges'):
                     for key, (tris, lo, hi) in meshes.items():
@@ -142,7 +192,42 @@ class CampaignPackets(unittest.TestCase):
                         for a, b in zip(low + high, lo + hi):
                             self.assertAlmostEqual(a, b, places=3, msg=key)
 
+    def check_deck_mesh(self,name,instance,points):
+        # Check one instance of each distinct mesh. The rest of the test
+        # checks the transform and recorded widths on every individual bridge.
+        x,h,z,yaw,sx,sy,sz = instance
+        grid = self.unchecked_decks.pop(name)
+        angle = math.radians(yaw)
+        c,s = math.cos(angle),math.sin(angle)
+        line = [(((u-x)*c+(v+z)*s)/sx, ((u-x)*s-(v+z)*c)/sz,
+                 (height-h)/sy, width/sz) for u,v,height,width in points]
+        curved = name.startswith('BridgeTrestle')
+        for i,(u,v,y,w) in enumerate(line):
+            if curved:
+                # Cross sections use the bearing averaged over the nearest
+                # 2.2 units to avoid folded boards on the tightest bends.
+                p,q = line[max(0,i-6)],line[min(len(line)-1,i+6)]
+                dx,dz = q[0]-p[0],q[1]-p[1]
+                length = math.hypot(dx,dz)
+                rx,rz = w*dz/length,-w*dx/length
+            else:
+                rx,rz = 0.,w
+            for offset in (-1.,-.75,-.4,0.,.4,.75,1.):
+                surface = deck_hit(grid,u+rx*offset,v+rz*offset)
+                self.assertAlmostEqual(surface,y,delta=.024,msg=f'{name} row {i} offset {offset}')
+        if not curved:
+            # Rays half-way between plank centres also catch holes under bevels.
+            for p,q in zip(line,line[1:]):
+                for side in (-.9,0.,.9):
+                    y = deck_hit(grid,(p[0]+q[0])*.5,side*(p[3]+q[3])*.5)
+                    self.assertAlmostEqual(y,(p[2]+q[2])*.5,delta=.026,msg=name)
+
     def check_decks(self, pack, bridges, count, tile):
+        land=gzip.decompress((STREAM.parent / 'LivingPlains.bytes').read_bytes())
+        self.assertEqual(land[:4],b'ZLP2')
+        off=4+641*961*2
+        self.assertEqual(len(land),off+1921*1281+2400*1600+960000)
+        lanes=memoryview(land)[off:off+1921*1281]
         self.assertEqual(len(bridges), count)
         x0, y0 = tile%4*600, tile//4*400
         crossings = []
@@ -153,6 +238,21 @@ class CampaignPackets(unittest.TestCase):
             strip_vertices += 2*size
             self.assertLessEqual(strip_vertices, 65535)
             pts = list(PROFILE.iter_unpack(pack.take(size * PROFILE.size)))
+            # A single rounded texel can be inside the road while the visible
+            # cut triangle at the same abutment has a hole. Require all three
+            # supporting samples at the centre and both sides of the joint.
+            for a,b in ((0,1),(-1,-2)):
+                x,y,_,radius=pts[a]
+                dx,dy=x-pts[b][0],y-pts[b][1]
+                length=math.hypot(dx,dy)
+                for fraction in (-.6,0,.6):
+                    u=(x-radius*fraction*dy/length)*.8
+                    v=(y+radius*fraction*dx/length)*.8
+                    i,j=int(u),int(v)
+                    first=j*1921+i
+                    opposite=first+(1922 if u-i+v-j>1 else 0)
+                    for at in (opposite,first+1,first+1921):
+                        self.assertGreaterEqual(lanes[at],128,f'Unconnected approach {x}, {y}')
             overhang = 0
             for j, (x, y, h, width) in enumerate(pts):
                 self.assertTrue(0 <= x <= 2400 and 0 <= y <= 1600)
@@ -170,12 +270,15 @@ class CampaignPackets(unittest.TestCase):
             for p, q in zip(pts, pts[1:]):
                 self.assertTrue(0 < math.dist(p[:2], q[:2]) < 2)
                 self.assertLess(abs(p[2]-q[2]), .4)
+                self.assertLessEqual(abs(p[2]-q[2])/math.dist(p[:2],q[:2]),math.tan(math.radians(20)))
             # The model records are grouped by species. The independent deck
             # lists are in Blender scene order; match each geometric centre once.
             mid = pts[size//2]
             distances = [math.hypot(mid[0]-v[0], mid[1]+v[2]) for _, v in bridges]
             self.assertLess(min(distances), .7)
             name, (x, h, z, yaw, sx, sy, sz) = bridges.pop(distances.index(min(distances)))
+            if name in self.unchecked_decks:
+                self.check_deck_mesh(name,(x,h,z,yaw,sx,sy,sz),pts)
             if name.startswith('BridgeTrestle'):
                 self.assertGreater(size, 140)
                 length = sum(math.dist(p[:2], q[:2]) for p, q in zip(pts, pts[1:]))
@@ -197,6 +300,36 @@ class CampaignPackets(unittest.TestCase):
                                        places=4)
         return crossings
 
+    def test_dry_detours_at_severed_roads(self):
+        # A single global component also passes when both roads stop at the
+        # water and connect kilometres away. Require a short, *local* dry
+        # walk around the headwater and through the spur beside the ridge.
+        land = gzip.decompress((STREAM.parent/'LivingPlains.bytes').read_bytes())
+        self.assertEqual(land[:4], b'ZLP2')
+        start = 4+641*961*2+1921*1281
+        cost = memoryview(land)[start:start+2400*1600]
+        wet = memoryview(land)[-480000:]
+        for a,b,limit in [((1286,609),(1274,632),42),
+                          ((1828,32),(1833,38),56),
+                          ((1597,1008),(1605,1004),54),
+                          ((520,1267),(516,1258),52)]:
+            with self.subTest(origin=a, destination=b):
+                source,goal = (y*2400+x for x,y in (a,b))
+                self.assertEqual(cost[source],1)
+                reached, frontier = {source}, {source}
+                for _ in range(limit):
+                    new = set()
+                    for i in frontier:
+                        for n in (i-1,i+1,i-2400,i+2400):
+                            if n in reached or not 0 <= n < len(cost) or cost[n]!=1:
+                                continue
+                            self.assertFalse(wet[n//8] & (1 << (n%8)))
+                            new.add(n)
+                    reached.update(new)
+                    frontier = new
+                    if goal in reached:break
+                self.assertTrue(goal in reached,'Road stops before a dry connection')
+
     def test_scatter_and_bridges(self):
         expected = set()
         for group in GROUPS:
@@ -207,6 +340,8 @@ class CampaignPackets(unittest.TestCase):
                 vertices, indices = pack.fields('<II')
                 pack.take(vertices*VERTEX.size + indices*4)
         counts = Counter()
+        self.unchecked_decks = dict(deck_meshes())
+        self.assertEqual(len(self.unchecked_decks),6)
         deck_count, crossings = 0, []
         landmarks = {
             'BridgeCreek': (331.41, 908, 1), 'ArchBridge': (1344.8, 601.2, 10),
@@ -244,6 +379,7 @@ class CampaignPackets(unittest.TestCase):
             crossings.extend(self.check_decks(pack, bridges, decks, tile))
             deck_count += decks
             self.assertEqual(pack.at, len(pack.data))
+        self.assertFalse(self.unchecked_decks)
         self.assertEqual(deck_count, 204)
         self.assertEqual(crossings, [2, 4, 5, 6, 7, 8, 9, 10, 13])
         self.assertFalse(landmarks, f'Missing landmarks: {landmarks}')

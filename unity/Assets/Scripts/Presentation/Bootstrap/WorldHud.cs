@@ -38,7 +38,13 @@ namespace Zhulu.Presentation
 
         private bool ShowNorth => _peekScale<=0 && MapBearing.Degrees!=0 && (!_realm.WatchWorld || !_watchClean) &&
             !_worldBuildOpen && !_ordersOpen;
-        private Rect NorthButton => new Rect(W-84,76,72,42);
+        // The fitted map starts at y=74. Keep its north-west names and their
+        // tap targets below the controls, including in a 1024 x 640 window.
+        private bool OverviewHeader => !_realm.WatchWorld && !_worldBuildOpen &&
+            (!Paused || IsNetworked) && AtWorldOverview;
+        private Rect LayerButton => new Rect(12,OverviewHeader?14:76,117,44);
+        private Rect NorthButton => OverviewHeader ? new Rect(139,15,72,42) : new Rect(W-84,76,72,42);
+        private Rect OverviewHint => new Rect(Mathf.Min(W/2-180,W-297-12-360),12,360,46);
 
         private bool AtlasAccepts(Rect viewport,Vector2 point)
         {
@@ -54,7 +60,7 @@ namespace Zhulu.Presentation
             if (point.x<0 || point.x>=W || point.y<70 || point.y>=H) return false;
 
             if(_planning)return true;
-            if (_groups || _formation || (_worldPawn>=0 && CancelSelectionArea.Contains(point)) || _worldBuildOpen || WorldControlsBlock(point)) return false;
+            if (_groups || _formation || _worldBuildOpen || WorldControlsBlock(point)) return false;
             if(_realm.Empire) return true;
             if (StrategicView) return true;
             return !((_worldBuilding>=0 || _worldSiteSelected || _placingCapital) && WorldContext.Contains(point));
@@ -470,13 +476,25 @@ namespace Zhulu.Presentation
             }
         }
 
+        // Keep the note next to the active dock, including its rotation and
+        // mixed-unit rows. At rest leave the bottom strip to quick groups.
+        private Rect WorldNote(float width)
+        {
+            var dock=DockArea;
+            width=Mathf.Min(width,W-dock.width-40);
+            float x=LeftHanded ? dock.xMax+12 : dock.x-12-width;
+            float bottom=_placingCapital || _worldSelectedPawns.Count>0 ? 16 : 62;
+            return new Rect(x,H-bottom-46,width,46);
+        }
+
         private void DrawSiteIntelCard()
         {
             if(_placingCapital || _worldBuildOpen || _panelId>=-1 || _ordersOpen || _planning || AtWorldOverview) return;
             if(!_worldSiteSelected || _land<0 || _land>=_realm.Cells.Count || _worldSelectedPawns.Count==0) return;
             var c=_realm.Cells[_land];
             if(c.Owner==_realm.Player || !c.Known) return;
-            Rect card=new Rect(Mathf.Max(16,W/2-220),H-142,Mathf.Min(440,W-32),38);
+            var card=WorldNote(440);
+            BlockHud(card);
             ChibiTheme.ResourcePlate(card);
             if(!c.Visible)
             {
@@ -579,25 +597,36 @@ namespace Zhulu.Presentation
         private void DrawContextualHint()
         {
             if(!TutorialEnabled || _hintDismissed || _panelId>=-1 || _worldBuildOpen || _ordersOpen || _economyDetail || _radarOpen) return;
-            if(_worldSiteSelected && _worldSelectedPawns.Count>0) return;
+            if(_worldSiteSelected || _wheel || _planning || _peekScale>0 || StrategicView) return;
             string hint=null;
             if(_hintStage==0 && _worldSelectedPawns.Count>0)
-                hint="指引：点空地行军、点敌据点进攻；双击选同类，长按地面呼出 8 向轮盘";
+#if UNITY_STANDALONE_OSX
+                hint="点空地行军，点敌进攻。双击选同类，Shift 拖动切换框选和平移";
+#else
+                hint="点空地行军，点敌进攻。双击选同类，长按地面打开八向轮盘";
+#endif
             else if(_hintStage==1 && _placingCapital)
-                hint="指引：点「旋转」或拖动金色箭头可任意调角，兵营建成后可插旗设集结点";
+                hint="点「旋转」或拖动金色箭头调朝向。军营建好后可插旗集结";
             else if(_hintStage==2 && _realm.EstimateDailyGrainNet(_realm.Player)<0)
-                hint="指引：粮食净收支为负，可增建农田或点顶部资源条调高采粮比例";
+                hint="粮食入不敷出。可增建农田或点顶部资源条调高采粮比例";
             if(hint==null) return;
-            Rect bar=new Rect(Mathf.Max(16,W/2-270),H-148,Mathf.Min(540,W-32),38);
+            var bar=WorldNote(500);
             BlockHud(bar);
             ChibiTheme.ResourcePlate(bar);
             Label(new Rect(bar.x+12,bar.y,bar.width-92,bar.height),hint,13,ChibiTheme.Porcelain,TextAnchor.MiddleLeft,true,true);
-            if(JewelButton(bar.xMax-76,bar.y+4,68,28,"知道了") || ChibiTheme.Tap(bar,true,out _))
+            if(JewelButton(bar.xMax-80,bar.y+4,72,38,"知道了") || ChibiTheme.Tap(bar,true,out _))
             {
                 _hintStage++;
                 if(_hintStage>2) _hintDismissed=true;
                 CancelAtlasInput();
             }
+        }
+
+        private Vector2 WatchMarchPoint(RealmJob job)
+        {
+            _realm.FieldPosition(job,_realm.Time+_accumulator,out float x,out float y);
+            var position=new Vector2(x,y);
+            return _worldView!=null ? _worldView.WatchFoot(position,out _) : MapBearing.Forward(position);
         }
 
         private void WatchNextConflict()
@@ -610,12 +639,10 @@ namespace Zhulu.Presentation
                 if(j.Kind!="move" || _realm.Cells[j.To].Owner==j.Side) continue;
                 _marchIndex=index+1;
                 _land=j.To;
-                var a=WorldPoint(_realm.Cells[j.At]);
-                var b=WorldPoint(_realm.Cells[j.Next]);
-                FocusWorldPoint((a+b)*.5f);
-                _cellSize=Mathf.Clamp(Mathf.Min((W-120)/(Mathf.Abs(a.x-b.x)+30),
-                    (H-110)/(Mathf.Abs(a.y-b.y)+30)),WorldFit,10);
-                WorldFocus=(a+b)*.5f;
+                // A road may curve around water, or a column may have just
+                // started a long leg. Frame the marching models, not the chord.
+                FocusWorldPoint(WatchMarchPoint(j));
+                if(_watchFollow)_following=j;
                 _notice=$"{_realm.Powers[j.Side].Name} · {j.Number} 队进攻{_realm.Cells[j.To].Name}";
                 return;
             }
@@ -632,7 +659,7 @@ namespace Zhulu.Presentation
         {
             for(int i=0;i<_marchPlan.Count;i++){
                 var mark=_marchPlan[i];
-                var v=_worldViewport.center+(_worldView.PreviewFoot(mark.Center)-_atlasCenter)*_cellSize;
+                var v=_worldViewport.center+AtlasBearing.Pixels(_worldView.PreviewFoot(mark.Center)-_atlasCenter,_cellSize);
                 if(v.x<18||v.x>W-18||v.y<88||v.y>H-18)continue;
                 var badge=new Rect(v.x-17,v.y-17,34,34);
                 ChibiTheme.Fill(badge,new Color32(255,197,68,245),17);
@@ -685,12 +712,7 @@ namespace Zhulu.Presentation
             if(_realm.WatchWorld && _watchFollow && _following!=null)
             {
                 if(!_realm.Jobs.Contains(_following))_following=null;
-                else if(_following.Track!=null&&_following.Track.Length>=4)
-                {
-                    _realm.FieldPosition(_following,_realm.Time+_accumulator,out float mx,out float my);
-                    WorldFocus=_worldView.WatchFoot(new Vector2(mx,my),out _);
-                }
-                else WorldFocus=Vector2.Lerp(WorldPoint(_realm.Cells[_following.At]),WorldPoint(_realm.Cells[_following.Next]),_realm.MarchProgress(_following,_realm.Time));
+                else WorldFocus=WatchMarchPoint(_following);
             }
             if(_planning&&(!Paused||_realm.WatchWorld))LeavePlan();
             ClampAtlas();
@@ -743,9 +765,9 @@ namespace Zhulu.Presentation
                 if(JewelButton(W/2+114,H-88,196,56,"继续游戏",true))Paused=false;
                 return;
             }
-            if(AtWorldOverview&&!_worldBuildOpen)
+            if(OverviewHeader)
             {
-                HomeCaption(new Rect(W/2-180,12,360,46),"全图 · 点势力看详情，点空地定位",20);
+                HomeCaption(OverviewHint,"全图 · 点势力看详情，点空地定位",20);
                 if(JewelButton(W-297,12,112,49,"主城")){ClearWorldSelection();WorldHome();return;}
                 if(JewelButton(W-175,12,162,49,"返回近景"))ToggleWorldOverview();
                 return;
@@ -822,6 +844,7 @@ namespace Zhulu.Presentation
                 if(pawn!=null && !_ordersOpen && !_gatherPick && !_wallChain)
                 {
                     var cancel=CancelSelectionArea;
+                    BlockHud(cancel);
                     if(JewelButton(cancel.x,cancel.y,cancel.width,cancel.height,"取消选中"))
                     { ClearWorldSelection();return; }
                 }

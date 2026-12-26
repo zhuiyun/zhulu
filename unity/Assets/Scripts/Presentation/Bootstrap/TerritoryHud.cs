@@ -41,17 +41,22 @@ namespace Zhulu.Presentation
                 return;
             }
             bool allowFog=!_realm.WatchWorld&&!_realm.LinkedWorld;
-            if(JewelButton(12,76,117,44,MapTitles[(int)v.Layer]+(v.Fog?" · 有雾":" · 全明"),selected:_layerMenu))
+            var button=LayerButton;
+            if(JewelButton(button.x,button.y,button.width,button.height,MapTitles[(int)v.Layer]+(v.Fog?" · 有雾":" · 全明"),selected:_layerMenu))
             { _layerMenu=!_layerMenu; if(_layerMenu){_radarOpen=false;_economyDetail=false;} CancelAtlasInput(); }
-            _layerBar=new Rect(12,76,_layerMenu?(allowFog?604:494):117,44);
+            _layerBar=button;
             if(_layerMenu)
             {
+                // AtlasAccepts already blocks the whole player header. When
+                // expanded, reserve the actual row of layer choices as well.
+                float x=OverviewHeader ? button.x : button.xMax+5;
+                _layerBar=new Rect(button.x,76,x-button.x+(allowFog?482:366),44);
                 for(int i=0;i<MapTitles.Length;i++)
-                    if(JewelButton(134+74*i,76,70,44,MapTitles[i],selected:(int)v.Layer==i))
+                    if(JewelButton(x+74*i,76,70,44,MapTitles[i],selected:(int)v.Layer==i))
                     {
                         v.Layer=(MapLayer)i;v.Highlight=-1;_layerMenu=false;CancelAtlasInput();
                     }
-                if(allowFog&&JewelButton(506,76,110,44,v.Fog?"关闭迷雾":"开启迷雾",selected:v.Fog))
+                if(allowFog&&JewelButton(x+372,76,110,44,v.Fog?"关闭迷雾":"开启迷雾",selected:v.Fog))
                 {
                     v.FogRequested=!v.Fog;v.Highlight=-1;_layerMenu=false;CancelAtlasInput();
                 }

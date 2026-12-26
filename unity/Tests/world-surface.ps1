@@ -112,7 +112,281 @@ namespace Zhulu.Presentation {
         foreach(int k in d.Faces)w.Write(k);
         Console.WriteLine($"view {x},{y}: {count} vertices, {d.Faces.Count/3} faces");
     }
+    // Rebuild an independent spatial index from just the rendered faces.
+    // Include empty ground, cell boundaries, slash diagonals and tile corners.
+    static int CompareSamples(Relief r,int tile)
+    {
+        float left=tile%4*600,top=tile/4*400;
+        var reference=new List<RoadSurface>();
+        foreach(var part in r.Parts)
+        {
+            if(!part.Name.StartsWith("驿道"))continue;
+            var f=part.Faces;
+            var bin=new RoadSurface(part.Vertices,f.Length/3,left,top,12.5f);
+            for(int j=0;j<f.Length;j+=3)
+                bin.Add(j/3,(ushort)f[j],(ushort)f[j+1],(ushort)f[j+2]);
+            reference.Add(bin);
+        }
+        var random=new Random(2718+tile);
+        for(int i=0;i<8192;i++)
+        {
+            double u=random.NextDouble(),v=random.NextDouble();
+            int col=random.Next(LandX),row=random.Next(LandY);
+            switch(i%8)
+            {
+                case 0: u=0;break;
+                case 1: v=0;break;
+                case 2: u=1-v;break;
+                case 3: col=(i&8)==0?0:LandX;u=0;break;
+                case 4: row=(i&8)==0?0:LandY;v=0;break;
+                case 5: u=v=0;break;
+            }
+            float x=left+(float)(col+u)*LandPitch,z=-top-(float)(row+v)*LandPitch;
+            float expected=-100;
+            foreach(var bin in reference) expected=bin.Sample(x,z,expected);
+            float actual=r.Road.Sample(x,z,-100);
+            if(Math.Abs(actual-expected)>.0005f)
+                throw new Exception($"indexed road sampling mismatch {tile} ({x},{z}) {actual} vs {expected}");
+        }
+        return 8192;
+    }
+    static List<(Vector3 Center,Vector3 Side)> BridgeEnds(string path)
+    {
+        var ends=new List<(Vector3 Center,Vector3 Side)>();
+        for(int tile=0;tile<16;tile++)
+        {
+            using var reader=Open(File.ReadAllBytes(Path.Combine(path,$"CampaignProps4_{tile}.bytes")),"ZCP1");
+            if(reader.ReadByte()!=tile)throw new Exception("wrong bridge tile");
+            int groups=reader.ReadUInt16(), count=reader.ReadUInt16();
+            for(int i=0;i<groups;i++)
+            {
+                reader.ReadString();reader.ReadString();
+                reader.ReadBytes(28*reader.ReadInt32());
+            }
+            for(int i=0;i<count;i++)
+            {
+                int samples=reader.ReadUInt16();
+                Vector3 previous=default;
+                float radius=0;
+                for(int j=0;j<samples;j++)
+                {
+                    float x=reader.ReadSingle(),y=reader.ReadSingle(),h=reader.ReadSingle();
+                    float half=reader.ReadSingle();
+                    var p=new Vector3(x,h,-y);
+                    if(j==1 || j==samples-1)
+                    {
+                        var d=p-previous;
+                        float span=(float)Math.Sqrt(d.x*d.x+d.z*d.z);
+                        var side=new Vector3(d.z/span,0,-d.x/span);
+                        if(j==1) ends.Add((previous,side*(.6f*radius)));
+                        if(j==samples-1) ends.Add((p,side*(.6f*half)));
+                    }
+                    previous=p;
+                    radius=half;
+                }
+            }
+        }
+        return ends;
+    }
+    static void CheckRoadNetwork(string path)
+    {
+        var land=new Zhulu.Simulation.Plains(File.ReadAllBytes(Path.Combine(path,"..","LivingPlains.bytes")));
+        if(land.RoadCoverage==null)throw new Exception("missing road grid");
+        int seen=0, triangles=0, samples=0, batches=0, parts=0;
+        var ends=BridgeEnds(path);
+        int joins=0,joinSamples=0;
+        float worstJoin=0,worstEdge=0,steepest=0;
+        var borders=new Dictionary<Vector3,int>();
+        var rimLight=new Dictionary<Vector3,Vector3>();
+        for(int tile=0;tile<16;tile++)
+        {
+            var art=new WorldArt();
+            var r=DecodeRelief(File.ReadAllBytes(Path.Combine(path,$"Relief4_{tile}.bytes")),4,tile,2,true);
+            int ox=tile%4*FineX,oy=tile/4*FineY;
+            for(int y=-1;y<=FineY+1;y++)for(int x=-1;x<=FineX+1;x++)
+                r.Bed[(y+1)*HaloRow+x+1]+=(short)land.Delta(ox+x,oy+y);
+            r.Ground=File.ReadAllBytes(Path.Combine(path,$"CampaignGround4_{tile}.bytes"));
+            SculptLand(r,tile,land.RoadCoverage);
+            art._tiles[tile]=new Tile{Relief=r};
+            foreach(var (center,side) in ends)
+            for(int lane=-2;lane<=2;lane++)
+            {
+                var end=center+side*(lane*.5f);
+                if((int)(end.x/600)+4*(int)(-end.z/400)!=tile) continue;
+                joinSamples++;
+                var roadAtEnd=r.Road.Sample(end.x,end.z,-100);
+                float gap=Math.Abs(roadAtEnd-end.y);
+                if(lane==0)
+                {
+                    joins++;
+                    worstJoin=Math.Max(worstJoin,gap);
+                }
+                else worstEdge=Math.Max(worstEdge,gap);
+                if(gap>(lane==0 ? .002f : .045f)) throw new Exception($"join {tile} x={end.x} y={-end.z} deck={end.y} road={roadAtEnd} error={gap}");
+            }
+            samples+=CompareSamples(r,tile);
+            art.CheckLand(r,tile);
+            int expected=0;
+            const int w=LandX*4+1;
+            for(int y=0;y<LandY;y++)for(int x=0;x<LandX;x++)
+            {
+                int j=(oy*2+y)*w+ox*2+x;
+                int Bit(int at)=>land.RoadCoverage[at]>>7;
+                int count=Bit(j+1)+Bit(j+w);
+                int Faces(int n)=>n==2?2:n==0?0:1;
+                expected+=Faces(count+Bit(j))+Faces(count+Bit(j+w+1));
+            }
+            var edge=new HashSet<Vector3>();
+            int actual=0;
+            foreach(var part in r.Parts)
+            {
+                if(!part.Name.StartsWith("驿道")) continue;
+                if(part.Vertices.Length>65535)throw new Exception("road index budget");
+                for(int vi=0;vi<part.Vertices.Length;vi++)
+                {
+                    var v=part.Vertices[vi];
+                    if((v.x>0 && v.x<2400 && v.x%600==0)||(v.z<0 && v.z>-1600 && v.z%400==0)) {
+                        edge.Add(v);
+                        if(rimLight.TryGetValue(v,out var n) && n!=part.Normals[vi])
+                            throw new Exception($"road lighting seam {v} {n} {part.Normals[vi]}");
+                        rimLight[v]=part.Normals[vi];
+                    }
+                    float h=art.FloorAt(art._tiles[tile],v.x-ox*2.5f,-v.z-oy*2.5f);
+                    if(Math.Abs(h+.052f-v.y)>.0005f)throw new Exception($"detached road {v} / {h}");
+                }
+                for(int j=0;j<part.Faces.Length;j+=3)
+                {
+                    Vector3 a=part.Vertices[part.Faces[j]],b=part.Vertices[part.Faces[j+1]],c=part.Vertices[part.Faces[j+2]];
+                    var u=b-a;var v=c-a;
+                    float nx=u.y*v.z-u.z*v.y,ny=u.z*v.x-u.x*v.z,nz=u.x*v.y-u.y*v.x;
+                    float grade=(float)Math.Sqrt(nx*nx+nz*nz)/ny;
+                    if(ny<=0||grade>MaxRoadSlope)throw new Exception($"steep or inverted road {a} {grade}");
+                    steepest=Math.Max(steepest,grade);
+                    var mid=(a+b+c)*(1f/3);
+                    if(Math.Abs(r.Road.Sample(mid.x,mid.z,-100)-mid.y)>.001f)
+                        throw new Exception($"missing walking triangle {mid}");
+                    actual++;
+                }
+            }
+            if(expected!=actual || actual==0)throw new Exception($"lost road faces on {tile}: {expected} / {actual}");
+            foreach(var v in edge)borders[v]=borders.GetValueOrDefault(v)+1;
+            // Stage the actual tile in the same order as ReadCampaignTile and
+            // Pump. A road can cross the camera frame before the last upload.
+            var staged=art._tiles[tile];
+            staged.Root.activeSelf=false;
+            art.UploadPart(staged,null);
+            int left=r.PendingRoads;
+            if(left<=0 || !r.WaitingForRoads)throw new Exception("surface revealed early");
+            while(r.Parts.Count>0)
+            {
+                var queue=r.Parts.ToArray();
+                art.UploadSurfaceBatch(staged);
+                int sent=queue.Length-r.Parts.Count;
+                if(sent<1 || sent>6)throw new Exception("upload batch size");
+                int vertices=0;
+                for(int i=0;i<sent;i++)
+                {
+                    vertices+=queue[i].Vertices.Length;
+                    if(queue[i].Name.StartsWith("驿道",StringComparison.Ordinal))left--;
+                }
+                if(sent>1 && vertices>16384)throw new Exception("surface upload budget");
+                if(left!=r.PendingRoads || r.WaitingForRoads!=(left!=0))
+                    throw new Exception("displayed incomplete road");
+                parts+=sent;batches++;
+            }
+            if(left!=0 || r.WaitingForRoads)throw new Exception("incomplete staged tile");
+            triangles+=actual;seen++;
+        }
+        foreach(var pair in borders)
+            if(pair.Value<2) throw new Exception($"one-sided road seam {pair.Key}");
+        if(joins!=408 || joinSamples!=joins*5)throw new Exception("missing abutment");
+        if(batches>=parts)throw new Exception("no surface batching");
+        Console.WriteLine($"PASS {parts} staged mesh parts in {batches} bounded uploads, complete roads on reveal");
+        Console.WriteLine($"PASS {joins} bridge approaches, five samples each, max gap {worstJoin:F5} centre and {worstEdge:F5} shoulders");
+        Console.WriteLine($"PASS {seen} graded tiles, {triangles} connected road faces, {samples} matched walking samples, {borders.Count} matching edge positions and normals, max pitch {Math.Atan(steepest)*180/Math.PI:F2} degrees");
+        seams.Clear();
+    }
+    static void CheckWindowBands()
+    {
+        int tested=0;
+        void Check(float x,float y,float dx,float dy)
+        {
+            var bands=new (float X,float Y,float Width,float Depth)[4];
+            float l=x-dx-2,t=y-dy-2,r=x+dx+2,b=y+dy+2;
+            double area=0;
+            for(int i=0;i<4;i++)
+            {
+                var a=bands[i]=WindowBand(i,x-dx,y-dy,x+dx,y+dy,2400,1600);
+                if(a.Width==0 && a.Depth==0)continue;
+                if(!(a.Width>0 && a.Depth>0) || a.X<l-.005f || a.Y<t-.005f ||
+                    a.X+a.Width>r+.005f || a.Y+a.Depth>b+.005f)
+                    throw new Exception("window band out of bounds");
+                if(a.X<2400 && a.Y<1600 && a.X+a.Width>.005f && a.Y+a.Depth>.005f)
+                    throw new Exception("covered playable map");
+                for(int j=0;j<i;j++)
+                {
+                    var p=bands[j];
+                    if(p.Width>0 && Math.Min(a.X+a.Width,p.X+p.Width)-Math.Max(a.X,p.X)>.005f &&
+                        Math.Min(a.Y+a.Depth,p.Y+p.Depth)-Math.Max(a.Y,p.Y)>.005f)
+                        throw new Exception("overlapping window bands");
+                }
+                area+=(double)a.Width*a.Depth;
+            }
+            double expected=(double)(r-l)*(b-t)-
+                (double)Math.Max(0,Math.Min(2400,r)-Math.Max(l,0))*Math.Max(0,Math.Min(1600,b)-Math.Max(t,0));
+            if(Math.Abs(area-expected)>Math.Max(.05,Math.Abs(expected)*1e-5))
+                throw new Exception($"gap in window bands {area} / {expected}");
+            tested++;
+        }
+        Check(1200,800,10,10);
+        Check(-100,-100,10,10);
+        Check(2500,1700,10,10);
+        foreach(double aspect in new[]{1280d/646,1280d/720,1024d/640,21d/9,32d/9,1d})
+        for(int degrees=0;degrees<360;degrees+=5)
+        {
+            double angle=degrees*Math.PI/180,c=Math.Abs(Math.Cos(angle)),s=Math.Abs(Math.Sin(angle));
+            double scale=Math.Max((2400*c+1600*s+24)/aspect,1600*c+2400*s+112);
+            foreach(double h in new[]{scale,160d,20d})
+            {
+                float dx=(float)(.5*h*(aspect*c+s)),dy=(float)(.5*h*(aspect*s+c));
+                Check(1200,800,dx,dy);
+                Check(0,0,dx,dy);Check(2400,0,dx,dy);
+                Check(0,1600,dx,dy);Check(2400,1600,dx,dy);
+            }
+        }
+        Console.WriteLine($"PASS {tested} Mac window bands across rotations, corners and sizes");
+    }
+    static void CheckHorizon()
+    {
+        var (points,faces)=Horizon(2400,1600);
+        if(points.Length!=8 || faces.Length!=24)throw new Exception("horizon budget");
+        double area=0;
+        for(int i=0;i<faces.Length;i+=3)
+        {
+            var p=points[faces[i]];var a=points[faces[i+1]]-p;var b=points[faces[i+2]]-p;
+            double cross=(double)a.z*b.x-(double)a.x*b.z;
+            if(cross<=0 || p.y>=0)throw new Exception("inverted horizon");
+            area+=cross*.5;
+        }
+        if(area!=(double)(points[5].x-points[4].x)*(points[4].z-points[7].z)-2400*1600)
+            throw new Exception("horizon overlaps playable ground or leaves a gap");
+        int views=0;
+        foreach(double aspect in new[]{4d/3,16d/9,21d/9,32d/9,1d})
+        for(int deg=0;deg<360;deg+=5)
+        {
+            double a=deg*Math.PI/180,s=Math.Abs(Math.Sin(a)),c=Math.Abs(Math.Cos(a));
+            double width=2400*c+1600*s+24,height=1600*c+2400*s+112;
+            double viewport=Math.Max(width/aspect,height)*1.25;
+            double dx=(aspect*c+s)*viewport*.5,dy=(aspect*s+c)*viewport*.5;
+            if(dx>-points[4].x || dy>points[4].z)throw new Exception("unpainted rotated margin");
+            views++;
+        }
+        Console.WriteLine($"PASS {views} horizon views, four open edges, eight triangles");
+    }
     public static void Run(string path,string dest) {
+        CheckHorizon();
+        CheckWindowBands();
+        CheckRoadNetwork(path);
         var slab=new LandscapeDetail();
         for(uint seed=0;seed<96;seed++){
             slab.Clear();
@@ -224,7 +498,7 @@ namespace Zhulu.Presentation {
                 foreach(int j in part.Faces)if((uint)j>=part.Vertices.Length)throw new Exception("terrain index");
             }
             if(pending!=roadParts || roadParts<1 || roadParts>12 || roadFaces<=0) throw new Exception("road bounds");
-            foreach(int width in new[]{16,32,66,80,150})art.Check(i%4*600+300,i/4*400+200,width,"");
+            foreach(int width in new[]{16,32,50,51,66,70,80,150})art.Check(i%4*600+300,i/4*400+200,width,"");
             if(i==3) { art.Check(2348,116,46,dest);art.Check(2259,192,54,dest); }
             if(i==5)art.Check(833,491,78,dest);
             if(i==6) { art.Check(1498,529,30,dest);art.Check(1341,601,40,dest); }
@@ -272,10 +546,13 @@ $campaign=[IO.File]::ReadAllText("$source/CampaignArt.cs")
 $start=$campaign.IndexOf('static Color32[] MeadowPixels')
 $end=$campaign.IndexOf('void PrepareCampaign()', $start)
 $probe+="`nnamespace Zhulu.Presentation { internal sealed partial class WorldArt { " + $campaign.Substring($start,$end-$start) + " } }"
+$plains=[IO.File]::ReadAllText("$root/Scripts/Simulation/Realm/Plains.cs")
+$begin=$plains.IndexOf('namespace Zhulu.Simulation')
+$probe+="`n"+$plains.Substring($begin,$plains.IndexOf('public sealed partial class RealmState')-$begin)+"}"
 foreach($n in 'WorldSurface','LandscapeDetail'){
     $s=[IO.File]::ReadAllText("$source/$n.cs")
     $probe+="`n"+$s.Substring($s.IndexOf('namespace Zhulu.Presentation'))
 }
 Add-Type -TypeDefinition $probe -CompilerOptions '/nowarn:0649'
 [Zhulu.Presentation.TerrainProbe]::Run("$root/Resources/ZhuluWorld/Stream",$ExportDir)
-Write-Host 'PASS 16 terrain packets, 80 detail views plus farm and arch, 16-bit indices, cache reuse and overview culling'
+Write-Host 'PASS 16 terrain packets, 128 detail views plus farm and arch, 16-bit indices, cache reuse and overview culling'

@@ -1,6 +1,6 @@
 # 逐鹿 / Vying for supremacy
 
-**原创移动即时战略游戏　｜　Android 首发　｜　应用包名 `com.zhuiyun.zhulu`**
+**原创即时战略游戏　｜　Android 首发 · [macOS 测试版](unity/README.md#macos-测试版)　｜　应用包名 `com.zhuiyun.zhulu`**
 
 [Unity 横屏客户端与移植说明](unity/README.md)　·　[模拟及联机测试](unity/Tests/run.ps1)　·　[城镇美术预览](preview/README.md)
 

@@ -24,6 +24,7 @@ namespace Zhulu.Presentation
             public string Key;
             public Vertex[] Vertices;
             public int[] Indices;
+            public Bounds Bounds;
         }
 
         sealed class PropGroup
@@ -60,7 +61,7 @@ namespace Zhulu.Presentation
             new VertexAttributeDescriptor(VertexAttribute.Color,VertexAttributeFormat.UNorm8,4)
         };
         readonly Dictionary<string,Mesh> _campaignMeshes=new Dictionary<string,Mesh>();
-        readonly HashSet<Mesh> _painted=new HashSet<Mesh>();
+        readonly Dictionary<Mesh,Bounds> _campaignBounds=new Dictionary<Mesh,Bounds>();
         readonly HashSet<string> _loadedPacks=new HashSet<string>();
         Material _roadPaint,_stonePaint,_groundPaint,_waterPaint;
         MeshFilter _avenue;
@@ -69,7 +70,8 @@ namespace Zhulu.Presentation
         internal bool CapitalBuilt { get; private set; }
         internal bool AvenueVisible => _avenue!=null && _avenue.gameObject.activeSelf;
 
-        public Material MaterialFor(Mesh m) => _painted.Contains(m) ? _stonePaint : ModelMaterial;
+        public Material MaterialFor(Mesh m) => _campaignBounds.ContainsKey(m) ? _stonePaint : ModelMaterial;
+        internal Bounds ModelBounds(Mesh m) => _campaignBounds.TryGetValue(m,out var b) ? b : m.bounds;
 
         public void SetCapital(bool built,float x,float y,float length)
         {
@@ -138,6 +140,46 @@ namespace Zhulu.Presentation
             return pixels;
         }
 
+        // Four trapezoids extend the painted horizon behind the skirts.
+        // The centre stays open, so these triangles produce no fragments in
+        // an inland close-up and never enter terrain or input queries.
+        static (Vector3[] Points,int[] Faces) Horizon(float width,float depth)
+        {
+            float margin=(width+depth)*4;
+            var points=new Vector3[8];
+            var faces=new int[24];
+            for(int i=0;i<4;i++)
+            {
+                float x=(i==1 || i==2) ? width : 0;
+                float y=i>=2 ? depth : 0;
+                points[i]=new Vector3(x,-.22f,-y);
+                points[i+4]=new Vector3(x+(x==0?-margin:margin),-.22f,-y+(y==0?margin:-margin));
+                int j=(i+1)&3,k=i*6;
+                faces[k]=i;faces[k+1]=i+4;faces[k+2]=j;
+                faces[k+3]=j;faces[k+4]=i+4;faces[k+5]=j+4;
+            }
+            return (points,faces);
+        }
+
+        // Split the visible area outside the map into at most four rectangles.
+        // Top/bottom own the corners. Side panels stop at the actual coast.
+        static (float X,float Y,float Width,float Depth) WindowBand(int side,float left,float top,
+            float right,float bottom,float width,float depth)
+        {
+            // Include the projection of the floor at -.22 and subpixel rounding.
+            left-=2;top-=2;right+=2;bottom+=2;
+            if(side==0) bottom=Math.Min(bottom,0);
+            else if(side==1) top=Math.Max(top,depth);
+            else
+            {
+                top=Math.Max(top,0);
+                bottom=Math.Min(bottom,depth);
+                if(side==2)right=Math.Min(right,0);
+                else left=Math.Max(left,width);
+            }
+            return right>left && bottom>top ? (left,top,right-left,bottom-top) : default;
+        }
+
         void PrepareCampaign()
         {
             // The single overview is baked from the same Blender geometry. Keep
@@ -154,6 +196,17 @@ namespace Zhulu.Presentation
                 _land.SetFloat("_GroundDetail",0);
                 _land.SetFloat("_LightAmount",0);
                 _land.SetFloat("_QSurface",1);
+#if UNITY_STANDALONE_OSX
+                PrepareWindowSky(tex);
+#else
+                var paint=CampaignPaint("远山与云海",0,0);
+                paint.SetFloat("_QSurface",5);
+                paint.SetTexture("_BaseMap",tex);
+                var ring=Horizon(4*Width,4*Depth);
+                var normals=new Vector3[ring.Points.Length];
+                for(int i=0;i<normals.Length;i++) normals[i]=Vector3.up;
+                Place(_root,Build("山河远景",ring.Points,normals,null,ring.Faces,_permanent),paint);
+#endif
             }
             finally { Resources.UnloadAsset(data); }
             // Keep point-sampled palette colours on buildable sites while giving
@@ -183,6 +236,41 @@ namespace Zhulu.Presentation
             _detailMaterial.SetFloat("_LightAmount",.7f);
         }
 
+#if UNITY_STANDALONE_OSX
+        // The Mac player reuses a frozen camera frame between map updates.
+        // Composite the coastline in texture space on that same frame. A sky
+        // renderer submitted to the scene could be culled on a Metal resize.
+        Material _skyPaint;
+
+        void PrepareWindowSky(Texture overview)
+        {
+            var shader=Resources.Load<Shader>("ZhuluWorld/WindowHorizon");
+            if(shader==null || !shader.isSupported)throw new InvalidOperationException("全图云海材质不可用");
+            _skyPaint=new Material(shader){name="远山与云海"};
+            _permanent.Add(_skyPaint);
+            _skyPaint.SetTexture("_BaseMap",overview);
+            _skyPaint.SetTexture("_Soil",_grain);
+            _skyPaint.SetFloat("_MapScale",_mapScale);
+        }
+
+        internal Material WindowSky(Rect frame,AtlasBearing bearing)
+        {
+            if(_skyPaint==null) return null;
+            var center=bearing.Inverse(frame.center);
+            var half=bearing.Span(frame.width,frame.height)*.5f;
+            bool visible=false;
+            for(int i=0;i<4 && !visible;i++)
+                visible=WindowBand(i,center.x-half.x,center.y-half.y,
+                    center.x+half.x,center.y+half.y,4*Width,4*Depth).Width>0;
+            if(!visible) return null;
+            var origin=bearing.Inverse(frame.center-Vector2.up*(.22f*WorldAtlasView.ProjectionSlope));
+            _skyPaint.SetVector("_SkyOrigin",new Vector4(origin.x,origin.y,0,0));
+            _skyPaint.SetVector("_SkySteps",new Vector4(bearing.Cos*frame.width,-bearing.Sin*frame.width,
+                bearing.Sin*frame.height,bearing.Cos*frame.height));
+            return _skyPaint;
+        }
+#endif
+
         // A sequential position, normal and sRGB colour is directly uploadable.
         // Unpack off the render thread including all index validation.
         static Prototype[] DecodeModels(byte[] data)
@@ -202,7 +290,11 @@ namespace Zhulu.Presentation
                 var indices=MemoryMarshal.Cast<byte,int>(r.ReadBytes(m*4).AsSpan()).ToArray();
                 if(verts.Length!=n || indices.Length!=m) throw new EndOfStreamException(id);
                 foreach(int k in indices) if((uint)k>=n) throw new InvalidDataException(id);
-                group[i]=new Prototype{Key=id,Vertices=verts,Indices=indices};
+                // Picking, nameplates and contact shadows need the same extents
+                // even after Android discards the CPU copy of the vertex buffer.
+                var bounds=new Bounds(verts[0].Position,Vector3.zero);
+                foreach(var vertex in verts) bounds.Encapsulate(vertex.Position);
+                group[i]=new Prototype{Key=id,Vertices=verts,Indices=indices,Bounds=bounds};
             }
             if(r.BaseStream.Position!=r.BaseStream.Length) throw new InvalidDataException("模型包长度不符");
             return group;
@@ -215,17 +307,78 @@ namespace Zhulu.Presentation
             {
                 m.SetVertexBufferParams(item.Vertices.Length,Layout);
                 m.SetVertexBufferData(item.Vertices,0,0,item.Vertices.Length);
-                m.SetIndices(item.Indices,MeshTopology.Triangles,0,true);
+                m.SetIndices(item.Indices,MeshTopology.Triangles,0,false);
+                m.bounds=item.Bounds;
                 m.UploadMeshData(!readable);
                 return m;
             }
             catch { Object.Destroy(m);throw; }
         }
 
+        // A single compact pack covers every building, even across tile seams.
+        // Keep detailed prototypes in CPU memory only until their first GPU upload.
+        readonly Dictionary<string,Mesh> _silhouettes=new Dictionary<string,Mesh>();
+        readonly Dictionary<string,Prototype> _buildingSource=new Dictionary<string,Prototype>();
+        readonly Dictionary<string,string> _lowKeys=new Dictionary<string,string>();
+        Prototype _nextBuilding;
+
+        Mesh BuildingMesh(string id,float size)
+        {
+            if(!_silhouettes.TryGetValue(id,out var far))
+            {
+                if(!_loadedPacks.Contains("@Village") && _wanted.Add("@Village"))
+                    Enqueue(new Job("@Village"),true);
+                if(!_missing.Contains(Folder+"CampaignModel_Village")) return null;
+            }
+            if(far!=null)
+            {
+                var bounds=_campaignBounds[far].size;
+                float span=id=="base" ? bounds.x : Mathf.Max(bounds.x,Mathf.Max(bounds.y,bounds.z));
+                float pixels=span*size*_scale;
+                if(pixels<(id=="base"?58f:20f))
+                {
+                    if(!_lowKeys.TryGetValue(id,out var key)) _lowKeys[id]=key=id+"Low";
+                    return CampaignMesh("Distant",key) ?? far;
+                }
+                if(pixels<(id=="base"?112f:44f)) return far;
+            }
+            if(_campaignMeshes.TryGetValue(id,out var near)) return near;
+            if(!_loadedPacks.Contains("@base"))
+            {
+                if(_wanted.Add("@base")) Enqueue(new Job("@base"),true);
+            }
+            else if(_nextBuilding==null) _buildingSource.TryGetValue(id,out _nextBuilding);
+            return far;
+        }
+
+        bool UploadBuilding()
+        {
+            var item=_nextBuilding;
+            _nextBuilding=null;
+            _buildingSource.Remove(item.Key);
+            try
+            {
+                var mesh=Upload(item,false);
+                _campaignMeshes.Add(item.Key,mesh);
+                _campaignBounds.Add(mesh,item.Bounds);
+            }
+            catch(Exception e)
+            {
+                Debug.LogWarning("保留远景建筑 "+item.Key+" · "+e.Message);
+            }
+            return true;
+        }
+
         Vertex[] _avenueSource;
         void UploadModels(string pack,Prototype[] items)
         {
             if (_loadedPacks.Contains(pack)) return;
+            if(pack=="@base")
+            {
+                foreach(var item in items) _buildingSource[item.Key]=item;
+                _loadedPacks.Add(pack);
+                return;
+            }
             var added=new List<Mesh>();
             try
             {
@@ -234,8 +387,9 @@ namespace Zhulu.Presentation
                     bool avenue=item.Key=="Avenue";
                     var mesh=Upload(item,avenue);
                     added.Add(mesh);
-                    _campaignMeshes.Add(item.Key,mesh);
-                    _painted.Add(mesh);
+                    if(pack=="@Village") _silhouettes.Add(item.Key.Substring(0,item.Key.Length-3),mesh);
+                    else _campaignMeshes.Add(item.Key,mesh);
+                    _campaignBounds.Add(mesh,item.Bounds);
                     if(avenue) _avenueSource=item.Vertices;
                 }
                 _sceneryValid=false;
@@ -245,14 +399,23 @@ namespace Zhulu.Presentation
             {
                 foreach(var m in added)
                 {
-                    _campaignMeshes.Remove(m.name);_painted.Remove(m);Object.Destroy(m);
+                    if(pack=="@Village") _silhouettes.Clear();
+                    else _campaignMeshes.Remove(m.name);
+                    _campaignBounds.Remove(m);Object.Destroy(m);
                 }
                 throw;
             }
         }
 
-        void ReleaseCampaignModels()
+        void ReleaseCampaignModels(bool closing)
         {
+            _nextBuilding=null;
+            _buildingSource.Clear();
+            if(closing)
+            {
+                foreach(var mesh in _silhouettes.Values) Object.Destroy(mesh);
+                _silhouettes.Clear();
+            }
             if (_avenue!=null)
             {
                 _avenue.gameObject.SetActive(false);
@@ -261,7 +424,12 @@ namespace Zhulu.Presentation
             }
             foreach(var mesh in _campaignMeshes.Values) Object.Destroy(mesh);
             _sceneryValid=false; _sceneryLand=null;
-            _campaignMeshes.Clear();_painted.Clear();_loadedPacks.Clear();
+            _campaignMeshes.Clear();_campaignBounds.Clear();_loadedPacks.Clear();
+            if(_silhouettes.Count>0)
+            {
+                _loadedPacks.Add("@Village");
+                foreach(var mesh in _silhouettes.Values) _campaignBounds.Add(mesh,mesh.bounds);
+            }
             _avenueSource=null;_avenueFitted=false;
         }
 
@@ -284,7 +452,8 @@ namespace Zhulu.Presentation
                     int i=(y+1)*HaloRow+x+1;
                     int delta=plains.Delta(ox+x,oy+y);
                     relief.Bed[i]=(short)(relief.Bed[i]+delta);
-                    if((uint)x>FineX||(uint)y>FineY||delta==0)continue;
+                    // The spring bake already uses the final land height and slope.
+                    if(plains.RoadCoverage!=null||(uint)x>FineX||(uint)y>FineY||delta==0)continue;
                     int c=(y*FineRow+x)*3;
                     float a=Math.Min(1,Math.Abs(delta)/512f);
                     for(int k=0;k<3;k++)ground[c+k]=(byte)(ground[c+k]*(1-a)+(k==0?141:k==1?177:89)*a);
@@ -299,7 +468,7 @@ namespace Zhulu.Presentation
                 }
             }
             relief.Ground=ground;
-            SculptLand(relief,tile);
+            SculptLand(relief,tile,plains?.RoadCoverage);
             using var input=Open(props,"ZCP1");
             if (input.ReadByte()!=tile) throw new InvalidDataException("景物分区不符");
             int groups=input.ReadUInt16(),bridges=input.ReadUInt16();
@@ -330,7 +499,8 @@ namespace Zhulu.Presentation
                     item.Position.y+=shift;
                     if(group.Priority==2)item.Scale.y*=.86f;
                     if(item.Id.StartsWith("Boulder",StringComparison.Ordinal))item.Scale.y*=.79f;
-                    if(group.Priority==1&&!item.Id.StartsWith("Boulder",StringComparison.Ordinal)&&shift<-.125f)
+                    if(group.Priority==1&&!item.Id.StartsWith("Boulder",StringComparison.Ordinal)&&
+                       (plains.RoadCoverage==null ? shift<-.125f : !plains.HasCrest(item.Position.x,-item.Position.z)))
                         item.Scale=Vector3.zero;
                     group.Items[j]=item;
                 }
@@ -425,6 +595,7 @@ namespace Zhulu.Presentation
                 }
                 mesh.SetVertexBufferData(v,0,0,v.Length);
                 mesh.RecalculateBounds();
+                _campaignBounds[mesh]=mesh.bounds;
                 mesh.UploadMeshData(false);
                 _avenueFitted=true;
                 _roadPaint.SetVector("_KeepFootprint",new Vector4(_capitalX,_capitalY,1,_avenueLength));
@@ -446,11 +617,92 @@ namespace Zhulu.Presentation
         Zhulu.Simulation.RealmState _sceneryLand;
         internal bool SceneryReused { get; private set; }
 
+        // A tree may be outside a legal building plot but project across its
+        // entrance. Record only the visible gate faces. Changing the gate list
+        // must invalidate cached crowns even if no scenery was cleared.
+        readonly List<(float X,float Ground,float Foot,float Half)> _entrances=new();
+        int _entranceCount;
+        internal void ProtectEntrance(Vector3 point,float halfWidth)
+        {
+            if(_scale<5) return;
+            var at=_bearing.Forward(new Vector2(point.x,-point.z));
+            var entry=(at.x,at.y,at.y-point.y*WorldAtlasView.ProjectionSlope,halfWidth);
+            if(_entranceCount==_entrances.Count)
+            {
+                _entrances.Add(entry);
+                _sceneryValid=false;
+            }
+            else if(_entrances[_entranceCount]!=entry)
+            {
+                _entrances[_entranceCount]=entry;
+                _sceneryValid=false;
+            }
+            _entranceCount++;
+        }
+
+        float EntranceScale(Vector2 at,float foot,Mesh mesh,Vector3 scale)
+        {
+            var b=ModelBounds(mesh);
+            // Bound the whole yawed crown, including off-centre branches.
+            float x=(Math.Abs(b.center.x)+b.extents.x)*scale.x;
+            float z=(Math.Abs(b.center.z)+b.extents.z)*scale.z;
+            float radius=Math.Max(.01f,(float)Math.Sqrt(x*x+z*z));
+            float rise=radius+Math.Max(0,b.center.y+b.extents.y)*scale.y*WorldAtlasView.ProjectionSlope;
+            float factor=1;
+            foreach(var door in _entrances)
+            {
+                if(at.y<=door.Ground) continue;
+                float roomX=Math.Abs(at.x-door.X)-door.Half-.12f;
+                float roomY=foot-door.Foot-.12f;
+                // Clearing either axis is enough. Retain the tree and its
+                // original anchor for gathering and the clearance tool.
+                factor=Math.Min(factor,Math.Max(roomX/radius,roomY/rise));
+            }
+            return Math.Max(.18f,factor);
+        }
+
+        // Retain every tree, its trunk location and its clearance identity.
+        // Limit the tallest crowns near a starting deposit from every bearing.
+        readonly List<Vector2> _nearbyDeposits=new List<Vector2>(6);
+        void FindDeposits()
+        {
+            _nearbyDeposits.Clear();
+            if(LandState==null) return;
+            foreach(var power in LandState.Powers)
+            {
+                if(!power.Active || (uint)power.Capital>=(uint)LandState.Cells.Count) continue;
+                var xy=LandState.Cells[power.Capital].ResourceXY;
+                if(xy==null) continue;
+                for(int i=0;i+1<xy.Length;i+=2)
+                {
+                    float x=xy[i],y=xy[i+1];
+                    if(x>=_view.xMin-18 && x<=_view.xMax+18 && y>=_view.yMin-18 && y<=_view.yMax+18)
+                        _nearbyDeposits.Add(new Vector2(x,y));
+                }
+            }
+        }
+
+        float CrownScale(float x,float y)
+        {
+            float nearest=100;
+            foreach(var p in _nearbyDeposits)
+            {
+                float u=x-p.x,v=y-p.y;
+                nearest=Math.Min(nearest,u*u+v*v);
+            }
+            return nearest>=100 ? 1 : Math.Max(.42f,((float)Math.Sqrt(nearest)-2f)*.125f);
+        }
+
         void DrawCampaign()
         {
             SceneryReused=false;
             if (!Detailed) { _sceneryValid=false; return; }
             DrawAvenue();
+            if(_entrances.Count>_entranceCount)
+            {
+                _entrances.RemoveRange(_entranceCount,_entrances.Count-_entranceCount);
+                _sceneryValid=false;
+            }
             int loaded=0;
             for(int j=0;j<_detailCount;j++)
             {
@@ -473,6 +725,7 @@ namespace Zhulu.Presentation
             _sceneryView=_projectedView; _sceneryScale=_scale; _sceneryBearing=_bearing;
             _sceneryLand=LandState; _sceneryTiles=loaded; _sceneryCleared=cleared;
             _sceneryValid=true;
+            FindDeposits();
             // Bridges are guaranteed a slot before distant scenery. Detail is
             // chosen by projected object size, never by whether a finger is down.
             for(int pass=0;pass<5 && _used<InstanceLimit;pass++)
@@ -522,6 +775,7 @@ namespace Zhulu.Presentation
                 if(planar.x<x0 || planar.x>x1) continue;
                 float projected=planar.y-WorldAtlasView.ProjectionSlope*d.Position.y;
                 if(projected<y0 || projected>y1) continue;
+                if(pass==2 && _nearbyDeposits.Count>0) d.Scale*=CrownScale(x,y);
                 float pixels=_scale*Mathf.Max(d.Scale.x,d.Scale.z);
                 if(pass==4 && pixels<3.6f) continue;
                 if(pass==4 && (group.Key is "Shingle" or "Foreshore" or "ShoalA" or "ShoalB")
@@ -541,6 +795,8 @@ namespace Zhulu.Presentation
                 Mesh mesh=full;
                 if(far!=null && pixels<(ridge?2.4f:pass==3?3.4f:4.8f)) mesh=far;
                 else if(middle!=null && pixels<(ridge?6.8f:pass==2?13f:16f)) mesh=middle;
+                if(pass==2 && _entranceCount>0)
+                    d.Scale*=EntranceScale(planar,projected,mesh,d.Scale);
                 if(_used==_props.Count)
                     _props.Add(Place(_root,mesh,_stonePaint).GetComponent<MeshFilter>());
                 _canopySlots[_used]=pass==2;

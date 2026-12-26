@@ -154,8 +154,7 @@ namespace Zhulu.Simulation
             if (first<0) return "道路不通，请先签署通行协定";
             var column=new RealmJob{Side=side, From=from, At=from, Next=first, To=to,
                 Number=count, Kind="move", LegStart=Time, Due=Time+Leg(Cells[first],side)};
-            if(!FieldRoute(column))return "目标暂时没有通路";
-            if(LivingWorld)column.Units=Depart(Cells[from],count);
+            if(!FieldRoute(column,Cells[from]))return "目标暂时没有通路";
             Cells[from].Garrison-=count;
             Jobs.Add(column);
             return "";

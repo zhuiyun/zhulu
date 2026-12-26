@@ -11,13 +11,24 @@ $r.EnableEmpire()
 Check (($r.Pawns | Where-Object Order -eq Gather).Count -eq 4) 'opening idle'
 Check (($r.Local.Gathering | Where-Object Resource -eq 0).Count -eq 2) 'opening balance'
 $pace=[RealmState].GetMethod('PawnSpeed',[Reflection.BindingFlags]'NonPublic,Instance')
-foreach($troop in @('guard','cavalry','ram','breaker')){
+$roles=@{guard=2.5;pike=2.6;bow=2.8;cavalry=4.5;ram=1.65;breaker=1.4;medic=2.9;farmer=3;scout=5}
+$speeds=foreach($troop in [RealmState]::Units){
   $actor=[WorldPawn]::new()
-  $actor.Kind=[WorldPawnKind]::Army
+  $actor.Kind=if($troop -eq 'farmer'){'Farmer'}elseif($troop -eq 'scout'){'Scout'}else{'Army'}
   $actor.Troop=$troop
-  $old=@{guard=2.5;cavalry=4.5;ram=1.65;breaker=1.65}[$troop]*1.5*$r.WorldUnit*1.5
-  Check ([math]::Abs($pace.Invoke($r,@($actor))-3*0.75*$old) -lt .0001) "75% of previous speed $troop"
+  $rate=$pace.Invoke($r,@($actor))
+  if($roles.ContainsKey($troop)){
+    $expected=$roles[$troop]*4.5*$r.WorldUnit*1.5*.75*.75
+    Check ([math]::Abs($rate-$expected) -lt .0001) "role-dependent movement $troop"
+  }
+  $rate
 }
+Check (($speeds|Sort-Object -Unique).Count -eq [RealmState]::Units.Length) 'duplicate role pace'
+$column=[RealmState].GetMethod('ColumnSpeed',[Reflection.BindingFlags]'NonPublic,Static')
+$job=[RealmJob]::new(); $job.Units=[int[]]@(3,5,0); $job.Number=3
+Check ([math]::Abs($column.Invoke($null,@($job))-.42) -lt .0001) 'column ignored slowest siege unit'
+$job.Number=1
+Check ([math]::Abs($column.Invoke($null,@($job))-1.35) -lt .0001) 'cavalry pace lost after casualties'
 Check (([RealmState]::Sites | ForEach-Object {[RealmState]::WorldBuildModel($_)} | Sort-Object -Unique).Count -eq 12) 'duplicate building models'
 Check ([RealmState]::WorldBuildModel('camp') -eq 'Barracks') 'wrong barracks'
 $c=$r.Cells[$r.Local.Capital]

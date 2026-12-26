@@ -8,7 +8,8 @@ namespace Zhulu.Editor
         void OnPreprocessAudio()
         {
             bool music=assetPath.StartsWith("Assets/Resources/ZhuluAudio/Music/");
-            bool voice=assetPath.StartsWith("Assets/Resources/ZhuluVoices/");
+            bool voice=assetPath.StartsWith("Assets/Resources/ZhuluVoices/") ||
+                assetPath.StartsWith("Assets/Resources/ZhuluComic/");
             if(!music&&!voice&&!assetPath.StartsWith("Assets/Resources/ZhuluAudio/Sfx/"))return;
             var importer=(AudioImporter)assetImporter;
             var clip=importer.defaultSampleSettings;

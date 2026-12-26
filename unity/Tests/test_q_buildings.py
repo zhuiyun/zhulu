@@ -1,5 +1,6 @@
 """Check shipped models without a Unity installation or NumPy."""
 from pathlib import Path
+from collections import Counter
 import gzip
 import math
 import re
@@ -31,6 +32,58 @@ def packet(name):
             raise ValueError('Trailing data')
 
 
+def skyline(verts, indices, axis, columns=12):
+    """Upper silhouette sampled across the front or side view, relative to height."""
+    low = min(v[1] for v in verts)
+    height = max(v[1] for v in verts) - low
+    left = min(v[axis] for v in verts)
+    scale = columns / (max(v[axis] for v in verts) - left)
+    points = [((v[axis]-left)*scale, (v[1]-low)/height) for v in verts]
+    tops = [0.0] * columns
+    for i in range(0, len(indices), 3):
+        a, b, c = indices[i:i+3]
+        for start, end in ((a,b),(b,c),(c,a)):
+            x, y = points[start]
+            u, v = points[end]
+            if x >= u:
+                continue  # Every solid edge has two opposite incident triangles.
+            for col in range(int(x + .5), int(u + .5)):
+                h = y + (col + .5 - x) * (v - y) / (u - x)
+                tops[col] = max(tops[col], h)
+    return tops
+
+
+def roof_samples(verts, indices, pixels=48):
+    """Topmost colour per pixel, ignoring overlaid faces below the roof."""
+    left = min(v[0] for v in verts)
+    back = min(v[2] for v in verts)
+    sx = pixels/(max(v[0] for v in verts)-left)
+    sz = pixels/(max(v[2] for v in verts)-back)
+    mid = (max(v[1] for v in verts)+min(v[1] for v in verts))/2
+    points = [((v[0]-left)*sx-.5, (v[2]-back)*sz-.5, v[1], v[6:9]) for v in verts]
+    image = {}
+    for i in range(0,len(indices),3):
+        (x,z,h,c),(u,v,k,d),(s,t,peak,e) = (points[j] for j in indices[i:i+3])
+        if max(h,k,peak)<mid:
+            continue
+        u0,v0,s0,t0 = u-x,v-z,s-x,t-z
+        area = v0*s0-u0*t0
+        if area<=0:
+            continue
+        for px in range(math.ceil(min(x,u,s)),math.floor(max(x,u,s))+1):
+            for pz in range(math.ceil(min(z,v,t)),math.floor(max(z,v,t))+1):
+                beta = (s0*(pz-z)-t0*(px-x))/area
+                gamma = (v0*(px-x)-u0*(pz-z))/area
+                alpha = 1-beta-gamma
+                if min(alpha,beta,gamma)<-1e-7:
+                    continue
+                top = alpha*h+beta*k+gamma*peak
+                if top>=mid and ((px,pz) not in image or image[px,pz][0]<top):
+                    rgb = tuple(a*alpha+b*beta+g*gamma for a,b,g in zip(c,d,e))
+                    image[px,pz] = top,rgb
+    return [rgb for _,rgb in image.values()]
+
+
 class Buildings(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -38,32 +91,175 @@ class Buildings(unittest.TestCase):
 
     def test_catalogue(self):
         keys = [k for k, _, _ in self.items]
-        self.assertCountEqual(keys, (PLOTS + ' ' + SITES + ' baseFar').split())
+        catalogue=(PLOTS + ' ' + SITES).split()
+        self.assertCountEqual(keys, catalogue+[name+'Far' for name in catalogue])
         art = (VIS/'WorldArt.cs').read_text(encoding='utf-8')
         routing = art.split('public Mesh MeshFor', 1)[1].split('// Deposits', 1)[0]
-        for key in keys:
+        for key in catalogue:
             self.assertIn('"'+key+'"', routing)
         atlas = (VIS/'WorldAtlasView.cs').read_text(encoding='utf-8')
         for src, dst in zip('Village Farm Market Pass'.split(), 'Hamlet Granary Bazaar Checkpoint'.split()):
             self.assertIn(f'"{src}"=>"{dst}"', re.sub(r'\s+', '', atlas))
 
-    def test_distant_structures(self):
-        low = {k: (v, f) for k, v, f in packet('Distant')}
-        self.assertCountEqual(low, [k+'Low' for k in (PLOTS+' '+SITES).split()])
-        total = reduced = 0
-        for name, verts, faces in self.items:
-            if name=='baseFar':
+    def test_outward_winding(self):
+        for key, verts, indices in self.items:
+            # Group faces by connected solid. Checking the whole building together would
+            # hide small inside-out components, such as the rear trim on the watchtower.
+            adjacent = [[] for _ in verts]
+            volume = [0.] * len(verts)
+            for i in range(0, len(indices), 3):
+                a, b, c = indices[i:i+3]
+                adjacent[a].append(b)
+                adjacent[b].append(c)
+                adjacent[c].append(a)
+                x, y, z = verts[a][:3]
+                u, v, w = verts[b][:3]
+                r, s, t = verts[c][:3]
+                volume[a] += x*(v*t-w*s) + y*(w*r-u*t) + z*(u*s-v*r)
+            for start, neighbors in enumerate(adjacent):
+                if not neighbors:
+                    continue
+                stack = [start]
+                total = 0.
+                while stack:
+                    a = stack.pop()
+                    if adjacent[a]:
+                        total += volume[a]
+                        stack.extend(adjacent[a])
+                        adjacent[a].clear()
+                self.assertGreater(total, 0, (key, start))
+
+    def test_silhouettes(self):
+        profiles = {key: skyline(verts, indices, 0) + skyline(verts, indices, 2)
+                    for key, verts, indices in self.items}
+        # Even without colour, plot and site variants should remain distinct.
+        catalogue = (PLOTS + ' ' + SITES).split()
+        for suffix in ('', 'Far'):
+            seen = {}
+            for name in catalogue:
+                key = name + suffix
+                outline = tuple(round(h * 8) for h in profiles[key])
+                self.assertNotIn(outline, seen, (key, seen.get(outline)))
+                seen[outline] = key
+        for key in catalogue:
+            near, far = profiles[key], profiles[key + 'Far']
+            # Small props can disappear, but the body should not jump on a LOD switch.
+            delta = sum(abs(a - b) for a, b in zip(near, far)) / len(near)
+            self.assertLess(delta, .10, key)
+
+    def test_landmarks_from_a_distance(self):
+        # Sample the projected front silhouette at both levels of detail.
+        for key, verts, indices in self.items:
+            name = key.removesuffix('Far')
+            if name not in ('base','Village','Infirmary','Market','Barracks'):
                 continue
-            with self.subTest(model=name):
-                v, f = low[name+'Low']
-                self.assertTrue(0 < len(f)*2 < len(faces))
-                self.assertTrue(all(.999 < math.hypot(*p[3:6]) < 1.001 and p[9]==255 for p in v))
-                for dim in range(3):
-                    self.assertEqual((min(p[dim] for p in verts), max(p[dim] for p in verts)),
-                                     (min(p[dim] for p in v), max(p[dim] for p in v)))
-                reduced += len(f)
-                total += len(faces)
-        self.assertLess(reduced*6,total)
+            profile = skyline(verts, indices, 0)
+            with self.subTest(key=key):
+                if name == 'base':
+                    # Low courtyard walls, with two upturned ridge ends.
+                    self.assertGreater(min(profile[3:9]) - max(profile[0],profile[-1]), .50)
+                    self.assertGreater(min(profile[3],profile[8]) - max(profile[5:7]), .04)
+                elif name == 'Village':
+                    # The main tiled roof sits above the lower right-hand wing.
+                    self.assertGreater(min(profile[1:7]), .90)
+                    self.assertGreater(min(profile[1:7]) - profile[-1], .24)
+                elif name == 'Infirmary':
+                    # The hanging gourd is well below the upper storey.
+                    self.assertGreater(min(profile[4:9]) - max(profile[1],profile[-1]), .36)
+                elif name == 'Market':
+                    self.assertGreater(min(profile[1:10]), .88)
+                    self.assertGreater(min(profile[1:10]) - profile[-1], .22)
+                else:
+                    self.assertGreater(max(profile[3:8]) - max(profile[0],profile[-1]), .37)
+
+    def test_roof_colours(self):
+        # Count the topmost surface only. Hidden rafters and lower storeys
+        # otherwise bias the more detailed mesh in the two-level comparison.
+        def teal(r, g, b):
+            return g-r > 29 and b-r > 20 and abs(g-b) < 34
+
+        def red(r, g, b):
+            return r-g > 67 and r-b > 67
+
+        palette = {
+            'base': teal, 'Pass': teal,
+            'Village': red,                                     # terracotta
+            'Infirmary': lambda r,g,b: g-b>23 and g-r>29,         # jade
+            'Barracks': lambda r,g,b: b-g>18 and b-r>32,          # indigo
+            'Market': lambda r,g,b: b-r>15 and b-g>6,             # slate
+            'Farm': lambda r,g,b: g>b+54 and r>b+32,              # grain
+        }
+        coverage = {}
+        for key, verts, indices in self.items:
+            name = key.removesuffix('Far')
+            if name not in palette:
+                continue
+            samples = roof_samples(verts, indices)
+            self.assertGreater(len(samples), 200, key)
+            coverage[key] = sum(palette[name](*rgb) for rgb in samples)/len(samples)
+            self.assertGreater(coverage[key], .53, key)
+            if name == 'Market':
+                self.assertGreater(sum(red(*rgb) for rgb in samples), .10*len(samples), key)
+        for key in palette:
+            self.assertAlmostEqual(coverage[key], coverage[key+'Far'], delta=.12, msg=key)
+
+    def test_gate_clearances(self):
+        # Cast horizontal rays from the street. The keep has back doors,
+        # while a free-standing pass must be open from bank to bank.
+        def first_wall(verts,indices,x,y):
+            depth=math.inf
+            for i in range(0,len(indices),3):
+                a,b,c=(verts[j] for j in indices[i:i+3])
+                ax,ay=b[0]-a[0],b[1]-a[1]
+                bx,by=c[0]-a[0],c[1]-a[1]
+                d=ax*by-bx*ay
+                if abs(d)<1e-8: continue
+                u=((x-a[0])*by-(y-a[1])*bx)/d
+                v=((y-a[1])*ax-(x-a[0])*ay)/d
+                if min(u,v,1-u-v)>=-1e-6:
+                    depth=min(depth,a[2]+u*(b[2]-a[2])+v*(c[2]-a[2]))
+            return depth
+        for key,v,ix in self.items+list(packet('Distant')):
+            name=key.removesuffix('Far').removesuffix('Low')
+            if name not in ('City','base','Pass','Checkpoint'):continue
+            with self.subTest(key=key):
+                (x0,x1),(y0,y1),(z0,z1)=[(min(a),max(a)) for a in list(zip(*v))[:3]]
+                x=(x1+x0)*.5
+                for dx in (-.035,0,.035):
+                    for height in (.038,.082,.126):
+                        z=first_wall(v,ix,x+dx*(x1-x0),y0+height*(y1-y0))
+                        if name in ('Pass','Checkpoint'):
+                            self.assertEqual(z,math.inf,(dx,height))
+                        else:
+                            self.assertGreater(z,z0+.21*(z1-z0),(dx,height))
+                            self.assertLess(z,z1,(dx,height))
+                self.assertTrue(math.isfinite(first_wall(v,ix,x,y0+.56*(y1-y0))))
+
+    def test_distant_structures(self):
+        low={k:(v,f) for k,v,f in packet('Distant')}
+        self.assertCountEqual(low,[k+'Low' for k in (PLOTS+' '+SITES).split()])
+        for key,verts,faces in packet('Village'):
+            v,f=low[key.removesuffix('Far')+'Low']
+            self.assertLess(len(f),len(faces),key)
+            for a,b in zip(list(zip(*verts))[:3],list(zip(*v))[:3]):
+                self.assertEqual((min(a),max(a)),(min(b),max(b)),key)
+            error=sum(abs(a-b) for d in (0,2)
+                      for a,b in zip(skyline(verts,faces,d),skyline(v,f,d)))/24
+            self.assertLess(error,.10,key)
+        self.assertLess(sum(len(f)//3 for v,f in low.values()),16000)
+        self.assertTrue(3000<len(low['baseLow'][1])<4500)
+
+    def test_closed_gate_solids(self):
+        # An unclosed soffit can pass a front-view ray test but leave holes
+        # when viewed from behind. Each directed edge needs one reverse edge.
+        for key,_,indices in self.items+list(packet('Distant')):
+            if key.removesuffix('Far').removesuffix('Low') not in ('base','City','Pass','Checkpoint'):
+                continue
+            edges=Counter()
+            for a,b,c in zip(*[iter(indices)]*3):
+                edges.update(((a,b),(b,c),(c,a)))
+            with self.subTest(key=key):
+                self.assertTrue(all(n==1 and edges[b,a]==1 for (a,b),n in edges.items()))
 
     def test_geometry(self):
         sizes = {}
@@ -77,16 +273,30 @@ class Buildings(unittest.TestCase):
                                     for v in verts))
                 sizes[key] = [(min(axis),max(axis)) for axis in list(zip(*verts))[:3]]
                 self.assertTrue(all(a < b for a,b in sizes[key]))
-        self.assertEqual(sizes['baseFar'], sizes['base'])
-        self.assertLess(triangles['baseFar'] * 4, triangles['base'])
+        far_faces=0
+        for key in (PLOTS + ' ' + SITES).split():
+            far=key+'Far'
+            self.assertEqual(sizes[far],sizes[key],key)
+            self.assertLess(triangles[far]*3,triangles[key],key)
+            self.assertLess(triangles[far],2600,key)
+            far_faces+=triangles[far]
+        self.assertLess(far_faces, 21000)
+        self.assertLess(sum(triangles.values()) - far_faces, 145000)
         self.assertEqual(sizes['Rampart'][0], (-3,3))
         for i in (0,2):
             self.assertEqual(sizes['Village'][i], sizes['Hamlet'][i])
-        for key, target in {'base':.94,'Village':.86,'Farm':.62,'Barracks':.83,
-                            'Beacon':1.28,'Rampart':.65,'Pass':.69}.items():
+        # Keep the close-up meshes within the Android preview probe budgets.
+        for name, lo, hi in [('base',18000,32000), ('baseFar',1000,2000),
+                             ('Barracks',4000,8000)]:
+            self.assertTrue(lo < triangles[name] < hi, (name, triangles[name]))
+        for key, target in {'base':.959,'Village':.793,'Farm':.618,'Barracks':.907,
+                            'Beacon':1.326,'Rampart':.618,'Pass':.753,'Market':.824,
+                            'Infirmary':.884,'Arsenal':.922,'Pitfall':.436,'Chevaux':.603}.items():
             x,y,_=sizes[key]
             self.assertAlmostEqual((y[1]-y[0])/(x[1]-x[0]),target,places=5)
         for key, bounds in sizes.items():
+            if key.endswith('Far'):
+                continue
             name = {'Granary':'Farm','Bazaar':'Market','Checkpoint':'Pass'}.get(key,key)
             if name in ('base','baseFar','Village','Hamlet'):
                 continue

@@ -85,7 +85,7 @@ namespace Zhulu.Simulation
                     y=f.HomeY+(edge==0?16:edge==1?-offset:edge==2?-16:offset);
                     facing=(edge%2)*2;
                 }
-                if((uint)x>=Width||(uint)y>=WorldHeight||Flooded(x,y))continue;
+                if((uint)x>=Width||(uint)y>=WorldHeight||TerrainBlocked(x,y))continue;
                 if((!TerrainAllows(x,y,false)&&!SafeFoundation(x,y)&&Landscape?.Test(x,y,false)!=true)||k!=8&&Math.Abs(x-f.HomeX)<5&&y>f.HomeY||
                     OccupiedTown(x,y,radius)||Buildings.Exists(b=>Math.Max(Math.Abs(x-b.X),Math.Abs(y-b.Y))<radius+BuildingRadius(b.Kind)))continue;
                 if(Powers.Exists(other=>other.Active&&Math.Max(Math.Abs(x-other.HomeX),Math.Abs(y-other.HomeY))<9+radius))continue;
@@ -156,10 +156,10 @@ namespace Zhulu.Simulation
             var f=Powers[side];var xy=Cells[f.Capital].ResourceXY;
             if(xy==null||xy.Length<=resource*2+1)return false;
             float sx=f.HomeX+(worker%2==0?-1:1),sy=f.HomeY+9;
-            if(t.Path!=null&&t.Path.Length>=4){WorkerPoint(t,Time,out sx,out sy);}
+            if(t.Path!=null&&t.Path.Length>=4){WorkerPoint(t,Time,out sx,out sy,ActiveTerrain);}
             bool Walk(float x,float y)
             {
-                if(Flooded(x,y)||InsideWalls(x-f.HomeX,y-f.HomeY)||ObstacleAt(x,y))return false;
+                if(TerrainBlocked(x,y)||InsideWalls(x-f.HomeX,y-f.HomeY)||ObstacleAt(x,y))return false;
                 foreach(var b in f.Town)if(b.Kind!="trap"&&b.Kind!="gate"&&
                     Math.Max(Math.Abs(x-b.X),Math.Abs(y-b.Y))<BuildingRadius(b.Kind))return false;
                 return true;
@@ -170,10 +170,10 @@ namespace Zhulu.Simulation
                 double angle=Math.Atan2(sy-gy,sx-gx)+(n+worker/3)*Math.PI/6;
                 float tx=gx+2.4f*(float)Math.Cos(angle),ty=gy+2.4f*(float)Math.Sin(angle);
                 if(!Walk(tx,ty))continue;
-                var path=WorldRouting.Find(sx,sy,tx,ty,Walk,1,Width,WorldHeight);
+                var path=WorldRouting.Find(sx,sy,tx,ty,Walk,1,Width,WorldHeight,ActiveTerrain);
                 if(path==null)continue;
                 t.Path=path;t.Depart=Time;t.FromX=sx;t.FromY=sy;t.ToX=tx;t.ToY=ty;
-                t.Arrive=Time+Math.Max(1,(long)Math.Ceiling(PathDistance(path)/PawnSpeed(new WorldPawn{Kind=WorldPawnKind.Farmer})));
+                t.Arrive=Time+Math.Max(1,(long)Math.Ceiling(TravelDistance(path)/PawnSpeed(new WorldPawn{Kind=WorldPawnKind.Farmer})));
                 t.Due=t.Arrive+WorkerSeconds;
                 return true;
             }
@@ -188,13 +188,17 @@ namespace Zhulu.Simulation
             }
             return d;
         }
-        public static float WalkDistance(WorldWorker t,double time) =>
-            t.Path==null?0:PathDistance(t.Path)*(float)Math.Clamp((time-t.Depart)/Math.Max(1,t.Arrive-t.Depart),0,1);
-        public static void WorkerPoint(WorldWorker t,double time,out float x,out float y)
+        public static float WalkDistance(WorldWorker t,double time,Plains terrain=null)
+        {
+            if(t.Path==null)return 0;
+            float progress=(float)Math.Clamp((time-t.Depart)/Math.Max(1,t.Arrive-t.Depart),0,1);
+            return PathDistance(t.Path)*(terrain?.Progress(t.Path,progress)??progress);
+        }
+        public static void WorkerPoint(WorldWorker t,double time,out float x,out float y,Plains terrain=null)
         {
             x=t.ToX;y=t.ToY;
             if(t.Path==null||t.Path.Length<4||time>=t.Arrive)return;
-            float d=PathDistance(t.Path)*(float)Math.Max(0,time-t.Depart)/Math.Max(1,t.Arrive-t.Depart);
+            float d=WalkDistance(t,time,terrain);
             var path=t.Path;
             for(int i=2;i<path.Length;i+=2)
             {

@@ -38,6 +38,7 @@ namespace Zhulu.Presentation
         private readonly Transform[] _bones;
         private readonly SkinnedMeshRenderer _renderer;
         private readonly Transform Grain, Tool;
+        readonly int _spine=-1;
         private bool _crowd;
         private MeshFilter _upgrade;
         private MeshRenderer _upgradeRenderer;
@@ -69,6 +70,7 @@ namespace Zhulu.Presentation
             for (int i = 0; i < _bones.Length; i++)
             {
                 var joint = asset.Joints[i];
+                if(joint.Name=="Spine" || joint.Name=="Crew_Spine")_spine=i;
                 var part = new GameObject(joint.Name).transform;
                 part.SetParent(joint.Parent < 0 ? Root.transform : _bones[joint.Parent], false);
                 part.localPosition = joint.Offset;
@@ -200,6 +202,15 @@ namespace Zhulu.Presentation
             Tool.position=Tool.parent.position+Tool.up*(swing*.37f*root.localScale.y);
         }
 
+        // The clip resamples the spine before each additive recoil. The
+        // planted feet and the world-space simulation anchor stay untouched.
+        internal void Recoil(float amount)
+        {
+            if(_spine<0 || amount<=0)return;
+            var bone=_bones[_spine];
+            bone.localRotation=Quaternion.Euler(-16*amount,7*amount,4*amount)*bone.localRotation;
+        }
+
         internal float SoleHeight()
         {
             if (_asset.Soles==null || _asset.Soles.Length==0) return RestBounds.min.y;
@@ -213,7 +224,7 @@ namespace Zhulu.Presentation
             return y;
         }
 
-        struct Pose { public Vector3 Position; public Quaternion Rotation; }
+        struct Pose { public Vector3 Position,Scale; public Quaternion Rotation; }
         Pose[] _source;
         float _blendAge=1;
         string _previous;
@@ -227,24 +238,27 @@ namespace Zhulu.Presentation
             {
                 _source??=new Pose[_bones.Length];
                 for(int i=0;i<_bones.Length;i++)
-                    _source[i]=new Pose{Position=_bones[i].localPosition,Rotation=_bones[i].localRotation};
+                    _source[i]=new Pose{Position=_bones[i].localPosition,Scale=_bones[i].localScale,Rotation=_bones[i].localRotation};
                 _blendAge=0;
             }
             _previous=clip;
             _previousJob=job;
             // An omitted channel must blend to bind pose, never to last frame's
             // intermediate transform. Reset once more on the final blend step.
-            if(_blendAge<.15f) _active=null;
+            float duration=clip=="Attack" || clip=="RideAttack" || clip=="FieldStrike" ||
+                clip=="DrawAndLoose" || clip=="LungeThrust" || clip=="Action" ? .085f :
+                clip=="Rest" || clip=="Idle" ? .19f : .14f;
+            if(_blendAge<duration) _active=null;
             Sample(clip,phase);
             if(job>=0) WorkProps(job);
             _blendAge+=Mathf.Max(0,elapsed);
-            float duration=clip=="Attack" || clip=="RideAttack" ? .085f : .15f;
             if(_blendAge>=duration || _source==null) return;
             float mix=Mathf.SmoothStep(0,1,_blendAge/duration);
             for(int i=0;i<_bones.Length;i++)
             {
                 var bone=_bones[i];
                 bone.localPosition=Vector3.Lerp(_source[i].Position,bone.localPosition,mix);
+                bone.localScale=Vector3.Lerp(_source[i].Scale,bone.localScale,mix);
                 bone.localRotation=Quaternion.Slerp(_source[i].Rotation,bone.localRotation,mix);
             }
         }
