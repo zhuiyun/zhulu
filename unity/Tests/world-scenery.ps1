@@ -68,6 +68,8 @@ namespace Zhulu.Presentation {
         int[] _ordered={0};
         Tile[] _tiles={new Tile()};
         readonly Dictionary<string,Mesh> _campaignMeshes=new();
+        static (Vector3 center,Vector3 extents) ModelBounds(Mesh mesh) =>
+            (new Vector3(0,3,0),new Vector3(3,3.6f,3));
         readonly List<MeshFilter> _props=new();
         long visits;
         int _used,_activeProps,_detailCount=1;
@@ -165,6 +167,25 @@ namespace Zhulu.Presentation {
                 if(_used!=expected)throw new Exception("lost cached tree");
             }
             if(hits==0 || visits*2>=total)throw new Exception("ineffective index");
+            // A tree outside the buildable square can still hide a doorway.
+            // Keep the same view to catch stale results after build/removal.
+            _bearing=default;
+            _view=_projectedView=new(370,897,396,921);
+            Frame(false);
+            var door=new Vector3(383,4,-914);
+            ProtectEntrance(door,.9f);
+            Frame(false);
+            var tree=new Mesh();
+            var scale=new Vector3(.86f,.74f,.86f);
+            float factor=EntranceScale(new(384.54f,919.9f),910.95f,tree,scale);
+            if(factor<.18f || factor>.35f ||
+                EntranceScale(new(383,912),907,tree,scale)!=1 ||
+                EntranceScale(new(391,919),910,tree,scale)!=1)
+                throw new Exception("gate crown projection or unrelated tree changed");
+            _entranceCount=0; ProtectEntrance(door,.9f); Frame(true);
+            _entranceCount=0; Frame(false); Frame(true);
+            if(EntranceScale(new(384.54f,919.9f),910.95f,tree,scale)!=1)
+                throw new Exception("removed gate still affects crowns");
             LandState.ClearedProps.Add(1); Frame(false);
             if(_used!=0)throw new Exception("cleared scenery survived");
             LandState=new(); Frame(false); Frame(true);

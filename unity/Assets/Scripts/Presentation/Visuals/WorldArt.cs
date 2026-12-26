@@ -302,6 +302,7 @@ namespace Zhulu.Presentation
         public void BeginView(Rect screen,float pixelsPerUnit,AtlasBearing bearing)
         {
             _bearing=bearing;
+            _entranceCount=0;
             _projectedView=screen;
             var span=bearing.Span(screen.width,screen.height);
             var view=new Rect(bearing.Inverse(screen.center)-span*.5f,span);

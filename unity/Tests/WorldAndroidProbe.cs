@@ -84,6 +84,11 @@ namespace Zhulu.Presentation
         internal bool ProbeBridge => ProbeRendered && _art.ProbeBounded && _art.ProbeCrossing;
         internal bool ProbeNeutral(Province site,string model)
         {
+            if(model=="City" || model=="Checkpoint")
+                foreach(var hit in _siteHits)
+                    if(hit.Id==site.Id)
+                        foreach(var tag in _siteLabels)
+                            if(tag.Id==site.Id && tag.Bounds.Overlaps(hit.Body)) return false;
             return ProbeRendered && _art.ProbeBounded && site.Owner<0 &&
                 _art.ProbeSurfaceReady(new Vector2(site.X,site.Y)) &&
                 _neutralSites.TryGetValue(site.Id,out var slot) && slot.gameObject.activeSelf &&
@@ -108,6 +113,16 @@ namespace Zhulu.Presentation
             _art.DetailFaces>0 && _siteHits.Exists(h=>h.Id==_realm.Local.Capital) && _campLabels.Count==0 &&
             _art.CapitalBuilt && _art.AvenueVisible && _instances.Exists(slot=>slot.gameObject.activeSelf &&
                 ProbeKeep(slot.sharedMesh));
+
+        internal Vector2 ProbeThreshold
+        {
+            get
+            {
+                var body=_siteHits.Find(h=>h.Id==_realm.Local.Capital).Body;
+                return new Vector2(body.center.x,body.yMax);
+            }
+        }
+        internal bool ThresholdVisible => ProbeCity && OnScreen(ScreenPoint(ProbeThreshold),-15);
 
         internal bool ProbeOrbit(float degrees)
         {
@@ -399,10 +414,10 @@ namespace Zhulu.Presentation
                 image.ReadPixels(new Rect(0,0,Screen.width,Screen.height),0,0,false);
                 image.Apply(false,false);
                 File.WriteAllBytes(Path.Combine(Application.persistentDataPath,name+".png"),image.EncodeToPNG());
-                if(name.StartsWith("neutral-") || name=="spring-ridge" || name=="river-junk" ||
+                if(name.StartsWith("neutral-") || name=="spring-ridge" || name=="river-junk" || name=="city-threshold" ||
                     name.StartsWith("site-") || name.StartsWith("field-") || name=="actor-close" || name=="camp-close" || name=="camp-orbit" || name=="march-plan" || name=="command-wheel" || name=="army-filter" || name=="barracks" || name=="training" || name=="build-grid" || name=="home" || name=="capital-menu" || name=="stone-arch" || name=="wheat" || name=="city-close" || name=="city-orbit" || name=="city-framed" || name=="home-return" || name=="overview" || name=="overview-orbit" || name=="crossing")
                     File.WriteAllBytes(Path.Combine(Application.persistentDataPath,name+".jpg"),image.EncodeToJPG(92));
-                if(name=="camp-close" || name=="camp-orbit" || name=="city-close" || name=="stone-arch")
+                if(name=="camp-close" || name=="camp-orbit" || name=="city-close" || name=="city-threshold" || name=="stone-arch")
                     return GroundFillsDisplay(image,name);
                 return !checkBattle || CheckWatchPixels(image,name);
             }
@@ -861,7 +876,13 @@ namespace Zhulu.Presentation
             yield return WaitForMapFrame(()=>_worldView.ProbeCity);
             if(!CheckMapShot("city-framed",_worldView.ProbeCity)) yield break;
             ZoomAtlas(MaxWorldScale*1.01f/_cellSize,anchor);
-            // At maximum zoom leave room for the threshold and the first road slabs.
+            // Frame the south threshold and its approach independently of
+            // the roof close-up and the actual Android tap on the keep.
+            WorldFocus=_worldView.ProbeThreshold-Vector2.up*2.4f;
+            ClampAtlas();
+            yield return WaitForMapFrame(()=>_worldView.ProbeCity);
+            if(!CheckMapShot("city-threshold",_worldView.ThresholdVisible &&
+                Mathf.Approximately(_cellSize,MaxWorldScale))) yield break;
             WorldFocus=seatPoint-Vector2.up*2.88f;
             ClampAtlas();
             yield return WaitForMapFrame(()=>_worldView.ProbeCity);

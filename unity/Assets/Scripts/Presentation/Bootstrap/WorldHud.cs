@@ -38,7 +38,13 @@ namespace Zhulu.Presentation
 
         private bool ShowNorth => _peekScale<=0 && MapBearing.Degrees!=0 && (!_realm.WatchWorld || !_watchClean) &&
             !_worldBuildOpen && !_ordersOpen;
-        private Rect NorthButton => new Rect(W-84,76,72,42);
+        // The fitted map starts at y=74. Keep its north-west names and their
+        // tap targets below the controls, including in a 1024 x 640 window.
+        private bool OverviewHeader => !_realm.WatchWorld && !_worldBuildOpen &&
+            (!Paused || IsNetworked) && AtWorldOverview;
+        private Rect LayerButton => new Rect(12,OverviewHeader?14:76,117,44);
+        private Rect NorthButton => OverviewHeader ? new Rect(139,15,72,42) : new Rect(W-84,76,72,42);
+        private Rect OverviewHint => new Rect(Mathf.Min(W/2-180,W-297-12-360),12,360,46);
 
         private bool AtlasAccepts(Rect viewport,Vector2 point)
         {
@@ -759,9 +765,9 @@ namespace Zhulu.Presentation
                 if(JewelButton(W/2+114,H-88,196,56,"继续游戏",true))Paused=false;
                 return;
             }
-            if(AtWorldOverview&&!_worldBuildOpen)
+            if(OverviewHeader)
             {
-                HomeCaption(new Rect(W/2-180,12,360,46),"全图 · 点势力看详情，点空地定位",20);
+                HomeCaption(OverviewHint,"全图 · 点势力看详情，点空地定位",20);
                 if(JewelButton(W-297,12,112,49,"主城")){ClearWorldSelection();WorldHome();return;}
                 if(JewelButton(W-175,12,162,49,"返回近景"))ToggleWorldOverview();
                 return;

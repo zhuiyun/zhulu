@@ -617,6 +617,50 @@ namespace Zhulu.Presentation
         Zhulu.Simulation.RealmState _sceneryLand;
         internal bool SceneryReused { get; private set; }
 
+        // A tree may be outside a legal building plot but project across its
+        // entrance. Record only the visible gate faces. Changing the gate list
+        // must invalidate cached crowns even if no scenery was cleared.
+        readonly List<(float X,float Ground,float Foot,float Half)> _entrances=new();
+        int _entranceCount;
+        internal void ProtectEntrance(Vector3 point,float halfWidth)
+        {
+            if(_scale<5) return;
+            var at=_bearing.Forward(new Vector2(point.x,-point.z));
+            var entry=(at.x,at.y,at.y-point.y*WorldAtlasView.ProjectionSlope,halfWidth);
+            if(_entranceCount==_entrances.Count)
+            {
+                _entrances.Add(entry);
+                _sceneryValid=false;
+            }
+            else if(_entrances[_entranceCount]!=entry)
+            {
+                _entrances[_entranceCount]=entry;
+                _sceneryValid=false;
+            }
+            _entranceCount++;
+        }
+
+        float EntranceScale(Vector2 at,float foot,Mesh mesh,Vector3 scale)
+        {
+            var b=ModelBounds(mesh);
+            // Bound the whole yawed crown, including off-centre branches.
+            float x=(Math.Abs(b.center.x)+b.extents.x)*scale.x;
+            float z=(Math.Abs(b.center.z)+b.extents.z)*scale.z;
+            float radius=Math.Max(.01f,(float)Math.Sqrt(x*x+z*z));
+            float rise=radius+Math.Max(0,b.center.y+b.extents.y)*scale.y*WorldAtlasView.ProjectionSlope;
+            float factor=1;
+            foreach(var door in _entrances)
+            {
+                if(at.y<=door.Ground) continue;
+                float roomX=Math.Abs(at.x-door.X)-door.Half-.12f;
+                float roomY=foot-door.Foot-.12f;
+                // Clearing either axis is enough. Retain the tree and its
+                // original anchor for gathering and the clearance tool.
+                factor=Math.Min(factor,Math.Max(roomX/radius,roomY/rise));
+            }
+            return Math.Max(.18f,factor);
+        }
+
         // Retain every tree, its trunk location and its clearance identity.
         // Limit the tallest crowns near a starting deposit from every bearing.
         readonly List<Vector2> _nearbyDeposits=new List<Vector2>(6);
@@ -654,6 +698,11 @@ namespace Zhulu.Presentation
             SceneryReused=false;
             if (!Detailed) { _sceneryValid=false; return; }
             DrawAvenue();
+            if(_entrances.Count>_entranceCount)
+            {
+                _entrances.RemoveRange(_entranceCount,_entrances.Count-_entranceCount);
+                _sceneryValid=false;
+            }
             int loaded=0;
             for(int j=0;j<_detailCount;j++)
             {
@@ -746,6 +795,8 @@ namespace Zhulu.Presentation
                 Mesh mesh=full;
                 if(far!=null && pixels<(ridge?2.4f:pass==3?3.4f:4.8f)) mesh=far;
                 else if(middle!=null && pixels<(ridge?6.8f:pass==2?13f:16f)) mesh=middle;
+                if(pass==2 && _entranceCount>0)
+                    d.Scale*=EntranceScale(planar,projected,mesh,d.Scale);
                 if(_used==_props.Count)
                     _props.Add(Place(_root,mesh,_stonePaint).GetComponent<MeshFilter>());
                 _canopySlots[_used]=pass==2;

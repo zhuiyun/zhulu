@@ -277,6 +277,15 @@ namespace Zhulu.Presentation
             var sc=ModelSize(name,size);
             if (tr.localScale!=sc) tr.localScale=sc;
             if (!slot.gameObject.activeSelf) slot.gameObject.SetActive(true);
+            if(building && _art.Campaign && (name is "Pass" or "Checkpoint" or "City" or "base"))
+            {
+                var bounds=_art.ModelBounds(mesh);
+                float half=bounds.extents.x*size*(name=="City"?.12f:name=="base"?.23f:.29f);
+                Vector3 Threshold(float z) => point+rot*Vector3.Scale(
+                    new Vector3(bounds.center.x,bounds.min.y,z),sc);
+                _art.ProtectEntrance(Threshold(bounds.min.z),half);
+                if(name is "Pass" or "Checkpoint") _art.ProtectEntrance(Threshold(bounds.max.z),half);
+            }
             if (_contactCount<72 && name!="Rampart" && name!="Pitfall" && name!="Chevaux" && name!="Farm")
                 Contact(slot);
         }
@@ -1041,7 +1050,21 @@ namespace Zhulu.Presentation
             if (owner>=0 && _detail[c.Id] && _scale*(_art?.Scale??1)>=(isSeat?3f:5f))
                 NameFlag(p+new Vector2(-Mathf.Clamp(_scale*(_art?.Scale??1)*7,24,80),-24),
                     _realm.Powers[owner].CustomName ? _realm.Powers[owner].Name : HanStyle.Text(_realm.Powers[owner].Name),color);
-            Label(p+Vector2.up*15f,isSeat && owner>=0 && _realm.Powers[owner].CustomName ? title : HanStyle.Text(title),focus?Gold:color,focus,c.Id);
+            var caption=p+Vector2.up*15f;
+            if(_detail[c.Id] && (kind is WorldSite.Pass or WorldSite.City))
+            {
+                // Bind the name and its hit target to the projected roof. The
+                // ground-level pin covers the opening in a close, tilted view.
+                foreach(var hit in _siteHits)
+                {
+                    if(hit.Id!=c.Id) continue;
+                    caption=ScreenPoint(new Vector2(hit.Body.center.x,hit.Body.yMin))-Vector2.up*16;
+                    if(caption.y<84)
+                        caption=ScreenPoint(new Vector2(hit.Body.center.x,hit.Body.yMax))+Vector2.up*16;
+                    break;
+                }
+            }
+            Label(caption,isSeat && owner>=0 && _realm.Powers[owner].CustomName ? title : HanStyle.Text(title),focus?Gold:color,focus,c.Id);
         }
 
         // A projected name-bearing pennant shares the city's world anchor, remains

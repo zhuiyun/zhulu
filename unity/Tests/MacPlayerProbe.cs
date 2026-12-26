@@ -205,7 +205,12 @@ namespace Zhulu.Presentation
                 if(shot=="orbit" || shot=="overview")MacAssert(Mathf.Abs(MapBearing.Degrees-15)<.01f,"orbit");
                 if(shot=="north")MacAssert(Mathf.Abs(MapBearing.Degrees)<.01f,"north");
                 if(shot=="return")MacAssert(Mathf.Abs(_cellSize-16)<.01f && Mathf.Abs(MapBearing.Degrees)<.01f,"home");
-                if(overview) _worldView.LogMacSky();
+                if(overview)
+                {
+                    MacAssert(OverviewHeader && (!CanReadMap || _layerBar.yMax<_worldFrame.yMin) &&
+                        (!ShowNorth || NorthButton.yMax<_worldFrame.yMin),"overview controls over map");
+                    _worldView.LogMacSky();
+                }
                 MacCapture(dir,shot);
             }
         }

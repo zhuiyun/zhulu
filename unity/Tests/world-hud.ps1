@@ -10,6 +10,7 @@ function Members($file,$names) {
     }
 }
 $controls=Members 'Bootstrap/WorldHud' @('WorldNote','DrawMarchPlan','ShowNorth','NorthButton','DrawWorldContext','WorldContext','WorldBuildPanel','AtlasAccepts','DoubleWorldTap','SelectWorldPawn','ClearWorldSelection')
+$controls+=Members 'Bootstrap/WorldHud' @('OverviewHeader','LayerButton','OverviewHint')
 $controls+=Members 'Bootstrap/WorldHud' @('WatchMarchPoint','WatchNextConflict')
 $controls+=Members 'Bootstrap/EmpirePages' @('DockArea')
 $deck=[CSharpSyntaxTree]::ParseText([IO.File]::ReadAllText("$scripts/Presentation/Bootstrap/WorldCommandDeck.cs"))
@@ -399,7 +400,7 @@ namespace Zhulu.Presentation {
             Check(_realm.Width==width && _realm.WorldHeight==height,"wrong campaign bounds");
             _viewingRealm=_realm;
             _placingCapital=false;
-            foreach(var dim in new[]{new Vector2(1090,550),new Vector2(1700,490),new Vector2(920,1620),new Vector2(920,490)})
+            foreach(var dim in new[]{new Vector2(1024,640),new Vector2(1090,550),new Vector2(1700,490),new Vector2(920,1620),new Vector2(920,490)})
             {
                 W=dim.x; H=dim.y;
                 var viewport=new Rect(-96,-20,W+144,H+44);
@@ -409,6 +410,12 @@ namespace Zhulu.Presentation {
                 var focus=_worldFrame.center;
                 Vector2 Pixel(Vector2 p)=>viewport.center+AtlasBearing.Pixels(p-_atlasCenter,_cellSize);
                 Check(AtWorldOverview && StrategicView,"full map not active");
+                Check(OverviewHeader && LayerButton.y+LayerButton.height<_worldFrame.y &&
+                    NorthButton.y+NorthButton.height<_worldFrame.y && LayerButton.xMax<NorthButton.x &&
+                    NorthButton.xMax<OverviewHint.x && OverviewHint.xMax+12<=W-297,
+                    "overview controls cover names or collide with title");
+                Check(!AtlasAccepts(viewport,LayerButton.center) && !AtlasAccepts(viewport,NorthButton.center),
+                    "overview controls leaked taps");
                 Check((Pixel(new Vector2(width/2,height/2))-focus).sqrMagnitude<.001f,"full map not centered");
                 var topLeft=Pixel(new Vector2(-12,-56)); var bottomRight=Pixel(new Vector2(width+12,height+56));
                 Check(topLeft.x>=7.99f && topLeft.y>=73.99f && bottomRight.x<=W-7.99f && bottomRight.y<=H-7.99f,"map or northern relief cropped");
@@ -417,6 +424,7 @@ namespace Zhulu.Presentation {
                 Check(AtWorldOverview,"tap outside map accepted");
                 ToggleWorldOverview();
                 Check(Math.Abs(_cellSize-8)<.0001f && (WorldFocus-new Vector2(200,400)).sqrMagnitude<.001f,"previous camera not restored");
+                Check(!OverviewHeader && LayerButton.y==76 && NorthButton.x==W-84,"close-up controls moved");
                 foreach(float x in new[]{0f,width*.1f,width*.7f,(float)width})
                 foreach(float y in new[]{0f,height*.5f,(float)height})
                 {
@@ -1162,4 +1170,4 @@ if (!$result.Success) { $result.Diagnostics|Where-Object Severity -eq 'Error'|Fo
 [Zhulu.Presentation.WorldHudProbe]::Run([IO.File]::ReadAllBytes("$scripts/../Resources/ZhuluWorld/Map4.bytes"),
     [IO.File]::ReadAllBytes("$scripts/../Resources/ZhuluWorld/Stream/Overview4.bytes"),
     [IO.File]::ReadAllBytes("$scripts/../Resources/ZhuluWorld/CampaignPlots.bytes"))
-Write-Host 'PASS 48 dock layouts, 360 zoom levels, 72 close rotations, tactical pause, simultaneous dispatch, subset, wheel, lasso, 3 group cards, merge/half, peek, regroup, rally controls, march, recruitment, picking, HUD input, 72 opening and placement views, 480 new/legacy drag destinations, pointer, touch, delayed tap/pan, rally hold, pinch, 72 bearings, elevated pivot, rotated blueprint, safe full map and march bounds'
+Write-Host 'PASS 48 dock layouts, 360 zoom levels, 72 close rotations, tactical pause, simultaneous dispatch, subset, wheel, lasso, 3 group cards, merge/half, peek, regroup, rally controls, march, recruitment, picking, HUD input, 72 opening and placement views, 600 new/legacy drag destinations, fitted overview header, pointer, touch, delayed tap/pan, rally hold, pinch, 72 bearings, elevated pivot, rotated blueprint, safe full map and march bounds'
