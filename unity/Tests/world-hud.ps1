@@ -252,7 +252,7 @@ namespace Zhulu.Presentation {
             public static void Say(string role,int id,string evt){Calls++;Reply=$"{role}:{id}:{evt}";}
             public static void Fx(string key,float volume=1,float pan=0,string bus="combat"){}
         }
-        bool LeftHanded;
+        bool LeftHanded,IsNetworked;
         string click;
         float cardX;
         int _land=0,contextButtons,_autoSaves;
@@ -288,7 +288,7 @@ namespace Zhulu.Presentation {
         enum Page { World, Home, Pause, Sound, Help, Slots }
         Page _page=Page.World,_resume;
         bool _manualOutcome,_retireConfirm,_economyDetail,_layerMenu,_radarOpen,_watchDirector;
-        bool IsNetworked,RemoteViewer,IsSpectating,WaitingForRecoveryChoice,_skipResumeDelta;
+        bool RemoteViewer,IsSpectating,WaitingForRecoveryChoice,_skipResumeDelta;
         bool InRealm=>_realm!=null;
         int _audioPage,_guideTab,_overwrite=-1;
         object _store=new object();

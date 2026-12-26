@@ -140,9 +140,9 @@ namespace Zhulu.Presentation {
                CrownScale(388,888)<.4f || CrownScale(371,889)!=1 ||
                CrownScale(394,892)!=CrownScale(382,884)) throw new Exception("deposit canopy clearance");
             long total=0,hits=0;
-            void Frame(bool reuse) {
+            void Frame(bool reuse,[System.Runtime.CompilerServices.CallerLineNumber] int line=0) {
                 _used=0; DrawCampaign(); _activeProps=_used;
-                if(SceneryReused!=reuse) throw new Exception("incorrect invalidation");
+                if(SceneryReused!=reuse) throw new Exception($"frame {line}: expected reuse={reuse}, visible={_used}");
             }
             foreach(var seed in groups) for(int angle=0;angle<360;angle+=15) {
                 var p=seed.Items[seed.Items.Length/2].Position;
@@ -168,23 +168,33 @@ namespace Zhulu.Presentation {
             }
             if(hits==0 || visits*2>=total)throw new Exception("ineffective index");
             // A tree outside the buildable square can still hide a doorway.
-            // Keep the same view to catch stale results after build/removal.
+            // Reproduce the measured offsets relative to a live Gold tree in
+            // the streamed test tile, then hold the view through build/removal.
+            var grove=groups.Find(g=>g.Key=="Gold");
+            var trunk=grove.Items[grove.Items.Length/2].Position;
+            float x=trunk.x,y=-trunk.z;
             _bearing=default;
-            _view=_projectedView=new(370,897,396,921);
+            _view=_projectedView=new(x-14,y-14,x+14,y+14);
             Frame(false);
-            var door=new Vector3(383,4,-914);
+            int index=_props.FindIndex(0,_used,slot=>slot.localPosition==trunk);
+            if(index<0) throw new Exception("gate fixture has no visible tree");
+            var original=_props[index].localScale;
+            var door=new Vector3(x-1.54f,trunk.y-2.13f,trunk.z+5.9f);
             ProtectEntrance(door,.9f);
             Frame(false);
+            if(_props[index].localPosition!=trunk || _props[index].localScale.x>=original.x)
+                throw new Exception("gate failed to trim the foreground tree in place");
             var tree=new Mesh();
             var scale=new Vector3(.86f,.74f,.86f);
-            float factor=EntranceScale(new(384.54f,919.9f),910.95f,tree,scale);
+            float foot=y-trunk.y*WorldAtlasView.ProjectionSlope;
+            float factor=EntranceScale(new(x,y),foot,tree,scale);
             if(factor<.18f || factor>.35f ||
-                EntranceScale(new(383,912),907,tree,scale)!=1 ||
-                EntranceScale(new(391,919),910,tree,scale)!=1)
+                EntranceScale(new(x,y-8),foot-4,tree,scale)!=1 ||
+                EntranceScale(new(x+7,y),foot,tree,scale)!=1)
                 throw new Exception("gate crown projection or unrelated tree changed");
             _entranceCount=0; ProtectEntrance(door,.9f); Frame(true);
             _entranceCount=0; Frame(false); Frame(true);
-            if(EntranceScale(new(384.54f,919.9f),910.95f,tree,scale)!=1)
+            if(EntranceScale(new(x,y),foot,tree,scale)!=1 || _props[index].localScale!=original)
                 throw new Exception("removed gate still affects crowns");
             LandState.ClearedProps.Add(1); Frame(false);
             if(_used!=0)throw new Exception("cleared scenery survived");
