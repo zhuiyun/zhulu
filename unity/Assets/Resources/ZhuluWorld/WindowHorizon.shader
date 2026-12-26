@@ -10,14 +10,14 @@ Shader "Zhulu/URP/WindowHorizon"
     }
     SubShader
     {
-        Tags { "RenderPipeline"="UniversalPipeline" "Queue"="Background" "RenderType"="Opaque" }
+        Tags { "RenderPipeline"="UniversalPipeline" "Queue"="Geometry" "RenderType"="Opaque" }
         Cull Off
         ZWrite Off
-        ZTest Always
+        ZTest LEqual
         Pass
         {
             Name "WindowHorizon"
-            Tags { "LightMode"="SRPDefaultUnlit" }
+            Tags { "LightMode"="UniversalForwardOnly" }
             HLSLPROGRAM
             #pragma target 3.0
             #pragma vertex Vert
@@ -39,7 +39,11 @@ Shader "Zhulu/URP/WindowHorizon"
             Pixel Vert(Input v)
             {
                 Pixel p;
-                p.positionCS=TransformObjectToHClip(v.positionOS);
+                // Draw at the far plane of the atlas target, independent of window
+                // aspect, camera tilt and Metal's reversed depth convention.
+                float2 clip=v.positionOS.xy*2.004;
+                clip.y*=_ProjectionParams.x;
+                p.positionCS=float4(clip,UNITY_RAW_FAR_CLIP_VALUE,1);
                 p.ground=_SkyOrigin.xy+(v.uv.x-.5)*_SkySteps.xy+(v.uv.y-.5)*_SkySteps.zw;
                 return p;
             }

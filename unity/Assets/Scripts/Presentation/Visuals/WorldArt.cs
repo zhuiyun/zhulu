@@ -235,7 +235,7 @@ namespace Zhulu.Presentation
             {
                 int id=Cell(x,y), col=id%4, row=id/4;
                 float u=x-col*Width,v=y-row*Depth;
-                float height=ReadyAt(x,y) ? FloorAt(_tiles[id],u,v) : OverviewHeight(x,y);
+                float height=ReadyAt(x,y) ? FloorAt(_tiles[id],u,v) : BackdropHeight(x,y);
                 if (!Detailed) return height;
                 // Sample only the owner and active neighbours within reach. The
                 // deck can arrive before the terrain under its far abutment.
@@ -275,6 +275,16 @@ namespace Zhulu.Presentation
             return OverviewHeight(x,y);
         }
 
+        private float BackdropHeight(float x,float y)
+        {
+            float u=Mathf.Clamp(x/(Step*8),0,60),v=Mathf.Clamp(y/(Step*8),0,40);
+            int col=Mathf.Min((int)u,59),row=Mathf.Min((int)v,39),i=row*61+col;
+            u-=col; v-=row;
+            float a=Mathf.Max(0,_low[i]),b=Mathf.Max(0,_low[i+1]);
+            float c=Mathf.Max(0,_low[i+61]),d=Mathf.Max(0,_low[i+62]);
+            return HeightUnit*(u+v<=1 ? a+(b-a)*u+(c-a)*v : d+(c-d)*(1-u)+(b-d)*(1-v));
+        }
+
         private float OverviewHeight(float x,float y)
         {
             // The overview and its resource samples remain in atlas units.
@@ -297,6 +307,7 @@ namespace Zhulu.Presentation
             var view=new Rect(bearing.Inverse(screen.center)-span*.5f,span);
             _queue.Clear();
             _wanted.Clear();
+            _nextBuilding=null;
             _clock++;
             _view=view;
             _scale=pixelsPerUnit;
@@ -354,37 +365,17 @@ namespace Zhulu.Presentation
         }
 
         // Player, candidate and strategic sites get first claim on the model budget.
-        readonly Dictionary<string,string> _lowKeys=new Dictionary<string,string>();
-        Mesh StructureMesh(string id,string pack,string key,bool low)
-        {
-            if(!_lowKeys.TryGetValue(id,out string small)) _lowKeys[id]=small=id+"Low";
-            var selected=low?CampaignMesh("Distant",small):CampaignMesh(pack,key);
-            if(selected!=null) return selected;
-            // Keep the previous level visible while the new pack streams.
-            if(_campaignMeshes.TryGetValue(low?key:small,out var previous)) return previous;
-            if(id=="base" && _campaignMeshes.TryGetValue(key=="base"?"baseFar":"base",out previous))
-                return previous;
-            return low && _missing.Contains(Folder+"CampaignModel_Distant")?CampaignMesh(pack,key):null;
-        }
-
         public Mesh MeshFor(string id,float size=1)
         {
             if (!Detailed || string.IsNullOrEmpty(id)) return null;
-            if (Campaign && id=="base")
-            {
-                // Keep the tiered palace, gate towers and roof details at close range.
-                // While a zoom requests another bundle, keep the current silhouette on screen.
-                float width=_scale*size*18.62f;
-                bool near=width>=112f;
-                return StructureMesh(id,near?"base":"Village",near?"base":"baseFar",width<58f);
-            }
+            if (Campaign && id=="base") return BuildingMesh(id,size);
             if (Campaign && (id is "Village" or "Barracks" or "Farm" or "Market" or "Infirmary" or
                 "Arsenal" or "Rampart" or "Pass" or "Beacon" or "Chevaux" or "Pitfall" or
                 "City" or "Hamlet" or "Granary" or "Bazaar" or "Checkpoint" or "Stable" or
                 "Mine" or "Lumber" or "Ferry" or "Harbor" or "Ruins" or "Mountain" or
                 "Bandits" or "Stronghold" or "Pirates" or "Nomads" or "Refugees" or
                 "Uprising" or "Revolt" or "Remnants"))
-                return StructureMesh(id,"Village",id,_scale*size<9f);
+                return BuildingMesh(id,size);
             // Deposits are dynamic. Reuse the plant bundle without baking them into tile scatter.
             if (Campaign && (id=="Food" || id=="Wood" || id=="Ore")) return CampaignMesh("Herbs",id);
             bool first=!_wanted.Contains(id);
@@ -506,6 +497,7 @@ namespace Zhulu.Presentation
                 }
             }
             Schedule();
+            if (_nextBuilding!=null) return UploadBuilding();
             for (int i=0;i<_detailCount;i++)
             {
                 var tile=_tiles[_ordered[i]];
@@ -547,12 +539,12 @@ namespace Zhulu.Presentation
             return true;
         }
 
-        private void TrimInactive()
+        private void TrimInactive(bool closing=false)
         {
             for(int i=0;i<TileCount;i++)
                 if (_tiles[i]!=null && (_desired & (1<<i))==0) DropTile(i);
             while (DropOldestModel()) { }
-            ReleaseCampaignModels();
+            ReleaseCampaignModels(closing);
         }
 
         private static void Free(List<Object> assets)
@@ -909,7 +901,8 @@ namespace Zhulu.Presentation
             _queue.Clear();
             _desired=0;
             _wanted.Clear();
-            TrimInactive();
+            _nextBuilding=null;
+            TrimInactive(true);
             Free(_permanent);
             _activeProps=0;
             _props.Clear();

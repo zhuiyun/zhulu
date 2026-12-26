@@ -402,7 +402,7 @@ namespace Zhulu.Presentation
                 if (!OnScreen(ScreenPoint(Project(new Vector2(b.X,b.Y),at.y)),padding)) continue;
                 int first=_used;
                 float size=BuildingScale(b.Kind);
-                Instance(BuildingModel(b.Kind),at,size*(b.Ready || palace ? 1 : .78f),PreviewFacing>=0&&b.Kind=="stakes"&&_selectedBuildingIds.Contains(b.Id)?PreviewFacing:b.Facing);
+                Instance(BuildingModel(b.Kind),at,size*(b.Ready || palace ? 1 : .78f),PreviewFacing>=0&&b.Kind=="stakes"&&_selectedBuildingIds.Contains(b.Id)?PreviewFacing:b.Facing,true);
                 if (_used>first)
                 {
                     _visibleBuildings[b.Id]=b;

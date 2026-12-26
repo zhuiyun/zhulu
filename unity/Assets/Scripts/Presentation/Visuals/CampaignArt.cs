@@ -328,10 +328,63 @@ namespace Zhulu.Presentation
             catch { Object.Destroy(m);throw; }
         }
 
+        // A single compact pack covers every building, even across tile seams.
+        // Keep detailed prototypes in CPU memory only until their first GPU upload.
+        readonly Dictionary<string,Mesh> _silhouettes=new Dictionary<string,Mesh>();
+        readonly Dictionary<string,Prototype> _buildingSource=new Dictionary<string,Prototype>();
+        Prototype _nextBuilding;
+
+        Mesh BuildingMesh(string id,float size)
+        {
+            if(!_silhouettes.TryGetValue(id,out var far))
+            {
+                if(!_loadedPacks.Contains("@Village") && _wanted.Add("@Village"))
+                    Enqueue(new Job("@Village"),true);
+                if(!_missing.Contains(Folder+"CampaignModel_Village")) return null;
+            }
+            if(far!=null)
+            {
+                var bounds=far.bounds.size;
+                float span=Mathf.Max(bounds.x,Mathf.Max(bounds.y,bounds.z));
+                if(id=="base" ? _scale<5f : span*size*_scale<44f) return far;
+            }
+            if(_campaignMeshes.TryGetValue(id,out var near)) return near;
+            if(!_loadedPacks.Contains("@base"))
+            {
+                if(_wanted.Add("@base")) Enqueue(new Job("@base"),true);
+            }
+            else if(_nextBuilding==null) _buildingSource.TryGetValue(id,out _nextBuilding);
+            return far;
+        }
+
+        bool UploadBuilding()
+        {
+            var item=_nextBuilding;
+            _nextBuilding=null;
+            _buildingSource.Remove(item.Key);
+            try
+            {
+                var mesh=Upload(item,false);
+                _campaignMeshes.Add(item.Key,mesh);
+                _campaignBounds.Add(mesh,item.Bounds);
+            }
+            catch(Exception e)
+            {
+                Debug.LogWarning("保留远景建筑 "+item.Key+" · "+e.Message);
+            }
+            return true;
+        }
+
         Vertex[] _avenueSource;
         void UploadModels(string pack,Prototype[] items)
         {
             if (_loadedPacks.Contains(pack)) return;
+            if(pack=="@base")
+            {
+                foreach(var item in items) _buildingSource[item.Key]=item;
+                _loadedPacks.Add(pack);
+                return;
+            }
             var added=new List<Mesh>();
             try
             {
@@ -340,7 +393,8 @@ namespace Zhulu.Presentation
                     bool avenue=item.Key=="Avenue";
                     var mesh=Upload(item,avenue);
                     added.Add(mesh);
-                    _campaignMeshes.Add(item.Key,mesh);
+                    if(pack=="@Village") _silhouettes.Add(item.Key.Substring(0,item.Key.Length-3),mesh);
+                    else _campaignMeshes.Add(item.Key,mesh);
                     _campaignBounds.Add(mesh,item.Bounds);
                     if(avenue) _avenueSource=item.Vertices;
                 }
@@ -351,14 +405,23 @@ namespace Zhulu.Presentation
             {
                 foreach(var m in added)
                 {
-                    _campaignMeshes.Remove(m.name);_campaignBounds.Remove(m);Object.Destroy(m);
+                    if(pack=="@Village") _silhouettes.Clear();
+                    else _campaignMeshes.Remove(m.name);
+                    _campaignBounds.Remove(m);Object.Destroy(m);
                 }
                 throw;
             }
         }
 
-        void ReleaseCampaignModels()
+        void ReleaseCampaignModels(bool closing)
         {
+            _nextBuilding=null;
+            _buildingSource.Clear();
+            if(closing)
+            {
+                foreach(var mesh in _silhouettes.Values) Object.Destroy(mesh);
+                _silhouettes.Clear();
+            }
             if (_avenue!=null)
             {
                 _avenue.gameObject.SetActive(false);
@@ -368,6 +431,11 @@ namespace Zhulu.Presentation
             foreach(var mesh in _campaignMeshes.Values) Object.Destroy(mesh);
             _sceneryValid=false; _sceneryLand=null;
             _campaignMeshes.Clear();_campaignBounds.Clear();_loadedPacks.Clear();
+            if(_silhouettes.Count>0)
+            {
+                _loadedPacks.Add("@Village");
+                foreach(var mesh in _silhouettes.Values) _campaignBounds.Add(mesh,mesh.bounds);
+            }
             _avenueSource=null;_avenueFitted=false;
         }
 

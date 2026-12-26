@@ -614,7 +614,7 @@ def rock_planes(v,f):
 
 
 def build(group):
-    from q_buildings import Kit,DistantKit
+    from q_spring import Kit,DistantKit
     items={}
     for key,v,f in read(group):
         m=DistantKit() if key.startswith('Field') and key.endswith('Far') else Kit()
@@ -858,7 +858,7 @@ def timber(m,creek):
 
 
 def crossings():
-    from q_buildings import Kit
+    from q_spring import Kit
     from natural_bridges import _arch, _road
     bends=prepare_decks()
     items={}

@@ -8,28 +8,32 @@ namespace Zhulu.Presentation
     {
         void DrawTowns()
         {
-            foreach(var c in _window)
+            // An outlying building can still be visible after its capital leaves the viewport.
+            foreach(var f in _realm.Powers)
             {
-                var f=Founder(c);
-                if(f==null||!f.Active||f.Town==null||c.Owner==_realm.Player&&_realm.DirectControl)continue;
+                if(!f.Active || f.Town==null || !Exists(f.Capital) || !InSight(f.Capital)) continue;
+                var c=_realm.Cells[f.Capital];
+                if(Founder(c)!=f || (c.Owner==_realm.Player && _realm.DirectControl)) continue;
                 if(!IsHome(c)&&c.ResourceXY!=null)
                     for(int j=0;j<3;j++)
                     {
                         int x=c.ResourceXY[j*2],y=c.ResourceXY[j*2+1];
-                        if(_realm.GatherLeftAt(c.Id,j)>0&&_art.ReadyAt(x,y))
+                        if(Bearing.NearView(_requested,x,y) && _realm.GatherLeftAt(c.Id,j)>0&&_art.ReadyAt(x,y))
                             Instance(Resources3D[j],new Vector3(x,Height(x,y,0),-y),DepositScale(j,LocalScale,_art.Campaign),0);
                     }
                 foreach(var b in f.Town)
                 {
-                    if(b.Health<=0||b.ClearDue>0)continue;
-                    if(!Bearing.NearView(_requested,b.X,b.Y)||!_art.ReadyAt(b.X,b.Y))continue;
+                    if(b.Health<=0||b.ClearDue>0||RealmState.IsClearing(b.Kind))continue;
+                    if(!Bearing.NearView(_requested,b.X,b.Y))continue;
                     float h=Height(b.X,b.Y,0);
                     if(!OnScreen(ScreenPoint(Project(new Vector2(b.X,b.Y),h)),Mathf.Max(80,7*_scale)))continue;
                     float progress=b.Ready?1:Mathf.Lerp(.32f,.98f,Mathf.Clamp01(1-(float)(b.Due-_clock)/20));
                     int before=_used;
-                    Instance(BuildingModel(b.Kind),new Vector3(b.X,h,-b.Y),BuildingScale(b.Kind)*progress,b.Facing);
+                    Instance(BuildingModel(b.Kind),new Vector3(b.X,h,-b.Y),BuildingScale(b.Kind)*progress,b.Facing,true);
                     if(_used>before && b.Ready && b.Kind!="base" && c.Owner!=_realm.Player && _realm.DirectControl)
                         _enemyBuildings.Add((BuildingHit(b.Id,_instances[_used-1]),c.Owner));
+                    else if(_used>before && _realm.WatchWorld)
+                        _siteHits.Add(BuildingHit(c.Id,_instances[_used-1]));
                 }
             }
         }

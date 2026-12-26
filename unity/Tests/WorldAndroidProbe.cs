@@ -52,10 +52,8 @@ namespace Zhulu.Presentation
         private bool ProbeKeep(Mesh mesh)
         {
             if(mesh==null) return false;
-            float width=_scale*BuildingScale("base")*18.62f;
             uint indices=mesh.GetIndexCount(0);
-            if(width<58) return mesh.name=="baseLow" && indices>0 && indices<9000;
-            if(width<112) return mesh.name=="baseFar" && indices>8700 && indices<12000;
+            if(_scale<5) return mesh.name=="baseFar" && indices>3000 && indices<6000;
             return mesh.name=="base" && indices>54000 && indices<96000;
         }
         internal bool ProbePreview => _placing && _valid && _cityPreview!=null && _cityPreview.activeSelf &&
@@ -64,7 +62,7 @@ namespace Zhulu.Presentation
             _cityPreview.GetComponent<MeshFilter>().sharedMesh?.name=="Barracks";
         internal bool ProbeBarracks => ProbeRendered && !_placing && _instances.Exists(slot=>
             slot.gameObject.activeSelf && slot.sharedMesh?.name=="Barracks" &&
-            slot.sharedMesh.GetIndexCount(0)>18000 && slot.sharedMesh.GetIndexCount(0)<30000 && Mathf.Abs(slot.transform.localScale.x-RealmState.SiteScale("camp"))<.001f);
+            slot.sharedMesh.GetIndexCount(0)>12000 && slot.sharedMesh.GetIndexCount(0)<24000 && Mathf.Abs(slot.transform.localScale.x-RealmState.SiteScale("camp"))<.001f);
         internal bool ProbeBuiltSite(WorldBuilding site)
         {
             if(!ProbeRendered || _placing || !site.Ready || !BuildingVisible(site.Id)) return false;

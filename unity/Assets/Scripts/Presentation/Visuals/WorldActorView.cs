@@ -6,6 +6,28 @@ using Object=UnityEngine.Object;
 
 namespace Zhulu.Presentation
 {
+    // Keep animation state local to each displayed unit. A new route restarts
+    // its odometer, but the foot that was planted must not switch sides.
+    internal struct ActorMotion
+    {
+        Vector2 _previous;
+        float _distance,_phase;
+        long _leg;
+        bool _walking;
+
+        public void Stop() => _walking=false;
+        public float Step(Vector2 point,long leg,float distance,float stride,float offset)
+        {
+            float advance=distance;
+            if(!_walking) _phase=offset;
+            else advance=leg==_leg && distance>=_distance ? distance-_distance : Vector2.Distance(point,_previous);
+            _previous=point; _leg=leg; _distance=distance; _walking=true;
+            float cycles=_phase+advance/Math.Max(stride,.05f);
+            return _phase=cycles-(float)Math.Floor(cycles);
+        }
+
+    }
+
     internal sealed partial class WorldAtlasView
     {
         sealed class Actor
@@ -19,6 +41,7 @@ namespace Zhulu.Presentation
             public bool Defending;
             public int Rank;
             public WorldSounds.Motion Sound;
+            public ActorMotion Motion;
             public readonly bool Mounted, Vehicle;
             public double IdleSince=-1;
 
@@ -109,12 +132,13 @@ namespace Zhulu.Presentation
                 float distance=length*_realm.PawnProgress(pawn,_clock);
                 // Full cycles in model units from the planted foot's travel.
                 float stride=actor.Vehicle?3.35f:actor.Mounted?1.65f:running?1.16f:.72f;
-                phase=distance/Mathf.Max(.05f,stride*size);
+                phase=actor.Motion.Step(new Vector2(x,y),BitConverter.DoubleToInt64Bits(pawn.Started),distance,stride*size,0);
                 _realm.PawnPosition(pawn,_clock+.08,out float nx,out float ny);
                 direction=new Vector3(nx-x,0,y-ny);
             }
             else
             {
+                actor.Motion.Stop();
                 job=pawn.Kind==WorldPawnKind.Farmer && pawn.Order==WorldPawnOrder.Gather
                     ? _realm.WorkerResource(pawn.Worker) : -1;
                 if((uint)job<3)

@@ -27,6 +27,8 @@ $project+=Members 'Visuals/WorldPawnView' @('GroundPoint')
 $pawnTree=[CSharpSyntaxTree]::ParseText([IO.File]::ReadAllText("$scripts/Presentation/Visuals/WorldPawnView.cs"))
 $hitType=($pawnTree.GetRoot().DescendantNodes() | Where-Object { $_ -is [StructDeclarationSyntax] -and $_.Identifier.ValueText -eq 'Hit' }).ToString()
 $pick=Members 'Visuals/WorldPawnView' @('Pick','PickPawn','PickTargets','ResolveTargets','BuildingTarget','PickBuilding','PickSite','PickResource')
+$actorTree=[CSharpSyntaxTree]::ParseText([IO.File]::ReadAllText("$scripts/Presentation/Visuals/WorldActorView.cs"))
+$motion=($actorTree.GetRoot().DescendantNodes() | Where-Object { $_ -is [StructDeclarationSyntax] -and $_.Identifier.ValueText -eq 'ActorMotion' }).ToString()
 $source=@'
 #define ENABLE_INPUT_SYSTEM
 using WorldPhase=UnityEngine.TouchPhase;
@@ -206,6 +208,19 @@ namespace Zhulu.Presentation {
         bool _twisting,_rightDrag;
         int _twistFinger;
         /* bearing */
+        /* motion */
+        static void CheckActorMotion()
+        {
+            var step=new ActorMotion();
+            var at=new Vector2(1,2);
+            Check(step.Step(at,10,1.25f,1,0)==.25f,"initial travel");
+            Check(step.Step(at,10,1.25f,1,0)==.25f,"paused stride");
+            Check(step.Step(at,11,0,1,0)==.25f,"new route snaps foot");
+            Check(step.Step(at,11,2.5f,1,0)==.75f,"polyline distance after dropped frames");
+            Check(step.Step(at+new Vector2(.5f,0),12,.1f,1,0)==.25f,"stride at patrol turn");
+            step.Stop();
+            Check(step.Step(at,13,0,1,.125f)==.125f,"stationary restart");
+        }
         int _orders,_marchIndex;
         bool _watchFollow;
         RealmJob _following;
@@ -967,6 +982,7 @@ namespace Zhulu.Presentation {
             }
         }
         public static void Run(byte[] map,byte[] overview,byte[] plots) {
+            CheckActorMotion();
             new WorldHudProbe().CheckMarchCamera(map,plots,overview);
             var t=new WorldHudProbe();
             t._worldView.Load(overview);
@@ -1129,7 +1145,7 @@ if ($Mac) {
     $source="#define UNITY_STANDALONE_OSX`n"+$source.Replace('/* desktop */',$body)
 }
 $source=$source.Replace('// HIT_TYPE',$hitType)
-$source=$source.Replace('/* controls */',($controls -join "`n")).Replace('/* pick */',($pick -join "`n")).Replace('/* projection */',($project -join "`n")).Replace('/* bearing */',$bearing)
+$source=$source.Replace('/* controls */',($controls -join "`n")).Replace('/* pick */',($pick -join "`n")).Replace('/* projection */',($project -join "`n")).Replace('/* bearing */',$bearing).Replace('/* motion */',$motion)
 $files=@((Get-ChildItem "$scripts/Simulation" -Recurse -Filter '*.cs').FullName)
 $files+="$scripts/Presentation/Visuals/WatchJobSlots.cs"
 $trees=@($files|ForEach-Object { [CSharpSyntaxTree]::ParseText([IO.File]::ReadAllText($_)) })

@@ -207,7 +207,7 @@ namespace Zhulu.Presentation
         {
             var f = Founder(c);
             if (f!=null) return new Vector3(f.HomeX,Height(f.HomeX,f.HomeY,c.Elevation),-f.HomeY);
-            float y=_art!=null && _art.ReadyAt(c.X,c.Y) ? Height(c.X,c.Y,c.Elevation) : c.Elevation;
+            float y=_art!=null && (_art.Campaign || _art.ReadyAt(c.X,c.Y)) ? Height(c.X,c.Y,c.Elevation) : c.Elevation;
             return new Vector3(c.X,y,-c.Y);
         }
 
@@ -241,14 +241,14 @@ namespace Zhulu.Presentation
                 "Chevaux"=>.63f,"Pitfall"=>.42f,"Rampart"=>.87f,_=>1f};
             return new Vector3(size,size*h,size);
         }
-        private void Instance(string name,Vector3 point,float size,float yaw=0)
+        private void Instance(string name,Vector3 point,float size,float yaw=0,bool building=false)
         {
             // Stream visible city and deposit packs beside the terrain request.
-            // Wait for the actual floor before assigning a renderer or a target.
+            // Buildings can stand on the visible overview triangles while the tile streams.
             bool ready=_art.ReadyAt(point.x,-point.z);
             if (!ready && (!_art.Campaign || !_art.Detailed)) return;
             Mesh mesh = _art.MeshFor(name,size);
-            if (!ready || mesh==null) return;
+            if ((!ready && !building) || mesh==null) return;
             MeshFilter slot;
             if (_used == _instances.Count)
             {
@@ -520,7 +520,7 @@ namespace Zhulu.Presentation
                     "Village"=>"Hamlet", "Farm"=>"Granary", "Market"=>"Bazaar",
                     "Pass"=>"Checkpoint", _=>model
                 } : model;
-                Instance(meshId,pos,size,yaw);
+                Instance(meshId,pos,size,yaw,true);
                 _detail[c.Id]=_used>before;
                 if (_used>before) _siteHits.Add(BuildingHit(c.Id,_instances[_used-1]));
                 if(_used>before && c.Owner<0 && _realm.Sandbox && !founding && _scale*LocalScale>=3)

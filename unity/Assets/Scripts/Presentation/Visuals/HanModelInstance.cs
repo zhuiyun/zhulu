@@ -245,11 +245,13 @@ namespace Zhulu.Presentation
             _previousJob=job;
             // An omitted channel must blend to bind pose, never to last frame's
             // intermediate transform. Reset once more on the final blend step.
-            if(_blendAge<.15f) _active=null;
+            float duration=clip=="Attack" || clip=="RideAttack" || clip=="FieldStrike" ||
+                clip=="DrawAndLoose" || clip=="LungeThrust" || clip=="Action" ? .085f :
+                clip=="Rest" || clip=="Idle" ? .19f : .14f;
+            if(_blendAge<duration) _active=null;
             Sample(clip,phase);
             if(job>=0) WorkProps(job);
             _blendAge+=Mathf.Max(0,elapsed);
-            float duration=clip=="Attack" || clip=="RideAttack" || clip=="FieldStrike" ? .085f : .15f;
             if(_blendAge>=duration || _source==null) return;
             float mix=Mathf.SmoothStep(0,1,_blendAge/duration);
             for(int i=0;i<_bones.Length;i++)
