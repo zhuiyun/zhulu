@@ -2,7 +2,7 @@ name: Unity - macOS universal QA
 
 on:
   push:
-    branches: [ qa/zhulu-macos ]
+    branches: [ qa/zhulu-macos, master ]
     paths:
       - 'unity/**'
       - '.github/workflows/unity-macos.yml'
@@ -28,6 +28,7 @@ jobs:
   render-audio:
     if: >-
       github.ref == 'refs/heads/qa/zhulu-macos' ||
+      (github.event_name == 'push' && github.ref == 'refs/heads/master' && contains(github.event.head_commit.message, '[mac-qa]')) ||
       (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) ||
       (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/master')
     uses: ./.github/workflows/unity-audio.yml
@@ -146,3 +147,80 @@ jobs:
             evidence/gpu.txt
           if-no-files-found: warn
           retention-days: 7
+
+  deliver-macos:
+    # Keep the tested ZIP intact. Small files are a fallback for clients that
+    # cannot download a single archive of this size from GitHub Actions.
+    needs: native
+    if: github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: zhulu-macos-universal
+      - name: Verify and split the archive after both native launches
+        run: |
+          set -euo pipefail
+          zip=Zhulu-macOS-universal.zip
+          sha256sum --check "$zip.sha256"
+          split --bytes=96M --numeric-suffixes=1 --suffix-length=2 --additional-suffix=.part "$zip" "$zip."
+          test ! -e "$zip.09.part" || { echo "More than eight parts, extend the upload list"; exit 1; }
+          cat "$zip".??.part | cmp - "$zip"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: zhulu-mac-part-01
+          path: |
+            Zhulu-macOS-universal.zip.sha256
+            Zhulu-macOS-universal.zip.01.part
+          if-no-files-found: error
+          retention-days: 2
+          compression-level: 0
+      - uses: actions/upload-artifact@v4
+        with:
+          name: zhulu-mac-part-02
+          path: Zhulu-macOS-universal.zip.02.part
+          if-no-files-found: ignore
+          retention-days: 2
+          compression-level: 0
+      - uses: actions/upload-artifact@v4
+        with:
+          name: zhulu-mac-part-03
+          path: Zhulu-macOS-universal.zip.03.part
+          if-no-files-found: ignore
+          retention-days: 2
+          compression-level: 0
+      - uses: actions/upload-artifact@v4
+        with:
+          name: zhulu-mac-part-04
+          path: Zhulu-macOS-universal.zip.04.part
+          if-no-files-found: ignore
+          retention-days: 2
+          compression-level: 0
+      - uses: actions/upload-artifact@v4
+        with:
+          name: zhulu-mac-part-05
+          path: Zhulu-macOS-universal.zip.05.part
+          if-no-files-found: ignore
+          retention-days: 2
+          compression-level: 0
+      - uses: actions/upload-artifact@v4
+        with:
+          name: zhulu-mac-part-06
+          path: Zhulu-macOS-universal.zip.06.part
+          if-no-files-found: ignore
+          retention-days: 2
+          compression-level: 0
+      - uses: actions/upload-artifact@v4
+        with:
+          name: zhulu-mac-part-07
+          path: Zhulu-macOS-universal.zip.07.part
+          if-no-files-found: ignore
+          retention-days: 2
+          compression-level: 0
+      - uses: actions/upload-artifact@v4
+        with:
+          name: zhulu-mac-part-08
+          path: Zhulu-macOS-universal.zip.08.part
+          if-no-files-found: ignore
+          retention-days: 2
+          compression-level: 0

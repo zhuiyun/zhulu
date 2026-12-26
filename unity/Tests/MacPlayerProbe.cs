@@ -9,18 +9,10 @@ using Zhulu.Simulation;
 
 namespace Zhulu.Presentation
 {
-    internal sealed partial class WorldArt
-    {
-        internal void LogMacSky()
-        {
-            var renderer=_windowSky?.GetComponent<MeshRenderer>();
-            Debug.Log($"MAC_SKY active={_windowSky?.activeInHierarchy} visible={renderer?.isVisible} shader={_skyPaint?.shader?.name} view={_view}");
-        }
-    }
-
     internal sealed partial class WorldAtlasView
     {
-        internal void LogMacSky() => _art?.LogMacSky();
+        internal void LogMacSky() =>
+            Debug.Log($"MAC_SKY composite={_presented!=null && _presented==_framed} view={_drawn} bearing={_drawnBearing.Degrees}");
         internal bool MacReady(bool overview) => _ready && _art!=null &&
             _drawn==_requested && _drawnBearing.Degrees==Bearing.Degrees &&
             _target!=null && _target.IsCreated() && (overview ? !_art.Detailed :

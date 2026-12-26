@@ -184,6 +184,9 @@ namespace Zhulu.Presentation
             if (camera != _camera) return;
             _drawn = _requested;
             _drawnBearing=_requestedBearing;
+#if UNITY_STANDALONE_OSX
+            _presented=null;
+#endif
             _ready = true;
             _camera.enabled = false;
         }
@@ -435,9 +438,6 @@ namespace Zhulu.Presentation
             _art.SetCapital(_realm.HasCampaignPlots && _realm.Local.Founded,_realm.Local.HomeX,_realm.Local.HomeY,
                 _realm.HasCampaignPlots ? _realm.CapitalAvenueLength(_realm.Local.HomeX,_realm.Local.HomeY) : 0);
             _art.BeginView(_requested,_scale,Bearing);
-#if UNITY_STANDALONE_OSX
-            _art.FitWindowSky(_camera);
-#endif
             _window.Clear();
             if (!Overview)
             {
@@ -791,7 +791,7 @@ namespace Zhulu.Presentation
                 if(view.xMin>.01f || view.yMin>.01f || view.xMax<screen.xMax-.01f ||
                     view.yMax<screen.yMax-.01f || Bearing.Degrees!=_drawnBearing.Degrees)
                 {
-                    GUI.DrawTexture(screen,_target,ScaleMode.ScaleAndCrop,false);
+                    GUI.DrawTexture(screen,PresentedTarget(),ScaleMode.ScaleAndCrop,false);
                     return;
                 }
                 var matrix=GUI.matrix;
@@ -808,7 +808,7 @@ namespace Zhulu.Presentation
                             Matrix4x4.Scale(new Vector3(1,_scale/AtlasBearing.VerticalScale(_scale),1))*
                             Matrix4x4.Translate(-pivot);
                     }
-                    GUI.DrawTexture(view,_target,ScaleMode.StretchToFill,false);
+                    GUI.DrawTexture(view,PresentedTarget(),ScaleMode.StretchToFill,false);
                 }
                 finally { GUI.matrix=matrix; }
             }
@@ -817,7 +817,7 @@ namespace Zhulu.Presentation
         internal bool DrawPausedFrame(Rect screen)
         {
             if(!_ready || _target==null || !_target.IsCreated()) return false;
-            GUI.DrawTexture(screen,_target,ScaleMode.ScaleAndCrop,false);
+            GUI.DrawTexture(screen,PresentedTarget(),ScaleMode.ScaleAndCrop,false);
             return true;
         }
 
@@ -1269,8 +1269,44 @@ namespace Zhulu.Presentation
             finally { GUI.EndGroup(); }
         }
 
+#if UNITY_STANDALONE_OSX
+        RenderTexture _framed, _presented;
+#endif
+        RenderTexture PresentedTarget()
+        {
+#if UNITY_STANDALONE_OSX
+            if(_presented!=null && _presented.IsCreated()) return _presented;
+            // Use the bearing that produced the pixels, including the single
+            // repaint where the camera request is newer than the texture.
+            var material=_art.WindowSky(_drawn,_drawnBearing);
+            if(material==null) return _presented=_target;
+            if(_framed==null)
+            {
+                var desc=_target.descriptor;
+                desc.depthBufferBits=0;
+                desc.msaaSamples=1;
+                _framed=new RenderTexture(desc){name="全境与云海",wrapMode=TextureWrapMode.Clamp};
+            }
+            var previous=RenderTexture.active;
+            try { Graphics.Blit(_target,_framed,material,0); }
+            finally { RenderTexture.active=previous; }
+            return _presented=_framed;
+#else
+            return _target;
+#endif
+        }
+
         private void ReleaseTarget()
         {
+#if UNITY_STANDALONE_OSX
+            _presented=null;
+            if(_framed!=null)
+            {
+                _framed.Release();
+                Object.Destroy(_framed);
+                _framed=null;
+            }
+#endif
             _ready=false;
             if (_camera!=null) { _camera.enabled=false; _camera.targetTexture=null; }
             if (_target!=null)

@@ -20,6 +20,7 @@ Android 与 macOS 通过一个 Unity 6 工程的同一场景进入万里山河�
 2. 在 macOS 上用 `python3 unity/Tools/package-macos.py Zhulu.app` 检查架构、写入局域网用途，逐层做临时签名。保留生成的 ZIP 和 .sha256。使用 `shasum -a 256 -c Zhulu-macOS-universal.zip.sha256` 核对文件，再用归档实用工具解压。
 3. `pwsh -NoProfile -File unity/Tests/run.ps1` 同时运行移动和 Mac 的布局与输入回归。测试分支工作流把 `MacPlayerProbe.cs` 放入临时工程，用 Intel 及 Apple 芯片运行器分别启动解压后的应用。两边都验收开局、存读档和资源，具备 Metal 的运行器另验首页、近景、转向、缩放、窗口调整与返回主城。测试注入按键只核对处理逻辑。
 4. 测试包只含本地临时签名，未使用 Developer ID 或公证。macOS 可能拦截从网络下载的测试包。只使用已确认来源且校验一致的文件，保留系统安全设置。
+5. 合并到 `master` 时，在提交说明中添加 `[mac-qa]` 可同步构建并复测 Mac 通用包。需要同时打包 Android 且不创建 Release 时，保留 `[apk-only]`。也可从 `master` 手动运行 Mac 工作流。双架构验证通过后，除原 ZIP 外还提供保留两天的分片。将各个 `zhulu-mac-part-*` 解压到同一空目录，运行 `cat Zhulu-macOS-universal.zip.??.part > Zhulu-macOS-universal.zip`，再按第 2 步核对完整文件。
 
 ## 万里山河
 
