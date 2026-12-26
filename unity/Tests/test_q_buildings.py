@@ -1,5 +1,6 @@
 """Check shipped models without a Unity installation or NumPy."""
 from pathlib import Path
+from collections import Counter
 import gzip
 import math
 import re
@@ -218,19 +219,47 @@ class Buildings(unittest.TestCase):
                 if min(u,v,1-u-v)>=-1e-6:
                     depth=min(depth,a[2]+u*(b[2]-a[2])+v*(c[2]-a[2]))
             return depth
-        for key,v,ix in self.items:
-            name=key.removesuffix('Far')
-            if name not in ('City','base','baseFar','Pass','Checkpoint'):continue
+        for key,v,ix in self.items+list(packet('Distant')):
+            name=key.removesuffix('Far').removesuffix('Low')
+            if name not in ('City','base','Pass','Checkpoint'):continue
             with self.subTest(key=key):
                 (x0,x1),(y0,y1),(z0,z1)=[(min(a),max(a)) for a in list(zip(*v))[:3]]
                 x=(x1+x0)*.5
-                y=y0+.082*(y1-y0)
-                z=first_wall(v,ix,x,y)
-                if name in ('Pass','Checkpoint'):
-                    self.assertEqual(z,math.inf)
-                else:
-                    self.assertGreater(z,z0+.21*(z1-z0))
+                for dx in (-.035,0,.035):
+                    for height in (.038,.082,.126):
+                        z=first_wall(v,ix,x+dx*(x1-x0),y0+height*(y1-y0))
+                        if name in ('Pass','Checkpoint'):
+                            self.assertEqual(z,math.inf,(dx,height))
+                        else:
+                            self.assertGreater(z,z0+.21*(z1-z0),(dx,height))
+                            self.assertLess(z,z1,(dx,height))
                 self.assertTrue(math.isfinite(first_wall(v,ix,x,y0+.56*(y1-y0))))
+
+    def test_distant_structures(self):
+        low={k:(v,f) for k,v,f in packet('Distant')}
+        self.assertCountEqual(low,[k+'Low' for k in (PLOTS+' '+SITES).split()])
+        for key,verts,faces in packet('Village'):
+            v,f=low[key.removesuffix('Far')+'Low']
+            self.assertLess(len(f),len(faces),key)
+            for a,b in zip(list(zip(*verts))[:3],list(zip(*v))[:3]):
+                self.assertEqual((min(a),max(a)),(min(b),max(b)),key)
+            error=sum(abs(a-b) for d in (0,2)
+                      for a,b in zip(skyline(verts,faces,d),skyline(v,f,d)))/24
+            self.assertLess(error,.10,key)
+        self.assertLess(sum(len(f)//3 for v,f in low.values()),16000)
+        self.assertTrue(3000<len(low['baseLow'][1])<4500)
+
+    def test_closed_gate_solids(self):
+        # An unclosed soffit can pass a front-view ray test but leave holes
+        # when viewed from behind. Each directed edge needs one reverse edge.
+        for key,_,indices in self.items+list(packet('Distant')):
+            if key.removesuffix('Far').removesuffix('Low') not in ('base','City','Pass','Checkpoint'):
+                continue
+            edges=Counter()
+            for a,b,c in zip(*[iter(indices)]*3):
+                edges.update(((a,b),(b,c),(c,a)))
+            with self.subTest(key=key):
+                self.assertTrue(all(n==1 and edges[b,a]==1 for (a,b),n in edges.items()))
 
     def test_geometry(self):
         sizes = {}

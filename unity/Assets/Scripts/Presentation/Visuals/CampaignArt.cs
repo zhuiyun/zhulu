@@ -332,6 +332,7 @@ namespace Zhulu.Presentation
         // Keep detailed prototypes in CPU memory only until their first GPU upload.
         readonly Dictionary<string,Mesh> _silhouettes=new Dictionary<string,Mesh>();
         readonly Dictionary<string,Prototype> _buildingSource=new Dictionary<string,Prototype>();
+        readonly Dictionary<string,string> _lowKeys=new Dictionary<string,string>();
         Prototype _nextBuilding;
 
         Mesh BuildingMesh(string id,float size)
@@ -344,9 +345,15 @@ namespace Zhulu.Presentation
             }
             if(far!=null)
             {
-                var bounds=far.bounds.size;
-                float span=Mathf.Max(bounds.x,Mathf.Max(bounds.y,bounds.z));
-                if(id=="base" ? _scale<5f : span*size*_scale<44f) return far;
+                var bounds=_campaignBounds[far].size;
+                float span=id=="base" ? bounds.x : Mathf.Max(bounds.x,Mathf.Max(bounds.y,bounds.z));
+                float pixels=span*size*_scale;
+                if(pixels<(id=="base"?58f:20f))
+                {
+                    if(!_lowKeys.TryGetValue(id,out var key)) _lowKeys[id]=key=id+"Low";
+                    return CampaignMesh("Distant",key) ?? far;
+                }
+                if(pixels<(id=="base"?112f:44f)) return far;
             }
             if(_campaignMeshes.TryGetValue(id,out var near)) return near;
             if(!_loadedPacks.Contains("@base"))

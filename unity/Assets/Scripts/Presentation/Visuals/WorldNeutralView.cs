@@ -13,7 +13,7 @@ namespace Zhulu.Presentation
             public WorldSounds.Motion Sound;
             public string Voice;
             public Vector3 Position,Outward;
-            public float Travel;
+            public float Travel,LastVisible;
             public double Last,VisibleAt;
             public RealmJob Battle;
             public bool Seen,Placed;
@@ -69,6 +69,7 @@ namespace Zhulu.Presentation
 
         void NeutralModels()
         {
+            float now=Time.unscaledTime;
             foreach(var a in _locals.Values) a.Seen=false;
             _occupiedLocal.Clear();
             foreach(int id in _actorsSeen)
@@ -182,6 +183,8 @@ namespace Zhulu.Presentation
                         Mathf.Pow(Perimeter(pair.Value,actor.Outward)+radius*3.5f,2) && Footing(ref next,radius);
                     if(moved) { here=next; actor.Travel+=step; }
                     var root=actor.Rig.Root.transform;
+                    if(!root.gameObject.activeSelf) root.gameObject.SetActive(true);
+                    actor.LastVisible=now;
                     root.localPosition=here;
                     var facing=moved ? dir : danger ? threat.normalized : actor.Outward;
                     root.localRotation=actor.Placed ?
@@ -223,10 +226,15 @@ namespace Zhulu.Presentation
                 if(shown>=18) break;
             }
             _unusedLocals.Clear();
+            int hidden=0;
             foreach(var pair in _locals)
             {
                 if(pair.Value.Seen || FinishNeutral(pair.Key,pair.Value)) continue;
-                pair.Value.Rig.Release();
+                // Keep a small, invisible cache across short pans, after casualty handling.
+                var actor=pair.Value;
+                if(actor.Rig.Root.activeSelf) actor.Rig.Root.SetActive(false);
+                if(!Overview && now-actor.LastVisible<1.5f && hidden++<8) continue;
+                actor.Rig.Release();
                 _unusedLocals.Add(pair.Key);
             }
             foreach(int key in _unusedLocals) _locals.Remove(key);
@@ -237,7 +245,7 @@ namespace Zhulu.Presentation
         bool FinishNeutral(int key,LocalActor actor)
         {
             int site=key/3,slot=key%3;
-            if(slot==2 || !actor.Placed || Overview || !_art.Detailed ||
+            if(slot==2 || !actor.Rig.Root.activeSelf || !actor.Placed || Overview || !_art.Detailed ||
                 (uint)site>=_realm.Cells.Count || !InSight(site))return false;
             var cell=_realm.Cells[site];
             var job=actor.Battle;

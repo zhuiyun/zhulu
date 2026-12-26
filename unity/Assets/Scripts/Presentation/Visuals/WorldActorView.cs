@@ -25,6 +25,7 @@ namespace Zhulu.Presentation
             float cycles=_phase+advance/Math.Max(stride,.05f);
             return _phase=cycles-(float)Math.Floor(cycles);
         }
+        public static bool Crowd(float height,bool selected,bool reduced) => !selected && height<(reduced?25:18);
 
     }
 
@@ -53,13 +54,32 @@ namespace Zhulu.Presentation
                 model.Root.GetComponent<SkinnedMeshRenderer>().updateWhenOffscreen=true;
             }
 
+            bool _reduced;
+            int _job=-1;
+            float _lift,_pending;
+
+            // Keep root motion, heading, hit tests and footstep audio live. Only
+            // resample the distant skeleton and feet at a lower frequency.
+            public void Pose(string clip,float phase,float elapsed,int job,float height,bool selected)
+            {
+                bool reduced=ActorMotion.Crowd(height,selected,_reduced);
+                _pending+=elapsed;
+                if(reduced && _reduced && Clip==clip && _job==job && _pending<1f/15) return;
+                if(reduced!=_reduced) Model.SetCrowd(reduced);
+                _reduced=reduced;
+                Clip=clip; _job=job;
+                Model.Animate(clip,phase,_pending,job);
+                _pending=0;
+                if(!Vehicle)
+                {
+                    float lift=Model.SoleHeight()-Model.RestBounds.min.y;
+                    _lift=Mathf.Clamp(lift,-.12f,clip=="Run" || clip=="Gallop" ? .035f : .16f);
+                }
+            }
+
             public void Ground(float scale)
             {
-                if(Vehicle) return;
-                float lift=Model.SoleHeight()-Model.RestBounds.min.y;
-                // Leave room for the flight phase of a running stride.
-                Model.Root.transform.localPosition-=Vector3.up*(scale*Mathf.Clamp(lift,-.12f,
-                    Clip=="Run" || Clip=="Gallop" ? .035f : .16f));
+                if(!Vehicle) Model.Root.transform.localPosition-=Vector3.up*(scale*_lift);
             }
         }
         readonly Dictionary<int,Actor> _actors=new Dictionary<int,Actor>();
@@ -132,7 +152,7 @@ namespace Zhulu.Presentation
                 float distance=length*_realm.PawnProgress(pawn,_clock);
                 // Full cycles in model units from the planted foot's travel.
                 float stride=actor.Vehicle?3.35f:actor.Mounted?1.65f:running?1.16f:.72f;
-                phase=actor.Motion.Step(new Vector2(x,y),BitConverter.DoubleToInt64Bits(pawn.Started),distance,stride*size,0);
+                phase=actor.Motion.Step(new Vector2(x,y),pawn.Started,distance,stride*size,0);
                 _realm.PawnPosition(pawn,_clock+.08,out float nx,out float ny);
                 direction=new Vector3(nx-x,0,y-ny);
             }
@@ -195,8 +215,8 @@ namespace Zhulu.Presentation
                 root.localRotation=actor.Clip==null ? facing :
                     Quaternion.RotateTowards(root.localRotation,facing,elapsed*720);
             }
-            actor.Clip=clip;
-            actor.Model.Animate(clip,phase,elapsed,job);
+            actor.Pose(clip,phase,elapsed,job,stature*1.65f*LocalScale*_scale,
+                engaged || _selectedPawnIds.Contains(pawn.Id) || _pawnSelection==pawn.Id);
             if(engaged)
                 CombatEffects(beat,pawn.Troop,root.localPosition,aim,direction,0,size);
             Sounds?.Animate(ref actor.Sound,pawn.Id,pawn.Kind==WorldPawnKind.Farmer?"farmer":pawn.Troop??"guard",
@@ -393,11 +413,17 @@ namespace Zhulu.Presentation
             if(clip=="Walk"&&actor.Vehicle)clip="Move";
             if(resource>=0) clip=resource==0?"HoeHarvest":resource==1?"Attack":"Build";
             if(!actor.Model.Has(clip)) clip="Idle";
-            actor.Clip=clip;
-            float duration=Mathf.Max(.1f,actor.Model.Duration(clip));
-            float phase=clip=="Walk"?travel/(.72f*scale):clip=="Gallop"?travel/(1.65f*scale):clip=="Move"?travel/(3.35f*scale):(float)(_watchMotion/duration);
-            float sample=engaged?beat.Phase:Mathf.Repeat(phase+id%11*.13f,1);
-            actor.Model.Animate(clip,sample,elapsed,resource);
+            float stride=clip=="Walk"?.72f:clip=="Gallop"?1.65f:clip=="Move"?3.35f:0;
+            float sample;
+            if(!engaged && stride>0)
+                sample=actor.Motion.Step(new Vector2(pos.x,-pos.z),0,travel,stride*scale,id%11*.13f);
+            else
+            {
+                actor.Motion.Stop();
+                float duration=Mathf.Max(.1f,actor.Model.Duration(clip));
+                sample=engaged?beat.Phase:Mathf.Repeat((float)(_watchMotion/duration%1)+id%11*.13f,1);
+            }
+            actor.Pose(clip,sample,elapsed,resource,scale*actor.Model.RestBounds.size.y*_scale,engaged);
             if(engaged)
             {
                 if(beat.Struck)actor.Model.Recoil(beat.Recoil);

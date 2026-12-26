@@ -195,6 +195,7 @@ class House(Kit):
         super().__init__()
         self.coarse = coarse
         self.capital = False
+        self.portals = []
 
     def move(self, start, x=0, y=0, z=0, angle=0, scale=1):
         cs, sn = math.cos(angle), math.sin(angle)
@@ -607,6 +608,7 @@ class House(Kit):
                             self.pin(s*i,h,-.424,.058,GILT)
                     self.plaque(.252*s,.895,-.409,.25,BRASS)
                     self.ring(.252*s,.776,-.498,.147,.039,GILT)
+        self.portals.append((a,len(self.p)))
         if not self.coarse:
             for s in (-1,1):
                 for j in range(2):
@@ -1824,6 +1826,7 @@ def bounds():
 
 def bake_all():
     models, distant={},{}
+    portals={}
     for k,(lo,hi) in bounds().items():
         # Heights are art direction. The original XZ rectangle and floor
         # belong to the simulation, including rotated sites and wall joins.
@@ -1831,7 +1834,10 @@ def bake_all():
         hi=hi.copy()
         hi[1]=lo[1]+(hi[0]-lo[0])*ratio
         for coarse in (False,True):
-            v,f=build(k,coarse).bake(lo,hi)
+            model=build(k,coarse)
+            v,f=model.bake(lo,hi)
+            if k in ('base','City','Pass','Checkpoint'):
+                portals[k+('Far' if coarse else '')]=model.portals
             assert np.isfinite(v['n']).all() and f.max()<len(v), k
             assert np.allclose(v['p'].min(0),lo,atol=1e-5)
             assert np.allclose(v['p'].max(0),hi,atol=1e-5)
@@ -1843,8 +1849,8 @@ def bake_all():
     write('Village',distant)
     # The pass must be open on both sides, including during streaming.
     from gate_openings import open_gates
-    for group in ('base','Village'):
-        open_gates(ROOT/f'CampaignModel_{group}.bytes')
+    open_gates(ROOT/'CampaignModel_base.bytes', portals)
+    open_gates(ROOT/'CampaignModel_Village.bytes', portals, ROOT/'CampaignModel_Distant.bytes')
 
 
 if __name__=='__main__':

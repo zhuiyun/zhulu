@@ -1,4 +1,4 @@
-"""Form a recessed city entrance or a through passage from closed gate solids."""
+"""Finish ZCM1 gate openings and make the smallest silhouettes from closed solids."""
 import gzip
 import math
 import struct
@@ -6,15 +6,8 @@ import struct
 VERTEX = struct.Struct('<6f4B')
 
 
-def passage(name, vertices, faces):
-    # Each primitive is a separate closed mesh. Keep it closed when making the
-    # two jambs, soffit and back wall. Transform normals by inverse transpose.
-    axes = list(zip(*vertices))[:3]
-    (left, right), (floor, top), (front, rear) = [(min(a), max(a)) for a in axes]
-    middle = (left+right)/2
-    radius = (right-left)*(.092 if name in ('Pass','Checkpoint') else .065)
-    lintel = floor+(top-floor)*(.23 if name in ('Pass','Checkpoint') else .15)
-    back = front+(rear-front)*.29
+def solids(vertices,faces):
+    groups = []
     adjacent = [[] for _ in vertices]
     triangles = [[] for _ in vertices]
     for a,b,c in struct.iter_unpack('<III',faces):
@@ -22,6 +15,70 @@ def passage(name, vertices, faces):
         adjacent[b].append(c)
         adjacent[c].append(a)
         triangles[a].append((a,b,c))
+    for start, links in enumerate(adjacent):
+        if not links:
+            continue
+        stack, group = [start], set()
+        while stack:
+            i = stack.pop()
+            if i not in group:
+                group.add(i)
+                stack.extend(adjacent[i])
+                adjacent[i] = []
+        group = sorted(group)
+        box = [(min(a),max(a)) for a in list(zip(*(vertices[i] for i in group)))[:3]]
+        groups.append((start,group,box))
+    return groups,triangles
+
+
+def compact(name,vertices,faces):
+    # Remove whole ornaments only. Preserve the extrema on every axis so
+    # the shadow, nameplate and tap target do not jump as the camera moves.
+    groups,triangles = solids(vertices,faces)
+    bounds = [(min(a),max(a)) for a in list(zip(*vertices))[:3]]
+    span = max(hi-lo for lo,hi in bounds)
+    keep = []
+    for _,group,box in groups:
+        a,b,_ = sorted((hi-lo for lo,hi in box), reverse=True)
+        if (a*b >= (.15*span)**2 or
+            any(lo==start or hi==end for (lo,hi),(start,end) in zip(box,bounds)) or
+            (name in ('base','Pass','City','Checkpoint') and
+             box[1][0]<bounds[1][0]+.32*(bounds[1][1]-bounds[1][0]))):
+            keep.extend(group)
+    remap = {i:j for j,i in enumerate(keep)}
+    indices = [remap[j] for i in keep for tri in triangles[i] for j in tri]
+    return (struct.pack('<II',len(keep),len(indices))+
+            b''.join(VERTEX.pack(*vertices[i]) for i in keep)+struct.pack(f'<{len(indices)}I',*indices))
+
+
+def passage(name, vertices, faces, portals):
+    # Each primitive is a separate closed mesh. Keep it closed when making the
+    # two jambs, soffit and back wall. Transform normals by inverse transpose.
+    axes = list(zip(*vertices))[:3]
+    (left, right), (floor, top), (front, rear) = [(min(a), max(a)) for a in axes]
+    # The drum of a city is off-centre under its flag. Derive the gate axis
+    # from the actual portal, not from the bounds of the whole settlement.
+    start,end = portals[0]
+    xs = [v[0] for v in vertices[start:end]]
+    middle = (max(xs)+min(xs))/2
+    radius = (max(xs)-min(xs))*.31
+    lintel = floor+(top-floor)*(.255 if name in ('Pass','Checkpoint') else .175)
+    # Raise each leaf together with its nails, handles and trim. Compressing
+    # the fittings separately can leave a brass ring floating in the passage.
+    raised = set()
+    for begin,end in portals:
+        ys = [v[1] for v in vertices[begin:end]]
+        lo,hi = min(ys),max(ys)
+        scale = (hi-lintel)/(hi-lo)
+        assert 0 < scale < 1
+        for i in range(begin,end):
+            x,y,z,a,b,c,*color = vertices[i]
+            b /= scale
+            length = math.hypot(a,b,c)
+            vertices[i] = (x,lintel+(y-lo)*scale,z,a/length,b/length,c/length,*color)
+            raised.add(i)
+    back = front+(rear-front)*.29
+    groups,triangles = solids(vertices,faces)
     result, indices = [], []
 
     def place(group, axis=None, limits=None):
@@ -44,20 +101,9 @@ def passage(name, vertices, faces):
             for tri in triangles[i]:
                 indices.extend(mapping[j] for j in tri)
 
-    for start, links in enumerate(adjacent):
-        if not links:
-            continue
-        stack, group = [start], set()
-        while stack:
-            i = stack.pop()
-            if i not in group:
-                group.add(i)
-                stack.extend(adjacent[i])
-                adjacent[i] = []
-        group = sorted(group)
-        box = [(min(a),max(a)) for a in list(zip(*(vertices[i] for i in group)))[:3]]
+    for start,group,box in groups:
         (x0,x1),(y0,y1),(z0,z1) = box
-        if x1<=middle-radius or x0>=middle+radius or y0>=lintel:
+        if start in raised or x1<=middle-radius or x0>=middle+radius or y0>=lintel:
             place(group)
             continue
         if name in ('City','base') and z1>back:
@@ -67,40 +113,68 @@ def passage(name, vertices, faces):
             else:
                 place(group)
             continue
-        # Raise the decorative front and rear leaves as a single portcullis.
-        # Only the structural wall needs a pair of full-height side pieces.
-        if z1-z0 < .20*(rear-front) and y1>lintel:
-            place(group,1,(lintel,y1))
-            continue
         if x0<middle-radius:
             place(group,0,(x0,middle-radius))
         if x1>middle+radius:
             place(group,0,(middle+radius,x1))
         if y1>lintel:
             place(group,1,(lintel,y1))
-        elif x0>=middle-radius and x1<=middle+radius:
-            # Preserve metal fittings on the raised door.
-            place(group,1,(lintel+.25*(y0-floor),lintel+.25*(y1-floor)))
+    # Dark stone vault. Close each haunch with end caps and a curved
+    # underside. The central opening extends through both gatehouses.
+    depth = rear-front
+    zlo = min(vertices[i][2] for i in raised)+.026*depth
+    zhi = back if name in ('City','base') else max(vertices[i][2] for i in raised)-.026*depth
+    for side in (-1,1):
+        steps=3 if len(vertices)<2000 else 6
+        offset=len(result)
+        for j in range(steps+1):
+            t=j*math.pi/(2*steps)
+            x=middle+side*radius*math.sin(t)
+            y=lintel-radius*.48*(1-math.cos(t))
+            for z in (zlo,zhi):
+                result.append((x,y,z,-side*math.sin(t),-math.cos(t),0,65,49,57,255))
+        for z in (zlo,zhi):
+            result.append((middle+side*radius,lintel,z,0,-1,0,69,51,60,255))
+        def face(a,b,c):
+            indices.extend(offset+i for i in ((a,b,c) if side>0 else (a,c,b)))
+        last=2*(steps+1)
+        for j in range(0,last+2,2):
+            nxt=(j+2)%(last+2)
+            face(j,nxt,j+1)
+            face(j+1,nxt,nxt+1)
+            if j+2<last:
+                face(last,j+2,j)
+                face(last+1,j+1,j+3)
     return (struct.pack('<II',len(result),len(indices))+
             b''.join(VERTEX.pack(*v) for v in result)+struct.pack(f'<{len(indices)}I',*indices))
 
 
-def open_gates(path):
+def open_gates(path, portals, distant=None):
     raw = gzip.decompress(path.read_bytes())
     magic,count = struct.unpack_from('<4sH',raw)
     assert magic==b'ZCM1'
     out = bytearray(raw[:6])
+    low = bytearray(raw[:6])
     at = 6
     for _ in range(count):
         end = at+1+raw[at]
-        key = raw[at+1:end].decode().removesuffix('Far')
+        key = raw[at+1:end].decode()
         out.extend(raw[at:end])
         n,m = struct.unpack_from('<II',raw,end)
         split = end+8+n*VERTEX.size
         at = split+4*m
-        if key in ('Pass','Checkpoint','base','City'):
-            out.extend(passage(key,list(VERTEX.iter_unpack(raw[end+8:split])),raw[split:at]))
+        pos = len(out)
+        if key in portals:
+            out.extend(passage(key.removesuffix('Far'),list(VERTEX.iter_unpack(raw[end+8:split])),raw[split:at],portals[key]))
         else:
             out.extend(raw[end:at])
+        if distant is not None:
+            assert key.endswith('Far')
+            low.extend(bytes([len(key)])+key[:-3].encode()+b'Low')
+            n,m = struct.unpack_from('<II',out,pos)
+            split = pos+8+n*VERTEX.size
+            low.extend(compact(key[:-3],list(VERTEX.iter_unpack(out[pos+8:split])),out[split:]))
     assert at==len(raw)
+    if distant is not None:
+        distant.write_bytes(gzip.compress(low,compresslevel=9,mtime=0))
     path.write_bytes(gzip.compress(out,compresslevel=9,mtime=0))

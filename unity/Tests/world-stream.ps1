@@ -11,10 +11,10 @@ $members=foreach($file in 'CampaignArt','WorldArt') {
     foreach($node in $art.Members) {
         if($node -is [FieldDeclarationSyntax]) {
             $name=$node.Declaration.Variables[0].Identifier.ValueText
-            if($name -in @('_campaignMeshes','_silhouettes','_buildingSource','_nextBuilding','_loadedPacks','_campaignBounds','_wanted','_missing','_queue','Folder','_avenueSource','TileCount','_low','HeightUnit')) { $node.ToString() }
+            if($name -in @('_campaignMeshes','_lowKeys','_silhouettes','_buildingSource','_nextBuilding','_loadedPacks','_campaignBounds','_wanted','_missing','_queue','Folder','_avenueSource','TileCount','_low','HeightUnit')) { $node.ToString() }
         } elseif($node -is [BaseTypeDeclarationSyntax] -and $node.Identifier.ValueText -in @('Vertex','Prototype','Job')) {
             $node.ToString()
-        } elseif($node -is [MethodDeclarationSyntax] -and $node.Identifier.ValueText -in @('Open','ReadName','BackdropHeight','DecodeModels','UploadModels','UploadBuilding','BuildingMesh','Enqueue','ReleaseCampaignModels')) {
+        } elseif($node -is [MethodDeclarationSyntax] -and $node.Identifier.ValueText -in @('Open','ReadName','BackdropHeight','DecodeModels','CampaignMesh','UploadModels','UploadBuilding','BuildingMesh','Enqueue','ReleaseCampaignModels')) {
             $node.ToString()
         }
     }
@@ -91,13 +91,20 @@ public class WorldArt {
             }
             if(_nextBuilding==null || !UploadBuilding() || _campaignMeshes.Count!=i+1) throw new Exception("upload budget");
         }
-        foreach(float zoom in new[]{1.25f,4.99f,5f,8f,14f,60f,8f,5f,4.99f,1.25f}) {
+        Frame(1.25f);
+        foreach(var p in all) if(BuildingMesh(p.Key,.56f)?.name!=p.Key+"Far") throw new Exception("low gap "+p.Key);
+        if(_queue.Count!=1 || _queue[0].ModelId!="@Distant") throw new Exception("distant queue");
+        UploadModels("@Distant",Pack("Distant"));
+        var low=_campaignMeshes["baseLow"];
+        foreach(float zoom in new[]{1.25f,5.55f,5.57f,8f,10.73f,10.75f,60f,8f,5f,1.25f}) {
             Frame(zoom);
             foreach(var p in all) {
                 var mesh=BuildingMesh(p.Key,.56f);
                 var size=_silhouettes[p.Key].bounds.size;
-                bool full=p.Key=="base" ? zoom>=5 : zoom*.56f*Math.Max(size.x,Math.Max(size.y,size.z))>=44;
-                if(mesh?.name!=p.Key+(full?"":"Far") || mesh.destroyed) throw new Exception("LOD "+p.Key+" at "+zoom);
+                float pixels=zoom*.56f*(p.Key=="base"?size.x:Math.Max(size.x,Math.Max(size.y,size.z)));
+                string tier=p.Key=="base" ? (pixels<58?"Low":pixels<112?"Far":"") :
+                    (pixels<20?"Low":pixels<44?"Far":"");
+                if(mesh?.name!=p.Key+tier || mesh.destroyed) throw new Exception("LOD "+p.Key+" at "+zoom);
             }
             if(_queue.Count!=0 || _nextBuilding!=null) throw new Exception("warm view reloaded");
         }
@@ -109,7 +116,7 @@ public class WorldArt {
             var mesh=BuildingMesh(p.Key,1);
             if(mesh?.name!=p.Key+"Far" || mesh.destroyed || !_campaignBounds.ContainsKey(mesh)) throw new Exception("overview gap");
         }
-        if(!palace.destroyed || far.destroyed) throw new Exception("overview lifetime");
+        if(!palace.destroyed || !low.destroyed || far.destroyed) throw new Exception("overview lifetime");
         ReleaseCampaignModels(true);
         if(!far.destroyed || _silhouettes.Count!=0 || _campaignBounds.Count!=0) throw new Exception("leaked meshes");
     }
@@ -118,4 +125,4 @@ public class WorldArt {
 '@
 Add-Type -TypeDefinition $probe.Replace('/* source */',($members -join "`n")) -CompilerOptions '/nowarn:0649,0414'
 [WorldArt]::Run("$assets/Resources/ZhuluWorld/Stream")
-Write-Host 'PASS backdrop heights, 32 building pairs, cold load, incremental uploads, 320 zoom checks, overview return and disposal'
+Write-Host 'PASS backdrop heights, 32 building sets across three tiers, cold load, incremental uploads, 320 zoom checks, overview return and disposal'

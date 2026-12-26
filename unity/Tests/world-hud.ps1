@@ -220,6 +220,9 @@ namespace Zhulu.Presentation {
             Check(step.Step(at+new Vector2(.5f,0),12,.1f,1,0)==.25f,"stride at patrol turn");
             step.Stop();
             Check(step.Step(at,13,0,1,.125f)==.125f,"stationary restart");
+            Check(ActorMotion.Crowd(16,false,false) && ActorMotion.Crowd(22,false,true) &&
+                !ActorMotion.Crowd(22,false,false) && !ActorMotion.Crowd(26,false,true) &&
+                !ActorMotion.Crowd(8,true,true),"crowd hysteresis and selected actor detail");
         }
         int _orders,_marchIndex;
         bool _watchFollow;

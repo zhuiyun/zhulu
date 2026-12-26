@@ -40,6 +40,13 @@ jobs:
       - uses: actions/checkout@v4
         with:
           lfs: true
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Rebuild the shared campaign geometry in temporary storage
+        run: |
+          python3 -m pip install numpy==2.2.6
+          python3 unity/Tests/verify_building_bake.py
       - uses: ./.github/actions/stage-campaign
         with:
           project: build/MacProject

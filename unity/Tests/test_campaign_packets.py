@@ -12,7 +12,7 @@ VERTEX = struct.Struct('<6f4B')       # Unity position, normal, sRGB + alpha
 TRANSFORM = struct.Struct('<7f')      # east, height, north, degrees, XYZ scale
 PROFILE = struct.Struct('<4f')        # east, south, deck height, usable half-width
 GROUPS = ('Canopy', 'Ridges', 'Herbs', 'Bridges')
-UNIQUE = ('base', 'Avenue', 'Village')
+UNIQUE = ('base', 'Avenue', 'Village', 'Distant')
 DECK_MARGIN = 14  # Extra cells loaded around a tile for neighbouring bridge decks.
 
 
@@ -131,12 +131,12 @@ class CampaignPackets(unittest.TestCase):
                     meshes[key] = (indices//3, lo, hi)
                 self.assertEqual(pack.at, len(pack.data))
                 if group in UNIQUE:
-                    if group in ('base','Village'):
+                    if group in ('base','Village','Distant'):
                         expected = ('base Barracks Village Farm Market Infirmary Arsenal Rampart Pass '
                                     'Beacon Chevaux Pitfall City Hamlet Granary Bazaar Checkpoint '
                                     'Stable Mine Lumber Ferry Harbor Ruins Mountain Bandits Stronghold '
                                     'Pirates Nomads Refugees Uprising Revolt Remnants').split()
-                        suffix='Far' if group=='Village' else ''
+                        suffix={'base':'','Village':'Far','Distant':'Low'}[group]
                         self.assertCountEqual(meshes.keys(),[k+suffix for k in expected])
                     else:
                         self.assertEqual(set(meshes),{group})

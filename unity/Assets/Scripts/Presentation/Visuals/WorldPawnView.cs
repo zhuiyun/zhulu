@@ -91,13 +91,29 @@ namespace Zhulu.Presentation
         readonly HashSet<int> _selectedPawnIds=new HashSet<int>(), _selectedBuildingIds=new HashSet<int>();
         public void SetSelections(IReadOnlyList<int> pawns,IReadOnlyList<int> buildings)
         {
-            if(!_selectedPawnIds.SetEquals(pawns) || !_selectedBuildingIds.SetEquals(buildings)) _streamChanged=true;
-            _selectedPawnIds.Clear(); _selectedBuildingIds.Clear();
-            foreach (int id in pawns) _selectedPawnIds.Add(id);
-            foreach (int id in buildings) _selectedBuildingIds.Add(id);
+            bool changed=CopySelection(_selectedPawnIds,pawns);
+            if(CopySelection(_selectedBuildingIds,buildings) || changed) _streamChanged=true;
+        }
+
+        // Called by IMGUI on layout, input and paint. Read the selection lists
+        // by index to avoid boxed enumerators and rebuilding identical sets.
+        static bool CopySelection(HashSet<int> current,IReadOnlyList<int> next)
+        {
+            bool same=current.Count==next.Count;
+            for(int i=0;same && i<next.Count;i++) same=current.Contains(next[i]);
+            if(same) return false;
+            current.Clear();
+            for(int i=0;i<next.Count;i++) current.Add(next[i]);
+            return true;
         }
         public bool PawnVisible(int id) => _pawnHits.Exists(h=>h.Id==id && OnScreen(ScreenPoint(h.Foot),0));
-        public bool BuildingVisible(int id) => _buildingHits.Exists(h=>h.Id==id && OnScreen(ScreenPoint(h.Foot),0));
+        public bool BuildingVisible(int id)
+        {
+            // A rotated roof may still be visible when its pivot is below the viewport.
+            foreach(var hit in _buildingHits)
+                if(hit.Id==id && hit.Body.Overlaps(_requested)) return true;
+            return false;
+        }
 
         Hit ModelHit(int id,MeshFilter filter) => ModelHit(id,_art.ModelBounds(filter.sharedMesh),filter.transform);
         Hit ModelHit(int id,Bounds b,Transform t)
@@ -387,10 +403,9 @@ namespace Zhulu.Presentation
         }
 
         readonly Dictionary<int,WorldBuilding> _visibleBuildings=new Dictionary<int,WorldBuilding>();
-        void DirectModels()
+        void DirectBuildings()
         {
             _visibleBuildings.Clear();
-            BeginActors();
             if (!_realm.DirectControl || !_art.Detailed || Overview) return;
             foreach (var b in _realm.Buildings)
             {
@@ -409,6 +424,10 @@ namespace Zhulu.Presentation
                     _buildingHits.Add(BuildingHit(b.Id,_instances[_used-1]));
                 }
             }
+        }
+
+        void DirectModels()
+        {
             foreach (var p in _realm.Pawns)
             {
                 _realm.PawnPosition(p,_clock,out float x,out float y);

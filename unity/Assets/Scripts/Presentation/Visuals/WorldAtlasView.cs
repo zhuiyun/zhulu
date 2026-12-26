@@ -427,7 +427,9 @@ namespace Zhulu.Presentation
             _shadeObject.SetActive(true);
         }
 
-        private void Rebuild()
+        // Only the suffix of the renderer and shadow pools belongs to moving units.
+        int _staticModels, _staticContacts;
+        private void BuildScene()
         {
             _art.LandState=_realm;
             _art.SetCapital(_realm.HasCampaignPlots && _realm.Local.Founded,_realm.Local.HomeX,_realm.Local.HomeY,
@@ -454,9 +456,8 @@ namespace Zhulu.Presentation
             }
             UpdatePreview();
             _neutralSites.Clear();
-            int priorUsed=_used, priorContacts=_contactCount;
             _used=0; _contactCount=0;
-            _pawnHits.Clear(); _buildingHits.Clear(); _enemyBuildings.Clear(); _siteHits.Clear(); _resourceHits.Clear();
+            _buildingHits.Clear(); _enemyBuildings.Clear(); _siteHits.Clear(); _resourceHits.Clear();
             Array.Clear(_workersDrawn,0,_workersDrawn.Length);
             Array.Clear(_detail,0,_detail.Length);
             // Deposits remain at their original coordinates after remote founding.
@@ -532,11 +533,30 @@ namespace Zhulu.Presentation
                         new Vector3(x,Height(x,y,pos.y),-y),size*.97f,yaw);
                 }
             }
-            DirectModels();
-            if ((_realm.WatchWorld || _realm.LivingWorld || _realm.DirectControl) && _art.Detailed && !Overview)
+            DirectBuildings();
+            if(_realm.LivingWorld && _art.Detailed && !Overview) DrawTowns();
+            _art.PrepareGardens(_realm.Buildings,ShowCamp);
+            _art.EndView();
+            if(!_art.SceneryReused) UpdateCanopyShade();
+        }
+
+        private void Rebuild(bool sceneChanged)
+        {
+            int priorUsed=_used, priorContacts=_contactCount;
+            if(sceneChanged)
             {
-                if(_realm.LivingWorld)DrawTowns();
-                WatchModels();
+                BuildScene();
+                _staticModels=_used;
+                _staticContacts=_contactCount;
+            }
+            _used=_staticModels;
+            _contactCount=_staticContacts;
+            _pawnHits.Clear();
+            BeginActors();
+            if (_art.Detailed && !Overview)
+            {
+                if(_realm.DirectControl) DirectModels();
+                if(_realm.WatchWorld || _realm.LivingWorld || _realm.DirectControl) WatchModels();
             }
             NeutralModels();
             EndActors();
@@ -546,9 +566,6 @@ namespace Zhulu.Presentation
                 _instances[i].sharedMesh=null;
             }
 
-            _art.PrepareGardens(_realm.Buildings,ShowCamp);
-            _art.EndView();
-            if(!_art.SceneryReused) UpdateCanopyShade();
             for(int i=_contactCount;i<priorContacts;i++) _contacts[i].SetActive(false);
         }
 
@@ -690,7 +707,9 @@ namespace Zhulu.Presentation
                 }
             }
             int sig=unchecked(_siteSignature*37+paletteFrame*991+_selected*739+_origin*127+(_placing?1:0));
-            if (_placing) sig=unchecked(sig*37+_blueprint.GetHashCode()+_candidate.GetHashCode()+(_valid?1:0));
+            if (_placing) sig=unchecked(sig*37+_blueprint.GetHashCode()+_candidate.GetHashCode()+(_valid?1:0)+BuildFacing*31);
+            sig=unchecked(sig*397+PreviewFacing);
+            sig=unchecked(sig*31+(_realm.DirectControl?1:0)+(_realm.WatchWorld?2:0)+(Fog?4:0));
             if (Exists(_realm.Local.Capital))
                 for(int j=0;j<3;j++) sig=unchecked(sig*31+_realm.GatherLeft(j));
             // Reproject the last frame while the render pipeline prepares the next;
@@ -704,7 +723,9 @@ namespace Zhulu.Presentation
                 (_locals.Count>0 || _actors.Count>0 || _realm.Pawns.Exists(p=>p.Arrives>_realm.Time) || _realm.Buildings.Exists(b=>!b.Ready));
             if (_realm.WatchWorld && !Overview && Math.Abs(_clock-_paintClock)>(closeActors?.015:.05)) animate=true;
             if (!Overview) sig=unchecked(sig*31+_realm.Pawns.Count*13+_realm.Buildings.Count*7+(int)_realm.Time);
-            if (changed || _signature!=sig || request!=_requested || _requestedBearing.Degrees!=Bearing.Degrees || _streamChanged || animate)
+            bool sceneChanged=changed || _signature!=sig || request!=_requested ||
+                _requestedBearing.Degrees!=Bearing.Degrees || _streamChanged;
+            if (sceneChanged || animate)
             {
                 _signature=sig;
                 _paintClock=_clock;
@@ -751,7 +772,7 @@ namespace Zhulu.Presentation
                         -halfHeight-12,halfHeight+12,_camera.nearClipPlane,_camera.farClipPlane)
                         *_camera.worldToCameraMatrix;
                 else _camera.ResetCullingMatrix();
-                Rebuild();
+                Rebuild(sceneChanged);
                 _camera.enabled=true;
             }
             // Advance after registering the latest viewport even during a long

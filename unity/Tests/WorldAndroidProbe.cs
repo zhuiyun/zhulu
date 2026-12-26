@@ -53,7 +53,9 @@ namespace Zhulu.Presentation
         {
             if(mesh==null) return false;
             uint indices=mesh.GetIndexCount(0);
-            if(_scale<5) return mesh.name=="baseFar" && indices>3000 && indices<6000;
+            float width=_scale*BuildingScale("base")*18.61733f;
+            if(width<58) return mesh.name=="baseLow" && indices>3000 && indices<4500;
+            if(width<112) return mesh.name=="baseFar" && indices>4500 && indices<6000;
             return mesh.name=="base" && indices>54000 && indices<96000;
         }
         internal bool ProbePreview => _placing && _valid && _cityPreview!=null && _cityPreview.activeSelf &&
