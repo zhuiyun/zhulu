@@ -184,7 +184,7 @@ namespace Zhulu.Presentation
             float left=_page==Page.Home ? 350 : 20;
             float width=Mathf.Min(W-left-20,Mathf.Max(180,_notice.Length*16+34));
             float x=Mathf.Max(left,(W-width)/2);
-            float y=_page==Page.World && !_worldBuildOpen ? 76 : H-38;
+            float y=_page==Page.World ? 76 : H-38;
             var note=new Rect(x,y,width,32);
 
             // Preserve the start of a long storage error, even if its path must be clipped.
@@ -198,11 +198,8 @@ namespace Zhulu.Presentation
                 font=GameSkin.Font,fontStyle=FontStyle.Bold,alignment=TextAnchor.MiddleCenter,wordWrap=false
             };
             ChibiTheme.SetFace(_homeCaption,size,true);
-            _homeCaption.normal.textColor=Ink;
-            for(int dx=-1;dx<=1;dx++)
-                for(int dy=-1;dy<=1;dy++)
-                    if(dx!=0 || dy!=0)
-                        GUI.Label(new Rect(r.x+dx,r.y+dy+.25f,r.width,r.height),text,_homeCaption);
+            _homeCaption.normal.textColor=new Color32(42,22,12,215);
+            GUI.Label(new Rect(r.x+1f,r.y+1.25f,r.width,r.height),text,_homeCaption);
             _homeCaption.normal.textColor=ChibiTheme.Porcelain;
             GUI.Label(r,text,_homeCaption);
         }
@@ -212,7 +209,8 @@ namespace Zhulu.Presentation
         {
             var r=new Rect(x,y,w,h);
             bool click=ChibiTheme.Tap(r,!disabled,out bool down);
-            float shift=ChibiTheme.Jewel(r,down,active || warm || selected ? 1 : 0,disabled,selected);
+            int tone=(active || warm) ? 1 : selected ? 2 : 0;
+            float shift=ChibiTheme.Jewel(r,down,tone,disabled,selected);
             float inset=icon<0 ? 0 : h*.72f;
             if(icon>=0) ChibiTheme.Icon(new Rect(x+7,y+h*.14f+shift,inset,inset),icon);
             int size=Mathf.Min(h>=60 ? 27 : 19,Mathf.Max(12,Mathf.FloorToInt((w-inset-18)/Mathf.Max(1,label.Length))));

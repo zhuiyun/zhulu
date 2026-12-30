@@ -140,7 +140,7 @@ namespace Zhulu.Presentation
             var p=new ControlProbe();
             p.Button(EventType.MouseDown,20);
             p.Button(EventType.Repaint,20);
-            Check(Math.Abs(p.labelY-2f)<.001f && p.caption.rgb==ChibiTheme.Porcelain.rgb && GUI.fills.Count==6 && GUI.fills[3]==0xe06606,"missing pressed text shift");
+            Check(Math.Abs(p.labelY-2f)<.001f && p.caption.rgb==ChibiTheme.Porcelain.rgb && GUI.fills.Count==6 && GUI.fills[3]==0xb63624,"missing pressed text shift");
             p.Button(EventType.MouseDrag,135);
             p.Button(EventType.Repaint,135);
             Check(p.labelY==0 && !p.Button(EventType.MouseUp,135) && GUIUtility.hotControl==0,"released outside");
@@ -158,7 +158,7 @@ namespace Zhulu.Presentation
             var r=new Rect(0,0,220,44);
             Pointer(EventType.Repaint,0);
             ChibiTheme.Control(r);
-            Check(GUI.fills[4]==0xffc966,"ordinary button lost amber face");
+            Check(GUI.fills[4]==0xe4bc7a,"ordinary button lost oak-amber face");
             void Colored(int rgb)
             {
                 int red=rgb>>16, green=(rgb>>8)&255, blue=rgb&255;
@@ -189,10 +189,10 @@ namespace Zhulu.Presentation
             }
             Pointer(EventType.Repaint,0);
             ChibiTheme.Control(r,selected:true);
-            Check(GUI.fills[3]==0xfff574 && GUI.fills[4]==0xff7e19,"selection missing");
+            Check(GUI.fills[3]==0xf8da76 && GUI.fills[4]==0x449c7e,"selection missing");
             Pointer(EventType.Repaint,0);
             ChibiTheme.Control(r,warm:true);
-            Check(GUI.fills[4]==0xa92f1a,"destructive control not distinct");
+            Check(GUI.fills[4]==0xb23424,"destructive control not distinct");
             Pointer(EventType.Repaint,0);
             Pointer(EventType.MouseDown,20);
             Check(!p.JewelButton(0,0,120,44,"观战"),"activated before release");
@@ -202,7 +202,7 @@ namespace Zhulu.Presentation
             Pointer(EventType.MouseUp,20);
             Check(p.JewelButton(0,0,120,44,"观战") && p.cues==2,"spectator button lost press");
             Pointer(EventType.Repaint,0);
-            Check(ChibiTheme.Jewel(new Rect(0,0,41,39),true,2)==2 && GUI.fills.Count==6 && GUI.fills[1]==0xffc944,"spectator bevel or press missing");
+            Check(ChibiTheme.Jewel(new Rect(0,0,41,39),true,2)==2 && GUI.fills.Count==6 && GUI.fills[1]==0xe2b66a,"spectator bevel or press missing");
             Pointer(EventType.MouseDown,110);
             float v=ChibiTheme.Slider(r,0);
             Check(v==.5f && GUI.changed && GUIUtility.hotControl!=0,"slider press");

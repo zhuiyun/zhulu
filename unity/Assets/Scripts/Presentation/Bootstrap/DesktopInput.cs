@@ -81,7 +81,7 @@ namespace Zhulu.Presentation
             CancelAtlasInput();
             if(drawing)return true;
             if(_planning){LeavePlan();return true;}
-            if(_groups || _formation){_groups=_formation=_quickSelect=_subsetOnly=false;return true;}
+            if(_groups || _formation || _inlineFormations){_groups=_formation=_inlineFormations=_quickSelect=_subsetOnly=false;return true;}
             if(_ordersOpen || _worldAction!=WorldAction.Normal){CollapseWorldOrders();return true;}
             if(_layerMenu || _economyDetail || _radarOpen){_layerMenu=_economyDetail=_radarOpen=false;return true;}
             if(_realm.WatchWorld && _watchClean){_watchClean=false;return true;}
@@ -133,6 +133,22 @@ namespace Zhulu.Presentation
                     case KeyCode.B:
                         if(_realm.WatchWorld || StrategicView || _placingCapital)return false;
                         OpenWorldBuild();break;
+                    case KeyCode.Alpha1: case KeyCode.Alpha2: case KeyCode.Alpha3:
+                    case KeyCode.Alpha4: case KeyCode.Alpha5:
+                        if(_realm.WatchWorld || !_realm.Local.Founded)return false;
+                        int slot=1+(int)(key-KeyCode.Alpha1);
+                        ReadWorldCards();
+                        if(_worldCounts[slot]<=0)return false;
+                        PickWorldGroup(slot);break;
+                    case KeyCode.R:
+                        if(_realm.WatchWorld || _worldSelectedPawns.Count==0)return false;
+                        KiteRetreatSelected();break;
+                    case KeyCode.V:
+                        if(_realm.WatchWorld || _worldSelectedPawns.Count<2)return false;
+                        PickWorldHalf();break;
+                    case KeyCode.G:
+                        if(_realm.WatchWorld || _worldSelectedPawns.Count==0)return false;
+                        _inlineFormations=!_inlineFormations;break;
                     case KeyCode.Space:
                         if(RemoteViewer || IsNetworked && !_link.Server)return false;
                         Paused=!Paused;CancelAtlasInput();break;

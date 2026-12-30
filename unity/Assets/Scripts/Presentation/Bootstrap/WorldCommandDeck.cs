@@ -26,7 +26,7 @@ namespace Zhulu.Presentation
         int[] _rallyFacilities;
         bool _quickSelect,_subsetOnly,_attackMoveMode;
         private int _formationKind,_pendingSite=-1;
-        private bool _formation,_groups,_gatherPick,_wallChain;
+        private bool _formation,_groups,_gatherPick,_wallChain,_inlineFormations;
         private Rect _overlayBlock;
         private readonly List<Rect> _hudBlocks=new List<Rect>();
         private void BlockHud(Rect r){ if(Event.current.type==EventType.Repaint) _hudBlocks.Add(r); }
@@ -412,7 +412,7 @@ namespace Zhulu.Presentation
             _wheel=false;_mapTool=MapTool.Pan;_stroke.Clear();_pressAt=double.PositiveInfinity;
         }
         bool CanTrace()=>!_planning&&_realm.Sandbox&&_realm.Empire&&!_realm.WatchWorld&&!StrategicView&&
-            !_groups&&!_formation&&!_gatherPick&&!_placingCapital&&!_worldBuildOpen&&_worldBuilding<0&&!_worldSiteSelected&&_worldView!=null&&
+            !_groups&&!_formation&&!_inlineFormations&&!_gatherPick&&!_placingCapital&&!_worldBuildOpen&&_worldBuilding<0&&!_worldSiteSelected&&_worldView!=null&&
             _rallyFacilities==null&&!_ordersOpen&&_worldAction==WorldAction.Normal;
         bool CanCampRallyHold()
         {
@@ -535,15 +535,27 @@ namespace Zhulu.Presentation
                 var names=ContextWheel();
                 float cx=Mathf.Clamp(_pointerStart.x,138,W-138);
                 float cy=Mathf.Clamp(_pointerStart.y,164,H-96);
+                int hotIdx=WheelSector();
+                // Subtle center walnut-brass hub + directional flick guide dots
+                ChibiTheme.Fill(new Rect(cx-16,cy-16,32,32),new Color32(94,58,35,215),16);
+                ChibiTheme.Fill(new Rect(cx-13,cy-13,26,26),new Color32(226,182,106,230),13);
+                ChibiTheme.Fill(new Rect(cx-9,cy-9,18,18),hotIdx>=0?new Color32(56,144,118,245):new Color32(245,231,196,235),9);
+                if(hotIdx>=0){
+                    var center=new Vector2(cx,cy);
+                    for(int k=1;k<=4;k++){
+                        var pt=center+(_tip-center)*(k/5f);
+                        ChibiTheme.Fill(new Rect(pt.x-3,pt.y-3,6,6),new Color32(94,224,186,235),3);
+                    }
+                }
                 for(int i=0;i<names.Length;i++){
                     float x=cx+(i==1||i==4||i==7?96:i==3||i==5||i==6?-96:0);
                     float y=cy+(i==2||i==6||i==7?68:i==0||i==4||i==5?-68:0);
-                    bool hot=WheelSector()==i;
-                    ChibiTheme.Fill(new Rect(x-41,y-21,82,46),new Color32(141,74,31,255),17);
-                    ChibiTheme.Fill(new Rect(x-40,y-22,80,43),new Color32(255,203,91,255),16);
-                    var r=new Rect(x-37,y-19,74,37);
-                    ChibiTheme.Fill(r,hot?new Color32(41,147,121,255):new Color32(255,237,189,255),14);
-                    ChibiTheme.Fill(new Rect(r.x+4,r.y+1,r.width-8,r.height*.38f),new Color32(255,251,218,(byte)(hot?78:110)),8);
+                    bool hot=hotIdx==i;
+                    ChibiTheme.Fill(new Rect(x-42,y-22,84,47),new Color32(72,44,26,238),17);
+                    ChibiTheme.Fill(new Rect(x-40,y-22,80,43),hot?new Color32(118,236,196,255):new Color32(226,182,106,250),16);
+                    var r=new Rect(x-38,y-20,76,39);
+                    ChibiTheme.Fill(r,hot?new Color32(46,134,108,255):new Color32(248,236,204,252),14);
+                    ChibiTheme.Fill(new Rect(r.x+4,r.y+1,r.width-8,r.height*.36f),new Color32(255,250,234,(byte)(hot?72:125)),8);
                     Label(r,names[i],17,hot?ChibiTheme.Porcelain:ChibiTheme.Ink,TextAnchor.MiddleCenter);
                 }
                 return;
@@ -551,10 +563,19 @@ namespace Zhulu.Presentation
             if(_stroke.Count==0)return;
             if(_mapTool==MapTool.Box){
                 var a=Vector2.Min(_pointerStart,_tip);var b=Vector2.Max(_pointerStart,_tip);
-                ChibiTheme.Fill(new Rect(a.x,a.y,b.x-a.x,b.y-a.y),new Color32(44,204,161,72),3);
+                float w=b.x-a.x, h=b.y-a.y;
+                ChibiTheme.Fill(new Rect(a.x,a.y,w,h),new Color32(56,184,144,58),4);
+                var rim=new Color32(94,234,188,238);
+                ChibiTheme.Fill(new Rect(a.x,a.y,w,2.5f),rim,1);
+                ChibiTheme.Fill(new Rect(a.x,b.y-2.5f,w,2.5f),rim,1);
+                ChibiTheme.Fill(new Rect(a.x,a.y,2.5f,h),rim,1);
+                ChibiTheme.Fill(new Rect(b.x-2.5f,a.y,2.5f,h),rim,1);
                 return;
             }
-            foreach(var v in _stroke)ChibiTheme.Fill(new Rect(v.x-4,v.y-4,8,8),new Color32(255,205,78,255),4);
+            foreach(var v in _stroke){
+                ChibiTheme.Fill(new Rect(v.x-4.5f,v.y-4.5f,9,9),new Color32(72,44,26,210),4.5f);
+                ChibiTheme.Fill(new Rect(v.x-3.5f,v.y-3.5f,7,7),new Color32(246,206,106,255),3.5f);
+            }
         }
         bool InsideTrace(Vector2 v)
         {
@@ -650,8 +671,9 @@ namespace Zhulu.Presentation
             }
             if(!_ordersOpen) return;
             var r=WorldCommandArea;
-            ChibiTheme.Fill(r,new Color32(171,107,39,255),17);
-            ChibiTheme.Fill(new Rect(r.x+2,r.y+2,r.width-4,r.height-5),new Color32(255,232,187,255),15);
+            ChibiTheme.Fill(r,new Color32(94,58,35,252),17);
+            ChibiTheme.Fill(new Rect(r.x+1.5f,r.y+1.5f,r.width-3,r.height-4),new Color32(226,182,106,240),16);
+            ChibiTheme.Fill(new Rect(r.x+3,r.y+3,r.width-6,r.height-7),new Color32(245,231,196,252),14);
             float pitch=(r.width-12)/4;
             float At(int i)=>r.x+9+pitch*(LeftHanded?3-i%4:i%4);
             bool Key(int i,string text,bool hot=false,bool disabled=false,bool selected=false) =>

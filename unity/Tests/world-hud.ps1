@@ -1,4 +1,4 @@
-﻿using namespace Microsoft.CodeAnalysis.CSharp
+using namespace Microsoft.CodeAnalysis.CSharp
 using namespace Microsoft.CodeAnalysis.CSharp.Syntax
 param([switch]$Mac)
 $ErrorActionPreference='Stop'
@@ -9,7 +9,7 @@ function Members($file,$names) {
         if(($node -is [MethodDeclarationSyntax] -or $node -is [PropertyDeclarationSyntax]) -and $names -contains $node.Identifier.ValueText) { $node.ToString() }
     }
 }
-$controls=Members 'Bootstrap/WorldHud' @('WorldNote','DrawMarchPlan','ShowNorth','NorthButton','DrawWorldContext','WorldContext','WorldBuildPanel','AtlasAccepts','DoubleWorldTap','SelectWorldPawn','ClearWorldSelection')
+$controls=Members 'Bootstrap/WorldHud' @('WorldNote','DrawMarchPlan','ShowNorth','NorthButton','DrawWorldContext','WorldContext','WorldBuildPanel','AtlasAccepts','DoubleWorldTap','SelectWorldPawn','ClearWorldSelection','KiteRetreatSelected')
 $controls+=Members 'Bootstrap/WorldHud' @('OverviewHeader','LayerButton','OverviewHint')
 $controls+=Members 'Bootstrap/WorldHud' @('WatchMarchPoint','WatchNextConflict')
 $controls+=Members 'Bootstrap/EmpirePages' @('DockArea')
@@ -60,7 +60,8 @@ namespace UnityEngine {
     }
     public static class GUIUtility { public static int hotControl; }
     public enum KeyCode { None, W, A, S, D, UpArrow, DownArrow, LeftArrow, RightArrow, Q, E, N,
-        Plus, Equals, KeypadPlus, Minus, KeypadMinus, M, H, Home, B, Space, Escape }
+        Plus, Equals, KeypadPlus, Minus, KeypadMinus, M, H, Home, B, R, V, G,
+        Alpha1, Alpha2, Alpha3, Alpha4, Alpha5, Space, Escape }
     public static class QualitySettings { public static int vSyncCount=1; }
     public static class Application { public static int targetFrameRate=60; }
     public enum EventType { KeyUp, KeyDown, Ignore, MouseDown, MouseDrag, MouseUp, ScrollWheel, Repaint, Used }
@@ -101,6 +102,7 @@ namespace UnityEngine {
     }
     public static class Mathf {
         public static float Abs(float a)=>Math.Abs(a);
+        public static float Sqrt(float a)=>(float)Math.Sqrt(a);
         public static float Pow(float a,float b)=>(float)Math.Pow(a,b);
         public static float Max(float a,float b)=>Math.Max(a,b);
         public static float Min(float a,float b)=>Math.Min(a,b);

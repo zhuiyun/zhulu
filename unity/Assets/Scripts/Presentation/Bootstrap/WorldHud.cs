@@ -69,7 +69,7 @@ namespace Zhulu.Presentation
         private void ClearWorldSelection()
         {
             CollapseWorldOrders();
-            _formation=_gatherPick=_groups=_wallChain=_attackMoveMode=false;
+            _formation=_inlineFormations=_gatherPick=_groups=_wallChain=_attackMoveMode=false;
             _rallyFacilities=null;_quickSelect=_subsetOnly=false;_formationKind=0;_pendingSite=-1;
             _worldPawn=_worldWorker=_worldBuilding=-1;
             _worldSelectedPawns.Clear(); _worldSelectedBuildings.Clear();
@@ -126,8 +126,8 @@ namespace Zhulu.Presentation
 #endif
                 click=HandleWorldHome(click,down,press,interrupted);
             }
-            bool primary=active || selected;
-            float y=r.y+ChibiTheme.Jewel(r,down,primary ? 1 : 0,selected:selected);
+            int tone=active ? 1 : selected ? 2 : 0;
+            float y=r.y+ChibiTheme.Jewel(r,down,tone,selected:selected);
             var pic=new Rect(x+13,y+2,29,29);
             if(home||title=="建造"||title=="全图")EmpirePicture(pic,home?0:title=="全图"?20:21);
             else ChibiTheme.Icon(pic,icon);
@@ -276,7 +276,8 @@ namespace Zhulu.Presentation
             Rect box=new Rect(12,126,176,116);
             BlockHud(box);
             ChibiTheme.ResourcePlate(box);
-            ChibiTheme.Fill(new Rect(box.x+4,box.y+4,box.width-8,box.height-8),new Color32(48,96,78,225),10);
+            ChibiTheme.Fill(new Rect(box.x+4,box.y+4,box.width-8,box.height-8),new Color32(226,182,106,195),11);
+            ChibiTheme.Fill(new Rect(box.x+5.5f,box.y+5.5f,box.width-11,box.height-11),new Color32(54,96,80,235),9);
             foreach(var c in _realm.Cells)
             {
                 if(c.Owner<0 && c.Site==WorldSite.Clearing) continue;
@@ -305,56 +306,188 @@ namespace Zhulu.Presentation
 
         private void DrawQuickGroupStrip()
         {
-            if(_placingCapital || _worldBuildOpen || _panelId>=-1 || _ordersOpen || _planning || AtWorldOverview || _worldSiteSelected || _worldSelectedPawns.Count>0) return;
-            float baseY=H-50;
-            float cursor=LeftHanded?108:W-108;
-            float boxX=LeftHanded?cursor:cursor-54;
+            if(_placingCapital || _worldBuildOpen || _panelId>=-1 || _ordersOpen || _planning || AtWorldOverview || _worldSiteSelected) return;
+            bool leftDock=LeftHanded;
+            // Place the quick control-group strip on the OPPOSITE side of the command dock when units are selected
+            // so left-thumb selects/switches groups while right-thumb taps 1-tap micro commands!
+            bool onLeft=_worldSelectedPawns.Count>0 ? !leftDock : leftDock;
+            float baseY=H-48;
+            float cursor=onLeft ? 14 : W-14;
+            void Step(float w, out float x)
+            {
+                if(onLeft){ x=cursor; cursor+=w+4; }
+                else { cursor-=w; x=cursor; cursor-=4; }
+            }
+            Step(54, out float boxX);
             BlockHud(new Rect(boxX,baseY,54,34));
-            if(JewelButton(boxX,baseY,54,34,"框选",_mapTool==MapTool.Box))
+            if(JewelButton(boxX,baseY,54,34,"框选",selected:_mapTool==MapTool.Box))
             {
                 _mapTool=_mapTool==MapTool.Box?MapTool.Pan:MapTool.Box;
                 _notice=_mapTool==MapTool.Box?"框选模式 · 拖动拉框选中士兵":"已退出框选模式";
             }
-            cursor+=LeftHanded?58:-58;
             int totalArmy=0;
             foreach(var p in _realm.Pawns) if(p.Kind==WorldPawnKind.Army && _realm.PawnSoldiers(p)>0) totalArmy++;
             if(totalArmy>0)
             {
-                float allX=LeftHanded?cursor:cursor-56;
-                BlockHud(new Rect(allX,baseY,56,34));
-                if(JewelButton(allX,baseY,56,34,"全军"))
+                Step(54, out float allX);
+                BlockHud(new Rect(allX,baseY,54,34));
+                if(JewelButton(allX,baseY,54,34,"全军"))
                 {
                     ChooseIdleArmy();
                     if(_worldSelectedPawns.Count==0) FilterArmy(7,false);
                 }
-                cursor+=LeftHanded?60:-60;
             }
             int shown=0;
-            for(int g=1;g<=RealmState.MaxCommandGroups && shown<6;g++)
+            float limit=onLeft ? (_worldSelectedPawns.Count>0 ? W-DockArea.width-24 : W-112) : (_worldSelectedPawns.Count>0 ? DockArea.width+24 : 112);
+            for(int g=1;g<=RealmState.MaxCommandGroups && shown<5;g++)
             {
                 int count=0;
+                bool fighting=false, moving=false;
                 WorldPawn lead=null;
                 foreach(var p in _realm.Pawns)
-                    if(p.Kind==WorldPawnKind.Army && p.CommandGroup==g){ count++; lead??=p; }
-                if(count==0) continue;
-                float bx=LeftHanded?cursor:cursor-58;
-                if(bx<14 || bx+58>W-14) break;
-                bool active=lead!=null && _worldSelectedPawns.Contains(lead.Id);
-                BlockHud(new Rect(bx,baseY,58,34));
-                if(JewelButton(bx,baseY,58,34,$"{g}队·{count}",active))
                 {
+                    if(p.Kind!=WorldPawnKind.Army || p.CommandGroup!=g || p.Detached) continue;
+                    count++; lead??=p;
+                    if(p.Order==WorldPawnOrder.Attack || p.ChaseSide>=0 || p.TargetBuilding>=0) fighting=true;
+                    else if(p.Order==WorldPawnOrder.Move) moving=true;
+                }
+                if(count==0) continue;
+                float bw=60;
+                if(onLeft ? cursor+bw>limit : cursor-bw<limit) break;
+                Step(bw, out float bx);
+                bool active=lead!=null && _worldSelectedPawns.Contains(lead.Id);
+                BlockHud(new Rect(bx,baseY,bw,34));
+                if(JewelButton(bx,baseY,bw,34,$"{g}队·{count}",active:fighting && !active,selected:active))
+                {
+                    bool jump=DoubleWorldTap(g,2);
                     ClearWorldSelection();
                     foreach(var p in _realm.Pawns)
-                        if(p.Kind==WorldPawnKind.Army && p.CommandGroup==g) _worldSelectedPawns.Add(p.Id);
+                        if(p.Kind==WorldPawnKind.Army && p.CommandGroup==g && !p.Detached) _worldSelectedPawns.Add(p.Id);
                     if(lead!=null)
                     {
                         _worldPawn=lead.Id;
-                        _realm.PawnPosition(lead,_realm.Time,out float lx,out float ly);
-                        FocusWorldPoint(_worldView.PreviewFoot(new Vector2(lx,ly)));
+                        if(jump)
+                        {
+                            _realm.PawnPosition(lead,_realm.Time,out float lx,out float ly);
+                            FocusWorldPoint(_worldView.PreviewFoot(new Vector2(lx,ly)));
+                        }
+                        WorldAck("select");
                     }
                 }
-                cursor+=LeftHanded?62:-62;
+                // Status dot on top-right corner of group chip: red=fighting, blue=marching, jade=idle
+                Color32 dot=fighting ? new Color32(252,78,62,255) : moving ? new Color32(106,196,252,255) : new Color32(104,234,174,255);
+                ChibiTheme.Fill(new Rect(bx+bw-10,baseY+3,7,7),dot,3.5f);
                 shown++;
+            }
+        }
+
+        private void KiteRetreatSelected()
+        {
+            if(_worldSelectedPawns.Count==0 || _worldView==null) return;
+            var center=Vector2.zero;
+            var threat=Vector2.zero;
+            int count=0, threats=0;
+            foreach(int id in _worldSelectedPawns)
+            {
+                var p=_realm.Pawn(id);
+                if(p==null || p.Kind!=WorldPawnKind.Army) continue;
+                _realm.PawnPosition(p,_realm.Time,out float px,out float py);
+                center+=new Vector2(px,py); count++;
+                if(p.ChaseSide>=0)
+                {
+                    var job=_realm.Jobs.Find(j=>j.Side==p.ChaseSide&&j.From==p.ChaseFrom&&j.To==p.ChaseTo&&(j.Kind=="move"||j.Kind=="aid")&&j.Number>0);
+                    if(job!=null){ _realm.FieldPosition(job,_realm.Time,out float tx,out float ty); threat+=new Vector2(tx,ty); threats++; }
+                }
+                else if(p.TargetPower>=0 && p.TargetPower<_realm.Powers.Count && p.TargetBuilding>=0)
+                {
+                    var tb=_realm.Powers[p.TargetPower].Town?.Find(q=>q.Id==p.TargetBuilding&&q.Health>0);
+                    if(tb!=null){ threat+=new Vector2(tb.X,tb.Y); threats++; }
+                }
+            }
+            if(count==0) return;
+            center/=count;
+            Vector2 away;
+            if(threats>0)
+            {
+                threat/=threats;
+                away=center-threat;
+                if(away.sqrMagnitude<.01f) away=new Vector2(_realm.Local.HomeX,_realm.Local.HomeY)-center;
+            }
+            else
+            {
+                away=new Vector2(_realm.Local.HomeX,_realm.Local.HomeY)-center;
+            }
+            float mag=Mathf.Sqrt(away.sqrMagnitude);
+            Vector2 dir=mag>.01f ? away/mag : new Vector2(0,1);
+            float pull=Mathf.Clamp(5.5f, 3.5f, 7f);
+            Vector2 goal=new Vector2(Mathf.Clamp(center.x+dir.x*pull,2,_realm.Width-2),Mathf.Clamp(center.y+dir.y*pull,2,_realm.WorldHeight-2));
+            _attackMoveMode=false;
+            foreach(int id in _worldSelectedPawns) _realm.SetPawnAttackMove(id,false);
+            SendWorldParty(goal);
+            _notice="战术拉扯 · 后撤重整阵位";
+        }
+
+        private void DrawRangeRings()
+        {
+            if(Event.current.type!=EventType.Repaint || _worldView==null || AtWorldOverview) return;
+            void Ring(Vector2 mapPos,float radiusCells,Color32 col,int segments=28)
+            {
+                float rPx=radiusCells*_cellSize;
+                if(rPx<12f || rPx>W*1.3f) return;
+                var c=_worldViewport.center+AtlasBearing.Pixels(_worldView.PreviewFoot(mapPos)-_atlasCenter,_cellSize);
+                if(c.x+rPx<0 || c.x-rPx>W || c.y+rPx<60 || c.y-rPx>H) return;
+                float ry=rPx*.68f;
+                for(int s=0;s<segments;s++)
+                {
+                    float a=s*(Mathf.PI*2f/segments);
+                    float px=c.x+Mathf.Cos(a)*rPx;
+                    float py=c.y+Mathf.Sin(a)*ry;
+                    if(px<4||px>W-4||py<64||py>H-6) continue;
+                    ChibiTheme.Fill(new Rect(px-2.5f,py-2.5f,5f,5f),col,2.5f);
+                }
+            }
+            // 1. Placing or selected Watchtower (8-cell fire ring + 16-cell warning ring) or Clinic (6-cell heal ring)
+            if(_placingCapital)
+            {
+                if(_worldBlueprint=="tower")
+                {
+                    Ring(_candidate,8f,new Color32(236,112,74,215),32);
+                    Ring(_candidate,16f,new Color32(242,196,92,140),44);
+                }
+                else if(_worldBlueprint=="clinic")
+                    Ring(_candidate,6f,new Color32(84,218,168,200),28);
+            }
+            else if(_worldBuilding>=0)
+            {
+                var b=_realm.Buildings.Find(q=>q.Id==_worldBuilding);
+                if(b!=null)
+                {
+                    if(b.Kind=="tower")
+                    {
+                        Ring(new Vector2(b.X,b.Y),8f,new Color32(236,112,74,200),32);
+                        Ring(new Vector2(b.X,b.Y),16f,new Color32(242,196,92,125),44);
+                    }
+                    else if(b.Kind=="clinic")
+                        Ring(new Vector2(b.X,b.Y),6f,new Color32(84,218,168,185),28);
+                }
+            }
+            // 2. Selected ranged / healer squads show crisp celadon range ring around group centroid
+            if(_worldSelectedPawns.Count>0)
+            {
+                Vector2 bowSum=Vector2.zero, brkSum=Vector2.zero, medSum=Vector2.zero;
+                int bowN=0, brkN=0, medN=0;
+                foreach(int id in _worldSelectedPawns)
+                {
+                    var p=_realm.Pawn(id);
+                    if(p==null || p.Kind!=WorldPawnKind.Army) continue;
+                    _realm.PawnPosition(p,_realm.Time,out float px,out float py);
+                    if(p.Troop=="bow"){ bowSum+=new Vector2(px,py); bowN++; }
+                    else if(p.Troop=="breaker"){ brkSum+=new Vector2(px,py); brkN++; }
+                    else if(p.Troop=="medic"){ medSum+=new Vector2(px,py); medN++; }
+                }
+                if(bowN>0) Ring(bowSum/bowN,7.5f,new Color32(94,224,186,205),32);
+                if(brkN>0) Ring(brkSum/brkN,11.5f,new Color32(248,182,78,195),36);
+                if(medN>0) Ring(medSum/medN,4.8f,new Color32(118,244,172,195),24);
             }
         }
 
@@ -460,18 +593,25 @@ namespace Zhulu.Presentation
                 }
                 var a=_worldViewport.center+AtlasBearing.Pixels(_worldView.PreviewFoot(new Vector2(sx,sy))-_atlasCenter,_cellSize);
                 var b=_worldViewport.center+AtlasBearing.Pixels(_worldView.PreviewFoot(new Vector2(tx,ty))-_atlasCenter,_cellSize);
-                Color32 col=(p.Order==WorldPawnOrder.Attack||chasing)?new Color32(242,84,72,220):p.AttackMove?new Color32(255,154,60,220):new Color32(84,232,162,200);
-                for(int k=1;k<=6;k++)
+                Color32 col=(p.Order==WorldPawnOrder.Attack||chasing)?new Color32(226,64,48,230):p.AttackMove?new Color32(246,162,56,225):new Color32(78,214,162,215);
+                for(int k=1;k<=7;k++)
                 {
-                    var pt=Vector2.Lerp(a,b,k/6f);
+                    var pt=Vector2.Lerp(a,b,k/7f);
                     if(pt.x<6||pt.x>W-6||pt.y<64||pt.y>H-8) continue;
-                    float sz=k==6?8f:4.5f;
+                    float sz=k==7?8.5f:4.2f;
                     ChibiTheme.Fill(new Rect(pt.x-sz*.5f,pt.y-sz*.5f,sz,sz),col,sz*.5f);
                 }
-                if(chasing && b.x>12 && b.x<W-12 && b.y>70 && b.y<H-12)
+                // Sharp 4-tick Vermilion Focus-Fire Crosshair on locked enemy targets
+                if((chasing || p.Order==WorldPawnOrder.Attack) && b.x>16 && b.x<W-16 && b.y>72 && b.y<H-16)
                 {
-                    ChibiTheme.Fill(new Rect(b.x-13,b.y-13,26,26),new Color32(242,84,72,88),13);
-                    ChibiTheme.Fill(new Rect(b.x-8,b.y-8,16,16),new Color32(255,230,190,110),8);
+                    var red=new Color32(224,54,38,235);
+                    var cream=new Color32(255,244,218,220);
+                    ChibiTheme.Fill(new Rect(b.x-15,b.y-15,30,30),new Color32(224,54,38,68),15);
+                    ChibiTheme.Fill(new Rect(b.x-18,b.y-1.5f,10,3),red,1.5f);
+                    ChibiTheme.Fill(new Rect(b.x+8,b.y-1.5f,10,3),red,1.5f);
+                    ChibiTheme.Fill(new Rect(b.x-1.5f,b.y-18,3,10),red,1.5f);
+                    ChibiTheme.Fill(new Rect(b.x-1.5f,b.y+8,3,10),red,1.5f);
+                    ChibiTheme.Fill(new Rect(b.x-3,b.y-3,6,6),cream,3);
                 }
             }
         }
@@ -717,6 +857,7 @@ namespace Zhulu.Presentation
             if(_planning&&(!Paused||_realm.WatchWorld))LeavePlan();
             ClampAtlas();
             DrawAtlas(view);
+            DrawRangeRings();
             DrawCommandLines();
             DrawHealthBars();
             if(Event.current.type==EventType.Repaint){ _overlayBlock=default; _hudBlocks.Clear(); }
@@ -841,7 +982,7 @@ namespace Zhulu.Presentation
                 }
                 var pawn=_realm.Pawn(_worldPawn);
                 if(pawn?.Kind==WorldPawnKind.Farmer){FarmerPanel(pawn);return;}
-                if(pawn!=null && !_ordersOpen && !_gatherPick && !_wallChain)
+                if(pawn!=null && !_ordersOpen && !_gatherPick && !_wallChain && !_inlineFormations)
                 {
                     var cancel=CancelSelectionArea;
                     BlockHud(cancel);

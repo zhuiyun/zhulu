@@ -460,8 +460,9 @@ namespace Zhulu.Presentation
             Rect bar=new Rect(dock.x,dock.y-54,dock.width,48);
             if(Event.current.type==EventType.Repaint)
                 _overlayBlock=Rect.MinMaxRect(Mathf.Min(dock.xMin,bar.xMin),Mathf.Min(dock.yMin,bar.yMin),Mathf.Max(dock.xMax,bar.xMax),Mathf.Max(dock.yMax,bar.yMax));
-            ChibiTheme.Fill(bar,new Color32(144,79,26,255),14);
-            ChibiTheme.Fill(new Rect(bar.x+2,bar.y+2,bar.width-4,bar.height-5),new Color32(255,235,184,255),13);
+            ChibiTheme.Fill(bar,new Color32(94,58,35,252),14);
+            ChibiTheme.Fill(new Rect(bar.x+1.5f,bar.y+1.5f,bar.width-3,bar.height-4),new Color32(226,182,106,240),13);
+            ChibiTheme.Fill(new Rect(bar.x+3,bar.y+3,bar.width-6,bar.height-7),new Color32(245,231,196,252),12);
             if(JewelButton(bar.x+8,bar.y+7,52,32,"-15°")) degrees=(degrees+345)%360;
             float next=GUI.HorizontalSlider(new Rect(bar.x+68,bar.y+15,bar.width-196,20),degrees,0f,359f);
             int rounded=Mathf.Clamp(Mathf.RoundToInt(next),0,359);
@@ -479,10 +480,11 @@ namespace Zhulu.Presentation
             Rect r=DockArea;
             if(Event.current.type==EventType.Repaint)
                 _overlayBlock=_overlayBlock.width>0&&_overlayBlock.x==r.x&&_overlayBlock.yMax==r.yMax?_overlayBlock:r;
-            ChibiTheme.Fill(r,new Color32(144,79,26,255),18);
-            ChibiTheme.Fill(new Rect(r.x+2,r.y+2,r.width-4,r.height-6),new Color32(255,228,165,255),17);
-            ChibiTheme.Fill(new Rect(r.x+5,r.y+5,r.width-10,41),new Color32(255,240,200,255),15);
-            Label(new Rect(r.x+9,r.y+4,r.width-18,42),title,title.Length>20?14:17,PineText,TextAnchor.MiddleCenter,true,true);
+            ChibiTheme.Fill(r,new Color32(94,58,35,252),18);
+            ChibiTheme.Fill(new Rect(r.x+1.5f,r.y+1.5f,r.width-3,r.height-4),new Color32(226,182,106,240),17);
+            ChibiTheme.Fill(new Rect(r.x+3,r.y+3,r.width-6,r.height-7),new Color32(245,231,196,252),15);
+            ChibiTheme.Fill(new Rect(r.x+6,r.y+6,r.width-12,38),new Color32(252,243,218,255),13);
+            Label(new Rect(r.x+10,r.y+5,r.width-20,40),title,title.Length>20?14:17,PineText,TextAnchor.MiddleCenter,true,true);
             int n=extra!=null?4:third==null?2:3;
             float w=(r.width-18)/n;
             for(int i=0;i<n;i++)
@@ -800,56 +802,156 @@ namespace Zhulu.Presentation
                 if(key>=0)_pendingSite=-1;
                 return;
             }
+            var r=DockArea;
             int n=_worldSelectedPawns.Count;
-            bool anyMoving=_worldSelectedPawns.Exists(id=>_realm.Pawn(id)?.Order is WorldPawnOrder.Move or WorldPawnOrder.Attack);
-            if(n>1)
+            bool anyCombat=_worldSelectedPawns.Exists(id=>{
+                var q=_realm.Pawn(id);
+                return q!=null && (q.Order==WorldPawnOrder.Attack || q.ChaseSide>=0 || q.TargetBuilding>=0);
+            });
+            bool anyMoving=anyCombat || _worldSelectedPawns.Exists(id=>_realm.Pawn(id)?.Order==WorldPawnOrder.Move);
+
+            // 1. Inline 2x4 Formation Pop-Strip (Zero full-screen modal!) OR Mixed-Unit Filter / Single-Soldier Pull-Back Strip
+            if(_inlineFormations)
+            {
+                var bar=new Rect(r.x,r.y-86,r.width,80);
+                BlockHud(bar);
+                ChibiTheme.Fill(bar,new Color32(94,58,35,252),15);
+                ChibiTheme.Fill(new Rect(bar.x+1.5f,bar.y+1.5f,bar.width-3,bar.height-4),new Color32(226,182,106,240),14);
+                ChibiTheme.Fill(new Rect(bar.x+3,bar.y+3,bar.width-6,bar.height-7),new Color32(245,231,196,252),12);
+                float fw=(bar.width-20)/4f;
+                for(int i=0;i<8;i++)
+                {
+                    var fr=new Rect(bar.x+7+(i%4)*(fw+2),bar.y+6+(i/4)*35,fw,32);
+                    bool sel=_formationKind==i+1;
+                    bool click=ChibiTheme.Tap(fr,true,out bool down);
+                    float shift=ChibiTheme.Jewel(fr,down,sel?2:0,selected:sel);
+                    var center=new Vector2(fr.x+18,fr.center.y+shift);
+                    for(int j=0;j<5;j++)
+                    {
+                        var offset=FormationOffset(i+1,j,5);
+                        float sc=i==1||i==2 ? 2.4f : 4.2f;
+                        var at=center+offset*sc;
+                        ChibiTheme.Fill(new Rect(at.x-1.6f,at.y-1.6f,3.2f,3.2f),j==0?ChibiTheme.PageGold:ChibiTheme.Porcelain,1.6f);
+                    }
+                    Label(new Rect(fr.x+30,fr.y+shift,fr.width-32,fr.height),FormationNames[i],13,ChibiTheme.Porcelain,TextAnchor.MiddleCenter);
+                    if(click)
+                    {
+                        _formationKind=i+1;
+                        _inlineFormations=false;
+                        MenuCue("confirm");
+                        _notice=FormationNames[i]+" · 点击空地确定阵心，旋转地图调整朝向";
+                        return;
+                    }
+                }
+            }
+            else if(n>1)
             {
                 CountArmy(true);
                 int types=0;
                 for(int u=0;u<RealmState.Units.Length;u++) if(RealmState.Soldier(u)&&_typeCount[u]>0) types++;
                 if(types>=2)
                 {
-                    var dock=DockArea;
                     int shown=Math.Min(types,6);
-                    float pw=Mathf.Min(82,(dock.width-12)/shown-4);
-                    float sx=dock.center.x-(shown*(pw+4)-4)*.5f;
+                    float pw=Mathf.Min(82,(r.width-12)/shown-4);
+                    float sx=r.center.x-(shown*(pw+4)-4)*.5f;
                     int idx=0;
                     for(int u=0;u<RealmState.Units.Length && idx<shown;u++)
                     {
                         if(!RealmState.Soldier(u)||_typeCount[u]<=0) continue;
                         string lbl=RealmState.UnitLabels[u];
                         if(lbl.Length>2) lbl=lbl.Substring(0,2);
-                        var pr=new Rect(sx+idx*(pw+4),dock.y-34,pw,28);
+                        var pr=new Rect(sx+idx*(pw+4),r.y-34,pw,28);
                         BlockHud(pr);
                         if(JewelButton(pr.x,pr.y,pr.width,pr.height,$"{lbl}×{_typeCount[u]}"))
                         { FilterArmy(u,true); return; }
                         idx++;
                     }
                 }
-            }
-            string role=p.Troop=="medic"?"军医随队":p.Troop=="ram"?"冲车破门":p.Troop=="breaker"?"投石攻城":
-                _attackMoveMode?"攻移模式 · 点地推进":anyMoving?"行军中":"点地移动 · 点敌进攻";
-            string name=$"已选 {n} 人 · {role}";
-            int action=Dock(name,anyMoving?"停步":(_attackMoveMode?"取消攻移":"攻移"),"编队","阵型",false,"军令");
-            if(action==0)
-            {
-                if(anyMoving)
-                {
-                    foreach(int id in _worldSelectedPawns) _realm.StopPawn(id);
-                    _attackMoveMode=false;
-                    Soundscape.Fx("brake",.62f,0,"march");
-                    WorldAck("rally",_worldSelectedPawns);
-                    _notice="所选部队已原地停步";
-                }
                 else
                 {
-                    _attackMoveMode=!_attackMoveMode;
-                    _notice=_attackMoveMode?"攻移 · 点地图推进，遇敌自动接战":"已取消攻移";
+                    // Single troop type: clickable individual soldier mini-portraits for 1-tap pull-back micro
+                    int shown=Math.Min(n,6);
+                    float cw=38f, gap=5f;
+                    float sx=LeftHanded ? r.xMax-(shown*(cw+gap)-gap) : r.x;
+                    for(int i=0;i<shown;i++)
+                    {
+                        int pid=_worldSelectedPawns[i];
+                        var sp=_realm.Pawn(pid);
+                        if(sp==null) continue;
+                        var pr=new Rect(sx+i*(cw+gap),r.y-34,cw,30);
+                        BlockHud(pr);
+                        bool tap=ChibiTheme.Tap(pr,true,out bool down);
+                        ChibiTheme.Fill(pr,new Color32(94,58,35,245),7);
+                        ChibiTheme.Fill(new Rect(pr.x+1.5f,pr.y+1.5f,pr.width-3,pr.height-3),down?new Color32(226,182,106,255):new Color32(248,236,204,248),6);
+                        int uIdx=Array.IndexOf(RealmState.Units,sp.Troop??"guard");
+                        if(uIdx>=0) UnitPortrait(new Rect(pr.x+6,pr.y+2,26,21),uIdx);
+                        ChibiTheme.Fill(new Rect(pr.x+4,pr.yMax-5.5f,pr.width-8,3.5f),new Color32(42,32,24,200),1.5f);
+                        ChibiTheme.Fill(new Rect(pr.x+4,pr.yMax-5.5f,pr.width-8,3.5f),new Color32(78,224,146,245),1.5f);
+                        if(tap)
+                        {
+                            _worldSelectedPawns.Clear();
+                            _worldSelectedPawns.Add(pid);
+                            SyncWorldLeader();
+                            WorldAck("select");
+                            _notice="已单选个体 · 点击后方地面拉扯回撤";
+                            return;
+                        }
+                    }
                 }
             }
-            if(action==1)_groups=true;
-            if(action==2){_notice="";_formation=true;}
-            if(action==3){_ordersOpen=true;_worldAction=WorldAction.Orders;}
+
+            // 2. Main 2x3 Zero-Submenu Micro Command Pad inside DockArea (exact 370x114 footprint)
+            BlockHud(r);
+            if(Event.current.type==EventType.Repaint) _overlayBlock=r;
+            ChibiTheme.Fill(r,new Color32(94,58,35,252),18);
+            ChibiTheme.Fill(new Rect(r.x+1.5f,r.y+1.5f,r.width-3,r.height-4),new Color32(226,182,106,240),17);
+            ChibiTheme.Fill(new Rect(r.x+3,r.y+3,r.width-6,r.height-7),new Color32(245,231,196,252),15);
+            ChibiTheme.Fill(new Rect(r.x+6,r.y+5,r.width-12,24),new Color32(252,243,218,255),10);
+
+            string formTag=_formationKind>0 && _formationKind<=FormationNames.Length ? " · "+FormationNames[_formationKind-1] : "";
+            string role=p.Troop=="medic"?"军医随队":p.Troop=="ram"?"冲车破门":p.Troop=="breaker"?"投石攻城":
+                _attackMoveMode?"攻移模式":anyCombat?"激战中":anyMoving?"行军中":"待命";
+            Label(new Rect(r.x+10,r.y+5,r.width-20,24),$"已选 {n} 人 · {role}{formTag}",13,PineText,TextAnchor.MiddleCenter,true,true);
+
+            float bw=(r.width-24)/3f, bh=36f, y1=r.y+32, y2=r.y+72;
+            float Col(int c)=>r.x+8+c*(bw+4);
+
+            // Row 1: 攻移 (Attack-Move) · 驻守 (Hold) · 拉扯 (Kite/Retreat)
+            if(JewelButton(Col(0),y1,bw,bh,_attackMoveMode?"攻移·开":"攻移",selected:_attackMoveMode))
+            {
+                _attackMoveMode=!_attackMoveMode;
+                _notice=_attackMoveMode?"攻移 · 点地图推进，遇敌自动接战":"已取消攻移";
+            }
+            if(JewelButton(Col(1),y1,bw,bh,"驻守"))
+            {
+                foreach(int id in _worldSelectedPawns) _realm.StopPawn(id);
+                _attackMoveMode=false;
+                Soundscape.Fx("brake",.62f,0,"march");
+                WorldAck("rally",_worldSelectedPawns);
+                _notice="所选部队已原地驻守";
+            }
+            if(JewelButton(Col(2),y1,bw,bh,"拉扯",active:anyCombat))
+            {
+                KiteRetreatSelected();
+            }
+
+            // Row 2: 半队 (Split Half) · 阵型 (Inline Formation Pop-Strip) · 军令 (Orders)
+            if(JewelButton(Col(0),y2,bw,bh,n>=2?$"半队 {(n+1)/2}":"半队",disabled:n<2))
+            {
+                PickWorldHalf();
+            }
+            string fLabel=_formationKind>0 && _formationKind<=FormationNames.Length ? "阵·"+FormationNames[_formationKind-1] : "阵型";
+            if(JewelButton(Col(1),y2,bw,bh,fLabel,selected:_inlineFormations))
+            {
+                _inlineFormations=!_inlineFormations;
+                _notice="";
+            }
+            if(JewelButton(Col(2),y2,bw,bh,"军令",active:true))
+            {
+                _inlineFormations=false;
+                _ordersOpen=true;
+                _worldAction=WorldAction.Orders;
+            }
         }
         void SitePage()
         {

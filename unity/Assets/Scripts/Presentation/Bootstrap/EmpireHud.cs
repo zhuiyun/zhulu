@@ -5,8 +5,8 @@ namespace Zhulu.Presentation
 {
     public sealed partial class RealmBootstrap
     {
-        Texture2D _empireAtlas,_empirePanel;
-        int _unitChoice=-1,_trainCount=1,_queueOffset,_panelId=-99;
+        Texture2D _empireAtlas,_empirePanel,_unitPortraits;
+        int _unitChoice=-1,_trainCount=1,_queueOffset,_panelId=-99,_buildTab;
         bool _queueOpen,_training,_batchMode,_economyDetail;
         readonly System.Collections.Generic.HashSet<Production> _refundOrders=new System.Collections.Generic.HashSet<Production>();
         void ResetBatch()
@@ -18,8 +18,9 @@ namespace Zhulu.Presentation
         {
             if(_empireAtlas!=null) { UnityEngine.Object.Destroy(_empireAtlas); _empireAtlas=null; }
             if(_empirePanel!=null) { UnityEngine.Object.Destroy(_empirePanel); _empirePanel=null; }
+            if(_unitPortraits!=null) { UnityEngine.Object.Destroy(_unitPortraits); _unitPortraits=null; }
         }
-        static readonly Color Brown=new Color32(87,47,17,255);
+        static readonly Color Brown=new Color32(72,42,20,255);
         static Texture2D EmpireTexture(string name)
         {
             var asset=Resources.Load<TextAsset>("ZhuluWorld/"+name);
@@ -36,6 +37,20 @@ namespace Zhulu.Presentation
             float size=Mathf.Min(r.width,r.height);
             GUI.DrawTextureWithTexCoords(new Rect(r.center.x-size/2,r.center.y-size/2,size,size),_empireAtlas,
                 new Rect((id%6)/6f,(3-id/6)/4f,1f/6,.25f));
+        }
+        void UnitPortrait(Rect r,int unit)
+        {
+            if(Event.current.type!=EventType.Repaint)return;
+            if(!_unitPortraits)_unitPortraits=EmpireTexture("UnitPortraits");
+            if(_unitPortraits!=null && (uint)unit<11)
+            {
+                float size=Mathf.Min(r.width,r.height);
+                GUI.DrawTextureWithTexCoords(new Rect(r.center.x-size/2,r.center.y-size/2,size,size),_unitPortraits,
+                    new Rect(unit/11f,0f,1f/11f,1f));
+                return;
+            }
+            int icon=(uint)unit<RealmState.TroopIcon.Length ? RealmState.TroopIcon[unit]+12 : 12;
+            EmpirePicture(r,icon);
         }
         float FitEmpire=>Mathf.Min((W-32)/1000,(H-32)/470,_page==Page.World?1f:1.12f);
         Rect ER(float x,float y,float w,float h)
@@ -63,41 +78,46 @@ namespace Zhulu.Presentation
         }
         void PaperCard(Rect r,bool chosen)
         {
-            ChibiTheme.Fill(r,chosen?new Color32(255,159,7,255):new Color32(192,141,68,255),14);
-            float k=chosen?4:2;
+            ChibiTheme.Fill(r,chosen?new Color32(46,134,108,255):new Color32(198,154,84,235),13);
+            float k=chosen?3f:2f;
             ChibiTheme.Fill(new Rect(r.x+k,r.y+k,r.width-k*2,r.height-k*2),
-                chosen?new Color32(255,218,119,255):new Color32(255,236,197,255),12);
+                chosen?new Color32(252,243,216,255):new Color32(246,233,198,250),11);
         }
         void EmpireBar()
         {
             float step=Mathf.Min(132,(W-312)/4);
+            // Unified carved-walnut & burnished-brass top resource ribbon
+            var ribbon=new Rect(4,5,step*4+4,54);
+            ChibiTheme.ResourcePlate(ribbon);
             long calendar=_realm.CalendarSeconds;
-            HomeCaption(new Rect(3,9,step,23),"第 "+(calendar/86400+1)+" 日",14);
-            HomeCaption(new Rect(3,30,step,22),$"{calendar/3600%24:00}:{calendar/60%60:00} "+(_realm.LivingWorld?RealmState.Skies[_realm.WeatherAt(_realm.Time)]:""),12);
+            HomeCaption(new Rect(6,8,step-2,23),"第 "+(calendar/86400+1)+" 日",13);
+            HomeCaption(new Rect(6,30,step-2,22),$"{calendar/3600%24:00}:{calendar/60%60:00} "+(_realm.LivingWorld?RealmState.Skies[_realm.WeatherAt(_realm.Time)]:""),11);
             for(int j=0;j<3;j++)
             {
-                float x=step*(j+1),sz=Mathf.Min(step*.32f,34);
+                float x=step*(j+1),sz=Mathf.Min(step*.30f,30);
+                // Subtle brass divider between resource cells
+                ChibiTheme.Fill(new Rect(x-2,13,1.5f,36),new Color32(226,182,106,115),1);
                 var hit=new Rect(x,8,step,48);
                 if(ChibiTheme.Tap(hit,true,out _))
                 {
                     _economyDetail=!_economyDetail;
                     if(_economyDetail){ _radarOpen=false; _layerMenu=false; if(_worldView!=null) _worldView.Highlight=-1; }
                 }
-                var r=new Rect(x,34-sz/2,sz,sz);
+                var r=new Rect(x+3,32-sz/2,sz,sz);
                 if(j==1)ChibiTheme.Icon(r,3);else EmpirePicture(r,j==0?22:23);
                 var v=j==0?_realm.Local.Food.ToString():j==1?_realm.Local.Coins.ToString():_realm.Population+"/"+_realm.Capacity(_realm.Player);
-                HomeCaption(new Rect(x+sz,j==0?9:14,step-sz,j==0?28:41),v,Mathf.Clamp((int)((step-sz)*1.5f/v.Length),10,18));
+                HomeCaption(new Rect(x+sz+2,j==0?8:13,step-sz-4,j==0?26:40),v,Mathf.Clamp((int)((step-sz)*1.45f/v.Length),10,17));
                 if(j==0)
                 {
                     int net=_realm.EstimateDailyGrainNet(_realm.Player);
                     string trend=net>=0?$"+{net}/日":$"{net}/日";
                     if(net<0 && _realm.Local.Food>0 && _realm.Local.Food/-net<=3) trend+="·缺粮";
-                    Label(new Rect(x+sz,35,step-sz,18),trend,10,net<0?new Color32(255,134,116,255):new Color32(166,244,186,255),TextAnchor.MiddleCenter,true,true);
+                    Label(new Rect(x+sz+2,34,step-sz-4,18),trend,10,net<0?new Color32(255,134,116,255):new Color32(158,242,188,255),TextAnchor.MiddleCenter,true,true);
                 }
             }
             if(_economyDetail)
             {
-                Rect card=new Rect(Mathf.Max(10,step),60,Mathf.Min(386,W-20),176);
+                Rect card=new Rect(Mathf.Max(10,step),62,Mathf.Min(386,W-20),176);
                 BlockHud(card);
                 ChibiTheme.ResourcePlate(card);
                 int net=_realm.EstimateDailyGrainNet(_realm.Player);
@@ -123,20 +143,64 @@ namespace Zhulu.Presentation
                 Label(new Rect(card.x+14,card.y+146,card.width-28,18),"居民自动务农经商并免费修缮城防，无需手动微操",11,new Color32(235,222,190,210),TextAnchor.MiddleLeft,true,true);
             }
         }
+        static readonly string[] BuildTabNames={"民生","军事","城防"};
+        static readonly int[][] BuildTabs={ new[]{0,1,2,3}, new[]{4,5,6,-1}, new[]{7,8,9,10,11} };
+        static readonly string[] SiteTags={"核心","+12人","产粮","产钱","练兵","攻城","疗伤","防御","通道","箭塔","挡骑","伏击"};
         void EmpireGrid()
         {
-            if(EmpireHeader("城池建造")){_worldBuildOpen=false;return;}
-            for(int i=0;i<12;i++)
+            // Zero-Modal P1 Bottom-Edge Quick Build Drawer (leaves upper ~74% live battlefield unobstructed!)
+            float dw=Mathf.Min(W-24,680), dh=156;
+            var drawer=new Rect((W-dw)*.5f,H-dh-10,dw,dh);
+            BlockHud(drawer);
+            if(Event.current.type==EventType.Repaint) _overlayBlock=drawer;
+            // Tapping open battlefield above the drawer closes build drawer cleanly
+            if(Event.current.type==EventType.MouseDown && Event.current.button==0 &&
+               Event.current.mousePosition.y>68 && !drawer.Contains(Event.current.mousePosition))
             {
-                float x=55+i%6*149,y=111+i/6*157;
-                var r=ER(x,y,141,148);bool lockIt=i==0?_realm.Local.Founded:!_realm.Local.Founded||i>=5&&_realm.Local.Tier<2;
+                _worldBuildOpen=false; MenuCue("close"); return;
+            }
+            ChibiTheme.Fill(drawer,new Color32(94,58,35,252),18);
+            ChibiTheme.Fill(new Rect(drawer.x+1.5f,drawer.y+1.5f,drawer.width-3,drawer.height-4),new Color32(226,182,106,242),17);
+            ChibiTheme.Fill(new Rect(drawer.x+3,drawer.y+3,drawer.width-6,drawer.height-7),new Color32(245,231,196,252),15);
+
+            // Header bar: 3 category tabs + Close button
+            float tx=drawer.x+10, ty=drawer.y+8;
+            for(int t=0;t<3;t++)
+            {
+                if(JewelButton(tx+t*86,ty,80,30,BuildTabNames[t],selected:_buildTab==t)) _buildTab=t;
+            }
+            Label(new Rect(tx+264,ty,drawer.width-352,30),"点选建筑直接放置 · 上方视野实时可见",12,PineText,TextAnchor.MiddleLeft,true,true);
+            if(JewelButton(drawer.xMax-74,ty,64,30,"收起"))
+            { _worldBuildOpen=false; MenuCue("close"); return; }
+
+            var items=BuildTabs[Mathf.Clamp(_buildTab,0,2)];
+            int cols=items.Length;
+            float gap=8f, cw=(drawer.width-20-(cols-1)*gap)/cols, cy=drawer.y+44, ch=104;
+            for(int c=0;c<cols;c++)
+            {
+                int i=items[c];
+                var r=new Rect(drawer.x+10+c*(cw+gap),cy,cw,ch);
+                if(i<0)
+                {
+                    bool canClear=_realm.CanOpenLand;
+                    bool goClear=ChibiTheme.Tap(r,canClear,out bool downClear);
+                    PaperCard(r,downClear);
+                    EmpirePicture(new Rect(r.x+6,r.y+6,r.width-12,50),21);
+                    Label(new Rect(r.x+4,r.y+57,r.width-8,22),"开垦清障",14,Brown,TextAnchor.MiddleCenter,true,true);
+                    Label(new Rect(r.x+4,r.y+78,r.width-8,20),canClear?"免费 · 整平树石":"暂不可用",11,PineText,TextAnchor.MiddleCenter,true,true);
+                    if(goClear){ MenuCue("open"); ChooseWorldBlueprint("clear"); return; }
+                    continue;
+                }
+                bool lockIt=i==0?_realm.Local.Founded:!_realm.Local.Founded||i>=5&&_realm.Local.Tier<2;
+                bool afford=i==0 || _realm.Local.Coins>=RealmState.Prices[i];
                 bool go=ChibiTheme.Tap(r,!lockIt,out bool down);
                 PaperCard(r,down);
-                EmpirePicture(ER(x+18,y+3+(down?3:0),105,87),i);
-                ET(x,y+88,141,30,RealmState.SiteLabels[i],21);
-                string[] siteTags={"核心","+12人","产粮","产钱","练兵","攻城","疗伤","防御","通道","箭塔","挡骑","伏击"};
-                ET(x,y+116,141,27,i==0?(lockIt?"已建成":"免费"):lockIt?(_realm.Local.Founded?"主城二级":"先建主城"):RealmState.Prices[i]+"钱·"+siteTags[i],15);
-                if(go){MenuCue("open");ChooseWorldBlueprint(RealmState.Sites[i]);return;}
+                EmpirePicture(new Rect(r.x+6,r.y+4+(down?2:0),r.width-12,52),i);
+                Label(new Rect(r.x+4,r.y+57,r.width-8,22),RealmState.SiteLabels[i],14,Brown,TextAnchor.MiddleCenter,true,true);
+                string sub=i==0?(lockIt?"已建成":"免费"):lockIt?(_realm.Local.Founded?"主城二级":"先建主城"):RealmState.Prices[i]+"钱·"+SiteTags[i];
+                Color subCol=lockIt||!afford ? new Color32(176,58,42,255) : PineText;
+                Label(new Rect(r.x+4,r.y+78,r.width-8,20),sub,11,subCol,TextAnchor.MiddleCenter,true,true);
+                if(go){ MenuCue("open"); ChooseWorldBlueprint(RealmState.Sites[i]); return; }
             }
         }
         void EmpireClose()
@@ -167,82 +231,153 @@ namespace Zhulu.Presentation
             }
             if(total==0)return;
             if(selected<0){selected=0;_unitChoice=_trainOptions[0];}
-            int first=selected/4*4,count=Math.Min(4,total-first);
             if(_needHouse){PopulationPage(_unitChoice);return;}
-            if(EmpireHeader(k==4&&_worldSelectedBuildings.Count>1?"联合训练 · "+_worldSelectedBuildings.Count+" 座":k==4?"军营训练":k==5?"攻城工坊":k==6?"医馆招募":"招募农民")){EmpireClose();return;}
-            if(total>4 && EB(57,410,562,42,"切换兵种   "+(first/4+1)+" / "+((total+3)/4))){
-                _unitChoice=_trainOptions[(first+count)%total];return;
-            }
-            float width=574f/count;
-            for(int j=0;j<count;j++){
-                int unit=_trainOptions[first+j];
-                float x=57+j*width;
-                Rect r=ER(x,126,width-10,215);
-                if(ChibiTheme.Tap(r,true,out bool down)){
-                    _unitChoice=unit;
-                    MenuCue("select");
-                    Soundscape.Say(RealmState.Units[unit],0,"select");
-                }
-                PaperCard(r,_unitChoice==unit||down);
-                EmpirePicture(ER(x+3,137,width-16,143),RealmState.TroopIcon[unit]+12);
-                ChibiTheme.Fill(ER(x+5,280,width-20,53),new Color32(214,159,82,255),13);
-                ChibiTheme.Fill(ER(x+7,282,width-24,48),new Color32(255,231,183,255),12);
-                ET(x,277,width-10,56,RealmState.UnitLabels[unit],23);
-            }
-            int u=_unitChoice,q=_trainCount;
-            if(EB(57,354,85,51,"+5"))_trainCount=Math.Min(99,q+5);
-            if(EB(148,354,90,51,"+10"))_trainCount=Math.Min(99,q+10);
-            if(EB(244,354,102,51,"最大"))_trainCount=Math.Max(1,_realm.Affordable(u));
+
+            // Zero-Modal P1 Bottom-Edge Docked Production Drawer (Macro-While-Microing!)
+            var orders=_realm.Orders.FindAll(o=>o.Side==_realm.Player);
+            bool hasOrders=orders.Count>0;
+            float dw=Mathf.Min(W-24,780);
+            float dh=hasOrders ? 196 : 164;
+            var drawer=new Rect((W-dw)*.5f,H-dh-10,dw,dh);
+            BlockHud(drawer);
+            if(Event.current.type==EventType.Repaint) _overlayBlock=drawer;
+
+            ChibiTheme.Fill(drawer,new Color32(94,58,35,252),18);
+            ChibiTheme.Fill(new Rect(drawer.x+1.5f,drawer.y+1.5f,drawer.width-3,drawer.height-4),new Color32(226,182,106,242),17);
+            ChibiTheme.Fill(new Rect(drawer.x+3,drawer.y+3,drawer.width-6,drawer.height-7),new Color32(245,231,196,252),15);
+
             var source=_realm.Buildings.Find(b=>b.Id==_worldBuilding);
-            if(k!=0&&source!=null){
-                if(EB(352,354,132,51,source.RallyEnabled?"撤集结":"集结点")){
-                    int[] ids=_worldSelectedBuildings.Count>1?_worldSelectedBuildings.ToArray():new[]{source.Id};
-                    if(source.RallyEnabled){
-                        foreach(var b in _realm.Buildings)if(Array.IndexOf(ids,b.Id)>=0){ b.RallyEnabled=false;_realm.ReportOrder("rally",b.Id,0); }
-                        AutoSave();
-                    }else{
-                        EmpireClose();_rallyFacilities=ids;_notice="点击地图插旗指定新兵集结点";return;
-                    }
+            string heading=k==4&&_worldSelectedBuildings.Count>1 ? $"联合训练·{_worldSelectedBuildings.Count}座" :
+                k==4?"军营训练":k==5?"攻城工坊":k==6?"医馆招募":"招募农民";
+
+            // 1. Header Bar: Title + Batch Toggle (+1/+5) + Rally/Group/Repeat + Queue + Close
+            float hy=drawer.y+7, rx=drawer.xMax-10;
+            if(JewelButton(rx-58,hy,58,28,"收起")){ EmpireClose(); return; }
+            rx-=64;
+            if(JewelButton(rx-74,hy,74,28,orders.Count>0?$"队列({orders.Count})":"队列")){ _queueOffset=0;_queueOpen=true; return; }
+            rx-=80;
+            if(k!=0 && source!=null)
+            {
+                if(JewelButton(rx-62,hy,62,28,source.RepeatUnitPlusOne>0?"停连训":"连训",selected:source.RepeatUnitPlusOne>0))
+                {
+                    int repeat=source.RepeatUnitPlusOne>0?0:_unitChoice+1;
+                    foreach(var b in _realm.Buildings)
+                        if(b.Kind==source.Kind&&(b==source||_worldSelectedBuildings.Contains(b.Id))){ b.RepeatUnitPlusOne=repeat;_realm.ReportOrder("repeat",b.Id,repeat); }
+                    AutoSave();
                 }
-                if(EB(490,354,130,51,source.RallyGroup==0?"不入队":"入 "+source.RallyGroup+" 队")){
+                rx-=68;
+                if(JewelButton(rx-66,hy,66,28,source.RallyGroup==0?"不入队":$"入{source.RallyGroup}队",selected:source.RallyGroup>0))
+                {
                     int group=(source.RallyGroup+1)%(RealmState.MaxCommandGroups+1);
                     foreach(var b in _realm.Buildings)
                         if(b==source||_worldSelectedBuildings.Contains(b.Id)){ b.RallyGroup=group;_realm.ReportOrder("roster",b.Id,group); }
                     AutoSave();
                 }
+                rx-=72;
+                if(JewelButton(rx-68,hy,68,28,source.RallyEnabled?"撤集结":"集结点",selected:source.RallyEnabled))
+                {
+                    int[] ids=_worldSelectedBuildings.Count>1?_worldSelectedBuildings.ToArray():new[]{source.Id};
+                    if(source.RallyEnabled)
+                    {
+                        foreach(var b in _realm.Buildings)if(Array.IndexOf(ids,b.Id)>=0){ b.RallyEnabled=false;_realm.ReportOrder("rally",b.Id,0); }
+                        AutoSave();
+                    }
+                    else { EmpireClose();_rallyFacilities=ids;_notice="点击地图插旗指定新兵集结点";return; }
+                }
+                rx-=74;
             }
-            var price=_realm.TrainingCost(u);
-            ET(641,109,295,40,RealmState.UnitLabels[u],29);
-            JadeText(641,151,295,29,u<8?UnitRoles[u]:"生命 "+RealmRules.Catalog[RealmState.Units[u]].MaxHp,17);
-            EmpirePicture(ER(655,183,38,38),22);
-            ET(694,182,87,39,(price.Food*q).ToString());
-            ChibiTheme.Icon(ER(793,183,38,38),3);
-            ET(835,182,87,39,(price.Coins*q).ToString());
-            int uPop=RealmState.UnitPopulation(u);
-            int uHp=u==7?60:(RealmRules.Catalog.TryGetValue(RealmState.Units[u],out var uSpec)?uSpec.MaxHp:100);
-            ET(641,286,295,31,$"血{uHp} · 占{uPop}口 · {price.Duration}秒 · {RealmState.UnitUpkeepHint(u)}",13);
-            if(EB(656,231,60,51,"−"))_trainCount=Math.Max(1,q-1);
-            ET(716,229,142,55,q.ToString(),28);
-            if(EB(858,231,60,51,"+"))_trainCount=Math.Min(99,q+1);
-            bool locked=_realm.Local.Tier<RealmState.Unlock[u];
-            string problem=locked?"主城 "+RealmState.Unlock[u]+" 级解锁":
-                _realm.Population+_realm.Reserved(_realm.Player)+q*uPop>_realm.Capacity(_realm.Player)?"人口不足，增建民居":
-                _realm.Local.Coins<price.Coins*q||_realm.Local.Food<price.Food*q?"粮食或铜钱不足":"";
-            bool full=problem=="人口不足，增建民居";
-            if(EB(654,320,268,54,problem!=""?problem:k==5?"确认制造":k==4?"确认训练":"确认招募",true,!full&&problem!=""))
+            bool batch5=_trainCount>=5;
+            if(JewelButton(rx-58,hy,58,28,batch5?"×5批":"×1单",selected:batch5))
             {
-                if(full){Soundscape.Say("announcer",0,"population");_needHouse=true;return;}
+                _trainCount=batch5 ? 1 : 5;
+            }
+            rx-=64;
+            Label(new Rect(drawer.x+12,hy,Mathf.Max(90,rx-drawer.x-14),28),heading+" · 点兵牌即刻入队",14,PineText,TextAnchor.MiddleLeft,true,true);
+
+            // 2. Live Production Queue Bubble Strip (if active orders exist)
+            float cardY=drawer.y+40;
+            if(hasOrders)
+            {
+                int qShown=Math.Min(4,orders.Count);
+                float qw=(drawer.width-20-(qShown-1)*6)/qShown;
+                for(int qi=0;qi<qShown;qi++)
+                {
+                    var o=orders[qi];
+                    var qr=new Rect(drawer.x+10+qi*(qw+6),drawer.y+39,qw,26);
+                    ChibiTheme.Fill(qr,new Color32(116,76,46,230),8);
+                    int rem=Math.Max(0,(int)(o.Next-_realm.Time));
+                    Label(new Rect(qr.x+6,qr.y,qr.width-34,qr.height),$"{RealmState.UnitLabels[o.Unit]}×{o.Count} · {rem}s",11,ChibiTheme.Porcelain,TextAnchor.MiddleLeft,true,true);
+                    var cancelR=new Rect(qr.xMax-24,qr.y+3,21,20);
+                    if(ChibiTheme.Tap(cancelR,true,out bool cDown))
+                    {
+                        _realm.CancelProduction(o);
+                        MenuCue("close");
+                        AutoSave();
+                        return;
+                    }
+                    ChibiTheme.Fill(cancelR,cDown?new Color32(218,84,64,255):new Color32(178,52,36,240),6);
+                    Label(cancelR,"×",12,ChibiTheme.Porcelain,TextAnchor.MiddleCenter);
+                }
+                cardY=drawer.y+70;
+            }
+
+            // 3. Bottom 1-Tap Troop Cards (displays crisp 3D Q-chibi cutouts from UnitPortraits)
+            int first=selected/5*5, count=Math.Min(5,total-first);
+            float navW=total>5 ? 54f : 0f;
+            if(total>5 && JewelButton(drawer.xMax-58,cardY,48,114,"换页"))
+            {
+                _unitChoice=_trainOptions[(first+count)%total];
+                return;
+            }
+            float gap=7f, avail=drawer.width-20-navW, cw=(avail-(count-1)*gap)/count, ch=114f;
+            int q=Math.Max(1,_trainCount);
+            for(int j=0;j<count;j++)
+            {
+                int u=_trainOptions[first+j];
+                var r=new Rect(drawer.x+10+j*(cw+gap),cardY,cw,ch);
+                var price=_realm.TrainingCost(u);
+                int uPop=RealmState.UnitPopulation(u);
+                bool locked=_realm.Local.Tier<RealmState.Unlock[u];
+                bool popFull=!locked && _realm.Population+_realm.Reserved(_realm.Player)+q*uPop>_realm.Capacity(_realm.Player);
+                bool poor=!locked && !popFull && (_realm.Local.Coins<price.Coins*q || _realm.Local.Food<price.Food*q);
+                bool canTap=!locked;
+                bool tap=ChibiTheme.Tap(r,canTap,out bool down);
+                PaperCard(r,_unitChoice==u || down);
+
+                UnitPortrait(new Rect(r.x+6,r.y+4+(down?2:0),r.width-12,56),u);
+                Label(new Rect(r.x+4,r.y+61,r.width-8,20),RealmState.UnitLabels[u]+(q>1?$" ×{q}":""),13,Brown,TextAnchor.MiddleCenter,true,true);
+                string costText=locked ? $"主城{RealmState.Unlock[u]}级" :
+                    popFull ? "人口不足·建民居" :
+                    $"粮{price.Food*q} 钱{price.Coins*q}";
+                Color costCol=locked||poor ? new Color32(178,52,36,255) : popFull ? new Color32(186,98,28,255) : PineText;
+                Label(new Rect(r.x+4,r.y+81,r.width-8,18),costText,11,costCol,TextAnchor.MiddleCenter,true,true);
+                Label(new Rect(r.x+4,r.y+96,r.width-8,15),$"{price.Duration}s · 占{uPop}口",10,new Color32(114,82,56,220),TextAnchor.MiddleCenter,true,true);
+
+                if(!tap) continue;
+                _unitChoice=u;
+                if(popFull)
+                {
+                    Soundscape.Say("announcer",0,"population");
+                    _needHouse=true;
+                    return;
+                }
+                if(poor)
+                {
+                    Soundscape.Fx("shortage",.68f,0,"ui");
+                    _notice="粮食或铜钱不足";
+                    return;
+                }
                 var err=_realm.TrainTogether(_worldSelectedBuildings,_worldBuilding,u,q);
-                if(err==""){Soundscape.Fx("queue",.7f,0,"ui");_queueOffset=0;_queueOpen=true;AutoSave();}
-                else {MenuCue("reject");_notice=err;}
+                if(err=="")
+                {
+                    Soundscape.Fx("queue",.7f,0,"ui");
+                    Soundscape.Say(RealmState.Units[u],0,"select");
+                    _notice=$"已入队 · {RealmState.UnitLabels[u]} × {q}";
+                    AutoSave();
+                }
+                else { MenuCue("reject"); _notice=err; }
+                return;
             }
-            if(k!=0&&source!=null&&EB(654,380,131,44,source.RepeatUnitPlusOne>0?"停连训":"连续训练")){
-                int repeat=source.RepeatUnitPlusOne>0?0:u+1;
-                foreach(var b in _realm.Buildings)
-                    if(b.Kind==source.Kind&&(b==source||_worldSelectedBuildings.Contains(b.Id))){ b.RepeatUnitPlusOne=repeat;_realm.ReportOrder("repeat",b.Id,repeat); }
-                AutoSave();
-            }
-            if(EB(k==0?654:790,380,k==0?268:132,44,"生产队列")){_queueOffset=0;_queueOpen=true;}
         }
         void EmpireQueue()
         {
@@ -254,7 +389,7 @@ namespace Zhulu.Presentation
             for(int i=_queueOffset;i<Math.Min(orders.Count,_queueOffset+4);i++)
             {
                 var o=orders[i];float y=110+(i-_queueOffset)*62;
-                EmpirePicture(ER(100,y,70,58),12+RealmState.TroopIcon[o.Unit]);
+                UnitPortrait(ER(100,y,70,58),o.Unit);
                 ET(180,y,190,58,RealmState.UnitLabels[o.Unit]+" × "+o.Count);
                 bool waiting=o.End-o.Duration*o.Count>_realm.Time;
                 JadeText(365,y,250,58,(waiting?"排队中":o.Unit==4||o.Unit==5?"制造中":"招募中")+" · "+(waiting?"等待 "+(o.Next-o.Duration-_realm.Time):"下一名 "+Math.Max(0,o.Next-_realm.Time))+" 秒",16);
@@ -296,7 +431,7 @@ namespace Zhulu.Presentation
         void EmpireDetails(WorldBuilding b)
         {
             int id=b?.Id??-1,k=b==null?0:Array.IndexOf(RealmState.Sites,b.Kind);
-            if(_panelId!=id){ResetBatch();_panelId=id;_trainCount=k==4?5:1;_unitChoice=-1;_queueOpen=_training=_needHouse=false;_detailStep=DetailStep.Summary;}
+            if(_panelId!=id){ResetBatch();_panelId=id;_trainCount=1;_unitChoice=-1;_queueOpen=_training=_needHouse=false;_detailStep=DetailStep.Summary;}
             if(_queueOpen){EmpireQueue();return;}
             if(k==4||k==5||_training){EmpireTrain(k);return;}
             BuildingPage(b,k);
