@@ -1,4 +1,4 @@
-"""Build a labelled listening copy from 35 finished, compressed in-game cues."""
+"""Build a labelled listening copy from 29 finished, compressed in-game cues."""
 import csv
 from pathlib import Path
 import sys
@@ -6,7 +6,7 @@ import numpy as np
 import soundfile as sf
 from book import BOOK
 
-ROLE_LABELS='盾卫 长枪兵 弓手 骑兵 冲车操作员 投石车操作员 军医 农民 虎皮寨主 山贼弓手 女匪首 蒙面劫匪 守城统领 持盾枪兵 行商 采药女 渔翁 樵夫 女猎人 游方谋士'.split()
+ROLE_LABELS='盾卫 长枪兵 弓手 骑兵 冲车操作员 投石车操作员 军医 农民 虎皮寨主 山贼弓手 蒙面劫匪 持盾枪兵 行商 游方谋士'.split()
 def stamp(sample):
     sec,ms=divmod(sample//24,1000)
     return f'00:{sec//60:02d}:{sec%60:02d},{ms:03d}'
@@ -15,7 +15,7 @@ def main(source,stem):
         rows=list(csv.DictReader(f,delimiter='\t'))
     roles=list(dict.fromkeys(r['role'] for r in rows))
     entries=[r for r in rows if r['path'].endswith('/select_01')]
-    if len(entries)!=35:
+    if len(entries)!=29:
         raise ValueError(len(entries))
     parts=[]
     subtitles=[]

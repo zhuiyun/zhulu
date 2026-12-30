@@ -3,7 +3,7 @@ namespace Zhulu.Presentation
 {
     public static class VoiceBook
     {
-        public const int ClipCount = 1670;
+        public const int ClipCount = 1490;
         // ID is the persistent simulation identity, never the pooled view ID.
         public static string PathFor(string role, int id, string evt, int variant)
         {
@@ -217,36 +217,8 @@ namespace Zhulu.Presentation
                         default: return null;
                     }
                     break;
-                case "OutlawQueen":
-                    bank = "neutral_OutlawQueen"; voices = 1;
-                    switch (evt)
-                    {
-                        case "select": count = 4; break;
-                        case "move": count = 4; break;
-                        case "work": count = 6; break;
-                        case "spot": count = 4; break;
-                        case "idle": count = 6; break;
-                        case "hurt": count = 3; break;
-                        case "death": count = 3; break;
-                        default: return null;
-                    }
-                    break;
                 case "Raider":
                     bank = "neutral_Raider"; voices = 1;
-                    switch (evt)
-                    {
-                        case "select": count = 4; break;
-                        case "move": count = 4; break;
-                        case "work": count = 6; break;
-                        case "spot": count = 4; break;
-                        case "idle": count = 6; break;
-                        case "hurt": count = 3; break;
-                        case "death": count = 3; break;
-                        default: return null;
-                    }
-                    break;
-                case "Commander":
-                    bank = "neutral_Commander"; voices = 1;
                     switch (evt)
                     {
                         case "select": count = 4; break;
@@ -275,62 +247,6 @@ namespace Zhulu.Presentation
                     break;
                 case "Merchant":
                     bank = "neutral_Merchant"; voices = 1;
-                    switch (evt)
-                    {
-                        case "select": count = 4; break;
-                        case "move": count = 4; break;
-                        case "work": count = 6; break;
-                        case "spot": count = 4; break;
-                        case "idle": count = 6; break;
-                        case "hurt": count = 3; break;
-                        case "death": count = 3; break;
-                        default: return null;
-                    }
-                    break;
-                case "Herbalist":
-                    bank = "neutral_Herbalist"; voices = 1;
-                    switch (evt)
-                    {
-                        case "select": count = 4; break;
-                        case "move": count = 4; break;
-                        case "work": count = 6; break;
-                        case "spot": count = 4; break;
-                        case "idle": count = 6; break;
-                        case "hurt": count = 3; break;
-                        case "death": count = 3; break;
-                        default: return null;
-                    }
-                    break;
-                case "Fisher":
-                    bank = "neutral_Fisher"; voices = 1;
-                    switch (evt)
-                    {
-                        case "select": count = 4; break;
-                        case "move": count = 4; break;
-                        case "work": count = 6; break;
-                        case "spot": count = 4; break;
-                        case "idle": count = 6; break;
-                        case "hurt": count = 3; break;
-                        case "death": count = 3; break;
-                        default: return null;
-                    }
-                    break;
-                case "Woodcutter":
-                    bank = "neutral_Woodcutter"; voices = 1;
-                    switch (evt)
-                    {
-                        case "select": count = 4; break;
-                        case "move": count = 4; break;
-                        case "work": count = 6; break;
-                        case "spot": count = 4; break;
-                        case "idle": count = 6; break;
-                        case "hurt": count = 3; break;
-                        case "death": count = 3; break;
-                        default: return null;
-                    }
-                    break;
-                case "Huntress":
-                    bank = "neutral_Huntress"; voices = 1;
                     switch (evt)
                     {
                         case "select": count = 4; break;

@@ -27,7 +27,7 @@ namespace UnityEngine
 }
 namespace Zhulu.Simulation
 {
-    enum NeutralRole { None, TigerChief, BanditArcher, OutlawQueen, Raider, Commander, Guard, Merchant, Herbalist, Fisher, Woodcutter, Huntress, Scholar }
+    enum NeutralRole { None, TigerChief, BanditArcher, Raider, Guard, Merchant, Scholar }
     static class WorldNeutrals { public static string Title(NeutralRole role)=>role.ToString(); }
     class RealmState
     {
@@ -85,21 +85,21 @@ namespace Zhulu.Presentation
             SoundPrefs.Reset();
             Check(SoundPrefs.Enabled("music")&&SoundPrefs.Get("music")==.45f&&SoundPrefs.Get("voice")==.8f&&PlayerPrefs.Data["zl.quality"]==2,"restore defaults");
             for(int i=0;i<8;i++){ui.VoiceSample(i);Check(Soundscape.Played[i]==RealmState.Units[i]+"/0","wrong speaker");}
-            for(int i=8;i<20;i++)ui.VoiceSample(i);
+            for(int i=8;i<14;i++)ui.VoiceSample(i);
             ui.VoiceSample(0);
-            Check(Soundscape.Played[8]=="TigerChief/0"&&Soundscape.Played[13]=="Guard/0"&&Soundscape.Played[19]=="Scholar/0"&&Soundscape.Played[20]=="guard/1","role and voice rotation");
+            Check(Soundscape.Played[8]=="TigerChief/0"&&Soundscape.Played[11]=="Guard/0"&&Soundscape.Played[13]=="Scholar/0"&&Soundscape.Played[14]=="guard/1","role and voice rotation");
             Check(SoundPrefs.Enabled("comic"),"comic voices default");
             ui.PreviewLine("farmer","idle");ui.PreviewLine("medic","idle");ui.PreviewLine("announcer","coin");
-            Check(Soundscape.Played[21]=="farmer/0" && Soundscape.Played[22]=="medic/0" &&
-                Soundscape.Played[23]=="announcer/0","featured preview");
+            Check(Soundscape.Played[15]=="farmer/0" && Soundscape.Played[16]=="medic/0" &&
+                Soundscape.Played[17]=="announcer/0","featured preview");
             SoundPrefs.Set("report",false);ui.PreviewLine("announcer","coin");
-            Check(Soundscape.Played.Count==24,"muted report preview leaked");
+            Check(Soundscape.Played.Count==18,"muted report preview leaked");
             ui._audioPage=1;ui.DrawSoundPage();
             Check(ui.rects.Count==16,"gain control count");
             ui.rects.Clear();ui._audioPage=2;ui.DrawSoundPage();
             Check(ui.rects.Count==14,"flag control count");
             ui.rects.Clear();ui._audioPage=3;ui.DrawSoundPage();
-            Check(ui.rects.Count==24,"speaker count");
+            Check(ui.rects.Count==18,"speaker count");
         }
     }
 }

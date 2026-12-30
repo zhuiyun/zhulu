@@ -212,14 +212,9 @@ namespace Zhulu.Simulation
         public const float MovementRate = .75f;
         static double RolePace(string troop) => troop switch
         {
-            "scout" => 5, "lightHorse" => 4.85, "wind" => 4.8, "relay" => 4.75,
-            "courier" => 4.65, "cavalry" => 4.5, "ranger" => 3.25, "guide" => 3.15,
-            "farmer" => 3, "medic" => 2.9, "bow" => 2.8, "tide" => 2.75,
-            "crossbow" => 2.68, "pike" => 2.6, "guard" => 2.5, "banner" => 2.45,
-            "palace" => 2.4, "music" => 2.35, "drum" => 2.3, "road" => 2.25,
-            "builder" => 2.2, "porter" => 2.15, "merchant" => 2.1, "mason" => 2,
-            "wagon" => 1.95, "watch" => 1.9, "gunboat" => 1.85,
-            "ram" => 1.65, "breaker" => 1.4,
+            "scout" => 5, "cavalry" => 4.5, "farmer" => 3, "medic" => 2.9,
+            "bow" => 2.8, "pike" => 2.6, "guard" => 2.5, "palace" => 2.4,
+            "builder" => 2.2, "ram" => 1.65, "breaker" => 1.4,
             _ => 2.5
         };
 

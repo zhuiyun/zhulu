@@ -663,9 +663,10 @@ namespace Zhulu.Presentation
                     _quickSelect=_subsetOnly=false;return;
                 }
                 CountArmy(_subsetOnly);
-                if(EB(715,31,168,47,"兵种 "+(_typePage+1)+" / 4"))_typePage=(_typePage+1)%4;
+                if(EB(715,31,168,47,"兵种 "+(_typePage+1)+" / 2"))_typePage=(_typePage+1)%2;
                 for(int slot=0;slot<8;slot++){
                     int i=slot==7?7:_typePage==0?slot:_typePage*7+1+slot;
+                    if(i>=RealmState.Units.Length)continue;
                     string name=i==7?(_subsetOnly?"保留全部":"全军"):RealmState.UnitLabels[i];
                     if(EB(77+slot%4*214,116+slot/4*71,202,60,name+" "+_typeCount[i],i==7,_typeCount[i]==0)){
                         FilterArmy(i,_subsetOnly);return;

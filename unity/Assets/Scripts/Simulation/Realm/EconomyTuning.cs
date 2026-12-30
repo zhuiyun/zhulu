@@ -72,8 +72,8 @@ namespace Zhulu.Simulation
             string kind = RealmRules.Catalog.TryGetValue(troop, out var spec) ? spec.BaseKind : troop;
             return kind switch
             {
-                "cavalry" or "lightHorse" or "courier" => 6,
-                "ram" or "breaker" or "gunboat" => 3,
+                "cavalry" => 6,
+                "ram" or "breaker" => 3,
                 _ => UpkeepBase
             };
         }
@@ -87,10 +87,10 @@ namespace Zhulu.Simulation
             string kind = RealmRules.Catalog.TryGetValue(troop, out var spec) ? spec.BaseKind : troop;
             return kind switch
             {
-                "cavalry" or "lightHorse" or "courier" => 20,
+                "cavalry" => 20,
                 "medic" => 25,
                 "ram" => 50,
-                "breaker" or "gunboat" => 100,
+                "breaker" => 100,
                 _ => 0
             };
         }

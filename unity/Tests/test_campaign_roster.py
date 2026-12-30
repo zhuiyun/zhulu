@@ -11,11 +11,11 @@ ASSETS = UNITY / 'Assets'
 class CampaignRoster(unittest.TestCase):
     def test_campaign_only(self):
         roster = json.loads((UNITY.parent / 'preview/han2d/roster.json').read_text())
-        self.assertEqual(len(roster), 29)
+        self.assertEqual(len(roster), 11)
         ids = {entry['id'] for entry in roster}
-        self.assertEqual(len(ids), 29)
+        self.assertEqual(len(ids), 11)
         self.assertEqual({i for i in ids if not i.startswith('K_')}, {'C_farmer'})
-        self.assertEqual(sum(item['group'] == '操作手' for item in roster), 7)
+        self.assertEqual(sum(item['group'] == '操作手' for item in roster), 2)
         atlas = ASSETS / 'Resources/Han2D'
         sprites = json.loads((atlas / 'atlas.json').read_text())['units']
         self.assertCountEqual(ids, (s['id'] for s in sprites))

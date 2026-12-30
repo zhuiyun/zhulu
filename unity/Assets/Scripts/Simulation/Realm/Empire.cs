@@ -75,16 +75,16 @@ namespace Zhulu.Simulation
         public static readonly string[] Sites={"base","house","farm","market","camp","workshop","clinic","wall","gate","tower","stakes","trap"};
         public static readonly string[] SiteLabels={"主城","民居","农田","市集","军营","攻城工坊","医馆","城墙","城门","警戒箭塔","拒马","陷阱"};
         public static readonly int[] Prices={0,60,50,90,120,180,100,15,65,100,25,30};
-        public static readonly string[] Units={"guard","pike","bow","cavalry","ram","breaker","medic","farmer","scout","guide","courier","drum","banner","porter","builder","road","watch","wagon","crossbow","lightHorse","gunboat","palace","music","mason","ranger","tide","merchant","wind","relay"};
-        public static readonly string[] UnitLabels={"盾卫","长枪兵","弓手","骑兵","冲车","投石车","军医","农民","斥候","山径向导","游骑传令队","鼓乐队","守誓旗手","驮运队","营造队","筑路班","瞭望车","行营车队","强弩手","轻骑兵","艨艟","宫门卫","誓约乐师","石契营造队","岩阶向导","潮汐弓团","联运行商队","逐风骑卫","换乘驿骑"};
-        public static readonly int[] Grain={30,25,25,50,20,30,40,30,25,25,35,35,40,40,30,28,32,48,42,38,60,45,42,42,36,40,48,62,44}, Cash={10,15,20,40,100,150,30,0,8,12,20,24,25,16,20,22,35,32,28,28,70,24,30,34,22,32,28,48,27},
-            Seconds={8,8,10,15,25,35,12,8,7,9,11,13,14,12,12,12,15,16,14,12,24,15,15,16,12,14,16,19,14},Unlock={1,1,1,2,2,3,2,1,1,2,2,2,2,2,2,2,2,3,2,2,3,2,2,2,2,2,2,3,2},Facility={4,4,4,4,5,5,6,0,4,4,4,6,6,6,5,5,5,6,4,4,5,4,6,5,4,4,6,4,4};
+        public static readonly string[] Units={"guard","pike","bow","cavalry","ram","breaker","medic","farmer","scout","builder","palace"};
+        public static readonly string[] UnitLabels={"盾卫","长枪兵","弓手","骑兵","冲车","投石车","军医","农民","斥候","营造队","宫门卫"};
+        public static readonly int[] Grain={30,25,25,50,20,30,40,30,25,30,45}, Cash={10,15,20,40,100,150,30,0,8,20,24},
+            Seconds={8,8,10,15,25,35,12,8,7,12,15},Unlock={1,1,1,2,2,3,2,1,1,2,2},Facility={4,4,4,4,5,5,6,0,4,5,4};
         public static bool Soldier(int u)=>(uint)u<Units.Length && u!=7;
         public static int UnitPopulation(string troop)
         {
             if(string.IsNullOrEmpty(troop)) return 1;
             string kind=RealmRules.Catalog.TryGetValue(troop,out var spec)?spec.BaseKind:troop;
-            return kind switch { "cavalry" or "lightHorse" or "courier"=>2, "ram"=>3, "breaker" or "gunboat"=>4, _=>1 };
+            return kind switch { "cavalry"=>2, "ram"=>3, "breaker"=>4, _=>1 };
         }
         public static int UnitPopulation(int unitId)=>Soldier(unitId)?UnitPopulation(Units[unitId]):1;
         public static int BuildingDamageTakenPct(string kind)=>kind switch {
@@ -96,13 +96,13 @@ namespace Zhulu.Simulation
         {
             if(string.IsNullOrEmpty(troop)) return 6;
             string kind=RealmRules.Catalog.TryGetValue(troop,out var spec)?spec.BaseKind:troop;
-            return kind switch { "breaker" or "gunboat"=>24, "ram"=>21, "bow" or "crossbow"=>3, "medic"=>0, _=>6 };
+            return kind switch { "breaker"=>24, "ram"=>21, "bow"=>3, "medic"=>0, _=>6 };
         }
         public static float UnitSiegeRange(string troop)
         {
             if(string.IsNullOrEmpty(troop)) return 3.0f;
             string kind=RealmRules.Catalog.TryGetValue(troop,out var spec)?spec.BaseKind:troop;
-            return kind switch { "breaker" or "gunboat"=>8.5f, "bow" or "crossbow"=>5.5f, _=>3.0f };
+            return kind switch { "breaker"=>8.5f, "bow"=>5.5f, _=>3.0f };
         }
         public static int RosterPopulation(IList<int> roster,int count)
         {
@@ -113,8 +113,8 @@ namespace Zhulu.Simulation
             if(count>n) sum+=count-n;
             return sum;
         }
-        public static bool InTradition(int side,int u)=>u<21 || (u-21)/2==side%4;
-        public static readonly int[] TroopIcon={0,1,2,3,4,5,6,7,3,1,3,6,0,6,4,4,5,6,2,3,5,0,6,4,1,2,6,3,3};
+        public static bool InTradition(int side,int u)=>(uint)u<Units.Length;
+        public static readonly int[] TroopIcon={0,1,2,3,4,5,6,7,3,4,0};
         public static int Price(string k)=>Prices[Array.IndexOf(Sites,k)];
         public void EnableEmpire()
         {
@@ -618,7 +618,7 @@ namespace Zhulu.Simulation
             if(field?.Units!=null)
             {
                 for(int i=0;i<Math.Min(number,field.Units.Length);i++)
-                    power-=field.Units[i] switch {4 or 14=>1,5 or 23=>2,_=>0};
+                    power-=field.Units[i] switch {4 or 9=>1,5=>2,_=>0};
             }
             else power-=f.Drilled[4]+2*f.Drilled[5];
             return Math.Max(0,number-Math.Max(0,power));

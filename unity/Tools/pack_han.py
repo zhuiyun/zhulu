@@ -25,8 +25,8 @@ def source_files(actors, city):
 
 def pack(actors, city):
     files = list(source_files(actors, city))
-    if len(files) != 57 or len(set(p.stem for p in files)) != 57:
-        raise ValueError('Expected 29 roster entries and 28 buildings')
+    if len(files) != 39 or len(set(p.stem for p in files)) != 39:
+        raise ValueError('Expected 11 roster entries and 28 buildings')
     for p in files:
         if not p.is_file():
             raise FileNotFoundError(p)

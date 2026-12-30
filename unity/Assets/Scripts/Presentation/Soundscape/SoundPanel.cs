@@ -6,7 +6,7 @@ namespace Zhulu.Presentation
     public sealed partial class RealmBootstrap
     {
         int _audioPage, _sampleRole=-1;
-        readonly int[] _samples=new int[20];
+        readonly int[] _samples=new int[14];
         static readonly string[] ChannelLabels={
             "总音量","背景音乐","环境声音","天气声音","建造声音","劳动声音",
             "行军声音","战斗声音","角色语音","军情播报","界面操作"};

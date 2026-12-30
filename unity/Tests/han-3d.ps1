@@ -9,7 +9,7 @@ $buildings = @('base','base2','base3') + @([regex]::Matches($build,'"([A-Za-z0-9
 $crew = @($roster | Where-Object group -eq '操作手' | ForEach-Object id)
 $all = @($roster.id) + $buildings
 $files = @(Get-ChildItem $root -Filter '*.han3d')
-if ($all.Count -ne 57 -or $crew.Count -ne 7 -or $files.Count -ne $all.Count -or
+if ($all.Count -ne 39 -or $crew.Count -ne 2 -or $files.Count -ne $all.Count -or
     (Compare-Object $all $files.BaseName -CaseSensitive)) { throw 'Han3D roster / buildings mismatch' }
 
 $clips = 0

@@ -14,25 +14,21 @@ namespace Zhulu.Simulation
         {
             if(count<=0) return new Line();
             var line=new Line{Count=count};
-            bool water=terrain is MapKind.River or MapKind.Bay or MapKind.Islands;
             bool rough=terrain is MapKind.Forest or MapKind.Ridge;
             for(int i=0;i<count;i++)
             {
                 int id=roster!=null && i<roster.Count && Soldier(roster[i])?roster[i]:0;
                 var spec=RealmRules.Catalog[Units[id]];
                 line.Health+=spec.MaxHp;
-                if(id>=21)line.Power+=10;
+                if(id==10)line.Power+=10;
                 switch(spec.BaseKind)
                 {
                     case "guard":line.Shield++;line.Power+=100;break;
                     case "pike":line.Pike++;line.Power+=90;break;
-                    case "bow":case "crossbow":
-                        line.Bow++;line.Power+=(id==18?145:125)+(water&&id==25?25:0);break;
-                    case "cavalry":case "lightHorse":case "courier":
-                        line.Horse++;line.Power+=(id==10||id==28?85:120)+(rough?-25:charge?35:0);break;
+                    case "bow":line.Bow++;line.Power+=125;break;
+                    case "cavalry":line.Horse++;line.Power+=120+(rough?-25:charge?35:0);break;
                     case "medic":line.Medicine++;line.Power+=45;break;
-                    case "gunboat":line.Power+=water?180:45;break;
-                    case "scout":case "guide":line.Power+=rough?140:85;break;
+                    case "scout":line.Power+=rough?140:85;break;
                     case "breaker":case "ram":line.Power+=70;break;
                     default:line.Support++;line.Power+=65;break;
                 }
@@ -64,8 +60,8 @@ namespace Zhulu.Simulation
             return RealmRules.Catalog[Units[id]].BaseKind switch
             {
                 "guard" or "pike" or "breaker" or "ram" => 0,
-                "cavalry" or "lightHorse" or "courier" or "scout" or "guide" => 1,
-                "bow" or "crossbow" or "gunboat" => 2,
+                "cavalry" or "scout" => 1,
+                "bow" => 2,
                 _ => 3
             };
         }

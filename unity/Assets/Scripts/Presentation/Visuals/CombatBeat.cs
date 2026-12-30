@@ -12,11 +12,11 @@ namespace Zhulu.Presentation
         internal bool Ready;
         internal static float Width(string role) => role switch
         {
-            "ram"=>4.15f,"breaker"=>3.55f,"cavalry" or "lightHorse"=>1.95f,_=>1.65f
+            "ram"=>4.15f,"breaker"=>3.55f,"cavalry"=>1.95f,_=>1.65f
         };
         internal static float HalfLength(string role) => role switch
         {
-            "ram"=>3.8f,"breaker"=>2.45f,"cavalry" or "lightHorse"=>1.32f,_=>.8f
+            "ram"=>3.8f,"breaker"=>2.45f,"cavalry"=>1.32f,_=>.8f
         };
         static int Band(string role) => role=="breaker"?2:CombatBeat.Support(role)?1:0;
 
@@ -78,13 +78,12 @@ namespace Zhulu.Presentation
         public readonly float Phase,Flight,Reaction,Recoil,Reach,Step;
         public readonly bool Fired,Struck;
         public const float Release=.55f;
-        public static bool Ranged(string role) => role is "bow" or "crossbow" or "lightHorse" or "breaker";
+        public static bool Ranged(string role) => role is "bow" or "breaker";
         public static bool Engine(string role) => role=="ram" || role=="breaker";
         public static bool Support(string role) => Ranged(role) || role=="medic";
         public static string Backup(string troop,bool mounted,bool vehicle) => troop switch
         {
-            "bow"=>"DrawAndLoose", "crossbow"=>"KneelBolt", "pike"=>"LungeThrust",
-            "lightHorse"=>"RideBackShot", "medic"=>"GourdTend",
+            "bow"=>"DrawAndLoose", "pike"=>"LungeThrust", "medic"=>"GourdTend",
             _=>vehicle?"Action":mounted?"RideAttack":"Attack"
         };
 
@@ -93,7 +92,7 @@ namespace Zhulu.Presentation
         public static float Distance(string role) => role switch
         {
             "ram"=>4.65f, "breaker"=>9.4f, "cavalry"=>2.62f, "pike"=>1.72f,
-            "bow" or "crossbow"=>5.35f, "lightHorse"=>6.5f, "medic"=>3.85f, _=>1.32f
+            "bow"=>5.35f, "medic"=>3.85f, _=>1.32f
         };
         public static bool Ready(RealmJob job,double clock,float remaining) =>
             job.ContactTime>0 || (job.Due-clock<=1.4 && remaining<=5);

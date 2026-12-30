@@ -43,7 +43,7 @@ $r.EnableDirectControl()
 $rates=foreach($role in [Enum]::GetValues([NeutralRole])){
     if($role -ne [NeutralRole]::None){[WorldNeutrals]::WalkRate($role)}
 }
-Check (($rates|Sort-Object -Unique).Count -eq 12 -and [WorldNeutrals]::WalkRate([NeutralRole]::Guard) -eq .75) 'neutral movement rates'
+Check (($rates|Sort-Object -Unique).Count -eq 6 -and [WorldNeutrals]::WalkRate([NeutralRole]::Guard) -eq .75) 'neutral movement rates'
 $seen=@{}
 foreach($site in $r.Cells) {
     if($site.Owner -ge 0 -or $site.Site -eq 'Clearing') { continue }
@@ -76,7 +76,7 @@ foreach($role in [NeutralRole].GetEnumValues()) {
         Check ($reader.BaseStream.ReadByte() -eq -1) "trailing data $role"
     } finally { $reader.Dispose(); $stream.Dispose() }
 }
-"PASS 12 residents and defenders, 24 atlases, 72 tracks, 24 distance-driven cycles"
+"PASS 6 residents and defenders, 12 atlases, 36 tracks, 12 distance-driven cycles"
 
 # Drive a real campaign before planning the contact. The target must
 # already have two defenders and stay unclaimed when the four arrive.

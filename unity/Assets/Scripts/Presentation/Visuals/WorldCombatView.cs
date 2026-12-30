@@ -226,7 +226,7 @@ namespace Zhulu.Presentation
                 var right=Vector3.Cross(Vector3.up,facing);
                 // Match the stone in the sling and the centre of the nocked
                 // arrow at release, including different pawn / column scales.
-                var launch=pos+(Vector3.up*(stone?4.39f:role=="lightHorse"?1.79f:.96f)+
+                var launch=pos+(Vector3.up*(stone?4.39f:.96f)+
                     facing*(stone?.43f:.50f)-right*(stone?0:.14f))*scale;
                 if(modelScale>0 && (stone || role=="bow"))
                     launch=pos+(stone ? Vector3.up*4.95f+facing*.48f :

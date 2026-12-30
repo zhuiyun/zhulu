@@ -84,8 +84,7 @@ namespace Zhulu.Simulation
                 b[5]>0&&turn%6==0?4:b[6]>0&&turn%11==0?6:
                 f.Tier>=2&&military&&turn%3==0?3:turn%4;
             if(!danger && f.Tier>=2 && turn%5==0){
-                int choice=(turn/5)%15;
-                int specialist=choice<13?8+choice:21+2*(a%4)+choice-13;
+                int specialist=8+(turn/5)%3;
                 if(b[Facility[specialist]]>0 && f.Tier>=Unlock[specialist])unit=specialist;
             }
             if(f.Tier<Unlock[unit])unit=0;

@@ -99,8 +99,7 @@ namespace Zhulu.Editor
                 fullTriangles += model.Geometry.GetIndexCount(0) / 3;
                 crowdTriangles += crowd.GetIndexCount(0) / 3;
                 Require("Idle");
-                bool crew = id.Substring(2) is "breaker" or "ram" or "porter" or "merchant" or
-                        "wagon" or "watch" or "gunboat";
+                bool crew = id.Substring(2) is "breaker" or "ram";
                 if (crew)
                 {
                     Require("Move");
@@ -125,10 +124,10 @@ namespace Zhulu.Editor
             Check(HanModelIds.Resolve("builder", true), false);
             foreach (string kind in RealmRules.BuildableKinds) Check(HanModelIds.Building(kind, 1), true);
             for (int i = 1; i <= 3; i++) Check(HanModelIds.Building("base", i), true);
-            if (seen.Count != 57) throw new InvalidOperationException("Unexpected Han3D count " + seen.Count);
+            if (seen.Count != 39) throw new InvalidOperationException("Unexpected Han3D count " + seen.Count);
             if (upgrades != 48) throw new InvalidOperationException("Unexpected building upgrade count " + upgrades);
             if (ruins != 28) throw new InvalidOperationException("Unexpected rubble count " + ruins);
-            if (crowdCount != 29) throw new InvalidOperationException("Unexpected crowd mesh count " + crowdCount);
+            if (crowdCount != 11) throw new InvalidOperationException("Unexpected crowd mesh count " + crowdCount);
             Debug.Log("[Zhulu] Validated " + crowdCount + " mobile crowd meshes, " + crowdTriangles +
                 " triangles vs " + fullTriangles + " at close range.");
             Debug.Log("[Zhulu] Validated " + (ruins + upgrades) + " fracture meshes and " + ruins + " rubble meshes.");
