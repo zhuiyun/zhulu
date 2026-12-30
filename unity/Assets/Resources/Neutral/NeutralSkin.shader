@@ -34,14 +34,24 @@ Shader "Zhulu/NeutralSkin"
             }
             half4 frag(Vary i):SV_Target
             {
-                float k=floor(i.mat.x+.5);
-                float2 tile=float2(fmod(k,6.0),floor(k/6.0));
-                float2 uv=(tile*136+4+frac(i.uv)*128)/816;
-                uv.y=1-uv.y;
-                float2 grad=i.uv*float2(128,-128)/816;
-                float2 dx=clamp(ddx(grad),-.006,.006),dy=clamp(ddy(grad),-.006,.006);
-                half3 baseColor=SAMPLE_TEXTURE2D_GRAD(_Paint,sampler_Paint,uv,dx,dy).rgb;
-                half3 map=SAMPLE_TEXTURE2D_GRAD(_Detail,sampler_Detail,uv,dx,dy).xyz*2-1;
+                half3 baseColor, map;
+                if (i.mat.x < -0.5)
+                {
+                    float2 directUv = float2(i.uv.x, 1.0 - i.uv.y);
+                    baseColor = SAMPLE_TEXTURE2D(_Paint, sampler_Paint, directUv).rgb;
+                    map = SAMPLE_TEXTURE2D(_Detail, sampler_Detail, directUv).xyz * 2 - 1;
+                }
+                else
+                {
+                    float k=floor(i.mat.x+.5);
+                    float2 tile=float2(fmod(k,6.0),floor(k/6.0));
+                    float2 uv=(tile*136+4+frac(i.uv)*128)/816;
+                    uv.y=1-uv.y;
+                    float2 grad=i.uv*float2(128,-128)/816;
+                    float2 dx=clamp(ddx(grad),-.006,.006),dy=clamp(ddy(grad),-.006,.006);
+                    baseColor=SAMPLE_TEXTURE2D_GRAD(_Paint,sampler_Paint,uv,dx,dy).rgb;
+                    map=SAMPLE_TEXTURE2D_GRAD(_Detail,sampler_Detail,uv,dx,dy).xyz*2-1;
+                }
                 half3 n=normalize(i.n+.72*(map.x*i.t.xyz+map.y*cross(i.n,i.t.xyz)*i.t.w));
                 half3 l=normalize(half3(-.45,.8,.55));
                 half3 v=normalize(i.view);
