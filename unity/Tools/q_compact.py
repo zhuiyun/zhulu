@@ -761,7 +761,7 @@ for name in ('Bandits','Nomads','Uprising','Revolt','Refugees','Remnants'):
 
 def bake_packet(raw,level,suffix):
     magic,n=unpack_from('<4sH',raw)
-    assert magic==b'ZCM1' and n==32
+    assert magic==b'ZCM1' and (n==32 or (level==0 and n==39))
     out=bytearray(raw[:6])
     at=6
     pending=set(RECIPES)

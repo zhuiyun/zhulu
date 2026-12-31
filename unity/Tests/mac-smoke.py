@@ -24,7 +24,7 @@ def has_metal():
 
 
 def validate(folder, mode, log):
-    for marker in ("MAC_PACKETS meshes=217 ground=16 props=16", "MAC_AUDIO comic=103 banks=3",
+    for marker in ("MAC_PACKETS meshes=224 ground=16 props=16", "MAC_AUDIO comic=103 banks=3",
                    "MAC_CAMPAIGN 2400x1600 powers=72 time=60 restored=campaignA",
                    f"MAC_PASS mode={mode}"):
         check(marker in log, f"{mode} did not report {marker}")
@@ -34,8 +34,9 @@ def validate(folder, mode, log):
     if mode != "metal":
         return
     check("graphics=Metal" in log, "unexpected graphics backend")
+    check("MAC_CLOSE base faces=20512 " in log, "missing detailed palace mesh")
     frames = {}
-    for name in ("home", "city", "orbit", "overview", "north", "return"):
+    for name in ("home", "city", "keep-close", "orbit", "overview", "north", "return"):
         check(f"MAC_FRAME {name} " in log, f"no frame marker for {name}")
         border = re.search(rf"MAC_BORDER {name} clear=(\d+)/(\d+)", log)
         check(border is not None, f"no edge samples for {name}")

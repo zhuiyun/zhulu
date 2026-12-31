@@ -11,6 +11,9 @@ namespace Zhulu.Presentation
 {
     internal sealed partial class WorldAtlasView
     {
+        internal bool MacCloseReady => _instances.Exists(s=>s.gameObject.activeSelf &&
+            s.sharedMesh?.name=="base" && s.sharedMesh.GetIndexCount(0)==20512*3);
+
         internal bool MacDistrictReady(int house,int camp) =>
             BuildingVisible(house) && BuildingVisible(camp) && _instances.Exists(s=>
                 s.gameObject.activeSelf && s.sharedMesh.name=="Village") && _instances.Exists(s=>
@@ -98,7 +101,7 @@ namespace Zhulu.Presentation
             int models=0;
             // Validate each packet so an extra model cannot mask a missing tier.
             foreach(var (group,expected) in new[]{
-                ("base",32),("Village",32),("Distant",32),("Avenue",1),
+                ("base",39),("Village",32),("Distant",32),("Avenue",1),
                 ("Bridges",8),("Canopy",33),("Ridges",30),("Herbs",49)})
             {
                 var packet=Resources.Load<TextAsset>(stream+"Model_"+group);
@@ -249,8 +252,14 @@ namespace Zhulu.Presentation
             if(Application.isBatchMode)yield break;
 
             int house=-1,camp=-1;
-            foreach(string shot in new[]{"city","orbit","overview","north","return","district","district-orbit"})
+            foreach(string shot in new[]{"city","keep-close","orbit","overview","north","return","district","district-orbit"})
             {
+                if(shot=="keep-close")
+                {
+                    MacPress(KeyCode.H);
+                    ZoomAtlas(3.5f,Vector2.zero);
+                }
+                if(shot=="orbit")MacPress(KeyCode.H);
                 if(shot=="district")
                 {
                     house=BuildMacSite("house",-10);
@@ -276,6 +285,7 @@ namespace Zhulu.Presentation
                     yield return new WaitForEndOfFrame();
                     MacAssert(Time.realtimeSinceStartup<deadline,"frame timeout "+shot);
                     ready=_worldView!=null && _worldView.MacReady(overview) &&
+                        (shot!="keep-close" || _worldView.MacCloseReady) &&
                         (!district || _worldView.MacDistrictReady(house,camp))?ready+1:0;
                 }
                 if(shot=="orbit" || shot=="overview")MacAssert(Mathf.Abs(MapBearing.Degrees-15)<.01f,"orbit");
@@ -287,6 +297,7 @@ namespace Zhulu.Presentation
                         (!ShowNorth || NorthButton.yMax<_worldFrame.yMin),"overview controls over map");
                     _worldView.LogMacSky();
                 }
+                if(shot=="keep-close")Debug.Log($"MAC_CLOSE base faces=20512 zoom={_cellSize:F2}");
                 MacCapture(dir,shot);
                 if(shot=="city" || shot=="district")_worldView.CheckMacCity(shot);
             }

@@ -437,6 +437,7 @@ namespace Zhulu.Presentation
                     Enqueue(new Job("@Village"),true);
                 if(!_missing.Contains(Folder+"CampaignModel_Village")) return null;
             }
+            string close=null;
             if(far!=null)
             {
                 var bounds=_campaignBounds[far].size;
@@ -448,6 +449,23 @@ namespace Zhulu.Presentation
                     return CampaignMesh("Distant",key) ?? far;
                 }
                 if(pixels<(id=="base"?112f:44f)) return far;
+                // Avoid allocating keys per instance. A failed or missing close
+                // mesh keeps the ordinary building available at every zoom.
+                if(pixels>=(id=="base"?116f:72f))
+                    close=id switch {
+                        "base"=>"baseClose", "Village"=>"VillageClose", "Farm"=>"FarmClose",
+                        "Market"=>"MarketClose", "Infirmary"=>"InfirmaryClose",
+                        "Barracks"=>"BarracksClose", "Beacon"=>"BeaconClose", _=>null
+                    };
+            }
+            if(close!=null)
+            {
+                if(_campaignMeshes.TryGetValue(close,out var detail)) return detail;
+                if(_buildingSource.TryGetValue(close,out var pending))
+                {
+                    if(_nextBuilding==null) _nextBuilding=pending;
+                    return _campaignMeshes.TryGetValue(id,out var ready) ? ready : far;
+                }
             }
             if(_campaignMeshes.TryGetValue(id,out var near)) return near;
             if(!_loadedPacks.Contains("@base"))
@@ -466,6 +484,9 @@ namespace Zhulu.Presentation
             try
             {
                 var mesh=Upload(item,false);
+                // Rendering keys are tier-specific. Picking and QA use the plot identity.
+                if(item.Key.EndsWith("Close",StringComparison.Ordinal))
+                    mesh.name=item.Key.Substring(0,item.Key.Length-5);
                 _campaignMeshes.Add(item.Key,mesh);
                 _campaignBounds.Add(mesh,item.Bounds);
             }

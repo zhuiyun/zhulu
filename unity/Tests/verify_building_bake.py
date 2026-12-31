@@ -1,4 +1,4 @@
-"""Rebuild the three campaign building tiers in temporary storage (requires NumPy)."""
+"""Rebuild the three campaign building tiers and seven close-ups in temporary storage (requires NumPy)."""
 from pathlib import Path
 import shutil
 import sys
@@ -9,6 +9,7 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "Tools"))
 import q_world
 import q_buildings
+import q_broad_bridges
 
 
 def check():
@@ -20,11 +21,11 @@ def check():
         for pattern in ("Model_*.bytes", "CampaignModel_*.bytes", "CampaignProps4_*.bytes"):
             for path in source.glob(pattern):
                 shutil.copyfile(path, root / path.name)
-        q_world.ROOT = q_buildings.ROOT = root
+        q_world.ROOT = q_buildings.ROOT = q_broad_bridges.ROOT = root
         try:
             q_buildings.bake_all()
             actual = {key: (v, f) for pack in packs for key, v, f in q_world.read(pack)}
-            assert actual.keys() == expected.keys() and len(actual) == 96
+            assert actual.keys() == expected.keys() and len(actual) == 103
             for key, (v, f) in actual.items():
                 old, indices = expected[key]
                 np.testing.assert_array_equal(f, indices, err_msg=key)
@@ -36,8 +37,8 @@ def check():
                 for key, v, f in q_world.read(pack):
                     assert np.isfinite(v['p']).all() and f.max() < len(v), key
         finally:
-            q_world.ROOT = q_buildings.ROOT = source
-    print("PASS regenerated 96 building meshes, bridge decks, boats and fields")
+            q_world.ROOT = q_buildings.ROOT = q_broad_bridges.ROOT = source
+    print("PASS regenerated 96 standard and 7 close building meshes, bridge decks, boats and fields")
 
 
 if __name__ == "__main__":

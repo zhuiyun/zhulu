@@ -150,6 +150,8 @@ class CampaignPackets(unittest.TestCase):
                                     'Stable Mine Lumber Ferry Harbor Ruins Mountain Bandits Stronghold '
                                     'Pirates Nomads Refugees Uprising Revolt Remnants').split()
                         suffix={'base':'','Village':'Far','Distant':'Low'}[group]
+                        if group=='base':
+                            expected.extend(k+'Close' for k in 'base Village Farm Market Infirmary Barracks Beacon'.split())
                         self.assertCountEqual(meshes.keys(),[k+suffix for k in expected])
                     else:
                         self.assertEqual(set(meshes),{group})

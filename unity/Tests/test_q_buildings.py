@@ -88,7 +88,25 @@ def roof_samples(verts, indices, pixels=48):
 class Buildings(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.items = list(packet('base')) + list(packet('Village'))
+        models = list(packet('base'))
+        cls.close = [row for row in models if row[0].endswith('Close')]
+        cls.items = [row for row in models if not row[0].endswith('Close')] + list(packet('Village'))
+
+    def test_close_models(self):
+        ordinary = {key:(v,f) for key,v,f in self.items}
+        expected = dict(base=20512, Barracks=4556, Village=5870, Market=5786,
+                        Infirmary=6914, Farm=9922, Beacon=3538)
+        self.assertCountEqual([k for k,_,_ in self.close], [k+'Close' for k in expected])
+        self.assertLess(sum(len(f)//3 for _,_,f in self.close), 58000)
+        for key,v,f in self.close:
+            name = key.removesuffix('Close')
+            plain,indices = ordinary[name]
+            self.assertEqual(len(f)//3, expected[name], key)
+            self.assertGreater(len(f), len(indices), key)
+            self.assertLess(len(v), 65536)
+            for a,b in zip(list(zip(*v))[:3], list(zip(*plain))[:3]):
+                self.assertEqual((min(a),max(a)), (min(b),max(b)), key)
+            self.assertTrue(all(.999 < math.hypot(*p[3:6]) < 1.001 and p[-1]==255 for p in v), key)
 
     def test_single_roof(self):
         spec = importlib.util.spec_from_file_location("compact", UNITY / "Tools/q_compact.py")
@@ -133,7 +151,7 @@ class Buildings(unittest.TestCase):
             self.assertIn(f'"{src}"=>"{dst}"', re.sub(r'\s+', '', atlas))
 
     def test_outward_winding(self):
-        for key, verts, indices in self.items:
+        for key, verts, indices in self.items+self.close:
             # Group faces by connected solid. Checking the whole building together would
             # hide small inside-out components, such as the rear trim on the watchtower.
             adjacent = [[] for _ in verts]
@@ -257,8 +275,8 @@ class Buildings(unittest.TestCase):
                 if min(u,v,1-u-v)>=-1e-6:
                     depth=min(depth,a[2]+u*(b[2]-a[2])+v*(c[2]-a[2]))
             return depth
-        for key,v,ix in self.items+list(packet('Distant')):
-            name=key.removesuffix('Far').removesuffix('Low')
+        for key,v,ix in self.items+self.close+list(packet('Distant')):
+            name=key.removesuffix('Far').removesuffix('Low').removesuffix('Close')
             if name not in ('City','base','Pass','Checkpoint'):continue
             with self.subTest(key=key):
                 (x0,x1),(y0,y1),(z0,z1)=[(min(a),max(a)) for a in list(zip(*v))[:3]]
@@ -290,8 +308,8 @@ class Buildings(unittest.TestCase):
     def test_closed_gate_solids(self):
         # An unclosed soffit can pass a front-view ray test but leave holes
         # when viewed from behind. Each directed edge needs one reverse edge.
-        for key,_,indices in self.items+list(packet('Distant')):
-            if key.removesuffix('Far').removesuffix('Low') not in ('base','City','Pass','Checkpoint'):
+        for key,_,indices in self.items+self.close+list(packet('Distant')):
+            if key.removesuffix('Far').removesuffix('Low').removesuffix('Close') not in ('base','City','Pass','Checkpoint'):
                 continue
             edges=Counter()
             for a,b,c in zip(*[iter(indices)]*3):

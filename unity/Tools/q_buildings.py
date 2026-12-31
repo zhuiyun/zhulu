@@ -967,6 +967,12 @@ class House(Kit):
             B(x,h,z,3.836-.181*i,.154,1.513,'949f34')
             for j in range(3):
                 self.rice(x+(j-1)*(1.124-.048*i),h+.062,z,i*3+j)
+            if not self.coarse:
+                # Stagger shorter shoots along the front edge of each terrace.
+                for side in (-1,1):
+                    start = len(self.p)
+                    self.rice(0,0,0,10+i*2+side)
+                    self.move(start,x+side*.56,h+.065,z-.49,side*.43,.58)
         for z in (.448,1.547):
             self.band((1.097,.382,z),(1.858,1.737,z),.13,CEDAR)
             self.band((2.689,.382,z),(1.858,1.737,z),.131,CEDAR)
@@ -1824,6 +1830,28 @@ def bounds():
     return sizes
 
 
+# Keep the standard tiers intact. The close camera reuses their fitted bounds
+# and the existing streaming packet, including the recessed palace entrance.
+CLOSE = ('base', 'Village', 'Farm', 'Market', 'Infirmary', 'Barracks', 'Beacon')
+
+
+def bake_close():
+    from gate_openings import passage, VERTEX
+    models = {k:(v,f) for k,v,f in read('base') if not k.endswith('Close')}
+    for key in CLOSE:
+        positions = models[key][0]['p']
+        house = build(key)
+        v,f = house.bake(positions.min(0), positions.max(0))
+        if key == 'base':
+            body = passage(key, list(VERTEX.iter_unpack(v.tobytes())), f.tobytes(), house.portals, recessed=True)
+            n,m = struct.unpack_from('<II', body)
+            v = np.frombuffer(body, v.dtype, n, 8)
+            f = np.frombuffer(body, '<u4', m, 8+n*VERTEX.size)
+        assert len(v)<65536 and f.max()<len(v) and np.isfinite(v['n']).all()
+        models[key+'Close'] = v,f
+    write('base', models)
+
+
 def bake_all():
     models, distant={},{}
     portals={}
@@ -1854,6 +1882,7 @@ def bake_all():
     # Replace only the revised models, after all three tiers have been fitted.
     from q_compact import bake_all as compact_buildings
     compact_buildings(ROOT)
+    bake_close()
 
 
 if __name__=='__main__':

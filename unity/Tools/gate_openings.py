@@ -51,7 +51,7 @@ def compact(name,vertices,faces):
             b''.join(VERTEX.pack(*vertices[i]) for i in keep)+struct.pack(f'<{len(indices)}I',*indices))
 
 
-def passage(name, vertices, faces, portals):
+def passage(name, vertices, faces, portals, *, recessed=False):
     # Each primitive is a separate closed mesh. Keep it closed when making the
     # two jambs, soffit and back wall. Transform normals by inverse transpose.
     axes = list(zip(*vertices))[:3]
@@ -63,6 +63,13 @@ def passage(name, vertices, faces, portals):
     middle = (max(xs)+min(xs))/2
     radius = (max(xs)-min(xs))*.31
     lintel = floor+(top-floor)*(.255 if name in ('Pass','Checkpoint') else .175)
+    back = front+(rear-front)*(.33 if recessed else .29)
+    entrance = min(v[2] for v in vertices[start:end])
+    if recessed:
+        # The close palace has full-sized rings and studs. Recess the complete
+        # door behind the jambs so its hardware keeps the original proportions.
+        lintel = floor+(top-floor)*.245
+        shift = back-max(v[2] for v in vertices[start:end])
     # Raise each leaf together with its nails, handles and trim. Compressing
     # the fittings separately can leave a brass ring floating in the passage.
     raised = set()
@@ -73,11 +80,14 @@ def passage(name, vertices, faces, portals):
         assert 0 < scale < 1
         for i in range(begin,end):
             x,y,z,a,b,c,*color = vertices[i]
+            if recessed:
+                vertices[i] = (x,y,z+shift,a,b,c,*color)
+                raised.add(i)
+                continue
             b /= scale
             length = math.hypot(a,b,c)
             vertices[i] = (x,lintel+(y-lo)*scale,z,a/length,b/length,c/length,*color)
             raised.add(i)
-    back = front+(rear-front)*.29
     groups,triangles = solids(vertices,faces)
     result, indices = [], []
 
@@ -122,7 +132,7 @@ def passage(name, vertices, faces, portals):
     # Dark stone vault. Close each haunch with end caps and a curved
     # underside. The central opening extends through both gatehouses.
     depth = rear-front
-    zlo = min(vertices[i][2] for i in raised)+.026*depth
+    zlo = (entrance if recessed else min(vertices[i][2] for i in raised))+.026*depth
     zhi = back if name in ('City','base') else max(vertices[i][2] for i in raised)-.026*depth
     for side in (-1,1):
         steps=3 if len(vertices)<2000 else 6

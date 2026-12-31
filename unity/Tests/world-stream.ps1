@@ -73,7 +73,10 @@ public class WorldArt {
         if(BackdropHeight(0,0)!=0 || BackdropHeight(10,10)!=.75f ||
            BackdropHeight(20,20)!=1.5f || BackdropHeight(30,30)!=2.75f ||
            BackdropHeight(2400,1600)!=0) throw new Exception("backdrop diagonal, water or edge");
-        var all=Pack("base");
+        var batch=Pack("base");
+        var all=Array.FindAll(batch,p=>!p.Key.EndsWith("Close"));
+        var close=Array.FindAll(batch,p=>p.Key.EndsWith("Close"));
+        if(close.Length!=7) throw new Exception("missing close tiers");
         if(all.Length!=32) throw new Exception("incomplete building set");
         Frame(60);
         foreach(var p in all) if(BuildingMesh(p.Key,1)!=null) throw new Exception("cold mesh");
@@ -82,7 +85,7 @@ public class WorldArt {
         Frame(60);
         foreach(var p in all) if(BuildingMesh(p.Key,1)?.name!=p.Key+"Far") throw new Exception("decoding gap "+p.Key);
         if(_queue.Count!=1 || _queue[0].ModelId!="@base") throw new Exception("detail queue");
-        UploadModels("@base",all);
+        UploadModels("@base",batch);
         for(int i=0;i<all.Length;i++) {
             Frame(60);
             foreach(var p in all) {
@@ -91,6 +94,26 @@ public class WorldArt {
             }
             if(_nextBuilding==null || !UploadBuilding() || _campaignMeshes.Count!=i+1) throw new Exception("upload budget");
         }
+        // Start at maximum zoom, then request the seven ordinary meshes
+        // while their close counterparts are still resident.
+        foreach(var p in close) {
+            string id=p.Key.Substring(0,p.Key.Length-5);
+            Frame(60);
+            if(BuildingMesh(id,1)!=_campaignMeshes[p.Key] || _nextBuilding!=null)
+                throw new Exception("close upload "+id);
+            var span=_silhouettes[id].bounds.size;
+            float width=id=="base"?span.x:Math.Max(span.x,Math.Max(span.y,span.z));
+            float threshold=id=="base"?116:72;
+            Frame((threshold-.1f)/width);
+            if(BuildingMesh(id,1)!=_silhouettes[id] || _nextBuilding?.Key!=id || !UploadBuilding())
+                throw new Exception("standard fallback "+id);
+            if(BuildingMesh(id,1)!=_campaignMeshes[id]) throw new Exception("standard "+id);
+            Frame((threshold+.1f)/width);
+            if(BuildingMesh(id,1)!=_campaignMeshes[p.Key]) throw new Exception("close "+id);
+        }
+        Frame(16);
+        if(BuildingMesh("base",.56f*.72f)!=_campaignMeshes["baseClose"])
+            throw new Exception("command view must show the detailed palace");
         Frame(1.25f);
         foreach(var p in all) if(BuildingMesh(p.Key,.56f)?.name!=p.Key+"Far") throw new Exception("low gap "+p.Key);
         if(_queue.Count!=1 || _queue[0].ModelId!="@Distant") throw new Exception("distant queue");
@@ -117,6 +140,11 @@ public class WorldArt {
             if(mesh?.name!=p.Key+"Far" || mesh.destroyed || !_campaignBounds.ContainsKey(mesh)) throw new Exception("overview gap");
         }
         if(!palace.destroyed || !low.destroyed || far.destroyed) throw new Exception("overview lifetime");
+        // A previously shipped 32-entry packet must remain usable.
+        UploadModels("@base",all);
+        Frame(60);
+        if(BuildingMesh("base",1)!=far || _nextBuilding?.Key!="base" || !UploadBuilding() ||
+           BuildingMesh("base",1)!=_campaignMeshes["base"]) throw new Exception("legacy fallback");
         ReleaseCampaignModels(true);
         if(!far.destroyed || _silhouettes.Count!=0 || _campaignBounds.Count!=0) throw new Exception("leaked meshes");
     }
@@ -125,4 +153,4 @@ public class WorldArt {
 '@
 Add-Type -TypeDefinition $probe.Replace('/* source */',($members -join "`n")) -CompilerOptions '/nowarn:0649,0414'
 [WorldArt]::Run("$assets/Resources/ZhuluWorld/Stream")
-Write-Host 'PASS backdrop heights, 32 building sets across three tiers, cold load, incremental uploads, 320 zoom checks, overview return and disposal'
+Write-Host 'PASS backdrop heights, 32 building sets across three tiers and 7 additional close meshes, cold load, incremental uploads, 320 zoom checks, overview return and disposal'
