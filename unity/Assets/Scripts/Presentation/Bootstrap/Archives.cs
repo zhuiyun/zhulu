@@ -124,6 +124,7 @@ namespace Zhulu.Presentation
                 double.IsNaN(data.Remainder) || double.IsInfinity(data.Remainder) || data.Remainder<0)
                 throw new InvalidDataException("存档时间无效");
             RealmState realm=data.World ? data.Realm : null;
+            realm?.RestoreCampaignRoster();
             if(realm!=null) LoadOpenPlots(realm);
             if(data.World && (realm?.Cells==null || realm.Powers==null || !realm.ValidWorld() ||
                 realm.HasLegacyFront!=data.Front || realm.Player<0 || realm.Player>=realm.Powers.Count))

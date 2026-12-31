@@ -57,7 +57,7 @@ namespace Zhulu.Simulation
             {
                 int n = Local.Workers + Local.Scouts;
                 foreach (var c in Cells) if (c.Owner == Player) n += RosterPopulation(c.Roster, c.Garrison);
-                foreach (var j in Jobs) if (j.Side == Player && (j.Kind == "move" || j.Kind == "aid" || j.Kind == "deploy")) n += RosterPopulation(j.Units, j.Number);
+                foreach (var j in Jobs) if (j.Side == Player && (j.Kind == "move" || j.Kind == "aid" || j.Kind == "deploy")) n += OnTheRoad(j);
                 if (Pawns != null) foreach (var p in Pawns) n += p.Soldiers * UnitPopulation(p.Troop);
                 return n;
             }

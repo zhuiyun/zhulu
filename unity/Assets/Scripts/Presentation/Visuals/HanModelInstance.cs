@@ -38,7 +38,7 @@ namespace Zhulu.Presentation
         private readonly Transform[] _bones;
         private readonly SkinnedMeshRenderer _renderer;
         private readonly Transform Grain, Tool;
-        readonly int _spine=-1;
+        readonly int _spine=-1, _head=-1;
         private bool _crowd;
         private MeshFilter _upgrade;
         private MeshRenderer _upgradeRenderer;
@@ -71,6 +71,7 @@ namespace Zhulu.Presentation
             {
                 var joint = asset.Joints[i];
                 if(joint.Name=="Spine" || joint.Name=="Crew_Spine")_spine=i;
+                if(joint.Name=="Head" || joint.Name=="Crew_Head") _head=i;
                 var part = new GameObject(joint.Name).transform;
                 part.SetParent(joint.Parent < 0 ? Root.transform : _bones[joint.Parent], false);
                 part.localPosition = joint.Offset;
@@ -275,7 +276,13 @@ namespace Zhulu.Presentation
                 {
                     _bones[j].localPosition = _asset.Joints[j].Offset;
                     _bones[j].localRotation = Quaternion.identity;
-                    _bones[j].localScale = Vector3.one;
+                    // Unit head tracks rotate but never key scale. Set the
+                    // rounder bind silhouette once on clip entry. HorseHead,
+                    // equipment visibility and building tracks are untouched.
+                    // The fall clips land on the original head contour.
+                    // Animate blends into that contact pose on entry.
+                    _bones[j].localScale = j==_head && clip!="Death" && clip!="Fall"
+                        ? new Vector3(1.125f,1.04f,1.09f) : Vector3.one;
                 }
                 _active = next;
             }

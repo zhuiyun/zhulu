@@ -126,12 +126,12 @@ namespace Zhulu.Presentation
 #endif
                 click=HandleWorldHome(click,down,press,interrupted);
             }
-            int tone=active ? 1 : selected ? 2 : 0;
+            int tone=active ? 1 : 0;
             float y=r.y+ChibiTheme.Jewel(r,down,tone,selected:selected);
             var pic=new Rect(x+13,y+2,29,29);
             if(home||title=="建造"||title=="全图")EmpirePicture(pic,home?0:title=="全图"?20:21);
             else ChibiTheme.Icon(pic,icon);
-            Label(new Rect(x,y+30,55,18),title,12,ChibiTheme.Porcelain,TextAnchor.MiddleCenter);
+            Label(new Rect(x,y+30,55,18),title,12,ChibiTheme.Caption(active||selected),TextAnchor.MiddleCenter,bold:true);
             if (click) SelectCue();
             return click;
         }
@@ -219,7 +219,7 @@ namespace Zhulu.Presentation
             string title=building!=null ? RealmState.WorldBuildName(building.Kind) : site.Name;
             if (_worldSelectedBuildings.Count>1) title+=" · 已选 "+_worldSelectedBuildings.Count+" 座";
             bool recruit=building!=null ? building.Ready && building.Kind=="camp" : site.Capital && site.Owner==_realm.Player;
-            string detail=building!=null ? building.Ready ? RealmState.WorldBuildPurpose(building.Kind) : "施工中 · "+Math.Max(0,building.Due-_realm.Time)+"秒" : _realm.Empire?RealmState.EmpireIncome(site.Site):RealmState.SiteIncome(site.Site);
+            string detail=building!=null ? building.Ready ? RealmState.WorldBuildPurpose(building.Kind) : "施工中 · "+Math.Max(0,building.Due-_realm.Time)+"秒" : _realm.SiteProspect(site);
             float width=recruit?166:272;
             Label(new Rect(pane.x+14,pane.y+5,width,recruit?54:29),title,16,ChibiTheme.Porcelain,TextAnchor.MiddleLeft);
             if(!recruit)
@@ -267,7 +267,7 @@ namespace Zhulu.Presentation
             if(_placingCapital || _worldBuildOpen || _panelId>=-1 || _planning || AtWorldOverview || _layerMenu) return;
             Rect radarBtn=new Rect(136,76,68,44);
             BlockHud(radarBtn);
-            if(JewelButton(radarBtn.x,radarBtn.y,radarBtn.width,radarBtn.height,_radarOpen?"收雷达":"雷达",_radarOpen))
+            if(JewelButton(radarBtn.x,radarBtn.y,radarBtn.width,radarBtn.height,_radarOpen?"收雷达":"雷达",selected:_radarOpen))
             {
                 _radarOpen=!_radarOpen;
                 if(_radarOpen){ _economyDetail=false; if(_worldView!=null) _worldView.Highlight=-1; }
@@ -629,21 +629,32 @@ namespace Zhulu.Presentation
 
         private void DrawSiteIntelCard()
         {
+            if(_realm.Stewardship&&!StrategicView)return; // The district drawer already quotes this site.
             if(_placingCapital || _worldBuildOpen || _panelId>=-1 || _ordersOpen || _planning || AtWorldOverview) return;
             if(!_worldSiteSelected || _land<0 || _land>=_realm.Cells.Count || _worldSelectedPawns.Count==0) return;
             var c=_realm.Cells[_land];
             if(c.Owner==_realm.Player || !c.Known) return;
-            var card=WorldNote(440);
+            var card=WorldNote(_realm.Stewardship?550:440);
             BlockHud(card);
             ChibiTheme.ResourcePlate(card);
-            if(!c.Visible)
+            if(!c.Visible || _worldView!=null&&!_worldView.InSight(c.Id))
             {
                 Label(new Rect(card.x+12,card.y,card.width-24,card.height),$"{c.Name} · 敌情未知，请派斥候或部队靠近侦察",13,ChibiTheme.Porcelain,TextAnchor.MiddleCenter,true,true);
                 return;
             }
+            if(_realm.Stewardship)
+            {
+                ReadDistrict(c);
+                string plan=c.Capital?"主城 · 留意救援":_prospect.Distance<0?"占后无通路":
+                    _prospect.Restored>0?$"可复通 {_prospect.Restored} 处":
+                    $"两分钟需存粮 {_prospect.ExtraFood} 钱 {_prospect.ExtraCoin}";
+                string loot=c.Capital||c.Looted||c.Site==WorldSite.Clearing?"":" · 首夺 "+CompactStock(_realm.CampaignReward(c.Site));
+                ResourceText(Inset(card,8),$"{c.Name} · 守军 {c.Garrison} · {plan}{loot}",14,ChibiTheme.Porcelain);
+                return;
+            }
             int myForce=_worldSelectedPawns.Count;
             string odds=c.Garrison<=0?"无守军":myForce*3>=c.Garrison*4?"优势":myForce*4>=c.Garrison*3?"均势":"劣势";
-            string reward=c.Looted||c.Site==WorldSite.Clearing?"无首夺奖":"首夺 "+CompactStock(RealmState.RewardText(c.Site));
+            string reward=c.Looted||c.Site==WorldSite.Clearing?"无首夺奖":"首夺 "+CompactStock(_realm.CampaignReward(c.Site));
             Label(new Rect(card.x+12,card.y,card.width-24,card.height),$"{c.Name} · 守军 {c.Garrison} · {odds} · {reward}",13,ChibiTheme.Porcelain,TextAnchor.MiddleCenter,true,true);
         }
 
@@ -698,7 +709,37 @@ namespace Zhulu.Presentation
                 if(JewelButton(x,y,138,36,"敌军来袭 · 定位",true)) LocateThreat();
                 y+=42;
             }
-            // Option C: civic workers operate fully automatically; no idle farmer nagging badge.
+            if(_realm.Stewardship && !_worldSiteSelected && !_economyDetail && _realm.Local.Founded)
+            {
+                var z=CurrentBooks();
+                if((uint)z.CutSite<_realm.Cells.Count && _realm.Cells[z.CutSite].Owner==_realm.Player)
+                {
+                    BlockHud(new Rect(x,y,138,36));
+                    if(JewelButton(x,y,138,36,$"断供 {z.Isolated} · 定位",warm:true))
+                    {
+                        OpenDomain(_realm.Cells[z.CutSite]);return;
+                    }
+                    y+=42;
+                }
+                // Give an actual interruption priority. Show at most one
+                // economy shortcut, even if both supplies run out together.
+                else if(!_radarOpen && !_layerMenu)
+                {
+                    bool grain=_missed.Food>=0 && (_missed.Coin<0 || _missed.Food<=_missed.Coin);
+                    int due=grain?_missed.Food:_missed.Coin;
+                    if(due>=0 && due<=60)
+                    {
+                        BlockHud(new Rect(x,y,138,36));
+                        if(JewelButton(x,y,138,36,PaymentRisk(grain,due)+" · 账本",warm:true))
+                        {
+                            _ledgerOpen=_economyDetail=true;
+                            if(_worldView!=null)_worldView.Highlight=-1;
+                            return;
+                        }
+                        y+=42;
+                    }
+                }
+            }
             // Opening 3-minute objective: highlight nearest unlooted neutral site to encourage early skirmish.
             if(_realm.Time<180 && _realm.Local.Founded)
             {
@@ -708,7 +749,7 @@ namespace Zhulu.Presentation
                 foreach(var c in _realm.Cells)
                 {
                     if(c.Owner==_realm.Player){ ownedCount++; continue; }
-                    if(c.Owner>=0 || c.Site==WorldSite.Clearing || c.Looted) continue;
+                    if(c.Owner>=0 || c.Site==WorldSite.Clearing || c.Looted || _worldView!=null&&!_worldView.InSight(c.Id)) continue;
                     int d=(c.X-_realm.Local.HomeX)*(c.X-_realm.Local.HomeX)+(c.Y-_realm.Local.HomeY)*(c.Y-_realm.Local.HomeY);
                     if(d<bestDist){ bestDist=d; bestTarget=c; }
                 }
@@ -747,8 +788,8 @@ namespace Zhulu.Presentation
 #endif
             else if(_hintStage==1 && _placingCapital)
                 hint="点「旋转」或拖动金色箭头调朝向。军营建好后可插旗集结";
-            else if(_hintStage==2 && _realm.EstimateDailyGrainNet(_realm.Player)<0)
-                hint="粮食入不敷出。可增建农田或点顶部资源条调高采粮比例";
+            else if(_hintStage==2 && (_realm.Stewardship?CurrentBooks().BalanceFood:_realm.EstimateDailyGrainNet(_realm.Player))<0)
+                hint="粮食入不敷出。可增建农田、恢复粮道或调回远征军";
             if(hint==null) return;
             var bar=WorldNote(500);
             BlockHud(bar);
@@ -826,6 +867,10 @@ namespace Zhulu.Presentation
 
         private void DrawWorldHud()
         {
+            if(!_worldSiteSelected||_land!=_confirmDistrict||_manualOutcome||_worldBuildOpen||_worldBuilding>=0)
+                _confirmDistrict=-1;
+            if(!_worldSiteSelected||_land!=_levySite||_manualOutcome||_worldBuildOpen||_worldBuilding>=0)
+                _levySite=-1;
             var safe=ScreenLayout.Current;
             float scale=ScreenLayout.MenuScale(safe);
             var view=ScreenLayout.WorldViewport(safe,scale,Screen.width,Screen.height);
@@ -914,6 +959,9 @@ namespace Zhulu.Presentation
                 return;
             }
             UpdateBuildAndWorldEvents();
+            // Do not leave a clickable treasury behind the construction or detail panel.
+            if(_worldBuildOpen || _placingCapital || _worldBuilding>=0 || _worldSiteSelected || _panelId>=-1)
+                _economyDetail=false;
             EmpireBar();
             DrawMiniRadar();
             DrawQuickAlerts();

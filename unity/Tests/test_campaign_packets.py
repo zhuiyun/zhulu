@@ -155,7 +155,7 @@ class CampaignPackets(unittest.TestCase):
                         self.assertEqual(set(meshes),{group})
                 if group == 'base':
                     triangles, lo, hi = meshes[group]
-                    self.assertTrue(18_000 < triangles < 32_000)
+                    self.assertEqual(triangles, 5960)  # continuous palace eaves
                     near_bounds = lo + hi
                     self.assertTrue(-9.5 < lo[0] < -9 and 9 < hi[0] < 9.5)
                     self.assertAlmostEqual(hi[1], 17.45402, places=3)
@@ -168,7 +168,7 @@ class CampaignPackets(unittest.TestCase):
                 elif group == 'Village':
                     self.assertAlmostEqual(meshes['VillageFar'][2][1], 6.42674, places=3)
                     faces, lo, hi = meshes['baseFar']
-                    self.assertTrue(1_000 < faces < 2_000)
+                    self.assertEqual(faces, 1016)
                     self.assertEqual(lo + hi, near_bounds)
                 elif group in ('Canopy', 'Ridges'):
                     for key, (tris, lo, hi) in meshes.items():

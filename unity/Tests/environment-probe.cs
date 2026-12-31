@@ -102,6 +102,9 @@ public static class EnvironmentProbe {
     }
     public static void Run(string resources){
         int count=0,plants=0,upgrades=0,crowds=0;
+        var actors=new HashSet<string>{ "K_guard","K_pike","K_bow","K_cavalry","K_breaker",
+            "K_medic","C_farmer","K_scout","K_builder","K_palace" };
+        int roles=actors.Count;
         var plantCosts=new Dictionary<string,long>();
         var bounds=new Dictionary<string,Bounds>();
         var paths=Directory.GetFiles(resources,"*.han3d",SearchOption.AllDirectories).OrderBy(p=>p).ToArray();
@@ -142,12 +145,15 @@ public static class EnvironmentProbe {
                 }
                 if(model.Upgrade2!=null)Require(model.Upgrade3.vertexCount>model.Upgrade2.vertexCount,"Upgrade lost progression "+model.name);
             }else{
+                Require(actors.Remove(model.name),"Unexpected actor "+model.name);
                 crowds++;
                 Require(model.Crowd!=null && model.Crowd.triangles.Length<model.Geometry.triangles.Length,"Invalid crowd LOD "+model.name);
                 Geometry(model.Crowd);
             }
         }
-        Require(count==39 && plants==90 && upgrades==48 && crowds==11,"Resource counts changed");
+        Require(actors.Count==0,"Missing actors "+string.Join(", ",actors));
+        Require(count==28+roles && plants==90 && upgrades==48 && crowds==roles,
+            $"Resource counts changed: {count} entries, {plants} plants, {upgrades} upgrades, {crowds} actors");
         Require(bounds["base"].size.y>bounds["house"].size.y*1.7f,"Main hall and housing lost height hierarchy");
         Console.WriteLine($"PASS {count} actors/buildings, {plants} plant LODs, {upgrades} upgrades, {crowds} crowd LODs; production import and fracture geometry");
     }

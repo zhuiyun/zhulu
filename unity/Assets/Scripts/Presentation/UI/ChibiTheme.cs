@@ -18,19 +18,54 @@ namespace Zhulu.Presentation
         internal static readonly Color Gold = new Color32(142, 86, 30, 255);
         internal static readonly Color Pine = new Color32(46, 126, 102, 255);
         internal static readonly Color Danger = new Color32(178, 52, 36, 255);
-        static readonly Color Jade = new Color32(56, 136, 112, 255);
-        static readonly Color Cocoa = new Color32(66, 36, 18, 255);
+        static readonly Color Track = new Color32(46, 126, 102, 255);
         static readonly Color Amber = new Color32(228, 188, 122, 255);
-        static readonly Color Tangerine = new Color32(214, 134, 46, 255);
-        static readonly Color Vermilion = new Color32(178, 52, 36, 255);
-        static readonly Color Shadow = new Color32(44, 20, 10, 96);
         static Texture2D _icons;
 
         internal static void Fill(Rect r, Color color, float radius = 14)
         {
             if (r.width <= 0 || r.height <= 0 || Event.current.type != EventType.Repaint) return;
+#if UNITY_STANDALONE_OSX
+            var old=GUI.color;
+            try { GUI.color=color; GUI.DrawTexture(r,Plate(r,radius)); }
+            finally { GUI.color=old; }
+#else
             GUI.DrawTexture(r, Texture2D.whiteTexture, ScaleMode.StretchToFill, true, 0, color, 0, radius);
+#endif
         }
+
+#if UNITY_STANDALONE_OSX
+        // Use the plain textured path for both names and panel backgrounds on Metal.
+        // Cache a small family of alpha masks to avoid a texture per label or zoom.
+        static readonly System.Collections.Generic.Dictionary<int,Texture2D> Plates = new();
+        static Texture2D Plate(Rect r,float radius)
+        {
+            if(radius<.5f || r.width<2 || r.height<2)return Texture2D.whiteTexture;
+            float height=Mathf.Min(r.width,r.height);
+            int ratio=Mathf.Min(32,Mathf.FloorToInt(Mathf.Max(r.width,r.height)/height*2+.5f));
+            int round=Mathf.Min(16,Mathf.Max(1,Mathf.FloorToInt(32*radius/height+.5f)));
+            bool tall=r.height>r.width;
+            int density=height>=100 && ratio<=8?4:1;
+            int key=density*8192+(tall?4096:0)+ratio*32+round;
+            if(Plates.TryGetValue(key,out var cached) && cached!=null)return cached;
+            int w=density*(tall?32:16*ratio),h=density*(tall?16*ratio:32);
+            round*=density;
+            var data=new Color32[w*h];
+            for(int y=0;y<h;y++)
+            for(int x=0;x<w;x++)
+            {
+                float a=Mathf.Max(0,round-Mathf.Min(x,w-1-x)-.5f);
+                float b=Mathf.Max(0,round-Mathf.Min(y,h-1-y)-.5f);
+                float alpha=Mathf.Clamp01(round+.5f-(float)System.Math.Sqrt(a*a+b*b));
+                data[y*w+x]=new Color32(255,255,255,(byte)(255*alpha));
+            }
+            var mask=new Texture2D(w,h,TextureFormat.RGBA32,false,false)
+                {filterMode=FilterMode.Bilinear,wrapMode=TextureWrapMode.Clamp};
+            mask.SetPixels32(data);
+            mask.Apply(false,true);
+            return Plates[key]=mask;
+        }
+#endif
 
         // A drag over a neighbour must not light it up. Allocate an ID even for a disabled
         // control so a state change between press and release cannot redirect the gesture.
@@ -65,62 +100,114 @@ namespace Zhulu.Presentation
         }
 
         internal static Color Caption(bool active = false, bool disabled = false) =>
-            disabled ? new Color32(96, 76, 58, 255) : active ? new Color32(62, 24, 12, 255) : Cocoa;
+            disabled ? new Color32(74, 57, 44, 255) : active ? new Color32(73, 28, 9, 255) : new Color32(86, 37, 14, 255);
 
-        // Only the lacquer and caption travel. Keep hit targets fixed.
-        internal static float Control(Rect r, bool active = false, bool down = false,
-            bool disabled = false, bool warm = false, bool selected = false)
+        // A face is one quad even under a fractional safe-area transform. Three
+        // independently rasterised cap/inlay quads used to leave a one-pixel slit.
+        // Quantise aspect, never the layout or the pointer rectangle.
+        static readonly System.Collections.Generic.Dictionary<int,Texture2D> Faces = new();
+        static readonly System.Collections.Generic.Queue<int> FaceOrder = new();
+
+        static Color32 Mix(Color32 a, Color32 b, float f) => new Color32(
+            (byte)(a.r+(b.r-a.r)*f+.5f),(byte)(a.g+(b.g-a.g)*f+.5f),
+            (byte)(a.b+(b.b-a.b)*f+.5f),255);
+
+        static bool Shine(float x,float y,float cx,float cy,float rx,float ry,float slope)
         {
-            float depth = Mathf.Min(4, r.height * .08f);
-            float shift = down && !disabled ? depth * .75f : 0;
-            if (Event.current.type != EventType.Repaint) return shift;
-            float radius = Mathf.Min(18, Mathf.Min(r.width, r.height) * .36f);
-            Color face = disabled ? new Color32(188, 166, 134, 255) :
-                warm ? Vermilion : selected ? new Color32(68, 156, 126, 255) : active ? Tangerine : Amber;
-            Color baseTone = disabled ? new Color32(114, 92, 68, 255) :
-                warm ? new Color32(124, 30, 18, 255) : selected ? new Color32(34, 94, 76, 255) : new Color32(138, 92, 46, 255);
-            if (!disabled) Fill(new Rect(r.x, r.y + 2, r.width, r.height), Shadow, radius);
-            Fill(r, Cocoa, radius);
-            Fill(new Rect(r.x+1.6f,r.y+1.6f,r.width-3.2f,r.height-3.2f),baseTone,radius-1.6f);
-            var top = new Rect(r.x+2,r.y+2+shift,r.width-4,r.height-4-depth);
-            float rim = selected && !disabled ? 2.6f : 1.3f;
-            Fill(top, disabled ? face : selected ? new Color32(248,218,118,255) :
-                new Color32(242,208,136,255),radius-2);
-            var inner = new Rect(top.x+rim,top.y+rim,top.width-2*rim,top.height-2*rim);
-            Fill(inner, shift>0 ? Color.Lerp(face,baseTone,.18f) : face,radius-2-rim);
-            if (!disabled)
+            float i=(x-cx)/rx, j=(y-cy+(x-cx)*slope)/ry;
+            return i*i+j*j<1;
+        }
+
+        static Texture2D Face(Rect r,int state)
+        {
+            bool card = r.height>110;
+            int step=r.width>r.height*3 ? 25 : 5;
+            int w=Mathf.Min(800,Mathf.Max(55,step*Mathf.FloorToInt(100*r.width/r.height/step+.5f)));
+            const int h=100;
+            int key=state*2048+(card?1024:0)+w;
+            if(Faces.TryGetValue(key,out var cached) && cached!=null) return cached;
+            bool pressed=(state&1)!=0, selected=(state&2)!=0, disabled=(state&4)!=0;
+            bool action=(state&8)!=0, alert=(state&16)!=0;
+            float radius=card?15:Mathf.Min(34,w*.34f);
+            var data=new Color32[w*h];
+            for(int y=0;y<h;y++)
             {
-                float sheen = inner.height*.38f;
-                Fill(new Rect(inner.x+2,inner.y+1,inner.width-4,sheen),
-                    new Color32(255,244,206,(byte)(down ? 24 : warm ? 38 : 66)),sheen*.5f);
-                Fill(new Rect(inner.x+radius*.55f,inner.y+2,Mathf.Min(28,inner.width*.23f),2f),
-                    new Color32(255,250,224,168),1f);
+                float t=y/99f,dy=Mathf.Min(y,h-1-y)+.5f;
+                var top=new Color32(255,239,134,255);
+                var bottom=alert ? new Color32(255,132,65,255) : action ? new Color32(255,145,27,255) : new Color32(255,163,40,255);
+                var body=Mix(top,bottom,t*t*(3-2*t));
+                for(int x=0;x<w;x++)
+                {
+                    float dx=Mathf.Min(x,w-1-x)+.5f;
+                    float a=Mathf.Max(0,radius-dx),b=Mathf.Max(0,radius-dy);
+                    float edge=radius-(float)System.Math.Sqrt(a*a+b*b);
+                    float rim=card?edge*2.7f:edge;
+                    var c=body;
+                    if(t<.37f+.07f*(float)System.Math.Sin(Mathf.Min(50,dx)*.032f))
+                        c=Mix(c,new Color32(255,255,212,255),.44f);
+                    if(rim<12)c=new Color32(252,135,26,255);
+                    if(rim<9)c=new Color32(255,216,77,255);
+                    if(y>(card?92:77) && rim<16)c=new Color32(239,117,23,255);
+                    if(y>(card?93:82) && rim<12)c=new Color32(200,78,14,255);
+                    if(rim<4.7f)c=new Color32(114,44,13,255);
+                    if(y<(card?5:14) && rim>8)c=new Color32(255,251,185,255);
+                    float sx=card?x*2:x, sy=card?y*2:y;
+                    if(Shine(sx,sy,23,18,11,5,.52f) || Shine(sx,sy,12,30,3,4,.1f) ||
+                       Shine(sx,sy,(card?2:1)*w-16,20,4,5,-.2f)) c=new Color32(255,255,237,255);
+                    if(alert && rim>=5 && rim<11)c=new Color32(169,55,21,255);
+                    if(selected)
+                    {
+                        if(rim>=5 && rim<12)c=new Color32(255,255,226,255);
+                        if(rim>=12 && rim<16)c=new Color32(168,61,12,255);
+                        if(dx<(card?6:12) && System.Math.Abs(y-48)<11-dx/2)c=new Color32(127,44,11,255);
+                    }
+                    if(pressed)c=Mix(c,new Color32(212,90,10,255),.29f);
+                    if(disabled)c=Mix(c,new Color32(195,185,164,255),rim<5?.53f:.90f);
+                    c.a=(byte)(255*Mathf.Clamp01(edge+.5f)+.5f);
+                    data[(h-1-y)*w+x]=c;
+                }
             }
-            return shift;
+            var skin=new Texture2D(w,h,TextureFormat.RGBA32,true,false)
+                {name="Peach", filterMode=FilterMode.Bilinear,wrapMode=TextureWrapMode.Clamp};
+            skin.SetPixels32(data);
+            skin.Apply(true,true);
+            if(Faces.Count>=64)
+            {
+                int oldest=FaceOrder.Dequeue();
+                Object.Destroy(Faces[oldest]);
+                Faces.Remove(oldest);
+            }
+            FaceOrder.Enqueue(key);
+            return Faces[key]=skin;
         }
 
-        // Brass lip, carved wood/lacquer/jade face and a fixed lower rim. Only the face sinks on press.
-        internal static float Jewel(Rect r, bool down, int tone, bool disabled = false, bool selected = false)
+        internal static float Control(Rect r, bool active=false, bool down=false,
+            bool disabled=false, bool warm=false, bool selected=false) =>
+            Jewel(r,down,warm?2:active?1:0,disabled,selected);
+
+        internal static float Jewel(Rect r,bool down,int tone,bool disabled=false,bool selected=false)
         {
-            if (disabled) return Control(r, disabled:true);
-            float shift = down ? 2 : 0;
-            if (Event.current.type != EventType.Repaint) return shift;
-            float radius = Mathf.Min(16, r.height * .38f);
-            Color32 shade = tone == 1 ? new Color32(126,30,18,255) : tone == 2 ?
-                new Color32(30,86,70,255) : new Color32(74,44,24,255);
-            Color32 face = tone == 1 ? new Color32(182,54,36,255) : tone == 2 ?
-                new Color32(56,136,112,255) : new Color32(116,76,46,255);
-            Fill(r, new Color32(62,32,16,255), radius);
-            r = new Rect(r.x+1.5f,r.y+1+shift,r.width-3,r.height-4-shift);
-            Fill(r, selected ? new Color32(246,206,106,255) : new Color32(226,182,106,255), radius-1);
-            r = new Rect(r.x+2,r.y+2,r.width-4,r.height-4);
-            Fill(r, shade, radius-3);
-            Fill(new Rect(r.x+1,r.y+1,r.width-2,r.height-4),face,radius-4);
-            Fill(new Rect(r.x+5,r.y+1,r.width-10,r.height*.36f),new Color32(255,244,210,44),radius-5);
-            Fill(new Rect(r.x+10,r.y+1,r.width-20,1.5f),new Color32(255,248,220,136),1);
+            disabled |= !GUI.enabled;
+            float shift=down && !disabled ? Mathf.Min(2,r.height*.07f) : 0;
+            if(Event.current.type!=EventType.Repaint || r.width<=0 || r.height<=0)return shift;
+            int state=disabled?4:(down?1:0)|(selected?2:0)|(tone==1?8:tone==2?16:0);
+            var skin=Face(r,state);
+            var old=GUI.color;
+            try
+            {
+                if(!disabled)
+                {
+                    GUI.color=new Color32(71,34,10,86);
+                    GUI.DrawTexture(new Rect(r.x,r.y+2,r.width,r.height),skin);
+                }
+                GUI.color=Color.white;
+                r.y+=shift;
+                r.height-=shift;
+                GUI.DrawTexture(r,skin);
+            }
+            finally { GUI.color=old; }
             return shift;
         }
-
         internal static void ResourcePlate(Rect r)
         {
             Fill(r, new Color32(218,174,104,244), 14);
@@ -167,9 +254,9 @@ namespace Zhulu.Presentation
             if (e.type == EventType.Repaint)
             {
                 float mid = r.center.y, dx = Mathf.Clamp01(value) * travel;
-                Fill(new Rect(start - 6, mid - 6, travel + 12, 12), Edge, 6);
-                Fill(new Rect(start - 4, mid - 4, travel + 8, 8), SeaGlass, 4);
-                Fill(new Rect(start - 4, mid - 4, dx + 8, 8), Jade, 4);
+                Fill(new Rect(start - 6, mid - 6, travel + 12, 12), Caption(), 6);
+                Fill(new Rect(start - 4, mid - 4, travel + 8, 8), PageGold, 4);
+                Fill(new Rect(start - 4, mid - 4, dx + 8, 8), Track, 4);
                 var thumb = new Rect(r.x + dx, mid - size * .5f, size, size);
                 float offset = Control(thumb, true, GUIUtility.hotControl == id);
                 Fill(new Rect(start + dx - 4, mid - 5 + offset, 8, 8), Amber, 4);

@@ -19,7 +19,7 @@ namespace Zhulu.Simulation
         // Count is the number still reserved, including the unit in training.
         public long End;
         // Zero duration identifies legacy orders, which always paid the base price.
-        public int PaidFood, PaidCoins, UnitSeconds;
+        public int PaidFood, PaidCoins, UnitSeconds, HistoricRolePlusOne;
         public int FoodPerUnit => UnitSeconds>0 ? PaidFood : RealmState.Grain[Unit];
         public int CoinsPerUnit => UnitSeconds>0 ? PaidCoins : RealmState.Cash[Unit];
         public int Duration => UnitSeconds>0 ? UnitSeconds : RealmState.Seconds[Unit];
@@ -38,6 +38,13 @@ namespace Zhulu.Simulation
             foreach(var job in Jobs)
             {
                 if(job.Kind!="move"||job.Side==Player||job.To!=Local.Capital)continue;
+                if(LivingWorld)
+                {
+                    if(job.Next!=job.To)continue;
+                    FieldPosition(job,Time,out float px,out float py);
+                    if((px-tower.X)*(px-tower.X)+(py-tower.Y)*(py-tower.Y)<=radius*radius)total+=job.Number;
+                    continue;
+                }
                 var from=Cells[job.At];var to=Cells[job.Next];
                 float t=MarchProgress(job,Time);
                 float x=from.X+((to.Id==Local.Capital?Local.HomeX:to.X)-from.X)*t;
@@ -45,6 +52,14 @@ namespace Zhulu.Simulation
                 if((x-tower.X)*(x-tower.X)+(y-tower.Y)*(y-tower.Y)<=radius*radius)total+=job.Number;
             }
             return total;
+        }
+        internal static bool TowerPriority(RealmJob job,int priority)
+        {
+            if(priority!=1 && priority!=2 || job.Units==null)return false;
+            string target=priority==1?"cavalry":"breaker";
+            for(int i=0;i<Math.Min(job.Number,job.Units.Length);i++)
+                if(MarchKind(job,i)==target)return true;
+            return false;
         }
         void TowerWatch()
         {
@@ -63,9 +78,10 @@ namespace Zhulu.Simulation
                     float x=from.X+((to.Id==Local.Capital?Local.HomeX:to.X)-from.X)*t-tower.X;
                     float y=from.Y+((to.Id==Local.Capital?Local.HomeY:to.Y)-from.Y)*t-tower.Y;
                     float d=x*x+y*y;if(d>64)continue;
-                    var units=Powers[job.Side].Drilled;
+                    // Select among the troops still on this march. Historical training
+                    // counters include losses, other armies and disbanded recruits.
                     int score=-(int)(d*10);
-                    if(units!=null&&(tower.Priority==1&&units[3]>0||tower.Priority==2&&units[4]+units[5]>0))score+=700;
+                    if(TowerPriority(job,tower.Priority))score+=700;
                     if(score>high){high=score;target=job;}
                 }
                 if(target!=null&&--target.Number<=0)Jobs.Remove(target);
@@ -168,6 +184,7 @@ namespace Zhulu.Simulation
             int limit=BaseCapacity(Powers[a].Tier)+12*Built(a,1);
             if(LivingWorld)foreach(var c in Cells)if(c.Owner==a)
             {
+                if(Stewardship && !c.Registered)continue;
                 if(c.Borough>0) limit+=20*c.Borough;
                 else if(!c.Capital && c.Site!=WorldSite.Clearing) limit+=5;
             }
@@ -180,14 +197,17 @@ namespace Zhulu.Simulation
             if(LivingWorld)foreach(var j in Jobs)if(j.Side==a&&j.Kind=="levy")n+=j.Number;
             return n;
         }
-        int Headcount(int a)
+        int OnTheRoad(RealmJob j)=>Stewardship && j.Kind=="deploy"?
+            UnitPopulation(j.Unit)*j.Number:RosterPopulation(j.Units,j.Number);
+        internal int Headcount(int a)
         {
             if(a==Player&&!AllAI)return Population;
             var f=Powers[a];
             if(!LivingWorld)return f.Workers+f.Scouts+f.FieldCount;
             int number=f.Workers+f.Scouts;
             foreach(var c in Cells)if(c.Owner==a)number+=RosterPopulation(c.Roster,c.Garrison);
-            foreach(var j in Jobs)if(j.Side==a&&(j.Kind=="move"||j.Kind=="aid"||j.Kind=="deploy"))number+=RosterPopulation(j.Units,j.Number);
+            foreach(var j in Jobs)if(j.Side==a&&(j.Kind=="move"||j.Kind=="aid"||j.Kind=="deploy"))number+=OnTheRoad(j);
+            if(IsPeer(a) && PeerPawns!=null)foreach(var p in PeerPawns)number+=p.Soldiers*UnitPopulation(p.Troop);
             return number;
         }
         public string UpgradeTown(int a)
@@ -390,7 +410,14 @@ namespace Zhulu.Simulation
                 if(efficiency==0)efficiency=SupplyEfficiency(Player);
                 return new TrainingQuote(u,efficiency);
             }
-            bool Allowed(TrainingQuote p)=>Local.Food-p.Food>=reserve&&Local.Coins-p.Coins>=reserve;
+            int grainFloor=reserve,coinFloor=reserve;
+            if(Stewardship && Local.ProtectReserve)
+            {
+                var z=Treasury(Player);
+                grainFloor=Math.Max(grainFloor,z.ReserveFood);
+                coinFloor=Math.Max(coinFloor,z.ReserveCoin);
+            }
+            bool Allowed(TrainingQuote p)=>Local.Food-p.Food>=grainFloor&&Local.Coins-p.Coins>=coinFloor;
             int[] need=null;
             if(AnyReplenishing()){
                 need=(int[])Muster.Clone();
@@ -492,7 +519,7 @@ namespace Zhulu.Simulation
                         var p=DeployAtDoor(WorldPawnKind.Army,home.Id,b,f.Drilled[o.Unit]);
                         p.Soldiers=1;p.Troop=Units[o.Unit];
                         DispatchRecruit(p,b);
-                        if(o.Reinforce>=1&&o.Reinforce<=3){
+                        if(o.Reinforce>=1&&o.Reinforce<=MaxCommandGroups){
                             p.CommandGroup=o.Reinforce;
                             var lead=Pawns.Find(v=>v!=p&&v.Kind==WorldPawnKind.Army&&v.CommandGroup==p.CommandGroup&&!v.Detached);
                             if(lead!=null){
@@ -510,7 +537,7 @@ namespace Zhulu.Simulation
             if((Time%5==0||changed)&&AutoTrain())changed=true;
             if(Time%2==0&&Jobs.Count>0){if(LivingWorld)DefendTowns();else TowerWatch();}
             if(Time%60!=0)return changed;
-            if(LivingWorld)foreach(var c in Cells)
+            if(!Stewardship && LivingWorld)foreach(var c in Cells)
             {
                 if(c.Borough==0||c.Owner<0||!Powers[c.Owner].Active)continue;
                 var owner=Powers[c.Owner];
@@ -524,15 +551,19 @@ namespace Zhulu.Simulation
             {
                 var f=Powers[a];if(!f.Active||!f.Founded)continue;
                 int farms=Built(a,2), markets=Built(a,3);
-                f.Food+=30*farms;f.Coins+=15*markets;
-                // Option C: civic workers automatically tend farms/markets permanently by FoodShare ratio.
+                if(!Stewardship){f.Food+=30*farms;f.Coins+=15*markets;}
+                // The former campaign pays once a minute. The current one has
+                // already paid for the actual staffed seconds in SettleSecond.
                 if(f.Workers>0)
                 {
-                    int share=a==Player?FoodShare:60;
-                    int farmHands=(f.Workers*share+50)/100;
-                    int tradeHands=f.Workers-farmHands;
-                    f.Food+=farmHands*(10+Math.Min(6,farms*2));
-                    f.Coins+=tradeHands*(5+Math.Min(4,markets));
+                    if(!Stewardship)
+                    {
+                        int share=a==Player?FoodShare:60;
+                        int farmHands=(f.Workers*share+50)/100;
+                        int tradeHands=f.Workers-farmHands;
+                        f.Food+=farmHands*(10+Math.Min(6,farms*2));
+                        f.Coins+=tradeHands*(5+Math.Min(4,markets));
+                    }
                     // Civic workers quietly repair damaged defenses first, then any other damaged player building.
                     if(a==Player && DirectControl)
                     {
@@ -547,7 +578,7 @@ namespace Zhulu.Simulation
                         if(fix!=null) fix.Health=Math.Min(100,fix.Health+8);
                     }
                 }
-                if(CalendarSeconds%86400==0)f.Coins+=40*f.Tier;
+                if(!Stewardship && CalendarSeconds%86400==0)f.Coins+=40*f.Tier;
                 if(!LivingWorld&&!IsPeer(a)&&(a!=Player||AllAI))PlanTown(a,f);
             }
             return true;
@@ -586,9 +617,7 @@ namespace Zhulu.Simulation
             {
                 if(o==null||(uint)o.Side>=Powers.Count||(uint)o.Unit>=Units.Length||o.Count<1||o.Count>99||o.End<Time)return false;
                 if(o.UnitSeconds<0||o.PaidFood<0||o.PaidCoins<0)return false;
-                if(o.UnitSeconds>0 && (o.UnitSeconds<Seconds[o.Unit] || o.UnitSeconds>4*Seconds[o.Unit] ||
-                    o.PaidFood<Grain[o.Unit] || o.PaidFood>4*Grain[o.Unit] ||
-                    o.PaidCoins<Cash[o.Unit] || o.PaidCoins>4*Cash[o.Unit]))return false;
+                if(!ValidPaidTerms(o))return false;
             }
             foreach(var f in Powers)
                 if(f.Workers<0||f.Workers>20480||f.Tier<1||f.Tier>MaxTownTier||f.Coins<0||f.Food<0)return false;
@@ -607,7 +636,7 @@ namespace Zhulu.Simulation
                         case "tower":break;
                         case "wall": power++;break;
                         case "gate": power+=b.Shut?3:1;break;
-                        case "stakes":power+=f.Drilled[3]>0?3:1;break;
+                        case "stakes":power+=(!Stewardship||field==null?f.Drilled[3]>0:TowerPriority(field,1))?3:1;break;
                         case "trap":if(!b.Spent){power+=3;b.Spent=true;}break;
                         default:continue;
                     }

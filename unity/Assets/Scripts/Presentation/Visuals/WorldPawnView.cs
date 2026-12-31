@@ -39,7 +39,6 @@ namespace Zhulu.Presentation
         Mesh _contactMesh;
         Material _contactMaterial;
         int _contactCount;
-        void Contact(MeshFilter model) => Contact(_art.ModelBounds(model.sharedMesh),model.transform);
         void PrepareContact()
         {
             if (_contactMesh==null)
@@ -55,7 +54,7 @@ namespace Zhulu.Presentation
             }
         }
 
-        void Contact(Bounds b,Transform t)
+        void Contact(Bounds b,Transform t,bool structure=false)
         {
             PrepareContact();
             if(_contactMesh==null) return;
@@ -71,9 +70,13 @@ namespace Zhulu.Presentation
             var size=Vector3.Scale(b.size,t.localScale);
             var gt=go.transform;
             var lp=t.localPosition+new Vector3(0,b.min.y*t.localScale.y+.015f,0);
+            // Keep the soft contact under the projected eaves, slightly
+            // away from the key light. Reuse the existing contact quad.
+            if(structure) lp+=new Vector3(size.x*.11f,.016f,size.z*.09f);
             if (gt.localPosition!=lp) gt.localPosition=lp;
             if (gt.localRotation!=t.localRotation) gt.localRotation=t.localRotation;
             var ls=new Vector3(Mathf.Max(.7f*_realm.WorldUnit,size.x*.7f),1,Mathf.Max(.6f*_realm.WorldUnit,size.z*.65f));
+            if (structure) ls=new Vector3(size.x*.87f,1,size.z*.84f);
             if (gt.localScale!=ls) gt.localScale=ls;
             if (!go.activeSelf) go.SetActive(true);
         }
@@ -397,9 +400,9 @@ namespace Zhulu.Presentation
         float BuildingScale(string kind)
         {
             if(kind=="base") return _realm.HasCampaignPlots
-                ? (_realm.Empire ? RealmState.KeepScale : 1f) : CapitalSize[_realm.WorldIndex];
+                ? (_realm.Empire ? WorldArt.KeepDisplayScale : 1f) : CapitalSize[_realm.WorldIndex];
             if(!_realm.Empire || !_realm.HasCampaignPlots) return _realm.SiteRadius*.045f;
-            return RealmState.SiteScale(kind);
+            return WorldArt.PlotDisplayScale(kind);
         }
 
         readonly Dictionary<int,WorldBuilding> _visibleBuildings=new Dictionary<int,WorldBuilding>();

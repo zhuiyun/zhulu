@@ -169,6 +169,15 @@ namespace Zhulu.Presentation
                 previousLeft=left;previousRight=right;
                 transition=0;
             }
+            // The six campaign rigs use skin-space head joint 5.
+            // Ease back to its authored shape before the headdress touches
+            // down. Keep the original sampled contacts, sole and root tracks.
+            const int head=5;
+            if(joints.Length>head && (lastClip<0 || lastClip==Fall || clip==Fall))
+            {
+                float round=clip==Fall?1-Mathf.SmoothStep(0,1,Mathf.Clamp01(seconds/(.32f*Duration(Fall)))):1;
+                joints[head].localScale=new Vector3(1+.115f*round,1,1+.065f*round);
+            }
             lastClip=clip;
             float duration=clip==Hit || clip==Fall ? .055f : clip==Action ? .085f : .13f;
             transition=Mathf.Min(1,transition+Mathf.Max(0,elapsed)/duration);

@@ -2,6 +2,7 @@
 from pathlib import Path
 from collections import Counter
 import gzip
+import importlib.util
 import math
 import re
 import struct
@@ -89,6 +90,36 @@ class Buildings(unittest.TestCase):
     def setUpClass(cls):
         cls.items = list(packet('base')) + list(packet('Village'))
 
+    def test_single_roof(self):
+        spec = importlib.util.spec_from_file_location("compact", UNITY / "Tools/q_compact.py")
+        compact = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(compact)
+        for lod, count in enumerate((304, 56, 32)):
+            m = compact.Model(lod)
+            m.roof(0, 1, 0, 6, 3, 1, '168c7c')
+            self.assertEqual(len(m.faces), count)
+            # Only the brightness can change across the single painted surface.
+            self.assertTrue(all(abs(r*140-g*22)<=81 and abs(b*140-g*124)<=132
+                                for r,g,b in m.colours))
+            self.assertEqual(len(set(m.points)), len(m.points))
+            edges = Counter()
+            neighbours = [set() for _ in m.points]
+            for face in m.faces:
+                for a,b in zip(face, face[1:]+face[:1]):
+                    edges[a,b] += 1
+                    neighbours[a].add(b)
+            self.assertTrue(all(edges[a,b] == edges[b,a] == 1 for a,b in edges))
+            seen, stack = set(), [0]
+            while stack:
+                cur = stack.pop()
+                if cur not in seen:
+                    seen.add(cur)
+                    stack.extend(neighbours[cur]-seen)
+            self.assertEqual(len(seen), len(m.points))
+            for axis, half in [(0, 3), (2, 1.5)]:
+                values = [v[axis] for v in m.points]
+                self.assertEqual((min(values), max(values)), (-half, half))
+
     def test_catalogue(self):
         keys = [k for k, _, _ in self.items]
         catalogue=(PLOTS + ' ' + SITES).split()
@@ -156,21 +187,25 @@ class Buildings(unittest.TestCase):
             profile = skyline(verts, indices, 0)
             with self.subTest(key=key):
                 if name == 'base':
-                    # Low courtyard walls, with two upturned ridge ends.
+                    # A low outer plinth, two eaves and a central gilded deer.
                     self.assertGreater(min(profile[3:9]) - max(profile[0],profile[-1]), .50)
-                    self.assertGreater(min(profile[3],profile[8]) - max(profile[5:7]), .04)
+                    self.assertGreater(min(profile[5:7]) - max(profile[3],profile[8]), .05)
+                    self.assertGreater(min(profile[3],profile[8]) - max(profile[1],profile[10]), .10)
                 elif name == 'Village':
                     # The main tiled roof sits above the lower right-hand wing.
                     self.assertGreater(min(profile[1:7]), .90)
                     self.assertGreater(min(profile[1:7]) - profile[-1], .24)
                 elif name == 'Infirmary':
-                    # The hanging gourd is well below the upper storey.
-                    self.assertGreater(min(profile[4:9]) - max(profile[1],profile[-1]), .36)
+                    # A gourd finial now rises above the curved jade canopy.
+                    self.assertGreater(min(profile[5:7]) - max(profile[1],profile[-2]), .36)
+                    self.assertGreater(min(profile[5:7]) - max(profile[4],profile[7]), .13)
                 elif name == 'Market':
                     self.assertGreater(min(profile[1:10]), .88)
                     self.assertGreater(min(profile[1:10]) - profile[-1], .22)
                 else:
-                    self.assertGreater(max(profile[3:8]) - max(profile[0],profile[-1]), .37)
+                    # The drum platform on the right carries a high standard.
+                    self.assertGreater(min(profile[9:11]) - max(profile[1:6]), .24)
+                    self.assertLess(max(profile[1:6])-min(profile[1:6]), .10)
 
     def test_roof_colours(self):
         # Count the topmost surface only. Hidden rafters and lower storeys
@@ -182,10 +217,10 @@ class Buildings(unittest.TestCase):
             return r-g > 67 and r-b > 67
 
         palette = {
-            'base': teal, 'Pass': teal,
+            'base': teal, 'Pass': red,  # vermilion tiled gatehouse
             'Village': red,                                     # terracotta
             'Infirmary': lambda r,g,b: g-b>23 and g-r>29,         # jade
-            'Barracks': lambda r,g,b: b-g>18 and b-r>32,          # indigo
+            'Barracks': lambda r,g,b: (b-g>10 and b-r>9) or (r>198 and g>132 and b<64),
             'Market': lambda r,g,b: b-r>15 and b-g>6,             # slate
             'Farm': lambda r,g,b: g>b+54 and r>b+32,              # grain
         }
@@ -198,6 +233,9 @@ class Buildings(unittest.TestCase):
             self.assertGreater(len(samples), 200, key)
             coverage[key] = sum(palette[name](*rgb) for rgb in samples)/len(samples)
             self.assertGreater(coverage[key], .53, key)
+            if name == 'Barracks':
+                self.assertGreater(sum(r>198 and g>132 and b<64 for r,g,b in samples), .14*len(samples), key)
+                self.assertGreater(sum(b-g>10 and b-r>9 for r,g,b in samples), .36*len(samples), key)
             if name == 'Market':
                 self.assertGreater(sum(red(*rgb) for rgb in samples), .10*len(samples), key)
         for key in palette:
@@ -247,7 +285,7 @@ class Buildings(unittest.TestCase):
                       for a,b in zip(skyline(verts,faces,d),skyline(v,f,d)))/24
             self.assertLess(error,.10,key)
         self.assertLess(sum(len(f)//3 for v,f in low.values()),16000)
-        self.assertTrue(3000<len(low['baseLow'][1])<4500)
+        self.assertEqual(len(low['baseLow'][1]), 904*3)
 
     def test_closed_gate_solids(self):
         # An unclosed soffit can pass a front-view ray test but leave holes
@@ -281,14 +319,13 @@ class Buildings(unittest.TestCase):
             self.assertLess(triangles[far],2600,key)
             far_faces+=triangles[far]
         self.assertLess(far_faces, 21000)
-        self.assertLess(sum(triangles.values()) - far_faces, 145000)
+        self.assertLess(sum(triangles.values()) - far_faces, 90000)
         self.assertEqual(sizes['Rampart'][0], (-3,3))
         for i in (0,2):
             self.assertEqual(sizes['Village'][i], sizes['Hamlet'][i])
         # Keep the close-up meshes within the Android preview probe budgets.
-        for name, lo, hi in [('base',18000,32000), ('baseFar',1000,2000),
-                             ('Barracks',4000,8000)]:
-            self.assertTrue(lo < triangles[name] < hi, (name, triangles[name]))
+        for name, count in [('base',5960), ('baseFar',1016), ('Barracks',3868)]:
+            self.assertEqual(triangles[name], count, name)
         for key, target in {'base':.959,'Village':.793,'Farm':.618,'Barracks':.907,
                             'Beacon':1.326,'Rampart':.618,'Pass':.753,'Market':.824,
                             'Infirmary':.884,'Arsenal':.922,'Pitfall':.436,'Chevaux':.603}.items():

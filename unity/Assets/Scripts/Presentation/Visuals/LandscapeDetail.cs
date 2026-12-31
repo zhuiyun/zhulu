@@ -108,27 +108,36 @@ namespace Zhulu.Presentation
                 
                 return;
             }
-            float height=shore?scale*2.25f:scale;
+            float height=shore?scale*2.25f:scale*.84f;
             // A low spreading rosette softens the gap between individual clumps.
             if(!compact && (seed&7)<4)
             {
-                var stem=new Color32(81,115,39,255);
-                var edge=new Color32(133,169,54,255);
+                var stem=new Color32(113,145,68,255);
+                var edge=new Color32(151,181,83,255);
                 for(int j=0;j<5;j++)
                 {
                     int angle=spin+j*7;
                     Leaf(foot+D(angle)*.06f,angle,.27f*scale,.26f*scale,scale*(1.12f+.16f*(j%3)),stem,edge);
                 }
             }
-            var low=shore?new Color32(52,99,67,255):new Color32(71,103,37,255);
+            var low=shore?new Color32(52,99,67,255):new Color32(118,148,67,255);
             var high=shore?new Color32(187,207,94,255):
-                (seed&32)==0?new Color32(190,208,82,255):new Color32(153,197,77,255);
-            int blades=compact?3:6;
+                (seed&32)==0?new Color32(179,205,100,255):new Color32(144,191,91,255);
+            int blades=compact?4:6;
             for(int k=0;k<blades;k++)
             {
                 int angle=spin+k*13;
                 Leaf(foot+D(angle)*scale*.15f,angle,height*(.64f+.13f*(k%4)),
-                    scale*.145f,scale*(.45f+.18f*(k%3)),low,high);
+                    scale*(shore?.145f:.225f),scale*(.45f+.18f*(k%3)),low,high);
+            }
+            if(compact && !shore && (seed&15)==1)
+            {
+                var tip=foot+Vector3.up*(height*1.16f);
+                int first=Points.Count;
+                var ivoryBud=new Color32(255,247,183,255);
+                for(int i=0;i<5;i++)Vertex(tip+D(i*6)*.096f,ivoryBud);
+                Vertex(tip+Vector3.up*.051f,new Color32(255,167,29,255));
+                for(int i=0;i<5;i++)Tri(first+5,first+(i+1)%5,first+i);
             }
             if(compact || (!shore && (seed>>28)!=6 && (seed>>28)!=11)) return;
             var bud=foot+Vector3.up*(height*1.28f);
@@ -202,6 +211,27 @@ namespace Zhulu.Presentation
         }
 
         internal const int RoadVertices=17;
+        // At command zoom the authored road already supplies the surface.
+        // Add short, inlaid stones, with no slab height or collision changes.
+        internal void Inlay(float x,float y,float h,float a,float b,float c,float d,uint seed,float dx,float dz)
+        {
+            int start=Points.Count;
+            int value=(int)(seed%19);
+            var lit=new Color32((byte)(235+value),(byte)(194+value),(byte)(131+value),255);
+            var lip=new Color32(223,178,115,255);
+            dx-=.026f; dz-=.026f;
+            Vertex(new Vector3(x-dx+.059f,a+.012f,-y-dz),lip);
+            Vertex(new Vector3(x-dx,a+.012f,-y-dz+.06f),lip);
+            Vertex(new Vector3(x-dx,b+.012f,-y+dz-.05f),lit);
+            Vertex(new Vector3(x-dx+.061f,b+.012f,-y+dz),lit);
+            Vertex(new Vector3(x+dx-.054f,c+.012f,-y+dz),lit);
+            Vertex(new Vector3(x+dx,c+.012f,-y+dz-.053f),lit);
+            Vertex(new Vector3(x+dx,d+.012f,-y-dz+.062f),lip);
+            Vertex(new Vector3(x+dx-.055f,d+.012f,-y-dz),lip);
+            Vertex(new Vector3(x,h+.013f,-y),lit);
+            for(int i=0;i<8;i++) Tri(start+8,start+i,start+((i+1)&7));
+        }
+
         internal void RoadStone(float x,float y,float center,float a,float b,float c,float d,uint seed,
             float halfX,float halfZ)
         {

@@ -35,10 +35,15 @@ namespace Zhulu.Presentation
         {
             public HanModelInstance Model;
             public double Clock, Seen;
+            public Vector3 FrontAnchor,RejoinFrom;
+            public long RejoinTick;
             public int WatchSide=int.MinValue;
             public string Clip,Role;
             public RealmJob Battle,March;
             public WorldPawn Pawn;
+            // Remember the last wall we aimed at through its destruction tick.
+            public WorldBuilding SiegeTarget;
+            public long SiegeDue;
             public bool Defending;
             public int Rank;
             public WorldSounds.Motion Sound;
@@ -54,7 +59,7 @@ namespace Zhulu.Presentation
                 model.Root.GetComponent<SkinnedMeshRenderer>().updateWhenOffscreen=true;
             }
 
-            bool _reduced;
+            bool _reduced, _smallMesh;
             int _job=-1;
             float _lift,_pending;
 
@@ -65,7 +70,11 @@ namespace Zhulu.Presentation
                 bool reduced=ActorMotion.Crowd(height,selected,_reduced);
                 _pending+=elapsed;
                 if(reduced && _reduced && Clip==clip && _job==job && _pending<1f/15) return;
-                if(reduced!=_reduced) Model.SetCrowd(reduced);
+                // The screen-space mesh budget is independent of the 15 Hz
+                // pose threshold. Keep selected units and siege rigs full size.
+                bool small=!selected && !Vehicle && height<(_smallMesh?44:37);
+                if(small!=_smallMesh) Model.SetCrowd(small);
+                _smallMesh=small;
                 _reduced=reduced;
                 Clip=clip; _job=job;
                 Model.Animate(clip,phase,_pending,job);
@@ -127,7 +136,7 @@ namespace Zhulu.Presentation
             }
             _actorsSeen.Add(pawn.Id); actor.Seen=_clock; actor.Pawn=pawn;
             var root=actor.Model.Root.transform;
-            float stature=pawn.Troop switch {"cavalry"=>1.65f,"breaker"=>2.4f,"guard"=>1.05f,"pike"=>1.08f,"bow"=>1.03f,_=>actor.Mounted?1.65f:1f};
+            float stature=pawn.Troop switch {"cavalry"=>1.65f,"breaker"=>CombatSlot.EngineHeight(pawn.Troop),"guard"=>1.05f,"pike"=>1.08f,"bow"=>1.03f,_=>actor.Mounted?1.65f:1f};
             float size=stature*1.65f*LocalScale/Mathf.Max(.1f,actor.Model.RestBounds.size.y);
             root.localScale=Vector3.one*size;
             root.localPosition=new Vector3(x,ground-actor.Model.RestBounds.min.y*size,-y);
@@ -199,7 +208,7 @@ namespace Zhulu.Presentation
                     phase=(float)(age%29)/duration;
                 }
             }
-            bool engaged=PawnStrike(pawn,x,y,out var beat,out var aim);
+            bool engaged=PawnStrike(actor,pawn,x,y,out var beat,out var aim);
             if(engaged)
             {
                 actor.IdleSince=-1;
@@ -218,7 +227,10 @@ namespace Zhulu.Presentation
             actor.Pose(clip,phase,elapsed,job,stature*1.65f*LocalScale*_scale,
                 engaged || _selectedPawnIds.Contains(pawn.Id) || _pawnSelection==pawn.Id);
             if(engaged)
+            {
+                SiegeContact(actor,pawn,root.localPosition,direction,ref aim);
                 CombatEffects(beat,pawn.Troop,root.localPosition,aim,direction,0,size);
+            }
             Sounds?.Animate(ref actor.Sound,pawn.Id,pawn.Kind==WorldPawnKind.Farmer?"farmer":pawn.Troop??"guard",
                 x,y,clip,phase,job,pawn.Order==WorldPawnOrder.Build);
             actor.Clock=_clock;
@@ -390,19 +402,24 @@ namespace Zhulu.Presentation
             _actorsSeen.Add(id);
             actor.Seen=_clock;actor.Battle=battle;actor.Defending=defending;actor.Rank=lane;actor.March=march;
             bool intercept=march!=null && march.Impact.Active(_clock);
-            bool engaged=battle!=null || intercept;
-            var beat=battle!=null ? new CombatBeat(battle,troop,_clock,lane,defending) :
+            // Waiting ranks still belong to this exchange. They must follow
+            // roster changes without attacking from behind the front row.
+            bool striking=battle!=null && clip=="Attack";
+            bool engaged=striking || intercept;
+            var beat=striking ? new CombatBeat(battle,troop,_clock,lane,defending) :
                 intercept ? new CombatBeat(march.Impact,troop,_clock,lane) : default;
             if(intercept)
             {
                 aim=new Vector3(march.Impact.X,0,-march.Impact.Y);
                 direction=Aim(pos,aim,direction);
             }
-            if(engaged)pos=AttackStep(pos,direction,beat);
+            // Save the unadvanced lane, never add a lunge twice during regrouping.
+            if(battle!=null)actor.FrontAnchor=pos;
+            if(engaged)pos=AttackStep(pos,direction,beat,battle!=null);
             if(actor.WatchSide!=side) { actor.Model.SetTeam(WatchColor(side)); actor.WatchSide=side; }
             var root=actor.Model.Root.transform;
             actor.Model.Root.SetActive(true);
-            float scale=(actor.Mounted?1.65f:actor.Vehicle?2.1f:1f)*1.65f*LocalScale/Mathf.Max(.1f,actor.Model.RestBounds.size.y);
+            float scale=(actor.Mounted?1.65f:actor.Vehicle?CombatSlot.EngineHeight(troop):1f)*1.65f*LocalScale/Mathf.Max(.1f,actor.Model.RestBounds.size.y);
             root.localScale=Vector3.one*scale;
             root.localPosition=pos-Vector3.up*(actor.Model.RestBounds.min.y*scale);
             var facing=Quaternion.LookRotation(direction,Vector3.up);
@@ -426,8 +443,9 @@ namespace Zhulu.Presentation
             actor.Pose(clip,sample,elapsed,resource,scale*actor.Model.RestBounds.size.y*_scale,engaged);
             if(engaged)
             {
-                if(beat.Struck)actor.Model.Recoil(beat.Recoil);
-                CombatEffects(beat,role,pos,aim,direction,lane,scale);
+                if(!actor.Vehicle)CombatFoot(pos,direction,WatchColor(side));
+                if(beat.Struck && intercept)actor.Model.Recoil(beat.Recoil);
+                CombatEffects(beat,role,pos,aim,direction,lane,scale,battle!=null);
             }
             Sounds?.Animate(ref actor.Sound,id,id<=-2000000?"farmer":troop,pos.x,-pos.z,clip,sample,resource);
             actor.Clock=_watchMotion;

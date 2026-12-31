@@ -73,9 +73,25 @@ namespace UnityEngine
         public TextureWrapMode wrapMode;
         public string name;
         public static int uploads;
-        public Texture2D(int w,int h,TextureFormat f,bool mip,bool linear){}
+        public int width,height;
+        public Color32[] pixels;
+        public int RGB(int x,int y)
+        {
+            var c=pixels[(height-y-1)*width+x];
+            return (c.r<<16)|(c.g<<8)|c.b;
+        }
+        public Texture2D(int w,int h,TextureFormat f,bool mip,bool linear){width=w;height=h;}
         public void SetPixels32(Color32[] data)
         {
+            pixels=data;
+            if(name=="Peach")
+            {
+                if(data.Length!=width*height)throw new Exception("bad dimensions");
+                for(int y=15;y<85;y++)
+                for(int x=width/4;x<width*3/4;x++)
+                    if(pixels[y*width+x].a!=255)throw new Exception("transparent button seam");
+                return;
+            }
             for(int tile=0;tile<4;tile++)
             {
                 int opaque=0;
@@ -100,6 +116,13 @@ namespace UnityEngine
         public static Color color;
         public static List<int> fills=new();
         public static Rect uv;
+        public static Texture2D face;
+        public static void DrawTexture(Rect r,Texture2D t)
+        {
+            if(t.name!="Peach" || r.width<=0 || r.height<=0)throw new Exception("bad face");
+            face=t;
+            fills.Add(t.RGB(t.width/2,t.height/2));
+        }
         public static void DrawTexture(Rect r,Texture2D t,ScaleMode m,bool a,float f,Color c,float border,float radius)
         {
             if(radius<0 || r.width<=0 || r.height<=0) throw new Exception("bad rounded rect");
@@ -120,7 +143,7 @@ namespace Zhulu.Presentation
         float labelY;
         Color caption;
         void MenuCue(string key)=>cues++;
-        void Label(Rect r,string text,int size,Color color,TextAnchor anchor,bool bold=false) { labelY=r.y; caption=color; }
+        void Label(Rect r,string text,int size,Color color,TextAnchor anchor,bool literal=false,bool bold=false) { labelY=r.y; caption=color; }
         static void Check(bool ok,string why) { if(!ok) throw new Exception(why); }
         static void Pointer(EventType type,float x)
         {
@@ -140,13 +163,13 @@ namespace Zhulu.Presentation
             var p=new ControlProbe();
             p.Button(EventType.MouseDown,20);
             p.Button(EventType.Repaint,20);
-            Check(Math.Abs(p.labelY-2f)<.001f && p.caption.rgb==ChibiTheme.Porcelain.rgb && GUI.fills.Count==6 && GUI.fills[3]==0xb63624,"missing pressed text shift");
+            Check(Math.Abs(p.labelY-2f)<.001f && p.caption.rgb==0x491c09 && GUI.fills.Count==2 && GUI.fills[1]!=0xffbf4f,"missing pressed text shift");
             p.Button(EventType.MouseDrag,135);
             p.Button(EventType.Repaint,135);
             Check(p.labelY==0 && !p.Button(EventType.MouseUp,135) && GUIUtility.hotControl==0,"released outside");
             p.Button(EventType.MouseDown,20,true);
             p.Button(EventType.Repaint,20,true);
-            Check(GUI.fills.Count==4 && p.labelY==0 && p.caption.rgb==ChibiTheme.Ink.rgb,"disabled face moves");
+            Check(GUI.fills.Count==1 && p.labelY==0 && p.caption.rgb==0x4a392c,"disabled face moves");
             Check(!p.Button(EventType.MouseUp,20) && p.cues==0,"enabled during hold");
             p.Button(EventType.MouseDown,20);
             Check(!p.Button(EventType.MouseUp,20,true) && p.cues==0 && GUIUtility.hotControl==0,"disabled during hold");
@@ -158,7 +181,25 @@ namespace Zhulu.Presentation
             var r=new Rect(0,0,220,44);
             Pointer(EventType.Repaint,0);
             ChibiTheme.Control(r);
-            Check(GUI.fills[4]==0xe4bc7a,"ordinary button lost oak-amber face");
+            var plain=GUI.face;
+            Check(plain.RGB(110,50)==0xffc856 && plain.RGB(110,93)==0xc84e0e,"peach body and depth");
+            var tint=GUI.color;
+            foreach(var rect in new[]{new Rect(0,0,55,52),new Rect(.6f,1,54,34),new Rect(0,0,88,52),
+                new Rect(0,0,141,148),new Rect(0,0,422,49),new Rect(0,0,96,215)})
+            {
+                Pointer(EventType.Repaint,0);
+                ChibiTheme.Jewel(rect,false,0);
+                var normal=GUI.face;
+                ChibiTheme.Jewel(rect,true,0);
+                Check(normal.RGB(26,50)!=GUI.face.RGB(26,50),"no press colour");
+                ChibiTheme.Jewel(rect,false,0,selected:true);
+                Check(normal.RGB(4,50)!=GUI.face.RGB(4,50),"no selection marker");
+                ChibiTheme.Jewel(rect,false,0,true);
+                Check(normal.RGB(26,50)!=GUI.face.RGB(26,50),"no disabled tint");
+                int uploads=Texture2D.uploads;
+                ChibiTheme.Jewel(rect,false,0);
+                Check(GUI.face==normal && tint.rgb==GUI.color.rgb && Texture2D.uploads==uploads,"repaint cache or tint");
+            }
             void Colored(int rgb)
             {
                 int red=rgb>>16, green=(rgb>>8)&255, blue=rgb&255;
@@ -173,12 +214,12 @@ namespace Zhulu.Presentation
             {
                 Pointer(EventType.Repaint,0);
                 ChibiTheme.Control(r,selected,pressed,disabled,selected:selected);
-                Colored(GUI.fills[disabled?3:4]);
+                Colored(GUI.fills[disabled?0:1]);
                 for(int tone=0;tone<=2;tone++)
                 {
                     Pointer(EventType.Repaint,0);
                     ChibiTheme.Jewel(r,pressed,tone,disabled,selected);
-                    Colored(GUI.fills[3]);
+                    Colored(GUI.fills[disabled?0:1]);
                 }
             }
             foreach(Action<Rect> draw in new Action<Rect>[] {ChibiTheme.Panel,ChibiTheme.ResourcePlate,ChibiTheme.Info})
@@ -189,10 +230,10 @@ namespace Zhulu.Presentation
             }
             Pointer(EventType.Repaint,0);
             ChibiTheme.Control(r,selected:true);
-            Check(GUI.fills[3]==0xf8da76 && GUI.fills[4]==0x449c7e,"selection missing");
+            Check(GUI.face.RGB(9,50)==0x7f2c0b && GUI.face.RGB(13,50)==0xa83d0c,"selection missing");
             Pointer(EventType.Repaint,0);
             ChibiTheme.Control(r,warm:true);
-            Check(GUI.fills[4]==0xb23424,"destructive control not distinct");
+            Check(GUI.face.RGB(7,50)==0xa93715,"destructive control not distinct");
             Pointer(EventType.Repaint,0);
             Pointer(EventType.MouseDown,20);
             Check(!p.JewelButton(0,0,120,44,"观战"),"activated before release");
@@ -202,7 +243,7 @@ namespace Zhulu.Presentation
             Pointer(EventType.MouseUp,20);
             Check(p.JewelButton(0,0,120,44,"观战") && p.cues==2,"spectator button lost press");
             Pointer(EventType.Repaint,0);
-            Check(ChibiTheme.Jewel(new Rect(0,0,41,39),true,2)==2 && GUI.fills.Count==6 && GUI.fills[1]==0xe2b66a,"spectator bevel or press missing");
+            Check(ChibiTheme.Jewel(new Rect(0,0,41,39),true,2)==2 && GUI.fills.Count==2 && GUI.face.RGB(7,50)!=0xffc944,"spectator bevel or press missing");
             Pointer(EventType.MouseDown,110);
             float v=ChibiTheme.Slider(r,0);
             Check(v==.5f && GUI.changed && GUIUtility.hotControl!=0,"slider press");
@@ -211,12 +252,13 @@ namespace Zhulu.Presentation
             Pointer(EventType.MouseUp,350);
             Check(ChibiTheme.Slider(r,0)==1 && GUIUtility.hotControl==0,"slider clamp or release");
             Pointer(EventType.Repaint,20);
+            int oldUploads=Texture2D.uploads;
             for(int i=0;i<40;i++)
             {
                 ChibiTheme.Icon(r,12+i%4);
                 Check(GUI.uv.x==i%4*.25f && GUI.uv.width==.25f,"wrong icon tile");
             }
-            Check(Texture2D.uploads==1,"rebuilt action atlas");
+            Check(Texture2D.uploads==oldUploads+1,"rebuilt action atlas");
         }
     }
 }

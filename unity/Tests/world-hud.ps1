@@ -48,6 +48,8 @@ namespace UnityEngine {
     }
     public static class ChibiTheme {
         public const int Ink=0, Gold=1, Porcelain=2;
+        public static int Caption(bool active=false)=>0;
+        public static float Jewel(Rect r,bool down,int tone,bool disabled=false,bool selected=false)=>0;
         public static void ResourcePlate(Rect r){}
         public static void Fill(Rect r,int color,float radius){}
     }
@@ -144,7 +146,8 @@ namespace Zhulu.Presentation {
             {
                 for(int i=0;i<3;i++) {
                     float width=DepositScale(i,.625f,true)*(i==0?2.88f:9.268f);
-                    Check(width>3.3f && width<3.6f,"deposit larger than a resource plot");
+                    Check(i==0 ? width>3.3f && width<3.6f : width>5.36f && width<5.39f,
+                        "incorrect grain or stall width");
                     Check(DepositScale(i,1,false)==(i==1?1.78f:1.93f),"legacy deposit scale");
                 }
                 var land=new Vector2(1180,755);
@@ -916,7 +919,7 @@ namespace Zhulu.Presentation {
             FinishTrace(_worldViewport);
             Check(_groups&&_quickSelect&&_subsetOnly,"scope lost");
             CountArmy(true);
-            Check(_typeCount[2]==1&&_typeCount[7]==2,"outside archer in local count");
+            Check(_typeCount[2]==1&&_typeCount[RealmState.FarmerUnit]==2,"outside archer in local count");
             FilterArmy(2,true);
             Check(_worldPawn==army[0].Id&&_worldSelectedPawns.Count==1&&army[1].Order==order,"subset issued an order");
             FilterArmy(2,false);
@@ -1152,6 +1155,10 @@ namespace Zhulu.Presentation {
 '@
 if ($Mac) {
     $controls+=Members 'Bootstrap/WorldMenu' @('WorldHome')
+    $pages=[CSharpSyntaxTree]::ParseText([IO.File]::ReadAllText("$scripts/Presentation/Bootstrap/EmpirePages.cs"))
+    $controls+=@($pages.GetRoot().DescendantNodes() | Where-Object {
+        $_ -is [FieldDeclarationSyntax] -and $_.Declaration.Variables[0].Identifier.ValueText -eq 'Lessons'
+    } | ForEach-Object { $_.ToString() })
     $inputFile=[IO.File]::ReadAllText("$scripts/Presentation/Bootstrap/DesktopInput.cs")
     $start=$inputFile.IndexOf('readonly HashSet<KeyCode>')
     $body=$inputFile.Substring($start,$inputFile.LastIndexOf('    }')-$start)

@@ -1851,6 +1851,9 @@ def bake_all():
     from gate_openings import open_gates
     open_gates(ROOT/'CampaignModel_base.bytes', portals)
     open_gates(ROOT/'CampaignModel_Village.bytes', portals, ROOT/'CampaignModel_Distant.bytes')
+    # Replace only the revised models, after all three tiers have been fitted.
+    from q_compact import bake_all as compact_buildings
+    compact_buildings(ROOT)
 
 
 if __name__=='__main__':

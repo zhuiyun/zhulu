@@ -71,7 +71,7 @@ namespace Zhulu.Presentation
             if(_page==Page.Sound || _page==Page.Help || _page==Page.Slots)
             {
                 if(_page==Page.Sound && _audioPage!=0)_audioPage=0;
-                else if(_page==Page.Help && _guideTab==4)_guideTab=0;
+                else if(_page==Page.Help && _guideTab==Lessons.Length)_guideTab=0;
                 else if(_page==Page.Slots && _overwrite!=-1)_overwrite=-1;
                 else ReturnPage();
                 return true;

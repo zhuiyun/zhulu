@@ -36,7 +36,7 @@ namespace Zhulu.Simulation
         {
             if ((uint)world>=WorldNames.Length || (uint)player>=4 || bytes==null)
                 throw new ArgumentException("地图或主公无效");
-            var r=new RealmState { Sandbox=true, WorldIndex=world, LayoutIndex=(int)(seed%12),
+            var r=new RealmState { Sandbox=true, RosterWidth=Units.Length, WorldIndex=world, LayoutIndex=(int)(seed%12),
                 Width=world==CampaignWorld ? CampaignWidth : 1200, WorldDistanceScale=world<2?2:world+1, PowerLimit=Limits[world], Player=player, Era=era, Seed=seed, Difficulty=difficulty };
             using var input=new BinaryReader(new MemoryStream(bytes,false),Encoding.UTF8);
             if (input.ReadUInt32()!=0x31574c5a || input.ReadByte()!=world) throw new InvalidDataException("地图版本不匹配");
@@ -236,7 +236,7 @@ namespace Zhulu.Simulation
                     (uint)j.Formation>8||(uint)j.AttackWounds>=1000||(uint)j.DefenseWounds>=1000||!SoundPath(j.Track)||(j.Kind=="deploy"&&!Soldier(j.Unit))||
                     !Finite(j.Distance)||j.Distance<0)return false;
             }
-            return ValidPawns() && ValidBuildings() && (!Empire || ValidEmpire());
+            return (!Stewardship || ValidStewardship()) && ValidPawns() && ValidBuildings() && (!Empire || ValidEmpire());
         }
     }
 }

@@ -128,6 +128,7 @@ namespace Zhulu.Presentation
 
                 }
                 world.StartLivingWorld();
+                world.StartStewardship();
                 _realm = world;
                 _worldWorker = -1;
 
@@ -392,7 +393,7 @@ namespace Zhulu.Presentation
             if (resource>=0)
             {
                 if(pawn?.Kind==WorldPawnKind.Farmer) { GatherResource(resource); return; }
-                _notice="内政居民自动采收与耕作中，点击顶部资源条可调农商比例";
+                _notice="居民自动分工。先选农民，再点资源可指定采集目标";
                 return;
             }
             if(building<0)
@@ -697,7 +698,7 @@ namespace Zhulu.Presentation
             if (!_placingCapital)
             {
                 bool enough = f.Food >= RealmState.FoundFood && f.Wood >= RealmState.FoundWood && f.Metal >= RealmState.FoundIron;
-                if (Btn(x, y + 137, width, 36, "自动分工 · 分配粮食和铜钱")) AssignOpeningWorkers();
+                if (Btn(x, y + 137, width, 36, _realm.Empire ? "空闲复工" : "自动采集")) AssignOpeningWorkers();
                 Txt(x, y + 176, width, 26, _realm.FoundShortage(), 14);
                 if (Btn(x, y + 207, width, 46, enough ? "建造主城 · 选择位置" : "预览主城位置", true)) BeginSettlement();
                 Txt(x, y + 258, width, 28, "也可点选农民，单独安排采集。", 14);
@@ -744,6 +745,12 @@ namespace Zhulu.Presentation
 
         private void AssignOpeningWorkers()
         {
+            if (_realm.Empire)
+            {
+                int sent = _realm.EmployIdle();
+                _notice = sent > 0 ? $"已派出 {sent} 人采集" : "没有空闲农民或可达资源";
+                return;
+            }
             bool assigned = false;
             for (int i = 0; i < Math.Min(4, _realm.Local.Workers); i++)
             {
@@ -753,7 +760,7 @@ namespace Zhulu.Presentation
                 if (error != "") { _notice = error; return; }
                 assigned = true;
             }
-            _notice = assigned ? "已按粮食、铜钱分工 · 点选农民可调整" : "出生地资源已采尽，请争夺周边资源据点";
+            _notice = assigned ? "已开始采集 · 点选农民可指定目标" : "出生地资源已采尽，请争夺周边资源据点";
         }
 
         private void DrawWorldHeader(float x, float y, float width)
@@ -787,9 +794,9 @@ namespace Zhulu.Presentation
                 Txt(x, y, width, 28, "空地无首夺奖励。", 14);
                 return;
             }
-            string reward = c.Looted ? "本处首夺奖励已领取" : "首夺    " + CompactStock(RealmState.RewardText(c.Site));
+            string reward = c.Looted ? "本处首夺奖励已领取" : "首夺    " + CompactStock(_realm.CampaignReward(c.Site));
             Label(new Rect(x, y, width, 25), reward, 14, Gold, TextAnchor.MiddleLeft);
-            Txt(x, y + 26, width, 25, WorldIncome(c), 14);
+            Txt(x, y + 26, width, 25, _realm.Stewardship?_realm.SiteProspect(c):WorldIncome(c), 14);
         }
 
         private static string CompactStock(string stock) => stock.Replace(" · ", " ").Replace("粮 ", "粮")

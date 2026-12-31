@@ -6,6 +6,9 @@ foreach ($test in 'orientation','fullscreen','mobile-power','art','fieldkit','ch
     & pwsh -NoProfile -NonInteractive -File (Join-Path $PSScriptRoot "$test.ps1")
     if ($LASTEXITCODE -ne 0) { $failures+=$test; Write-Warning "Test failed: $test" }
 }
+Write-Host "Running lan with the former economy"
+& pwsh -NoProfile -NonInteractive -File (Join-Path $PSScriptRoot "lan.ps1") -LegacyEconomy
+if ($LASTEXITCODE -ne 0) { $failures+='lan (legacy economy)'; Write-Warning "Test failed: lan (legacy economy)" }
 foreach ($test in 'fullscreen','world-hud') {
     Write-Host "Running $test for macOS"
     & pwsh -NoProfile -NonInteractive -File (Join-Path $PSScriptRoot "$test.ps1") -Mac

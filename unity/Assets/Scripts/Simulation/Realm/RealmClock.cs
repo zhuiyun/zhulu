@@ -12,7 +12,7 @@ namespace Zhulu.Simulation
             long end=Time+seconds;
             while (Time<end)
             {
-                long next=LinkedWorld?Time+1:Math.Min(end,Time-Time%300+300);
+                long next=LinkedWorld||Stewardship?Time+1:Math.Min(end,Time-Time%300+300);
                 if(Sandbox && Time<180) next=Math.Min(next,Time-Time%15+15);
                 foreach(var job in Jobs) next=Math.Min(next,job.Due);
                 next=NextGathering(next);
@@ -21,6 +21,9 @@ namespace Zhulu.Simulation
                 if(next<Time) throw new InvalidOperationException("任务时间损坏");
                 int manager=Cells[Topic].Owner;
                 if(manager>=0) Powers[manager].Held+=(int)(next-Time);
+                // Bill the state that actually occupied [Time,next). End-of-second
+                // arrivals and new orders affect only the following interval.
+                if(Stewardship && next>Time)SettleSecond();
                 Time=next;
                 if(LivingWorld&&Time%2==0)
                     for(int side=0;side<Powers.Count;side++)
@@ -55,9 +58,15 @@ namespace Zhulu.Simulation
                     changed=true;
                 }
                 if(Sandbox && Time<=180 && Time%15==0) { WorldOpening(); changed=true; }
+                if(Stewardship && Time%300==0)
+                {
+                    FinishTowns();
+                    ReviewDistricts();
+                    changed=true;
+                }
                 if(Time%300==0)
                 {
-                    Economy();
+                    if(!Stewardship)Economy();
                     WorldBuildingIncome();
                     if(Sandbox) WorldPulse();
                     if(Time%Session==0) Council();
@@ -96,6 +105,7 @@ namespace Zhulu.Simulation
         // 无欠粮时跳过全图统计。策略阶段复用地区链表统计结果。
         public double SupplyEfficiency(int side, int garrison=-1)
         {
+            if(Stewardship)return (1000-FiscalPenalty(Powers[side]))/1000.0;
             int debt=Powers[side].RationCarry;
             if(debt<EconomyTuning.ArrearsOnset)return 1;
             if(garrison<0)garrison=GarrisonTotal(side);
@@ -190,6 +200,7 @@ namespace Zhulu.Simulation
             if(side<0 || side>=Powers.Count) return 0;
             var f=Powers[side];
             if(!f.Active || (Sandbox && !f.Founded)) return 0;
+            if(Stewardship)return Treasury(side).DailyFood(f);
             int head=0, incomePerTick=0, upkeepCarry=0;
             foreach(var c in Cells)
             {
@@ -235,6 +246,13 @@ namespace Zhulu.Simulation
             if(side<0 || side>=Powers.Count) return;
             var f=Powers[side];
             if(!f.Active || (Sandbox && !f.Founded)) return;
+            if(Stewardship)
+            {
+                var z=Treasury(side);
+                foodPerMin=z.InFood; coinPerMin=z.InCoin;
+                upkeepPermille=z.Multiplier; coinUpkeep5m=(5*z.MilitaryCoin+50)/100;
+                return;
+            }
             int farms=Built(side,2), markets=Built(side,3);
             foodPerMin+=30*farms;
             coinPerMin+=15*markets;
@@ -269,7 +287,7 @@ namespace Zhulu.Simulation
 
         public static string UnitUpkeepHint(int unitId)
         {
-            if(unitId==7) return "内政增产 · 零维护";
+            if(unitId==FarmerUnit) return "内政增产 · 零维护";
             int fb=EconomyTuning.UnitFoodBase(unitId), cc=EconomyTuning.UnitCoinCarry(unitId);
             string food=fb==6?"1.5x粮":fb==3?"0.75x粮":"1.0x粮";
             string coin=cc==100?"1台1钱":cc==50?"2车1钱":cc==25?"4医1钱":cc==20?"5骑1钱":"无额外钱";

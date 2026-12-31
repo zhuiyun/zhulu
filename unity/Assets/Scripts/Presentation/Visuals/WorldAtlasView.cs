@@ -238,8 +238,12 @@ namespace Zhulu.Presentation
         // Only adjust vertical proportions. Footprints and wall joints stay in world units.
         private Vector3 ModelSize(string name,float size)
         {
-            // The campaign kit has its own authored vertical silhouettes.
-            float h=(_art.Campaign || !_realm.LivingWorld)?1f:name switch {
+            // Preview, finished buildings and their projected hit shapes all
+            // use this transform. Keep the side plots flush with their paths.
+            float h=_art.Campaign && _realm.Empire ? name switch {
+                "base"=>.82f, "Village"=>1.00f, "Barracks"=>.92f,
+                "Infirmary" or "Arsenal" =>1.06f, "Market"=>.94f, "Farm"=>1.10f, _=>1f
+            } : (_art.Campaign || !_realm.LivingWorld)?1f:name switch {
                 "Beacon"=>1.16f,"Market" or "Bazaar"=>1.16f,"Pass" or "Checkpoint"=>1.24f,"Infirmary"=>.9f,
                 "Chevaux"=>.63f,"Pitfall"=>.42f,"Rampart"=>.87f,_=>1f};
             return new Vector3(size,size*h,size);
@@ -287,7 +291,7 @@ namespace Zhulu.Presentation
                 if(name is "Pass" or "Checkpoint") _art.ProtectEntrance(Threshold(bounds.max.z),half);
             }
             if (_contactCount<72 && name!="Rampart" && name!="Pitfall" && name!="Chevaux" && name!="Farm")
-                Contact(slot);
+                Contact(_art.ModelBounds(slot.sharedMesh),tr,_art.Campaign && (building || name=="Market"));
         }
 
         private bool IsHome(Province c) => c.Owner==_realm.Player && _realm.Local.Capital==c.Id;
@@ -332,10 +336,10 @@ namespace Zhulu.Presentation
         private bool ShowCamp => _realm.DirectControl && !_placing && !_realm.Local.Founded &&
             !_realm.Buildings.Exists(b=>b.Kind=="base");
 
-        // Food is a small sheaf, Market is also a full town building.
-        // Keep both deposits about 3.5 cells across, independent of the city kit.
+        // Keep the sheaf compact. The two roofed stalls sit between the
+        // sheaf and a full buildable market in size (3.48 / 5.38 / 6.06).
         static float DepositScale(int slot,float localScale,bool campaign) =>
-            campaign ? (slot==0 ? 1.21f : .37f) : localScale*(slot==1 ? 1.78f : 1.93f);
+            campaign ? (slot==0 ? 1.21f : .58f) : localScale*(slot==1 ? 1.78f : 1.93f);
 
         private void HomeDetails(Province c,Vector3 pos)
         {
@@ -832,7 +836,7 @@ namespace Zhulu.Presentation
 
         private static void Paint(Rect rect,Color color,float rounded=0)
         {
-            GUI.DrawTexture(rect,Texture2D.whiteTexture,ScaleMode.StretchToFill,true,0,color,0,rounded);
+            ChibiTheme.Fill(rect,color,rounded);
         }
 
         private static void Line(Vector2 p,Vector2 q,float thickness,Color color)
@@ -938,7 +942,8 @@ namespace Zhulu.Presentation
         private static void Circle(Vector2 center,float radius,Color color,float thickness)
         {
             var r=new Rect(center.x-radius,center.y-radius,2*radius,2*radius);
-            GUI.DrawTexture(r,Texture2D.whiteTexture,ScaleMode.StretchToFill,true,0,color,thickness,radius);
+            if(thickness==0) ChibiTheme.Fill(r,color,radius);
+            else GUI.DrawTexture(r,Texture2D.whiteTexture,ScaleMode.StretchToFill,true,0,color,thickness,radius);
         }
 
         private void Label(Vector2 center,string name,Color color,bool necessary=false,int siteId=-1,int buildingId=-1)
@@ -1042,7 +1047,13 @@ namespace Zhulu.Presentation
             {
                 // Leave the golden roof and the archway visible. Keep the title above
                 // the projected building while preserving the original click bounds.
-                var anchor=p-Vector2.up*(17f*AtlasBearing.VerticalScale(_scale)+13);
+                var anchor=p-Vector2.up*(13.5f*AtlasBearing.VerticalScale(_scale)+13);
+                foreach(var hit in _siteHits)
+                    if(hit.Id==c.Id)
+                    {
+                        anchor=ScreenPoint(new Vector2(hit.Body.center.x,hit.Body.yMin))-Vector2.up*16;
+                        break;
+                    }
                 if(owner>=0&&_scale>=3&&_realm.Powers[owner].Name!=c.Name)title=_realm.Powers[owner].Name+" · "+title;
                 if (OnScreen(anchor,0)) Label(anchor,title,focus?Gold:color,focus,c.Id);
                 return;

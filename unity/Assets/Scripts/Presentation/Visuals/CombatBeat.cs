@@ -10,6 +10,16 @@ namespace Zhulu.Presentation
         internal string Role;
         internal float Across,Depth;
         internal bool Ready;
+        internal const float FallSeconds=.64f,ReformSeconds=.62f;
+        internal static float Reform(double age)
+        {
+            float t=Math.Clamp(((float)age-FallSeconds)/ReformSeconds,0,1);
+            return t*t*(3-2*t);
+        }
+        internal static float EngineHeight(string role) => role switch
+        {
+            "breaker"=>2.4f,_=>2.1f
+        };
         internal static float Width(string role) => role switch
         {
             "breaker"=>3.55f,"cavalry"=>1.95f,_=>1.65f
@@ -17,6 +27,12 @@ namespace Zhulu.Presentation
         internal static float HalfLength(string role) => role switch
         {
             "breaker"=>2.45f,"cavalry"=>1.32f,_=>.8f
+        };
+        // Open the shield line at contact only. Keep march spacing and
+        // path clearance independent from the presentation of a battle.
+        internal static float FrontWidth(string role) => role switch
+        {
+            "guard"=>2.08f, "cavalry"=>2.50f, _=>Width(role)
         };
         static int Band(string role) => role=="breaker"?2:CombatBeat.Support(role)?1:0;
 
@@ -34,8 +50,8 @@ namespace Zhulu.Presentation
                     {
                         string role=slots[end].Role;
                         if(Band(role)!=band)continue;
-                        float space=Width(role);
-                        if(columns==3 || width+space>8.4f)break;
+                        float space=FrontWidth(role);
+                        if(columns==3 || width+space>9.2f)break;
                         width+=space;
                         columns++;
                     }
@@ -44,7 +60,7 @@ namespace Zhulu.Presentation
                     {
                         ref var spot=ref slots[i];
                         if(Band(spot.Role)!=band)continue;
-                        float space=Width(spot.Role);
+                        float space=FrontWidth(spot.Role);
                         spot.Across=cursor+space*.5f;
                         cursor+=space;
                         float length=HalfLength(spot.Role);
@@ -75,7 +91,7 @@ namespace Zhulu.Presentation
     // clock (including pause and speed changes), never against frame count.
     internal readonly struct CombatBeat
     {
-        public readonly float Phase,Flight,Reaction,Recoil,Reach,Step;
+        public readonly float Phase,Flight,Reaction,Recoil,Reach,Advance,Step;
         public readonly bool Fired,Struck;
         public const float Release=.55f;
         public static bool Ranged(string role) => role is "bow" or "breaker";
@@ -128,7 +144,8 @@ namespace Zhulu.Presentation
             Recoil=Struck?(float)Math.Sin(Math.PI*Reaction):0;
             Reach=Distance(role);
             float urge=role switch { "cavalry"=>.40f, "pike"=>.19f, "guard"=>.12f, _=>0 };
-            Step=urge*Smooth(Phase,.33f,.55f)*(1-Smooth(Phase,.58f,.85f))-.14f*Recoil;
+            Advance=urge*Smooth(Phase,.33f,.55f)*(1-Smooth(Phase,.58f,.85f));
+            Step=Advance-.14f*Recoil;
         }
         // Continue the last visible model only for a rank removed by this
         // exchange. Old reports, new arrivals and residents never play a fall.

@@ -54,9 +54,9 @@ namespace Zhulu.Presentation
             if(mesh==null) return false;
             uint indices=mesh.GetIndexCount(0);
             float width=_scale*BuildingScale("base")*18.61733f;
-            if(width<58) return mesh.name=="baseLow" && indices>3000 && indices<4500;
-            if(width<112) return mesh.name=="baseFar" && indices>4500 && indices<6000;
-            return mesh.name=="base" && indices>54000 && indices<96000;
+            if(width<58) return mesh.name=="baseLow" && indices==904*3;
+            if(width<112) return mesh.name=="baseFar" && indices==1016*3;
+            return mesh.name=="base" && indices==5960*3;
         }
         internal bool ProbePreview => _placing && _valid && _cityPreview!=null && _cityPreview.activeSelf &&
             _cityPreview.GetComponent<MeshFilter>().sharedMesh is Mesh preview && ProbeKeep(preview);
@@ -64,7 +64,7 @@ namespace Zhulu.Presentation
             _cityPreview.GetComponent<MeshFilter>().sharedMesh?.name=="Barracks";
         internal bool ProbeBarracks => ProbeRendered && !_placing && _instances.Exists(slot=>
             slot.gameObject.activeSelf && slot.sharedMesh?.name=="Barracks" &&
-            slot.sharedMesh.GetIndexCount(0)>12000 && slot.sharedMesh.GetIndexCount(0)<24000 && Mathf.Abs(slot.transform.localScale.x-RealmState.SiteScale("camp"))<.001f);
+            slot.sharedMesh.GetIndexCount(0)==3868*3 && Mathf.Abs(slot.transform.localScale.x-BuildingScale("camp"))<.001f);
         internal bool ProbeBuiltSite(WorldBuilding site)
         {
             if(!ProbeRendered || _placing || !site.Ready || !BuildingVisible(site.Id)) return false;
@@ -73,7 +73,7 @@ namespace Zhulu.Presentation
                 if(!slot.gameObject.activeSelf || slot.sharedMesh?.name!=BuildingModel(site.Kind)) continue;
                 var point=slot.transform.localPosition;
                 if(Mathf.Abs(point.x-site.X)>.01f || Mathf.Abs(point.z+site.Y)>.01f) continue;
-                if(Mathf.Abs(slot.transform.localScale.x-RealmState.SiteScale(site.Kind))<.001f) return true;
+                if(Mathf.Abs(slot.transform.localScale.x-BuildingScale(site.Kind))<.001f) return true;
             }
             return false;
         }

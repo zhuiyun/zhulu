@@ -7,7 +7,7 @@ namespace Zhulu.Simulation
     {
         // Orders always spend real garrisons through Dispatch. A failed route leaves
         // the roster and its reserve intact. Keep searches bounded per decision.
-        void CommandFront(int side,RealmPower f,List<Province> land)
+        void CommandFront(int side,RealmPower f,List<Province> land,TreasuryMinute book,int[] routes)
         {
             var inbound=new Dictionary<int,int>();
             var friendly=new Dictionary<int,int>();
@@ -25,7 +25,7 @@ namespace Zhulu.Simulation
             }
             int Incoming(Province c)=>inbound.TryGetValue(c.Id,out int n)?n:0;
             int Support(Province c)=>friendly.TryGetValue(c.Id,out int n)?n:0;
-            int Free(Province c)=>Math.Max(0,c.Garrison-Math.Max(c.Capital?3:c.Borough>0?2:1,Incoming(c)-Support(c)+1));
+            int Free(Province c)=>Math.Max(0,c.Garrison-Math.Max(c.Capital?3:c.Borough>0 || book!=null && !Mature(c) && Populated(c)?2:1,Incoming(c)-Support(c)+1));
             int attempts=0;
             bool Send(Province from,Province to,int count)
             {
@@ -45,6 +45,16 @@ namespace Zhulu.Simulation
                 int shortage=Incoming(c)-Support(c)-c.Garrison+1;
                 if(shortage<=0||Incoming(c)==0)continue;
                 int priority=shortage+(c.Capital?1000:c.Borough>0?20:0);
+                if(book!=null && !c.Capital)
+                {
+                    if(routes[c.Id]>=0)
+                    {
+                        var cut=TreasuryRoutes(c.Id);
+                        foreach(var other in land)
+                            if(other!=c && routes[other.Id]>=0 && cut[other.Id]<0)priority+=6;
+                    }
+                    else if(book.Isolated>1)priority+=6*BehindGap(side,c,routes);
+                }
                 if(priority>worst){emergency=c;worst=priority;}
             }
             if(emergency!=null)
@@ -94,6 +104,17 @@ namespace Zhulu.Simulation
             }
             if(Difficulty<1 && Roll(side,(int)(Time/60),4)==0)return;
             int fronts=Math.Min(3,1+land.Count/5);
+            if(book!=null)
+            {
+                // Relief gets a chance even under pressure. An expedition cannot
+                // borrow against uncollected taxes or the first-capture bonus.
+                if(f.RationCarry>=100 || f.BackPay>=100)
+                {
+                    if(book.Isolated==0)return;
+                    fronts=1;
+                }
+                fronts=Math.Min(fronts,1+Math.Max(0,book.Budget-book.Load)/3);
+            }
             var used=new HashSet<int>();
             for(int wave=0;wave<fronts && attempts<5;wave++)
             {
@@ -116,6 +137,23 @@ namespace Zhulu.Simulation
                             +(dest.Capital?35:dest.Site==WorldSite.City?15:dest.Site==WorldSite.Village?8:0)
                             +(coalition&&dest.Owner==leader?35:0)+(Relation(side,dest.Owner)?.War>Time?20:0)
                             +Roll(id,(int)(Time/60)+side,7)-Leg(dest,side)/12;
+                        if(book!=null)
+                        {
+                            if(dest.Site==WorldSite.City||dest.Site==WorldSite.Village)value+=6;
+                            if(dest.Site==WorldSite.Ruins)value-=10;
+                            var plan=FrontierPlan(side,dest,book,routes);
+                            if(plan.Restored>0)value+=Math.Min(100,32+plan.Restored*12);
+                            else
+                            {
+                                if(plan.Distance<0 || f.RationCarry>=100 || f.BackPay>=100 ||
+                                    f.Food<book.ReserveFood+plan.ExtraFood ||
+                                    f.Coins<book.ReserveCoin+plan.ExtraCoin)continue;
+                                int strain=Math.Max(0,book.Unsettled-1);
+                                if(!dest.Capital && strain>0 && book.Load>book.Budget &&
+                                    plan.ExtraCoin>0)continue;
+                                value+=Math.Min(8,plan.BaseFood+plan.BaseCoin)-Math.Min(24,plan.Coin+plan.Food-8);
+                            }
+                        }
                         if(strength<=defense)value-=65;
                         if(value<=best)continue;
                         best=value;goal=dest;staging=from;cover=defense;

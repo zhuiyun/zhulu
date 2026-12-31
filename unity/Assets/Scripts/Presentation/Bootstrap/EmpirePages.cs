@@ -199,7 +199,7 @@ namespace Zhulu.Presentation
             MenuSheet("游戏设置");
             bool Toggle(int i,string label,string key,bool value)
             {
-                if(!EB(72+216*(i%4),235+60*(i/4),206,49,label+(value?"  开":"  关"),value))return value;
+                if(!EB(72+216*(i%4),235+60*(i/4),206,49,label+(value?"  开":"  关"),selected:value))return value;
                 PlayerPrefs.SetInt(key,value?0:1);PlayerPrefs.Save();
                 return !value;
             }
@@ -207,7 +207,7 @@ namespace Zhulu.Presentation
             SettingsVolume("master","总音量",508,90,418,52);
             SettingsVolume("voice","角色语音",70,155,418,52);
             for(int i=0;i<4;i++)
-                if(EB(508+106*i,155,100,48,Tiers[i],Quality==i))
+                if(EB(508+106*i,155,100,48,Tiers[i],selected:Quality==i))
                 { Quality=i;PlayerPrefs.SetInt("zl.quality",i);PlayerPrefs.Save();ApplyDetail(); }
             LeftHanded=Toggle(0,"左手布局","zl.left",LeftHanded);
             _buildingNames=Toggle(1,"建筑名称","zl.buildingNames",_buildingNames);
@@ -220,10 +220,10 @@ namespace Zhulu.Presentation
 #endif
             TutorialEnabled=Toggle(5,"新手指引","zl.learn",TutorialEnabled);
 #if UNITY_STANDALONE_OSX
-            if(EB(504,295,422,49,_dragBox?"拖动框选 · Shift 拖动平移":"拖动平移 · Shift 拖动框选"))
+            if(EB(504,295,422,49,_dragBox?"拖动框选 · Shift 拖动平移":"拖动平移 · Shift 拖动框选",selected:_dragBox))
             { _dragBox=!_dragBox;PlayerPrefs.SetInt("zl.desktop.dragBox",_dragBox?1:0);PlayerPrefs.Save(); }
 #else
-            if(EB(504,295,422,49,DragToMarch?"地图单指拖动 · 行军":"地图单指拖动 · 框选"))
+            if(EB(504,295,422,49,DragToMarch?"地图单指拖动 · 行军":"地图单指拖动 · 框选",selected:DragToMarch))
             { DragToMarch=!DragToMarch; PlayerPrefs.SetInt("zl.dragMarch",DragToMarch?1:0);PlayerPrefs.Save(); }
 #endif
             if(EB(109,369,250,48,"声音设置")){_audioPage=1;_notice="";}
@@ -243,14 +243,15 @@ namespace Zhulu.Presentation
 #else
             new[]{"地图","单指拖动","双指缩放、旋转，点正北回正","选中","双击单位","选择附近同类，点主城回城","行动","点击目标","点空地移动，点敌方据点进攻"},
 #endif
-            new[]{"内政","居民自动采收","点顶部资源条一键调农商比例","清障","直接点树石或清障","点右下清障圈批量整平建城区","建造","选建筑拖动旋转","0°～359°自由朝向，确认即施工"},
+            new[]{"内政","居民自动采收","点顶部资源条查看收支与分工","清障","直接点树石或清障","点右下清障圈批量整平建城区","建造","选建筑拖动旋转","0°～359°自由朝向，确认即施工"},
             new[]{"军营","训练四类士兵","盾卫、长枪兵、弓手、骑兵","支援","工坊与医馆","制造投石车，招募军医","编队","点队号合选或归队","点敌城确认进攻，在原地交战"},
-            new[]{"时间","主动暂停","暂停时可布令，离线可补算","存档","游戏菜单","手动存档、自动存档和每日结算","观战","全境观战","独立观看，不覆盖玩家进度"}
+            new[]{"时间","主动暂停","暂停时可布令，离线可补算","存档","游戏菜单","手动存档、自动存档和每日结算","观战","全境观战","独立观看，不覆盖玩家进度"},
+            new[]{"新局","农商固定各半","停止外采可回城上岗，先看岗位缺口","粮道","点外郡看断供风险","两人守城，通路且粮饷足时四分钟安定","战备","点资源条打开账本","战备预留只管自动训练，手动仍可救急"}
         };
         void KingdomHelp()
         {
-            MenuSheet(_guideTab==4?"美术鸣谢":"操作帮助");
-            if(_guideTab==4)
+            MenuSheet(_guideTab==Lessons.Length?"美术鸣谢":"操作帮助");
+            if(_guideTab==Lessons.Length)
             {
                 string[] credits={"War Horse · Plate Armour Knight · Samurai Warrior  /  vinish.dev",
                     "vinish.dev/free-3d-models/    horses · knights · samurai-and-ninja",
@@ -269,8 +270,8 @@ namespace Zhulu.Presentation
                 ET(239,y,248,60,t[i*3+1],20);
                 ET(491,y,411,60,t[i*3+2],19);Rule(y+60);
             }
-            string[] tabs={"基础操作","采集建造","部队战斗","战局","鸣谢"};
-            for(int j=0;j<5;j++) if(EB(92+j*165,316,157,45,tabs[j],_guideTab==j)) _guideTab=j;
+            string[] tabs={"基础操作","采集建造","部队战斗","战局","粮道与战备","鸣谢"};
+            for(int j=0;j<tabs.Length;j++) if(EB(68+j*145,316,138,45,tabs[j],selected:_guideTab==j)) _guideTab=j;
             if(EB(348,373,304,46,"知道了",true)) ReturnPage();
         }
 
@@ -343,19 +344,25 @@ namespace Zhulu.Presentation
             {
                 if(EmpireHeader("疆域与分城总览")) { _detailStep=DetailStep.Summary; return; }
                 var owned=_realm.Cells.FindAll(c=>c.Owner==_realm.Player);
-                int shown=Math.Min(owned.Count,6);
+                const int pageSize=5;
+                int pages=Math.Max(1,(owned.Count+pageSize-1)/pageSize);
+                _domainPage=Math.Min(_domainPage,pages-1);
+                int shown=Math.Min(owned.Count-_domainPage*pageSize,pageSize);
                 for(int i=0;i<shown;i++)
                 {
-                    var c=owned[i];
+                    var c=owned[_domainPage*pageSize+i];
                     Rect row=ER(64,104+i*52,872,46);
                     PaperCard(row,false);
                     string kindTag=c.Id==_realm.Local.Capital?"主城":c.Borough>0?c.Borough+"级分城":"据点";
                     Label(new Rect(row.x+16,row.y,row.width-150,row.height),$"{c.Name}  ·  {kindTag}    驻军 {c.Garrison}    民心 {c.Loyalty}",Mathf.RoundToInt(18*FitEmpire),Brown,TextAnchor.MiddleLeft,true,true);
-                    if(JewelButton(row.xMax-122,row.y+5,110,row.height-10,"定位",true))
-                    { EmpireClose(); FocusWorldPoint(WorldPoint(c)); return; }
+                    if(JewelButton(row.xMax-122,row.y+5,110,row.height-10,_realm.Stewardship&&!c.Capital?"管理":"定位",true))
+                    { OpenDomain(c); return; }
                 }
                 if(owned.Count==0) ET(120,210,760,44,"暂无已占城池");
-                if(First("返回主城")) _detailStep=DetailStep.Summary;
+                if(EB(64,386,182,54,"上一页",false,_domainPage==0))_domainPage--;
+                ET(250,386,160,54,$"{_domainPage+1} / {pages}",17);
+                if(EB(414,386,182,54,"下一页",false,_domainPage+1>=pages))_domainPage++;
+                if(EB(676,386,260,54,"返回主城")) _detailStep=DetailStep.Summary;
                 return;
             }
             if(_detailStep==DetailStep.Upgrade)
@@ -397,14 +404,23 @@ namespace Zhulu.Presentation
                 Hero(0,_realm.Local.Name+" · "+tier+" 级","城镇概况","人口",_realm.Population+" / "+_realm.Capacity(_realm.Player),
                     "每日税收","铜钱 +"+40*tier,"已建民居",_realm.Buildings.FindAll(t=>t.Ready&&t.Kind=="house").Count+" 座");
                 if(EB(66,354,224,57,"招募农民"))_training=true;
-                if(EB(304,354,224,57,"疆域总览"))_detailStep=DetailStep.Domains;
+                if(EB(304,354,224,57,"疆域总览")){_domainPage=0;_detailStep=DetailStep.Domains;}
                 if(EB(542,354,392,57,tier>=_realm.MaxTownTier?"主城已满级":"升级主城",true,tier>=_realm.MaxTownTier))_detailStep=DetailStep.Upgrade;
                 return;
             }
             if(k<=3)
             {
                 bool farm=k==2;
-                Hero(k,title,k==1?"安置居民":farm?"粮食生产":"市集贸易",k==1?"人口上限":"每分钟产出",k==1?"+12 人":farm?"+30 粮食":"+15 铜钱",
+                if(k!=1 && _realm.Stewardship)
+                {
+                    var z=CurrentBooks();
+                    int hands=farm?z.FarmHands:z.TradeHands,jobs=farm?z.OpenFarmJobs:z.OpenTradeJobs;
+                    int limit=farm?z.FarmLimit:z.TradeLimit;
+                    string gain=farm?$"{z.FoodPerHand} 粮":$"{z.CoinPerHand} 钱";
+                    Hero(k,title,$"每座提供 {z.JobsPerSite} 个岗位 · 农商各半","每人每分",gain,
+                        farm?"全境农岗":"全境商岗",$"在岗 {hands}/{jobs} · 需求上限 {limit}","再建一座",RealmState.Prices[k]+" 铜钱");
+                }
+                else Hero(k,title,k==1?"安置居民":farm?"粮食生产":"市集贸易",k==1?"人口上限":"每分钟产出",k==1?"+12 人":farm?"+30 粮食":"+15 铜钱",
                     k==1?"现有人口":"当前库存",k==1?_realm.Population+" / "+_realm.Capacity(_realm.Player):farm?_realm.Local.Food+" 粮食":_realm.Local.Coins+" 铜钱","再建一座",RealmState.Prices[k]+" 铜钱");
                 if(EB(66,354,224,57,"定位")) FocusFacility(b.Id);
                 if(EB(304,354,224,57,"拆除")) _detailStep=DetailStep.Dismantle;
@@ -615,6 +631,20 @@ namespace Zhulu.Presentation
             if(n==2) ConfirmSettlement();
         }
 
+        void EndSelectedHarvests()
+        {
+            if(Paused){_notice="请先继续战局";return;}
+            int count=0;
+            foreach(int id in _worldSelectedPawns)
+            {
+                var worker=_realm.Pawn(id);
+                if(worker?.Kind!=WorldPawnKind.Farmer||worker.Order!=WorldPawnOrder.Gather)continue;
+                if(_realm.AssignWorker(worker.Worker,-1)=="")count++;
+            }
+            if(count>0)TreasuryResult("",$"{count} 人停止外采，按空缺自动上岗");
+            else _notice="选中农民均未外采";
+        }
+
         void FarmerPanel(WorldPawn p)
         {
             int count=_worldSelectedPawns.Count;
@@ -627,10 +657,12 @@ namespace Zhulu.Presentation
             }
             if(count>1)
             {
-                int n=Dock("双击同类 · 已选 "+count+" 名农民","单选","范围清障","采集");
+                int n=Dock("双击同类 · 已选 "+count+" 名农民","单选","范围清障","采集",
+                    extra:_realm.Stewardship?"停止外采":null);
                 if(n==0){_worldSelectedPawns.Clear();_worldSelectedPawns.Add(p.Id);}
                 if(n==1)ChooseWorldBlueprint("clear");
                 if(n==2)_gatherPick=true;
+                if(n==3)EndSelectedHarvests();
                 return;
             }
             if(p.Order!=WorldPawnOrder.Idle)
@@ -642,9 +674,10 @@ namespace Zhulu.Presentation
                     float size=_realm.ObjectSize(work.Objects[0]);
                     title=(size==0?"清理杂草":size>0?"清理树木":"清理散石")+" · "+(work.ClearDue-_realm.Time)+" 秒";
                 }
-                int k=Dock(title,"改派","定位");
+                int k=Dock(title,"改派","定位",_realm.Stewardship&&p.Order==WorldPawnOrder.Gather?"停止外采":null);
                 if(k==0)_gatherPick=true;
                 if(k==1)FocusWorldPoint(_worldView.PreviewFoot(new Vector2(p.ToX,p.ToY)));
+                if(k==2)EndSelectedHarvests();
                 return;
             }
             int key=Dock("内政居民 · 自动值守","选空闲","清障","采集");
@@ -689,12 +722,12 @@ namespace Zhulu.Presentation
                 if(EB(156,394,680,44,"自动训练预留粮、钱各 "+_realm.TrainingReserve+" · 点击调整")){
                     _realm.TrainingReserve=(_realm.TrainingReserve+100)%600;_realm.ReportOrder("reserve",0,_realm.TrainingReserve);AutoSave();
                 }
-                ET(70,266,860,45,"空闲与新农民采粮目标 "+_realm.FoodShare+"% · 保留当前任务");
-                for(int i=0;i<5;i++){
-                    int share=i*25;
-                    if(EB(77+i*171,325,160,57,"粮 "+share+"%",share==_realm.FoodShare)){
-                        int n=_realm.EmployIdle(share);_realm.ReportOrder("employ",0,share);EmpireClose();AutoSave();_notice="已派工 "+n+" 人";return;
-                    }
+                ET(70,266,860,45,_realm.Stewardship?"农商固定各半 · 复工会让空闲农民离开城内岗位，前往野外采集":
+                    "农商自动分工 · 复工只派出空闲农民，保留已有任务");
+                if(EB(304,325,392,57,"空闲农民复工"))
+                {
+                    int n=_realm.EmployIdle();
+                    EmpireClose();AutoSave();_notice="已派工 "+n+" 人";return;
                 }
                 return;
             }
@@ -783,9 +816,9 @@ namespace Zhulu.Presentation
                     float unit=r.height*(i==1||i==2 ? .085f : i==3||i==4||i==6||i==7 ? .15f : .19f);
                     var at=center+offset*unit;
                     float d=r.height*(i==1||i==2 ? .067f : .092f);
-                    ChibiTheme.Fill(new Rect(at.x-d*.5f,at.y-d*.5f,d,d),j==0?ChibiTheme.PageGold:ChibiTheme.Porcelain,d*.5f);
+                    ChibiTheme.Fill(new Rect(at.x-d*.5f,at.y-d*.5f,d,d),j==0?ChibiTheme.Danger:ChibiTheme.Caption(),d*.5f);
                 }
-                HomeCaption(new Rect(r.x+r.width*.45f,r.y+shift,r.width*.51f,r.height),FormationNames[i],Mathf.RoundToInt(25*FitEmpire));
+                Label(new Rect(r.x+r.width*.45f,r.y+shift-2,r.width*.51f,r.height),FormationNames[i],Mathf.RoundToInt(25*FitEmpire),ChibiTheme.Caption(),TextAnchor.MiddleCenter,true,true);
                 if(!click)continue;
                 _formationKind=i+1;_formation=false;MenuCue("confirm");
                 _notice=FormationNames[i]+" · 点击空地确定阵心，旋转地图调整朝向";
@@ -831,16 +864,16 @@ namespace Zhulu.Presentation
                     var fr=new Rect(bar.x+7+(i%4)*(fw+2),bar.y+6+(i/4)*35,fw,32);
                     bool sel=_formationKind==i+1;
                     bool click=ChibiTheme.Tap(fr,true,out bool down);
-                    float shift=ChibiTheme.Jewel(fr,down,sel?2:0,selected:sel);
+                    float shift=ChibiTheme.Jewel(fr,down,0,selected:sel);
                     var center=new Vector2(fr.x+18,fr.center.y+shift);
                     for(int j=0;j<5;j++)
                     {
                         var offset=FormationOffset(i+1,j,5);
                         float sc=i==1||i==2 ? 2.4f : 4.2f;
                         var at=center+offset*sc;
-                        ChibiTheme.Fill(new Rect(at.x-1.6f,at.y-1.6f,3.2f,3.2f),j==0?ChibiTheme.PageGold:ChibiTheme.Porcelain,1.6f);
+                        ChibiTheme.Fill(new Rect(at.x-1.6f,at.y-1.6f,3.2f,3.2f),j==0?ChibiTheme.Danger:ChibiTheme.Caption(),1.6f);
                     }
-                    Label(new Rect(fr.x+30,fr.y+shift,fr.width-32,fr.height),FormationNames[i],13,ChibiTheme.Porcelain,TextAnchor.MiddleCenter);
+                    Label(new Rect(fr.x+30,fr.y+shift,fr.width-32,fr.height),FormationNames[i],13,ChibiTheme.Caption(sel),TextAnchor.MiddleCenter);
                     if(click)
                     {
                         _formationKind=i+1;
@@ -962,9 +995,10 @@ namespace Zhulu.Presentation
         }
         void SitePage()
         {
-            if(_worldView!=null&&!_worldView.InSight(_land)){EmpireClose();return;}
+            if((uint)_land>=_realm.Cells.Count||_worldView!=null&&!_worldView.InSight(_land)){EmpireClose();return;}
             var site=_realm.Cells[_land];
             bool own=site.Owner==_realm.Player;
+            if(_realm.Stewardship){DrawDistrict(site,own);return;}
             if(EmpireHeader(own?"我方据点":site.Owner<0?"中立据点":"敌方据点")) {EmpireClose();return;}
             Hero(site.Capital?0:8,site.Name,"守军 "+site.Garrison+" 人","占领收益",RealmState.EmpireIncome(site.Site),
                 "所属势力",site.Owner<0?"中立":_realm.Powers[site.Owner].Name,"据点等级",site.Level+" 级");
@@ -984,6 +1018,9 @@ namespace Zhulu.Presentation
             bool retired=!watchMode&&!won&&!defeated;
             if(!IsNetworked) Paused=true;
 
+            bool privateReport=_realm.Stewardship&&!watchMode&&!won&&!defeated&&(_worldView==null||_worldView.Fog);
+            var accounts=_realm.CampaignAccounts(privateReport);
+            int Score(int i)=>accounts?[i]?.Prosperity??0;
             int powerCount=_realm.Powers.Count;
             int[] sites=new int[powerCount], troops=new int[powerCount], boroughs=new int[powerCount];
             foreach(var c in _realm.Cells)
@@ -996,7 +1033,7 @@ namespace Zhulu.Presentation
                 }
             }
             foreach(var j in _realm.Jobs)
-                if((uint)j.Side<powerCount&&(j.Kind=="move"||j.Kind=="aid")) troops[j.Side]+=j.Number;
+                if((uint)j.Side<powerCount&&(j.Kind=="move"||j.Kind=="aid"||j.Kind=="deploy")) troops[j.Side]+=j.Number;
             if(_realm.DirectControl&&_realm.Pawns!=null&&(uint)_realm.Player<powerCount)
                 foreach(var p in _realm.Pawns) if(p.Kind==WorldPawnKind.Army) troops[_realm.Player]+=p.Soldiers;
             if(_realm.LinkedWorld&&_realm.PeerPawns!=null&&(uint)_realm.Peer<powerCount)
@@ -1006,13 +1043,18 @@ namespace Zhulu.Presentation
             int alive=0;
             for(int i=0;i<powerCount;i++)
             {
-                if(_realm.Powers[i].Minor) continue;
+                if(_realm.Powers[i].Minor||privateReport&&i!=_realm.Player) continue;
                 board.Add(i);
                 if(_realm.Powers[i].Active) alive++;
             }
             board.Sort((a,b)=>{
                 int act=_realm.Powers[b].Active.CompareTo(_realm.Powers[a].Active);
                 if(act!=0) return act;
+                if(accounts!=null)
+                {
+                    int score=Score(b).CompareTo(Score(a));
+                    return score==0?a.CompareTo(b):score;
+                }
                 int s=sites[b].CompareTo(sites[a]);
                 if(s!=0) return s;
                 int tr=troops[b].CompareTo(troops[a]);
@@ -1020,7 +1062,15 @@ namespace Zhulu.Presentation
             });
 
             int myIdx=_realm.Player;
-            int myRank=board.IndexOf(myIdx)+1;
+            int RankAt(int index)
+            {
+                if(accounts==null)return index+1;
+                while(index>0&&_realm.Powers[board[index]].Active==_realm.Powers[board[index-1]].Active&&
+                    Score(board[index])==Score(board[index-1]))index--;
+                return index+1;
+            }
+            int myIndex=board.IndexOf(myIdx);
+            int myRank=myIndex<0?0:RankAt(myIndex);
             if(myRank<=0) myRank=board.Count;
             int leader=board.Count>0?board[0]:myIdx;
             int mySites=(uint)myIdx<powerCount?sites[myIdx]:0;
@@ -1038,9 +1088,11 @@ namespace Zhulu.Presentation
             int icon=won?0:defeated?8:watchMode?0:1;
             EmpirePicture(ER(74,108,112,102),icon);
             string heroName=watchMode?_realm.Powers[leader].Name:_realm.Local.Name;
-            string grade=watchMode?"当前霸主 · 领 "+sites[leader]+" 处":
+            string grade=watchMode?(accounts!=null?"国力 "+Score(leader)+" · 领 "+sites[leader]+" 处":"当前霸主 · 领 "+sites[leader]+" 处"):
                 won?"S · 盖世霸主":
                 defeated?"折戟沉沙":
+                accounts!=null?(Score(myIdx)>=90?"S · 国富民安":Score(myIdx)>=75?"A · 粮道通达":
+                    Score(myIdx)>=50?"B · 根基渐稳":"C · 初立基业"):
                 mySites>=10||(myRank==1&&mySites>=5)?"S · 雄霸一方":
                 mySites>=5||myTroops>=80?"A · 割据诸侯":
                 mySites>=2||myTroops>=25?"B · 厉兵秣马":"C · 初立基业";
@@ -1066,25 +1118,36 @@ namespace Zhulu.Presentation
                 RowStat(230,"疆域版图",$"{mySites}/{_realm.Cells.Count} 处 · {_realm.Local.Tier}级主城 · {myBoroughs}分城");
                 RowStat(264,"军事实力",$"现役 {myTroops} 兵 · 累计征募 {recruited}");
                 RowStat(298,"国库民生",$"粮 {_realm.Local.Food} · 钱 {_realm.Local.Coins} · 人口 {_realm.Population}/{_realm.Capacity(myIdx)}");
-                RowStat(332,"天下格局",$"第 {myRank} 名 · 存续 {alive}/{board.Count} 家");
+                RowStat(332,privateReport?"国力评定":"天下格局",privateReport?$"国力 {Score(myIdx)} / 100 · 迷雾中":
+                    $"第 {myRank} 名 · 存续 {alive}/{board.Count} 家");
             }
 
             PaperCard(ER(456,96,486,276),false);
-            JadeText(472,104,454,36,"天下势力榜（全图实时）",19);
+            JadeText(472,104,454,36,privateReport?"本国评定 · 迷雾中隐藏他国账目":
+                accounts!=null?"国力榜 · 生产、安定、粮道与收支":"天下势力榜（全图实时）",19);
             Rule(144,472,454);
-            int rows=Math.Min(5,board.Count);
+            if(privateReport)
+            {
+                var z=accounts[myIdx]??new TreasuryMinute();
+                ET(472,154,454,36,$"生产 {z.ProductionScore}/25   ·   安定 {z.StabilityScore}/25");
+                ET(472,200,454,36,$"粮道 {z.RoutesScore}/25   ·   收支 {z.BudgetScore}/25");
+                ET(472,246,454,36,$"稳定外郡 {z.Stable}   ·   断供 {z.Isolated}   ·   超载 {z.Excess}",17);
+                ET(472,292,454,36,"国力用于复盘，统一天下仍需赢得战役。",16);
+            }
+            int rows=privateReport?0:Math.Min(5,board.Count);
             for(int r=0;r<rows;r++)
             {
                 int rankIdx=r;
-                if(!watchMode&&r==rows-1&&myRank>rows) rankIdx=myRank-1;
+                if(!watchMode&&r==rows-1&&myIndex>=rows) rankIdx=myIndex;
                 int pid=board[rankIdx];
                 var pw=_realm.Powers[pid];
                 bool isMe=!watchMode&&pid==myIdx;
                 int ry=154+r*42;
                 if(isMe) ChibiTheme.Fill(ER(468,ry-2,462,38),new Color32(246,214,132,78),8);
                 string tag=isMe?"（我方）":"";
-                string stat=pw.Active?$"据点 {sites[pid]}  ·  兵力 {troops[pid]}":"已覆灭";
-                ET(476,ry,226,34,$"第 {rankIdx+1} 名  {pw.Name}{tag}",16);
+                string stat=!pw.Active?"已覆灭":accounts!=null?$"国力 {Score(pid)}  ·  安定 {accounts[pid]?.Stable??0}":
+                    $"据点 {sites[pid]}  ·  兵力 {troops[pid]}";
+                ET(476,ry,226,34,$"第 {RankAt(rankIdx)} 名  {pw.Name}{tag}",16);
                 JadeText(704,ry,222,34,stat,15);
             }
 

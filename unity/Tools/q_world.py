@@ -895,6 +895,8 @@ def crossings():
         items[k]=m.bake()
     assert not bends
     write('Bridges',items)
+    from q_broad_bridges import bake
+    bake()
 
 
 

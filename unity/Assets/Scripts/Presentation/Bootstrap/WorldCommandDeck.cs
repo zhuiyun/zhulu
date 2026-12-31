@@ -606,7 +606,7 @@ namespace Zhulu.Presentation
                         return;
                     }
                     if(sector==4){if(kind==WorldPawnKind.Farmer)SelectIdleFarmers();else ChooseWorldBlueprint("clear");return;}
-                    if(sector==5){_notice="已派工 "+_realm.EmployIdle(_realm.FoodShare)+" 人";return;}
+                    if(sector==5){_notice="已派工 "+_realm.EmployIdle()+" 人";return;}
                     if(sector==6){FocusWorldLeader();return;}
                 }
                 if(sector==5){_groups=_quickSelect=_subsetOnly=true;return;}

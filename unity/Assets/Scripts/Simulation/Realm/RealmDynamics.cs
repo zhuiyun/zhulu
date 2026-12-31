@@ -46,7 +46,7 @@ namespace Zhulu.Simulation
                 Award(TerritoryVictory,"雄踞九州");
             if((Victories & LeagueVictory)==0 && TradeAllies()>=2)
                 Award(LeagueVictory,"诸侯盟主");
-            if(Local.Food>=3000 && (Empire?Local.Coins:Local.Metal)>=1200 && Local.RationCarry<100)
+            if(Local.Food>=3000 && (Empire?Local.Coins:Local.Metal)>=1200 && Local.RationCarry<100 && (!Stewardship||Local.BackPay<100))
                 Award(ProsperityVictory,"仓廪丰实");
         }
 
@@ -67,7 +67,7 @@ namespace Zhulu.Simulation
             var origin=Cells[Powers[from].Capital];
             var dest=Cells[Powers[to].Capital];
             if(origin.Owner!=from || dest.Owner!=to || origin.Garrison<6) return "首府至少需六队驻军才能调援";
-            if(request && Local.Metal<15) return "请援需 15 金属";
+            if(request && (Stewardship?Local.Coins:Local.Metal)<15) return Stewardship?"请援需 15 铜钱":"请援需 15 金属";
             int seconds=AidDuration(origin,dest);
             var task=new RealmJob{Kind="aid",Side=from,From=origin.Id,At=origin.Id,To=dest.Id,
                 Next=dest.Id,LegStart=Time,Due=Time+seconds,Number=4};
@@ -87,7 +87,8 @@ namespace Zhulu.Simulation
                 seconds=(int)(task.Due-Time);
             }
             if(pact.Peace<=task.Due || pact.Transit<=task.Due) return "联合即将届满，请先续约";
-            if(request) { Local.Metal-=15; Powers[other].Metal+=15; }
+            if(request && Stewardship){Local.Coins-=15;Powers[other].Coins+=15;}
+            else if(request) { Local.Metal-=15; Powers[other].Metal+=15; }
             if(LivingWorld)task.Units=Depart(origin,4);
             origin.Garrison-=4;
             pact.ReliefReady=Time+3600;
@@ -179,14 +180,14 @@ namespace Zhulu.Simulation
             {
                 var c=Cells[(j+start)%Cells.Count];
                 int a=c.Owner;
-                if(a<0 || (Sandbox && !Powers[a].Founded) || a==Player || Powers[a].Metal<10) continue;
+                if(a<0 || (Sandbox && !Powers[a].Founded) || (Stewardship ? !ComputerSeat(a):a==Player) || (Stewardship?Powers[a].Coins:Powers[a].Metal)<10) continue;
                 foreach(int id in Neighbors(c.Id))
                 {
                     int b=Cells[id].Owner;
-                    if(b<0 || (Sandbox && !Powers[b].Founded) || b==a || b==Player || Powers[b].Metal<10 || Relation(a,b)!=null) continue;
+                    if(b<0 || (Sandbox && !Powers[b].Founded) || b==a || (Stewardship ? !ComputerSeat(b):b==Player) || (Stewardship?Powers[b].Coins:Powers[b].Metal)<10 || Relation(a,b)!=null) continue;
                     long expiry=Time+86400;
-                    Powers[a].Metal-=10;
-                    Powers[b].Metal-=10;
+                    if(Stewardship){Powers[a].Coins-=10;Powers[b].Coins-=10;}
+                    else {Powers[a].Metal-=10;Powers[b].Metal-=10;}
                     Pacts.Add(new Treaty { A=a,B=b,Trade=expiry,Peace=expiry,Transit=expiry,Defense=expiry });
                     if(c.Visible || Cells[id].Visible) Note(Powers[a].Name+"与"+Powers[b].Name+"结盟");
                     wanted--;

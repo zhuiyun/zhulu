@@ -156,7 +156,69 @@ namespace Zhulu.Simulation
             Jobs.Add(new RealmJob{Side=o.Side,From=f.Capital,At=f.Capital,Next=f.Capital,To=f.Capital,Number=1,
                 Kind="deploy",Track=path,Distance=length,LegStart=Time,Due=Time+travel,Facility=b.Id,Unit=o.Unit});
         }
+        // In a live campaign, resolve a tower once per firing opportunity.
+        // Splitting a column must not multiply the shots it attracts.
         void DefendTowns()
+        {
+            if(!Stewardship){LegacyTowers();return;}
+            Dictionary<int,List<(RealmJob Job,float X,float Y)>> fronts=null;
+            foreach(var j in Jobs)
+            {
+                if(j.Kind!="move" || j.Next!=j.To || j.Number<=0)continue;
+                var c=Cells[j.To];
+                int a=c.Owner;
+                if(!c.Capital || a<0 || a==j.Side || !Powers[a].Active || Powers[a].Capital!=c.Id)continue;
+                FieldPosition(j,Time,out float x,out float y);
+                fronts??=new Dictionary<int,List<(RealmJob,float,float)>>();
+                if(!fronts.TryGetValue(a,out var list))fronts[a]=list=new List<(RealmJob,float,float)>();
+                list.Add((j,x,y));
+            }
+            if(fronts==null)return;
+            foreach(var front in fronts)
+            {
+                int a=front.Key;
+                var structures=a==Player&&!AllAI?Buildings:Powers[a].Town;
+                if(structures==null)continue;
+                foreach(var b in structures)
+                {
+                    if(!b.Ready || b.Health<=0 || b.Kind!="tower")continue;
+                    int incoming=0;
+                    RealmJob target=null;
+                    float best=float.PositiveInfinity;
+                    foreach(var (job,x,y) in front.Value)
+                    {
+                        if(job.Number<=0)continue;
+                        float dx=x-b.X,dy=y-b.Y,d=dx*dx+dy*dy;
+                        if(d<=256)incoming+=job.Number;
+                        if(d>64)continue;
+                        float score=d-(TowerPriority(job,b.Priority)?65:0);
+                        if(score<best){target=job;best=score;}
+                    }
+                    if(!b.Silent && incoming>0)
+                    {
+                        if(a==Player && !AllAI && AlertUntil<=Time)
+                        {AlertCount=incoming;AlertUntil=Time+12;Note("警戒箭塔 · 敌军来袭 "+incoming+" 人");}
+                        else if(IsPeer(a) && PeerAlert<=Time){PeerCount=incoming;PeerAlert=Time+12;}
+                    }
+                    if(target==null)continue;
+                    int last=target.Number-1;
+                    if(TowerPriority(target,b.Priority))
+                    {
+                        string role=b.Priority==1?"cavalry":"breaker";
+                        int at=0;
+                        while(at<last && MarchKind(target,at)!=role)at++;
+                        var units=target.Units;
+                        units[at]=last<units.Length?units[last]:0;
+                        if(target.FieldGroups!=null && at<target.FieldGroups.Length)
+                            target.FieldGroups[at]=last<target.FieldGroups.Length?target.FieldGroups[last]:0;
+                        if(target.LastExchange==Time)target.AttackOrder.ReplaceWithLast(at,last);
+                    }
+                    if(--target.Number==0)Jobs.Remove(target);
+                }
+            }
+        }
+
+        void LegacyTowers()
         {
             for(int i=Jobs.Count-1;i>=0;i--)
             {

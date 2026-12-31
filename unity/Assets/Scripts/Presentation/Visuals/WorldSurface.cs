@@ -231,8 +231,12 @@ namespace Zhulu.Presentation
                     int src=(y/2*FineRow+x/2)*3;
                     int p=src+3*(x&1),q=src+3*FineRow*(y&1);
                     byte[] c=r.Ground;
-                    part.Colors[n]=new Color32((byte)((c[p]+c[q])/2),
-                        (byte)((c[p+1]+c[q+1])/2),(byte)((c[p+2]+c[q+2])/2),255);
+                    int red=(c[p]+c[q])/2, green=(c[p+1]+c[q+1])/2, blue=(c[p+2]+c[q+2])/2;
+                    // Cool yellow turf towards spring green. Fade to the
+                    // original pigments on rock, sand and desaturated banks.
+                    int turf=Math.Clamp(Math.Min(green-red+30,green-blue-35),0,48);
+                    part.Colors[n]=new Color32((byte)Math.Max(0,red-turf*3/4),
+                        (byte)(green-turf/6),(byte)(blue+turf/3),255);
                 }
                 for(int k=top;k<count;k++)
                 {
@@ -403,7 +407,10 @@ namespace Zhulu.Presentation
                 edges.Add(key,index);
                 points.Add(p);
                 normals.Add(normal);
-                colors.Add(a==b?new Color32(247,210,150,255):new Color32(207,188,106,255));
+                // World-grid hash keeps the same fine tonal variation across tiles.
+                int dab=(int)(LandscapeDetail.Hash(a%row,a/row)>>28)-8;
+                colors.Add(a==b?new Color32((byte)(238+dab/2),(byte)(195+dab),(byte)(132+dab),255):
+                    new Color32((byte)(200+dab),(byte)(171+dab),(byte)(95+dab),255));
                 return index;
             }
             void Face(int a,int b,int c)
@@ -567,6 +574,14 @@ namespace Zhulu.Presentation
             }
         }
 
+        // Visual size only. The village walk and the rendered entrance use
+        // the same front edge. Collision radii and grid ownership do not move.
+        internal static float PlotDisplayScale(string kind) =>
+            Zhulu.Simulation.RealmState.SiteScale(kind)*(kind switch {
+                "house"=>1.20f,"camp"=>1.06f,"market"=>1.09f,
+                "clinic" or "workshop"=>1.05f,_=>1f
+            });
+
         internal void PrepareGardens(List<Zhulu.Simulation.WorldBuilding> buildings,bool camp)
         {
             if(!Campaign) return;
@@ -590,7 +605,7 @@ namespace Zhulu.Presentation
                         "camp"=>3.35f, "workshop" or "clinic"=>2.715f, "market"=>3.12f,
                         "house"=>3.23f, "gate"=>3.65f, "tower"=>2.91f, "farm"=>3.845f,
                         _=>0f };
-                    Include(b.X,b.Y,b.Ready?extent*Zhulu.Simulation.RealmState.SiteScale(b.Kind):0,b.Facing);
+                    Include(b.X,b.Y,b.Ready?extent*PlotDisplayScale(b.Kind):0,b.Facing);
                 }
         }
 
@@ -608,7 +623,7 @@ namespace Zhulu.Presentation
             return h;
         }
 
-        void PaveRoads(int cx,int cy,int rx,int ry)
+        void PaveRoads(int cx,int cy,int rx,int ry,bool inlay=false)
         {
             int rows=Math.Min(2*ry,92),columns=Math.Min(rx*5/4,62);
             int start=cx*5/4;
@@ -622,6 +637,8 @@ namespace Zhulu.Presentation
                     if(_garden.Points.Count>35500) return;
                     int i=start+(col%2==0?col/2:-(col+1)/2);
                     float x=(i+.5f-.5f*(j&1))*.8f,y=rowY;
+                    uint seed=LandscapeDetail.Hash(i,j);
+                    if(inlay && ((seed&3)==0 || _garden.Points.Count>20000))continue;
                     float h=StoneHeight(x,y);
                     if(h<0) continue;
                     float a=StoneHeight(x-.39f,y+.24f),b=StoneHeight(x-.39f,y-.24f);
@@ -647,7 +664,8 @@ namespace Zhulu.Presentation
                     float slopeX=Math.Abs(((c+d)-(a+b))*.5f)/(2f*dx);
                     float slopeZ=Math.Abs(((a+d)-(b+c))*.5f)/(2f*dz);
                     if(slopeX*slopeX+slopeZ*slopeZ>MaxRoadSlope*MaxRoadSlope) continue;
-                    _garden.RoadStone(x,y,h,a,b,c,d,LandscapeDetail.Hash(i,j),dx,dz);
+                    if(inlay) _garden.Inlay(x,y,h,a,b,c,d,seed,dx,dz);
+                    else _garden.RoadStone(x,y,h,a,b,c,d,seed,dx,dz);
                 }
             }
         }
@@ -738,7 +756,8 @@ namespace Zhulu.Presentation
             // Keep the continuous graded mesh at the command zoom. A separate
             // bevelled slab is useful only when its half-cell depth is legible.
             bool compact=_scale<22;
-            int signature=unchecked((_plotSignature*2+(compact?1:0))*65537+roads);
+            bool inlay=compact && _scale>=14 && Campaign;
+            int signature=unchecked((_plotSignature*3+(inlay?2:compact?1:0))*65537+roads);
             if(_grassObject!=null)
             {
                 _grassObject.SetActive(true);
@@ -786,7 +805,7 @@ namespace Zhulu.Presentation
                     LaySlab(x,y,h,.47f,LandscapeDetail.Hash(i,j),angle);
                 }
             }
-            if(!compact) PaveRoads(cx,cy,rx,ry);
+            if(!compact || inlay) PaveRoads(cx,cy,rx,ry,inlay);
             if(Campaign) Contours(window,ready);
             // Bound both sampling work and the 16-bit mesh, even on wide tablets.
             int step=compact ? 2 : 1;

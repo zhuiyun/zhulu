@@ -64,12 +64,19 @@ namespace Zhulu.Presentation
         readonly Dictionary<Mesh,Bounds> _campaignBounds=new Dictionary<Mesh,Bounds>();
         readonly HashSet<string> _loadedPacks=new HashSet<string>();
         Material _roadPaint,_stonePaint,_groundPaint,_waterPaint;
+        // The rendering footprint is independent of placement, pathfinding
+        // and save data. Fit the first avenue slab to the same scaled gate.
+        internal const float KeepDisplayScale=Zhulu.Simulation.RealmState.KeepScale*.72f;
         MeshFilter _avenue;
         float _capitalX,_capitalY,_avenueLength;
         bool _avenueFitted;
         internal bool CapitalBuilt { get; private set; }
         internal bool AvenueVisible => _avenue!=null && _avenue.gameObject.activeSelf;
 
+        // Flight and contact geometry carries vertex colours and no palette UVs.
+        Material _combatPaint;
+        internal Material CombatMaterial => _combatPaint!=null ? _combatPaint :
+            (_combatPaint=CampaignPaint("交锋",0,0));
         public Material MaterialFor(Mesh m) => _campaignBounds.ContainsKey(m) ? _stonePaint : ModelMaterial;
         internal Bounds ModelBounds(Mesh m) => _campaignBounds.TryGetValue(m,out var b) ? b : m.bounds;
 
@@ -109,18 +116,21 @@ namespace Zhulu.Presentation
             for(int i=0;i<pixels.Length;i++) pixels[i]=new Color32(128,128,0,255);
             var rng=new System.Random(71219);
             int Index(int x,int y) => (y&(size-1))*size+(x&(size-1));
-            for(int i=0;i<620;i++)
+            for(int i=0;i<335;i++)
             {
-                int x=rng.Next(size),y=rng.Next(size),lean=rng.Next(-4,5);
+                int x=rng.Next(size),y=rng.Next(size),lean=rng.Next(-7,8);
                 for(int k=-1;k<=1;k++)
                 {
-                    int length=rng.Next(5,14);
+                    int length=rng.Next(10,23);
                     for(int j=0;j<length;j++)
                     {
-                        int u=x+(lean+k*6)*j/length,v=y-j;
-                        pixels[Index(u+2,v+2)].r=69;
-                        pixels[Index(u,v)].r=(byte)(98+150*j/length);
-                        if(j*3<length*2) pixels[Index(u+1,v)].r=156;
+                        int u=x+(lean+k*8)*j/length+j*j/(length*4),v=y-j;
+                        int width=5-4*j/length;
+                        for(int t=0;t<width;t++)
+                        {
+                            pixels[Index(u+t+2,v+3)].r=88;
+                            pixels[Index(u+t,v)].r=(byte)(121+95*j/length);
+                        }
                     }
                 }
             }
@@ -133,8 +143,93 @@ namespace Zhulu.Presentation
                     int d=u*u+2*v*v+u*v;
                     if(d>r*r) continue;
                     ref var p=ref pixels[Index(x+u,y+v)];
-                    p.g=(byte)(d*4>3*r*r ? 55 : 151+(v-u)*58/r);
-                    p.b=220;
+                    p.g=(byte)(d*4>3*r*r ? 84 : 144+(v-u)*40/r);
+                    p.b=144;
+                }
+            }
+            return pixels;
+        }
+
+        // Periodic, low-contrast soil for the terrain only. Interpolate
+        // across both seams so the three world-space samples blend smoothly.
+        static Color32[] FieldPixels(bool road)
+        {
+            const int n=512;
+            var pixels=new Color32[n*n];
+            var random=new System.Random(5908);
+            for(int i=0;i<pixels.Length;i++) pixels[i]=new Color32(128,128,0,255);
+            void Layer(int step,int amplitude)
+            {
+                int side=n/step;
+                var knots=new int[side*side];
+                for(int i=0;i<knots.Length;i++) knots[i]=random.Next(-amplitude,amplitude+1);
+                int Knot(int x,int y) => knots[(y%side)*side+x%side];
+                float Smooth(int i)
+                {
+                    float t=(float)(i%step)/step;
+                    return t*t*(3-2*t);
+                }
+                for(int y=0;y<n;y++)
+                {
+                    int v=y/step;
+                    float f=Smooth(y);
+                    for(int x=0;x<n;x++)
+                    {
+                        int u=x/step;
+                        float t=Smooth(x);
+                        float a=Knot(u,v)*(1-t)+Knot(u+1,v)*t;
+                        float b=Knot(u,v+1)*(1-t)+Knot(u+1,v+1)*t;
+                        ref var pixel=ref pixels[y*n+x];
+                        pixel.r=(byte)(pixel.r+(int)Math.Round(a+(b-a)*f));
+                    }
+                }
+            }
+            Layer(16,41);
+            Layer(8,23);
+            Layer(2,13);
+            if(road)
+            {
+                // The road material uses the red channel at two frequencies.
+                // Small broken clusters of sunlit pebbles, with a darker lip.
+                for(int i=0;i<520;i++)
+                {
+                    int x=random.Next(n),y=random.Next(n);
+                    for(int j=0;j<1+i%3;j++)
+                    {
+                        int cx=x+random.Next(-6,7),cy=y+random.Next(-4,5);
+                        int r=random.Next(1,4);
+                        for(int v=-r;v<=r;v++)
+                        for(int u=-r-1;u<=r+1;u++)
+                        {
+                            if(u*u+2*v*v+u*v>r*r+1)continue;
+                            ref var p=ref pixels[((cy+v)&(n-1))*n+((cx+u)&(n-1))];
+                            p.r=(byte)(v<0?72:175+u*6);
+                        }
+                    }
+                }
+            }
+            else
+            {
+                // Broad, curved grass strokes use the pre-existing soil mark
+                // channel, independent of the high-frequency meadow texture.
+                for(int i=0;i<1180;i++)
+                {
+                    int x=random.Next(n),y=random.Next(n);
+                    for(int j=0;j<3;j++)
+                    {
+                        int length=random.Next(5,13);
+                        for(int k=0;k<length;k++)
+                        {
+                            int u=x+(j-1)*(2+k*8/length)+k*k/(length*2);
+                            int v=y-k;
+                            for(int t=0;t<4-k*3/length;t++)
+                            {
+                                int idx=((v+1)&511)*n+((u+t+1)&511);
+                                pixels[idx].g=87;
+                                pixels[(v&511)*n+((u+t)&511)].g=(byte)(147+k*70/length);
+                            }
+                        }
+                    }
                 }
             }
             return pixels;
@@ -218,9 +313,21 @@ namespace Zhulu.Presentation
             _roadPaint.SetFloat("_QSurface",3);
             _groundPaint=CampaignPaint("山河地表",3,.65f);
             _groundPaint.SetFloat("_QSurface",2);
+            Texture2D Soil(bool road)
+            {
+                var field=new Texture2D(512,512,TextureFormat.RGBA32,true,true)
+                    {name=road?"土路":"草甸", filterMode=FilterMode.Trilinear,anisoLevel=4,
+                     mipMapBias=-.28f,wrapMode=TextureWrapMode.Repeat};
+                _permanent.Add(field);
+                field.SetPixels32(FieldPixels(road));
+                field.Apply(true,true);
+                return field;
+            }
+            _groundPaint.SetTexture("_Soil",Soil(false));
+            _roadPaint.SetTexture("_Soil",Soil(true));
             const int side=512;
             var meadow=new Texture2D(side,side,TextureFormat.RGBA32,true,true)
-                {name="平原与河滩",filterMode=FilterMode.Trilinear,anisoLevel=8,mipMapBias=-.25f,wrapMode=TextureWrapMode.Repeat};
+                {name="平原与河滩",filterMode=FilterMode.Trilinear,anisoLevel=8,mipMapBias=-.35f,wrapMode=TextureWrapMode.Repeat};
             _permanent.Add(meadow);
             meadow.SetPixels32(MeadowPixels(side));
             meadow.Apply(true,true);
@@ -233,7 +340,7 @@ namespace Zhulu.Presentation
             _detailMaterial.SetFloat("_GroundDetail",4);
             _detailMaterial.SetTexture("_Soil",_grain);
             _detailMaterial.SetFloat("_DetailScale",1);
-            _detailMaterial.SetFloat("_LightAmount",.7f);
+            _detailMaterial.SetFloat("_LightAmount",.45f);
         }
 
 #if UNITY_STANDALONE_OSX
@@ -578,7 +685,7 @@ namespace Zhulu.Presentation
                 for(int i=0;i<TileCount;i++)
                 {
                     var box=new Rect(i%4*Width,i/4*Depth,Width,Depth);
-                    if(box.Overlaps(new Rect(_capitalX-3,_capitalY+5,6,_avenueLength-5)) &&
+                    if(box.Overlaps(new Rect(_capitalX-3,_capitalY+4,6,_avenueLength-4)) &&
                         (_tiles[i]==null || !_tiles[i].Root.activeSelf)) return;
                 }
                 var v=new Vertex[_avenueSource.Length];
@@ -586,8 +693,8 @@ namespace Zhulu.Presentation
                 for(int j=0;j<v.Length;j++)
                 {
                     var p=v[j].Position;
-                    p.x*=Zhulu.Simulation.RealmState.KeepScale;
-                    p.z=-Mathf.LerpUnclamped(9.45f*Zhulu.Simulation.RealmState.KeepScale,_avenueLength,(-p.z-9.45f)/(30.30f-9.45f));
+                    p.x*=KeepDisplayScale;
+                    p.z=-Mathf.LerpUnclamped(9.45f*KeepDisplayScale,_avenueLength,(-p.z-9.45f)/(30.30f-9.45f));
                     float x=p.x+_capitalX,y=_capitalY-p.z;
                     int id=Cell(x,y);
                     p.y+=FloorAt(_tiles[id],x-id%4*Width,y-id/4*Depth);

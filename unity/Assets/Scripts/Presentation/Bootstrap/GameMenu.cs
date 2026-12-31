@@ -74,7 +74,7 @@ namespace Zhulu.Presentation
             Label(new Rect(x,y,w,h),label,size,Paper,TextAnchor.MiddleLeft);
 
         private static void Plaque(Rect r,Color color,float radius=8) =>
-            GUI.DrawTexture(r,Texture2D.whiteTexture,ScaleMode.StretchToFill,true,0,color,0,radius);
+            ChibiTheme.Fill(r,color,radius);
 
         private static Rect Inset(Rect r, float d) => new Rect(r.x+d,r.y+d,r.width-2*d,r.height-2*d);
 
@@ -83,10 +83,10 @@ namespace Zhulu.Presentation
             var r=new Rect(x,y,w,h);
             bool pressed=ChibiTheme.Tap(r,!disabled,out bool down);
             bool emphasized=active || warm || selected;
-            float shift=ChibiTheme.Jewel(r,down,emphasized?1:0,disabled,selected);
+            float shift=ChibiTheme.Jewel(r,down,warm?2:emphasized?1:0,disabled,selected);
             var text=new Rect(x,y+shift,w,h-4);
             Label(text,label,Mathf.Min(_page==Page.Home ? (h>60 ? 26 : 20) : 17,Mathf.Max(12,Mathf.FloorToInt((w-10)/Mathf.Max(1,label.Length)))),
-                !disabled ? ChibiTheme.Porcelain : ChibiTheme.Ink,TextAnchor.MiddleCenter,bold:true);
+                ChibiTheme.Caption(emphasized,disabled),TextAnchor.MiddleCenter,bold:true);
             if(pressed) MenuCue(selected?"tab":active||warm?"confirm":"tap");
             return pressed;
         }
@@ -184,7 +184,9 @@ namespace Zhulu.Presentation
             float left=_page==Page.Home ? 350 : 20;
             float width=Mathf.Min(W-left-20,Mathf.Max(180,_notice.Length*16+34));
             float x=Mathf.Max(left,(W-width)/2);
-            float y=_page==Page.World ? 76 : H-38;
+            float y=_page==Page.World && !_worldBuildOpen ? 76 : H-38;
+            if(_page==Page.World && _economyDetail)y=Mathf.Min(H-38,TreasuryCard.yMax+8);
+            else if(_page==Page.World && _layerMenu)y=_layerBar.yMax+6;
             var note=new Rect(x,y,width,32);
 
             // Preserve the start of a long storage error, even if its path must be clipped.
@@ -209,12 +211,12 @@ namespace Zhulu.Presentation
         {
             var r=new Rect(x,y,w,h);
             bool click=ChibiTheme.Tap(r,!disabled,out bool down);
-            int tone=(active || warm) ? 1 : selected ? 2 : 0;
-            float shift=ChibiTheme.Jewel(r,down,tone,disabled,selected);
+            float shift=ChibiTheme.Jewel(r,down,warm ? 2 : active || selected ? 1 : 0,disabled,selected);
             float inset=icon<0 ? 0 : h*.72f;
             if(icon>=0) ChibiTheme.Icon(new Rect(x+7,y+h*.14f+shift,inset,inset),icon);
             int size=Mathf.Min(h>=60 ? 27 : 19,Mathf.Max(12,Mathf.FloorToInt((w-inset-18)/Mathf.Max(1,label.Length))));
-            HomeCaption(new Rect(x+inset,y+shift-1,w-inset,h),label,size);
+            Label(new Rect(x+inset,y+shift-1,w-inset,h),label,size,
+                ChibiTheme.Caption(active||warm||selected,disabled),TextAnchor.MiddleCenter,literal:true,bold:true);
             if(click) MenuCue(selected?"tab":active||warm?"confirm":"tap");
             return click;
         }

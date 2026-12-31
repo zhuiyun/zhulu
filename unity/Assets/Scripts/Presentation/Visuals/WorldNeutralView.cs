@@ -12,7 +12,8 @@ namespace Zhulu.Presentation
             public NeutralRig Rig;
             public WorldSounds.Motion Sound;
             public string Voice;
-            public Vector3 Position,Outward;
+            public Vector3 Position,Outward,StepOrigin;
+            public bool Moving;
             public float Travel,LastVisible;
             public double Last,VisibleAt;
             public RealmJob Battle;
@@ -135,7 +136,7 @@ namespace Zhulu.Presentation
                     if(fighting)
                     {
                         var along=Vector3.Cross(Vector3.up,line.Facing);
-                        defend=line.Center+along*((slot-(Math.Min(2,c.Garrison)-1)*.5f)*1.65f*LocalScale);
+                        defend=line.Center+along*((slot-(Math.Min(2,c.Garrison)-1)*.5f)*CombatSlot.FrontWidth("guard")*LocalScale);
                     }
                     if(actor==null)
                     {
@@ -181,7 +182,15 @@ namespace Zhulu.Presentation
                     var next=here+dir*step;
                     bool moved=step>0 && dir.sqrMagnitude>.01f && (next-center).sqrMagnitude<
                         Mathf.Pow(Perimeter(pair.Value,actor.Outward)+radius*3.5f,2) && Footing(ref next,radius);
-                    if(moved) { here=next; actor.Travel+=step; }
+                    // WatchModels reads the previous footing before this pass.
+                    // Keep that same target and stance on a paused redraw.
+                    if(!actor.Placed || actor.VisibleAt!=_clock)
+                    {
+                        actor.StepOrigin=here;
+                        actor.Moving=moved;
+                        if(moved) { here=next; actor.Travel+=step; }
+                    }
+                    else moved=actor.Moving;
                     var root=actor.Rig.Root.transform;
                     if(!root.gameObject.activeSelf) root.gameObject.SetActive(true);
                     actor.LastVisible=now;
@@ -197,16 +206,17 @@ namespace Zhulu.Presentation
                     string card=WorldNeutrals.Card(role);
                     var beat=!fighting ? default : sortie ? new CombatBeat(c.Impact,card,_clock,slot) :
                         new CombatBeat(line.Job,card,_clock,slot,true);
+                    if(fighting && !moved)CombatFoot(here,-line.Facing,new Color32(255,124,53,255));
                     if(fighting && action)
                     {
                         var target=sortie ? new Vector3(c.Impact.X,0,-c.Impact.Y) :
                             line.Center-line.Facing*(1.32f*LocalScale);
-                        CombatEffects(beat,card,here,target,Aim(here,target,-line.Facing),slot);
+                        CombatEffects(beat,card,here,target,Aim(here,target,-line.Facing),slot,front:contact);
                     }
                     int clip=moved ? (danger ? NeutralRig.Run : NeutralRig.Walk) :
                         action ? NeutralRig.Action : NeutralRig.Idle;
                     float sample=action ? (fighting ? beat.Phase*length : phase-3) : time;
-                    if(fighting && beat.Struck && !moved)
+                    if(sortie && fighting && beat.Struck && !moved)
                     {
                         clip=NeutralRig.Hit;
                         sample=beat.Reaction*actor.Rig.Duration(clip);
@@ -259,6 +269,7 @@ namespace Zhulu.Presentation
             rig.Sample(NeutralRig.Fall,phase*rig.Duration(NeutralRig.Fall),actor.Travel,
                 Mathf.Clamp((float)(_watchMotion-actor.Last),0,.12f));
             actor.Last=_watchMotion;
+            ImpactFlash(actor.Position,root.localRotation*Vector3.forward,(float)(_clock-tick),slot);
             root.localPosition=actor.Position+Vector3.up*rig.Support(actor.Position,root.localRotation,_art);
             Contact(new Bounds(new Vector3(0,.5f,0),new Vector3(1.65f,1,1.85f)),root);
             return true;

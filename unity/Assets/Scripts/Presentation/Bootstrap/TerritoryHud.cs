@@ -68,7 +68,7 @@ namespace Zhulu.Presentation
                 string tip=v.Layer==MapLayer.Resources?"绿 · 粮食    金 · 铜钱    蓝 · 矿点":
                     v.Layer==MapLayer.Army?"圆点 · 驻军    线 · 行军    红圈 · 交战":
                     v.Fog?"深雾 · 未知    浅雾 · 旧报":v.Layer==MapLayer.Political?"点领土查看势力":"";
-                if(tip!="")HomeCaption(new Rect(212,76,308,44),tip,15);
+                if(tip!="")HomeCaption(new Rect(212,_economyDetail?TreasuryCard.yMax+2:76,308,44),tip,15);
                 return;
             }
             var f=_realm.Powers[side];
@@ -102,7 +102,7 @@ namespace Zhulu.Presentation
             Row(0,"统领 "+leader+(v.Fog?"":"    综合实力第 "+rank+" 名"));
             Row(1,$"据点 {t.Sites}    分城 {t.Towns}    约 {t.Area} 格²");
             Row(2,$"人口 {t.Population}/{_realm.Capacity(side)}    总兵力 {t.Troops}");
-            Row(3,$"粮食 {f.Food}    铜钱 {f.Coins}");
+            Row(3,$"粮食 {f.Food}    铜钱 {f.Coins}"+(_realm.Stewardship?$"    国力 {t.Score}":""));
             Row(4,"盟友"+(allies==""?" 无":allies));
             Row(5,"交战"+(wars==""?" 无":wars));
             if(_realm.WatchWorld)

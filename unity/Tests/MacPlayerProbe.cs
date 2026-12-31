@@ -11,6 +11,35 @@ namespace Zhulu.Presentation
 {
     internal sealed partial class WorldAtlasView
     {
+        internal bool MacDistrictReady(int house,int camp) =>
+            BuildingVisible(house) && BuildingVisible(camp) && _instances.Exists(s=>
+                s.gameObject.activeSelf && s.sharedMesh.name=="Village") && _instances.Exists(s=>
+                s.gameObject.activeSelf && s.sharedMesh.name=="Barracks");
+
+        internal void CheckMacCity(string shot)
+        {
+            var keep=_siteHits.Find(h=>h.Id==_realm.Local.Capital);
+            Vector2 At(Hit h,float x,float y) => new Vector2(h.Body.xMin+x*h.Body.width,h.Body.yMin+y*h.Body.height);
+            if(PickSite(At(keep,.46f,.24f))!=keep.Id || PickSite(At(keep,.5f,.85f))!=keep.Id || _resourceHits.Count!=3)
+                throw new InvalidDataException("keep or deposits");
+            Debug.Log($"MAC_VIEW {shot} centre={_center} zoom={_scale} bearing={_drawnBearing.Degrees} rt={_target.width}x{_target.height} aa={_target.antiAliasing}");
+            foreach(var h in _resourceHits)
+            {
+                var tag=_resourceLabels.Find(t=>t.Id==h.Id);
+                if(tag.Bounds.center.y>=h.Body.yMin || PickResource(tag.Bounds.center)!=h.Id ||
+                    PickResource(At(h,.22f,.5f))!=h.Id || PickResource(At(h,.78f,.5f))!=h.Id)
+                    throw new InvalidDataException("deposit pick "+h.Id);
+            }
+            for(int i=0;i<_used;i++)
+            {
+                var slot=_instances[i];
+                var name=slot.sharedMesh.name;
+                if(name!="base" && name!="Market" && name!="Food" && name!="Village" && name!="Barracks")continue;
+                var span=Vector3.Scale(_art.ModelBounds(slot.sharedMesh).size,slot.transform.localScale);
+                Debug.Log($"MAC_MODEL {shot} {name} at={slot.transform.localPosition} size={span} widthPx={span.x*_scale:F2}");
+            }
+        }
+
         internal void LogMacSky() =>
             Debug.Log($"MAC_SKY composite={_presented!=null && _presented==_framed} view={_drawn} bearing={_drawnBearing.Degrees}");
         internal bool MacReady(bool overview) => _ready && _art!=null &&
@@ -137,6 +166,22 @@ namespace Zhulu.Presentation
                 File.WriteAllBytes(Path.Combine(dir,name+".png"),image.EncodeToPNG());
                 Debug.Log($"MAC_FRAME {name} size={image.width}x{image.height} lit={bright}/{samples} range={low}-{high} magenta={magenta}");
                 Debug.Log($"MAC_BORDER {name} clear={uncovered}/{data.Length}");
+                // A Metal frame can be bright, fully covered and still lose all
+                // rounded UI plates. Test the seeded north overview in addition
+                // to geometry coverage. The map and header have separate checks.
+                if(name=="north" && image.width==1024 && image.height==640)
+                {
+                    int faces=0,plates=0;
+                    for(int y=17;y<607;y++)
+                    for(int x=91;x<1007;x++)
+                    {
+                        var p=data[(image.height-1-y)*image.width+x];
+                        if(y<56 && x>730 && p.r>220 && p.g>127 && p.g<254 && p.r>p.b+80)faces++;
+                        if(y>=90 && x<920 && p.r+p.g+p.b<270 && p.r<126 && p.g<126 && p.b<126)plates++;
+                    }
+                    Debug.Log($"MAC_PLATES warm={faces} nameplates={plates}");
+                    MacAssert(faces>=3500 && plates>=20000,"missing control or place-name backplates");
+                }
                 if(name!="home")MacAssert(uncovered<data.Length/100,"exposed background "+name);
                 MacAssert(samples>0 && bright>samples/2 && high-low>24 && magenta<samples/100+1,"frame "+name);
             }
@@ -148,6 +193,26 @@ namespace Zhulu.Presentation
             bool handled=DesktopInput(new Event{type=EventType.KeyDown,keyCode=key},false);
             DesktopInput(new Event{type=EventType.KeyUp,keyCode=key},false);
             MacAssert(handled,"shortcut "+key);
+        }
+
+        // Exercise real plots and construction so the side buildings are
+        // checked independently of the two coin stalls in the opening view.
+        int BuildMacSite(string kind,int dx)
+        {
+            int x0=_realm.Local.HomeX+dx,y0=_realm.Local.HomeY+3;
+            for(int r=0;r<=7;r++)
+            for(int y=y0-r;y<=y0+r;y++)
+            for(int x=x0-r;x<=x0+r;x++)
+            {
+                if(Math.Max(Math.Abs(x-x0),Math.Abs(y-y0))!=r || _realm.CanBuildWorld(kind,x,y)!="") continue;
+                MacAssert(_realm.PlaceWorldBuilding(kind,x,y)=="","place "+kind);
+                var built=_realm.Buildings.Find(b=>b.Kind==kind && b.X==x && b.Y==y);
+                _realm.Advance(Math.Max(1,built.Due-_realm.Time));
+                MacAssert(built.Ready,"finish "+kind);
+                Debug.Log($"MAC_BUILD {kind} at={x},{y} time={_realm.Time}");
+                return built.Id;
+            }
+            throw new InvalidDataException("plot "+kind);
         }
 
         IEnumerator RunMacScenario(string dir)
@@ -183,9 +248,16 @@ namespace Zhulu.Presentation
             Debug.Log($"MAC_CAMPAIGN 2400x1600 powers={_realm.Powers.Count} time={saved} restored={key}");
             if(Application.isBatchMode)yield break;
 
-            foreach(string shot in new[]{"city","orbit","overview","north","return"})
+            int house=-1,camp=-1;
+            foreach(string shot in new[]{"city","orbit","overview","north","return","district","district-orbit"})
             {
-                if(shot=="orbit")MacPress(KeyCode.E);
+                if(shot=="district")
+                {
+                    house=BuildMacSite("house",-10);
+                    camp=BuildMacSite("camp",10);
+                }
+                bool district=shot.StartsWith("district",StringComparison.Ordinal);
+                if(shot=="orbit" || shot=="district-orbit")MacPress(KeyCode.E);
                 if(shot=="overview")
                 {
                     MacPress(KeyCode.M);
@@ -196,11 +268,15 @@ namespace Zhulu.Presentation
                 bool overview=shot=="overview" || shot=="north";
                 float deadline=Time.realtimeSinceStartup+100;
                 int ready=0;
-                while(ready<3)
+                while(ready<6)
                 {
+                    // Frame load time varies between machines. Advance only via
+                    // the explicit simulation steps above during these captures.
+                    _skipResumeDelta=true;
                     yield return new WaitForEndOfFrame();
                     MacAssert(Time.realtimeSinceStartup<deadline,"frame timeout "+shot);
-                    ready=_worldView!=null && _worldView.MacReady(overview)?ready+1:0;
+                    ready=_worldView!=null && _worldView.MacReady(overview) &&
+                        (!district || _worldView.MacDistrictReady(house,camp))?ready+1:0;
                 }
                 if(shot=="orbit" || shot=="overview")MacAssert(Mathf.Abs(MapBearing.Degrees-15)<.01f,"orbit");
                 if(shot=="north")MacAssert(Mathf.Abs(MapBearing.Degrees)<.01f,"north");
@@ -212,6 +288,7 @@ namespace Zhulu.Presentation
                     _worldView.LogMacSky();
                 }
                 MacCapture(dir,shot);
+                if(shot=="city" || shot=="district")_worldView.CheckMacCity(shot);
             }
         }
     }
