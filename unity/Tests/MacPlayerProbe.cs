@@ -11,6 +11,20 @@ namespace Zhulu.Presentation
 {
     internal sealed partial class WorldAtlasView
     {
+        internal bool MacLandscapeReady(string name,Vector2 point)
+        {
+            if(!_ready || _art==null || !_art.Detailed || !_art.ReadyAt(point.x,point.y) ||
+               _drawn!=_requested || _drawnBearing.Degrees!=Bearing.Degrees) return false;
+            for(int i=0;i<_art.VisibleScenery;i++)
+            {
+                var prop=_art.VisibleProp(i);
+                var pos=prop.transform.localPosition;
+                if(prop.gameObject.activeSelf && prop.sharedMesh?.name==name &&
+                    Vector2.Distance(new Vector2(pos.x,-pos.z),point)<.05f) return true;
+            }
+            return false;
+        }
+
         internal bool MacCloseReady => _instances.Exists(s=>s.gameObject.activeSelf &&
             s.sharedMesh?.name=="base" && s.sharedMesh.GetIndexCount(0)==20512*3);
 
@@ -259,7 +273,39 @@ namespace Zhulu.Presentation
                     MacPress(KeyCode.H);
                     ZoomAtlas(3.5f,Vector2.zero);
                 }
-                if(shot=="orbit")MacPress(KeyCode.H);
+                if(shot=="orbit")
+                {
+                    // Project each point using the same bearing and terrain height
+                    // as the client. Wait for the actual high-detail mesh.
+                    foreach(var view in new[]{
+                        ("stone-arch","ArchBridge",1341.172f,600.993f,2f,26f,-63f),
+                        ("timber","Bridge",1365.374f,556.740f,1.4f,23f,0f),
+                        ("ridge","CliffA",1308.548f,595.321f,7f,24f,0f),
+                        ("peak","PeakA",393.987f,464.075f,16.8f,23f,0f),
+                        ("snow","SnowA",505.693f,766.589f,18.2f,25f,0f),
+                        ("meadow","FieldFarm",1497.82f,528.674f,3.5f,18f,0f)})
+                    {
+                        var (label,model,x,y,h,span,angle)=view;
+                        var at=new Vector2(x,y);
+                        if(angle!=0)TurnAtlas(angle,Vector2.zero);
+                        ZoomAtlas(Mathf.Min(_worldFrame.width,_worldFrame.height)/span/_cellSize,Vector2.zero);
+                        WorldFocus=MapBearing.Forward(at)-Vector2.up*(h*WorldAtlasView.ProjectionSlope);
+                        ClampAtlas();
+                        float until=Time.realtimeSinceStartup+45;
+                        int stable=0;
+                        while(stable<12)
+                        {
+                            _skipResumeDelta=true;
+                            yield return new WaitForEndOfFrame();
+                            MacAssert(Time.realtimeSinceStartup<until,"terrain timeout "+label);
+                            stable=_worldView.MacLandscapeReady(model,at)?stable+1:0;
+                        }
+                        Debug.Log($"MAC_LAND {label} mesh={model} x={x} y={y} scale={_cellSize}");
+                        MacCapture(dir,label);
+                        if(angle!=0)TurnAtlas(-angle,Vector2.zero);
+                    }
+                    MacPress(KeyCode.H);
+                }
                 if(shot=="district")
                 {
                     house=BuildMacSite("house",-10);

@@ -31,6 +31,26 @@ class Landscape(unittest.TestCase):
                         self.assertLess(n, 14_000, key)
                     vertices = list(struct.iter_unpack('<6f4B',f.read(n*28)))
                     self.assertEqual(len(vertices),n)
+                    if key.startswith(('Cliff','Snow','Peak')) and not key.endswith(('Far','Mid')):
+                        self.assertTrue(1600 < triangles[key] <= 2200, key)
+                        self.assertGreater(len({v[6:9] for v in vertices}), 300, key)
+                    if key in ('ArchBridge','Bridge','BridgeCreek'):
+                        self.assertLess(n, 11000, key)
+                        # The underside of the superstructure has to be darker
+                        # than the sunlit deck, even with a uniform ambient light.
+                        up=[sum(v[6:9]) for v in vertices if v[4]>.75]
+                        down=[sum(v[6:9]) for v in vertices if v[4]<-.75]
+                        self.assertGreater(sum(up)/len(up),sum(down)/len(down),key)
+                    if key.startswith(('Cliff','Snow','Peak')) and not key.endswith(('Far','Mid')):
+                        self.assertTrue(1600 < triangles[key] <= 2200, key)
+                        self.assertGreater(len({v[6:9] for v in vertices}), 300, key)
+                    if key in ('ArchBridge','Bridge','BridgeCreek'):
+                        self.assertLess(n, 11000, key)
+                        # The underside of the superstructure has to be darker
+                        # than the sunlit deck, even with a uniform ambient light.
+                        up=[sum(v[6:9]) for v in vertices if v[4]>.75]
+                        down=[sum(v[6:9]) for v in vertices if v[4]<-.75]
+                        self.assertGreater(sum(up)/len(up),sum(down)/len(down),key)
                     if key=='Junk':
                         # The river junk carries an ivory sail and a blue flag.
                         self.assertTrue(any(y>4 and r>190 and g>173 and b>110

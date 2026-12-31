@@ -36,7 +36,7 @@ def validate(folder, mode, log):
     check("graphics=Metal" in log, "unexpected graphics backend")
     check("MAC_CLOSE base faces=20512 " in log, "missing detailed palace mesh")
     frames = {}
-    for name in ("home", "city", "keep-close", "orbit", "overview", "north", "return"):
+    for name in ("home", "city", "keep-close", "stone-arch", "timber", "ridge", "peak", "snow", "meadow", "orbit", "overview", "north", "return"):
         check(f"MAC_FRAME {name} " in log, f"no frame marker for {name}")
         border = re.search(rf"MAC_BORDER {name} clear=(\d+)/(\d+)", log)
         check(border is not None, f"no edge samples for {name}")

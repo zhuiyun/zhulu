@@ -21,7 +21,17 @@ runs:
       run: |
         python3 unity/Tools/voices/book.py --check
         pwsh -NoProfile -File unity/Tools/voices/check-index.ps1
-        test "$(find unity/Assets/Resources/ZhuluVoices -name '*.ogg' | wc -l)" = 1490
+        python3 - <<'PYTHON'
+        import csv
+        from pathlib import Path
+        root = Path('unity/Assets/Resources/ZhuluVoices')
+        with open('unity/Tools/voices/lines.tsv', encoding='utf8') as sheet:
+            expected = {row['path']+'.ogg' for row in csv.DictReader(sheet, delimiter='\t')}
+        actual = {f.relative_to(root).as_posix() for f in root.rglob('*.ogg') if f.stat().st_size}
+        if actual != expected:
+            raise SystemExit(f'Missing cues: {sorted(expected-actual)}, unexpected cues: {sorted(actual-expected)}')
+        print(f'Verified {len(actual)} spoken cues')
+        PYTHON
         test "$(find unity/Assets/Resources/ZhuluAudio -name '*.ogg' | wc -l)" = 444
 
     - name: Check Zhulu simulation, saves, assets and LAN loopback

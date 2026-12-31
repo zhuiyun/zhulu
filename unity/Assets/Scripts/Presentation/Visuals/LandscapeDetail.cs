@@ -238,8 +238,9 @@ namespace Zhulu.Presentation
             int n=Points.Count;
             int start=Faces.Count;
             byte value=(byte)(seed%16);
-            var cap=new Color32((byte)(231+value),(byte)(195+value),(byte)(137+value),255);
-            var edge=new Color32(183,147,105,255);
+            // Use the same weathered sandstone family as bridge approaches.
+            var cap=new Color32((byte)(208+value),(byte)(181+value),(byte)(142+value),255);
+            var edge=new Color32(149,121,92,255);
             // Vary the corner cuts within the existing footprint. Sample the slope
             // at each cut so stones do not lift off the ground on inclines.
             for(int i=0;i<8;i++)
@@ -252,7 +253,9 @@ namespace Zhulu.Presentation
                 float u=.5f+sx*dx/(2*halfX),v=.5f+sz*dz/(2*halfZ);
                 float h=(a+(d-a)*u)*(1-v)+(b+(c-b)*u)*v;
                 Vertex(new Vector3(x+dx*sx,h-.009f,-y+dz*sz),edge);
-                Vertex(new Vector3(x+(dx-.022f)*sx,h+.018f,-y+(dz-.022f)*sz),cap);
+                var face=cap;
+                if(sx>0 || sz>0) { face.r-=11; face.g-=10; face.b-=8; }
+                Vertex(new Vector3(x+(dx-.022f)*sx,h+.018f,-y+(dz-.022f)*sz),face);
             }
             // Follow the sampled crest of a ramp instead of spanning the road
             // diagonally with one flat fan rooted at a corner.

@@ -335,31 +335,47 @@ def ridge(m,k,lod,rng):
     height=2.15 if cliff else 3.75
     flanks=[(-.32,.14,1.15,1),(.83,-.13,.89,.71),(-1.18,-.24,.64,.56)]
     if k.endswith('C'): flanks=[(.06,.13,1.22,.85),(-1.04,-.14,.87,.76),(1.18,-.18,.68,.61)]
-    rock=('547f7c','719d90','85afa0','a6c5ad','c5d2ab')
-    if snow: rock=('486679','658793','83a7b4','a2bec5','cfdcdb')
-    moss=('eef4ec','fffbed') if snow else ('81ae55','bbce61')
-    rings=[(0,.91),(.23,1.16),(.42,1),(.56,.84),(.74,.67),(.85,.59),(.91,.51),(.955,.42),(.99,.25),(1,.085)]
+    # Dark fractured beds at the foot, warm sunlit granite above. The
+    # repeated inward steps are eroded seams, not independent stacked rocks.
+    rock=('39494b','56625e','76817c','979d8d','b6b4a0')
+    if snow: rock=('344554','506171','758691','9caab0','c7d1d0')
+    moss=('dbe7ee','fffef8') if snow else ('667e3e','98a94e')
+    rings=[(0,.94),(.21,1.17),(.35,1.05),(.375,.94),(.49,.92),(.535,.79),
+           (.66,.74),(.69,.62),(.78,.56),(.815,.47),(.89,.38),(.95,.26),(.985,.14),(1,.047)]
+    if cliff:
+        rings=[(y,max(radius, .48+.035*(12-i)) if i<13 else .28) for i,(y,radius) in enumerate(rings)]
     for j,(x,z,r,h) in enumerate(flanks):
-        n=(7,11,16)[lod]
+        n=(7,12,22)[lod]
         lean=rng.uniform(-.40,.40)
         phase=rng.uniform(0,math.tau)
-        rows=((0,1,4,6,8),(0,1,3,4,6,7,8,9),range(10))[lod]
+        rows=((0,1,5,9,13),(0,1,3,4,5,7,9,11,13),range(len(rings)))[lod]
         start=len(m.p)
         m.lathe((mirror*x,0,z),(r,height*h,r*.89),rock[0],[rings[i] for i in rows],n)
         for t,point in enumerate(m.p[start:]):
             row=rows[t//n]
             a=math.tau*(t%n)/n
             y=rings[row][0]
+            # Continuous ribs follow the fall line. Keep the summit convex
+            # so its closing fan stays outward-facing at every LOD.
             fold=math.cos(5*a+phase+.55*y)
+            ravine=max(0,math.cos(4*a+phase-.32*y))**6
+            scree=math.sin(9*a+2*phase+y*4)*math.sin(math.pi*y)
             wave=math.sin(3*a+phase)
-            radius=r*rings[row][1]*(1+.15*fold+.078*wave)
+            relief=.18*fold+.088*wave-.19*ravine+.047*scree
+            radius=r*rings[row][1]*(1+relief*min(1,8*(1-y)))
             point[0]=mirror*x+radius*math.cos(a)+lean*y
             point[2]=z+radius*.89*math.sin(a)+.11*math.sin(y*3+phase)
-            point[1]=height*h*(y+.068*wave*math.sin(math.pi*y)+.085*fold*(1-y)*y+.054*math.cos(a+phase)*rings[row][1]*y)
+            point[1]=height*h*(y+(.055*wave+.026*fold-.038*ravine)*math.sin(math.pi*y)
+                                 +.045*math.cos(a+phase)*y*(1-y))
             light=.52-.24*math.cos(a)+.17*fold+.09*wave
             tone=max(0,min(4,int(3.8*light+1.9*y-1.18)))
-            cap=row>=8 or (row==7 and wave>-.36) or (row==6 and fold>.42) or (snow and row>=6 and fold>.1)
-            m.c[start+t]=bytes.fromhex(moss[int(light>.55)] if cap else rock[tone])
+            # Snow descends into gullies. Vegetation follows flatter benches,
+            # leaving the steep bedrock and exposed high crests bare.
+            cap=(y>.78+.09*wave-.11*ravine) if snow else (
+                (cliff and row>=11) or (row in (3,5,7,9) and wave>.12 and fold<.55))
+            base=bytes.fromhex(moss[int(light>.55)] if cap else rock[tone])
+            shade=1-.20*ravine-.095*(row in (2,4,6,8))+.055*scree
+            m.c[start+t]=bytes(min(255,round(value*shade)) for value in base)
     if lod and not snow:
         # A wind-pruned pine on a shoulder, kept below the highest crest.
         x,z,y=mirror*.87,-.32,height*(.74 if cliff and k.endswith('C') else .68)
@@ -795,13 +811,23 @@ def arch(m,height):
             m.beam((x,.722,z),(.18,.055,.172),'d9c9ac')
             m.lathe((x,.782,z),(.21,.105,.188),'fff0d7',
                     [(-.42,.89),(0,1),(.45,.94),(1,.66)],8,.25)
+        # Dress the outside faces only. Recessed panels and end buttresses
+        # stay below the rail caps and clear of the surveyed walkway.
+        for j in range(5):
+            x=(j-2)*1.92
+            m.beam((x,.197,side*1.554),(.69,.116,.026),'aa9b87')
+            m.beam((x,.214,side*1.579),(.61,.075,.018),'d4c5ad')
+        for sign in (-1,1):
+            for row in range(3):
+                m.beam((sign*4.62,-.19-.31*row,side*1.43),
+                       (.345,.152,.127+.016*row),('baab96','afa08c','958878')[row])
     # Staggered paving breaks the long grid without interrupting its surface.
     for row in range(-1,2):
         n=18 if row else 19
         for j in range(n):
             x=-5+(j+.5)*10/n
             m.beam((x,-.034,row*.784),(5/n-.001,.046,.389),
-                   ('eee1d2','ecd9c4','f6e8d8','e5d3bf')[(j+row)%4])
+                   ('d7cbb8','c9bca9','e4d7c3','c1b59f')[(j+row)%4])
 
 
 def deck_bed(m,stone):
@@ -825,7 +851,7 @@ def timber(m,creek):
     for j in range(54):
         x=-5+(j+.5)*10/54
         m.beam((x,-.086,0),(5/54+.001,.086,1.401),
-               ('cf8e47','df9e57','ebb566','d6944f')[j%4],roundness=.14)
+               ('ad703e','c3874d','d29b5c','b67c46','c18a55')[(j*j+3*j+j//5)%5],roundness=.14)
     for side in (-1,1):
         z=side*1.364
         for i in range(16):
@@ -842,6 +868,15 @@ def timber(m,creek):
             elif abs(i)<4:
                 m.beam((x,.928,z),(.148,.124,.144),'ea9243' if creek else RED)
                 m.beam((x,1.066,z),(.159,.042,.158),'ffce58')
+        # Cross bracing connects each pair of piles below the joists.
+        # No new vertices extend into the rolling surface.
+        for j in range(-4,4):
+            x=1.2*j
+            m.link((x,-.17,z),(x+1.2,-.51,z),.052,'734630')
+            m.link((x,-.51,z),(x+1.2,-.17,z),.052,'875838')
+        for j in range(-4,5):
+            m.beam((1.2*j,-.36,z),(.112,.21,.132),'70432c')
+            m.beam((1.2*j,.127,z),(.129,.041,.133),'553b2b')
         # Lanterns at either bank stay clear of the swept width of the lane.
         z=side*1.47
         for x in (-4.46,4.46):

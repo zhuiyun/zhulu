@@ -7,6 +7,7 @@ Shader "Zhulu/URP/WorldMap"
         _MapScale("Map coordinate scale", Float) = 1
         _LightAmount("Relief", Range(0,1)) = 1
         _GroundDetail("Surface mode", Range(0,4)) = 0
+        _SurfaceKind("Rock, timber or masonry", Float) = 0
         _GroundAtlas("Ground atlas", 2D) = "white" {}
         _DetailScale("Ground scale", Float) = 1
         _Soil("Ground grain", 2D) = "gray" {}
@@ -57,6 +58,7 @@ Shader "Zhulu/URP/WorldMap"
                 half _Water;
                 half _Meadow;
                 half _QSurface;
+                half _SurfaceKind;
             CBUFFER_END
             #include "WorldHorizon.hlsl"
 
@@ -96,7 +98,9 @@ Shader "Zhulu/URP/WorldMap"
                 }
                 p.positionCS = TransformWorldToHClip(world);
                 // Keep map coordinates in float, including at the far edge of the atlas.
-                p.uv = float4(v.uv,world.x,-world.z);
+                // Vertex-painted models have no albedo UV. Keep the grain fixed
+                // to the local deck when the bridge spans a diagonal river.
+                p.uv = float4(_SurfaceKind>.5h ? v.positionOS.xz : v.uv,world.x,-world.z);
                 half3 n = TransformObjectToWorldNormal(v.normalOS);
                 p.normalGlaze=half4(n,0);
                 half light = saturate(dot(n, half3(-.46h,.77h,-.44h)));
@@ -123,7 +127,7 @@ Shader "Zhulu/URP/WorldMap"
                     // A warm yellow or cool ceramic finish. Red timber stays matte.
                     half gold=saturate((v.color.g-v.color.b-.11h)*4)*saturate((v.color.r-v.color.g+.04h)*6);
                     half tile=saturate((v.color.b-v.color.r-.07h)*5)*saturate(v.color.g*3);
-                    p.normalGlaze.w=max(gold,tile*.64h);
+                    p.normalGlaze.w=_SurfaceKind>.5h ? 0 : max(gold,tile*.64h);
                     shade+=half3(.16h,.16h,.12h)*(1-facing)*(1-facing)*sky;
                 }
                 p.shade = lerp(half3(1,1,1),shade,_LightAmount);
@@ -215,20 +219,18 @@ Shader "Zhulu/URP/WorldMap"
                     {
                         half bank=1-smoothstep(.08,.56,p.surface.x+.19*mottling);
                         half cliff=1-smoothstep(.53h,.94h,p.surface.z);
-                        half seam=abs(frac(p.surface.x*.83+mottling*.24+grit*.08)-.5);
-                        half strata=(1-smoothstep(.025h,.13h,seam))*cliff*nearWeight;
-                        rgb*=lerp(half3(1,1,1),half3(.74h,.86h,.90h),bank);
-                        rgb*=1-.075h*strata;
-                        // Feather the pilot around the actual founded city. Use explicit
-                        // gradients so pixels on the branch boundary select stable mips.
+                        float bed=p.surface.x*.71+ground.x*.074-ground.y*.046+mottling*.28+grit*.11;
+                        float band=abs(frac(bed)-.5);
+                        float aa=max(.012,fwidth(bed));
+                        half strata=(1-smoothstep(.016,.072+aa,band))*cliff*(1-smoothstep(.08,.36,aa));
+                        rgb*=lerp(half3(1,1,1),half3(.68h,.79h,.81h),bank);
+                        rgb*=1-.23h*strata;
                         float2 offset=ground-_KeepFootprint.xy;
-                        // The stone-arch camera in WorldAndroidProbe covers this bank.
-                        float2 bridge=ground-float2(1341.172,600.993);
-                        half bankWeight=1-smoothstep(16.0*16.0,24.0*24.0,dot(bridge,bridge));
-                        half townWeight=_KeepFootprint.z*
-                            (1-smoothstep(28.0*28.0,40.0*40.0,dot(offset,offset)));
-                        half localWeight=nearWeight*(.64h+.36h*max(townWeight,bankWeight));
-                        float2 fieldUV=ground*.125;
+                        half townWeight=_KeepFootprint.z*(1-smoothstep(28.0*28.0,40.0*40.0,dot(offset,offset)));
+                        // Use the same contrast on all sixteen tiles. A slow warp
+                        // breaks up repeats without disturbing tile boundaries.
+                        half localWeight=1-smoothstep(.085,.28,footprint);
+                        float2 fieldUV=ground*.091+float2(.12,-.15)*mottling;
                         float2 dx=ddx(fieldUV),dy=ddy(fieldUV);
                         UNITY_BRANCH if(localWeight>.001h)
                         {
@@ -237,8 +239,8 @@ Shader "Zhulu/URP/WorldMap"
                             half apron=1-smoothstep(.0,1.35,abs(offset.x)-1.36+.38*mottling);
                             apron*=townWeight*smoothstep(4.76,5.88,offset.y)*(1-smoothstep(_KeepFootprint.w,_KeepFootprint.w+2,offset.y));
                             half earth=saturate(apron+smoothstep(.07h,.34h,mottling+.44h*grit)*.42h);
-                            half gravel=.28h*saturate(bank+earth);
-                            half relief=(cover.r-.502h)*turf*(1-earth)*.83h+(cover.g-.502h)*gravel;
+                            half gravel=.73h*saturate(bank+earth+cliff*.78h);
+                            half relief=(cover.r-.502h)*turf*(1-earth)*1.05h+(cover.g-.502h)*gravel;
                             half3 tint=lerp(half3(1,1,1),half3(1.26h,.86h,.66h),earth*turf);
                             tint=lerp(tint,half3(1.22h,1.06h,.96h),cover.b*gravel);
                             #if defined(UNITY_COLORSPACE_GAMMA)
@@ -248,7 +250,40 @@ Shader "Zhulu/URP/WorldMap"
                             rgb*=lerp(half3(1,1,1),tint*(1+relief),localWeight);
                         }
                     }
-                    rgb*=lerp(detail,1.0h,_QSurface>0.5h ? .62h-.25h*nearWeight : 0.0h);
+                    rgb*=lerp(detail,1.0h,_QSurface>0.5h ? .54h-.38h*nearWeight : 0.0h);
+                    UNITY_BRANCH if(_SurfaceKind>.5h)
+                    {
+                        float2 local=p.uv.xy;
+                        float h=p.surface.x;
+                        half3 normal=SafeNormalize(p.normalGlaze.xyz);
+                        half slope=1-smoothstep(.42h,.91h,normal.y);
+                        if(_SurfaceKind<1.5h)
+                        {
+                            // Two oblique projections keep narrow ledges readable
+                            // on vertical faces as well as the crown of a ridge.
+                            float2 uvA=float2(local.x+.43*local.y,h-.32*local.y);
+                            float2 uvB=float2(local.y-.57*local.x,h+.26*local.x);
+                            half crag=SAMPLE_TEXTURE2D(_Soil,sampler_Soil,uvA*float2(.063,.115)).r-.5h;
+                            half fissure=SAMPLE_TEXTURE2D(_Soil,sampler_Soil,uvB*float2(.027,.084)).r-.5h;
+                            float bedding=h*.62+local.x*.12-local.y*.075+.27*fissure+.12*crag;
+                            float edge=frac(bedding)-.5;
+                            float fade=1-smoothstep(.08,.42,fwidth(bedding));
+                            half split=1-smoothstep(.012,.093,abs(edge));
+                            half rim=1-smoothstep(.015,.105,abs(edge-.095));
+                            rgb*=1+(.47h*crag+.54h*fissure)*nearWeight+
+                                (.11h*rim-.26h*split)*slope*fade;
+                            rgb*=lerp(half3(1,1,1),half3(.89h,.93h,1.02h),slope);
+                        }
+                        else
+                        {
+                            float2 plank=local+float2(.21,.35)*h;
+                            half wood=1-step(2.5h,_SurfaceKind);
+                            float2 grainUV=lerp(plank*.105,plank*float2(.29,.024),wood);
+                            half grain=SAMPLE_TEXTURE2D(_Soil,sampler_Soil,grainUV).r-.5h;
+                            half rough=SAMPLE_TEXTURE2D(_Soil,sampler_Soil,plank*.19).r-.5h;
+                            rgb*=1+nearWeight*(grain*.57h+rough*.27h);
+                        }
+                    }
                 }
                 else if (_GroundDetail>.5h)
                 {
@@ -356,13 +391,17 @@ Shader "Zhulu/URP/WorldMap"
                     // Read as ochre earth at command scale. Reveal subtle seams
                     // only once the bevelled paving is large enough to resolve.
                     float2 stone=ground*float2(1.25,2.0);
+                    half grit=SAMPLE_TEXTURE2D(_Soil,sampler_Soil,ground*.116).r-.5h;
                     float span=max(fwidth(stone.x),fwidth(stone.y));
                     stone.x+=frac(floor(stone.y)*.5);
                     float2 edge=abs(frac(stone)-.5);
                     half joint=smoothstep(.425,.498,max(edge.x,edge.y));
                     half bevel=smoothstep(.32,.43,max(edge.x,edge.y))*(1-joint);
                     half slab=frac(dot(floor(stone),float2(.754877,.56984)))-.5h;
-                    rgb*=1.0h+(.050h*slab+.033h*bevel-.14h*joint)*(1-smoothstep(.038,.13,span));
+                    half damp=1-smoothstep(.10,.75,p.surface.x);
+                    half worn=(.115h*slab+.074h*bevel-.27h*joint+.43h*grit);
+                    rgb*=1.0h+worn*(1-smoothstep(.085,.26,span));
+                    rgb*=lerp(half3(1,1,1),half3(.79h,.83h,.86h),damp);
                 }
                 if (_QSurface>.5h && _QSurface<1.5h)
                 {

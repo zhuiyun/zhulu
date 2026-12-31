@@ -64,6 +64,7 @@ namespace Zhulu.Presentation
         readonly Dictionary<Mesh,Bounds> _campaignBounds=new Dictionary<Mesh,Bounds>();
         readonly HashSet<string> _loadedPacks=new HashSet<string>();
         Material _roadPaint,_stonePaint,_groundPaint,_waterPaint;
+        Material _ridgePaint,_timberPaint,_archPaint;
         // The rendering footprint is independent of placement, pathfinding
         // and save data. Fit the first avenue slab to the same scaled gate.
         internal const float KeepDisplayScale=Zhulu.Simulation.RealmState.KeepScale*.72f;
@@ -323,7 +324,8 @@ namespace Zhulu.Presentation
                 field.Apply(true,true);
                 return field;
             }
-            _groundPaint.SetTexture("_Soil",Soil(false));
+            var soil=Soil(false);
+            _groundPaint.SetTexture("_Soil",soil);
             _roadPaint.SetTexture("_Soil",Soil(true));
             const int side=512;
             var meadow=new Texture2D(side,side,TextureFormat.RGBA32,true,true)
@@ -334,6 +336,17 @@ namespace Zhulu.Presentation
             _groundPaint.SetTexture("_GroundAtlas",meadow);
             _stonePaint=CampaignPaint("王城与山林",4,1);
             _stonePaint.SetFloat("_QSurface",4);
+            Material Surface(string label,float kind)
+            {
+                var paint=CampaignPaint(label,4,1);
+                paint.SetFloat("_QSurface",4);
+                paint.SetFloat("_SurfaceKind",kind);
+                paint.SetTexture("_Soil",soil);
+                return paint;
+            }
+            _ridgePaint=Surface("山岩层理",1);
+            _timberPaint=Surface("木桥板纹",2);
+            _archPaint=Surface("拱桥石材",3);
             _waterPaint=CampaignPaint("江河",0,0);
             _waterPaint.SetFloat("_Water",1);
             _waterPaint.SetFloat("_Meadow",0);
@@ -878,6 +891,9 @@ namespace Zhulu.Presentation
         void DrawGroup(PropGroup group)
         {
             int pass=group.Priority;
+            // Props are pooled. A mesh change can also change its surface.
+            var paint=pass==1 ? _ridgePaint : group.Key=="ArchBridge" ? _archPaint :
+                pass==0 && group.Key.StartsWith("Bridge",StringComparison.Ordinal) ? _timberPaint : _stonePaint;
             bool ready=_campaignMeshes.TryGetValue(group.Key,out var full);
             _campaignMeshes.TryGetValue(group.Mid,out var middle);
             _campaignMeshes.TryGetValue(group.Far,out var far);
@@ -926,10 +942,15 @@ namespace Zhulu.Presentation
                 if(pass==2 && _entranceCount>0)
                     d.Scale*=EntranceScale(planar,projected,mesh,d.Scale);
                 if(_used==_props.Count)
-                    _props.Add(Place(_root,mesh,_stonePaint).GetComponent<MeshFilter>());
+                    _props.Add(Place(_root,mesh,paint).GetComponent<MeshFilter>());
                 _canopySlots[_used]=pass==2;
                 var slot=_props[_used++];
-                if(slot.sharedMesh!=mesh) slot.sharedMesh=mesh;
+                if(slot.sharedMesh!=mesh)
+                {
+                    slot.sharedMesh=mesh;
+                    var renderer=slot.GetComponent<MeshRenderer>();
+                    if(renderer.sharedMaterial!=paint) renderer.sharedMaterial=paint;
+                }
                 var t=slot.transform;
                 if(t.localPosition!=d.Position)t.localPosition=d.Position;
                 var rotation=Quaternion.Euler(0,d.Yaw,0);

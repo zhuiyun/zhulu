@@ -45,6 +45,7 @@ namespace Zhulu.Presentation {
     class WorldAtlasView { public const float ProjectionSlope=1.46f; }
     class Mathf { public static float Max(float a,float b)=>Math.Max(a,b); }
     class Mesh {}
+    class MeshRenderer { public object sharedMaterial; }
     class MeshFilter {
         public Mesh sharedMesh;
         public MeshFilter transform=>this;
@@ -73,7 +74,7 @@ namespace Zhulu.Presentation {
         readonly List<MeshFilter> _props=new();
         long visits;
         int _used,_activeProps,_detailCount=1;
-        object _root,_stonePaint;
+        object _root,_stonePaint,_ridgePaint,_timberPaint,_archPaint;
         bool Detailed=true,CapitalBuilt;
         float _scale=35,_capitalX,_capitalY,_avenueLength;
         Rect _view,_projectedView;
