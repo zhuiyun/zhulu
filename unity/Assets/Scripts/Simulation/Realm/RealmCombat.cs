@@ -20,7 +20,7 @@ namespace Zhulu.Simulation
                 int id=roster!=null && i<roster.Count && Soldier(roster[i])?roster[i]:0;
                 var spec=RealmRules.Catalog[Units[id]];
                 line.Health+=spec.MaxHp;
-                if(id==10)line.Power+=10;
+                if(id==9)line.Power+=10;
                 switch(spec.BaseKind)
                 {
                     case "guard":line.Shield++;line.Power+=100;break;
@@ -29,7 +29,7 @@ namespace Zhulu.Simulation
                     case "cavalry":line.Horse++;line.Power+=120+(rough?-25:charge?35:0);break;
                     case "medic":line.Medicine++;line.Power+=45;break;
                     case "scout":line.Power+=rough?140:85;break;
-                    case "breaker":case "ram":line.Power+=70;break;
+                    case "breaker":line.Power+=70;break;
                     default:line.Support++;line.Power+=65;break;
                 }
             }
@@ -59,7 +59,7 @@ namespace Zhulu.Simulation
             if(!Soldier(id)) return 0;
             return RealmRules.Catalog[Units[id]].BaseKind switch
             {
-                "guard" or "pike" or "breaker" or "ram" => 0,
+                "guard" or "pike" or "breaker" => 0,
                 "cavalry" or "scout" => 1,
                 "bow" => 2,
                 _ => 3

@@ -62,10 +62,9 @@ namespace Zhulu.Simulation
 
         // 按兵种区分日常维护（每 5 分钟一拍，整数确定性运算）：
         // 步兵/弓手/斥候/辅助：粮 4（1.0x），额外钱 0
-        // 骑兵/轻骑/游骑：粮 6（1.5x，人马双耗草料），额外钱 20/100（每 5 骑 +1 铜钱）
+        // 骑兵：粮 6（1.5x，人马双耗草料），额外钱 20/100（每 5 骑 +1 铜钱）
         // 军医：粮 4（1.0x），额外钱 25/100（每 4 医 +1 铜钱，药材补给）
-        // 冲车：粮 3（0.75x），额外钱 50/100（每 2 车 +1 铜钱，木铁修缮）
-        // 投石车/艨艟：粮 3（0.75x），额外钱 100/100（每 1 台 +1 铜钱，重械维护）
+        // 投石车：粮 3（0.75x），额外钱 100/100（每 1 台 +1 铜钱，重械维护）
         internal static int UnitFoodBase(string troop)
         {
             if (string.IsNullOrEmpty(troop)) return UpkeepBase;
@@ -73,7 +72,7 @@ namespace Zhulu.Simulation
             return kind switch
             {
                 "cavalry" => 6,
-                "ram" or "breaker" => 3,
+                "breaker" => 3,
                 _ => UpkeepBase
             };
         }
@@ -89,7 +88,6 @@ namespace Zhulu.Simulation
             {
                 "cavalry" => 20,
                 "medic" => 25,
-                "ram" => 50,
                 "breaker" => 100,
                 _ => 0
             };

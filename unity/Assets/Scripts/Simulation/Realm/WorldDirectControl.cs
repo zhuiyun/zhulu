@@ -214,7 +214,7 @@ namespace Zhulu.Simulation
         {
             "scout" => 5, "cavalry" => 4.5, "farmer" => 3, "medic" => 2.9,
             "bow" => 2.8, "pike" => 2.6, "guard" => 2.5, "palace" => 2.4,
-            "builder" => 2.2, "ram" => 1.65, "breaker" => 1.4,
+            "builder" => 2.2, "breaker" => 1.4,
             _ => 2.5
         };
 

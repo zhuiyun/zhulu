@@ -12,11 +12,11 @@ namespace Zhulu.Presentation
         internal bool Ready;
         internal static float Width(string role) => role switch
         {
-            "ram"=>4.15f,"breaker"=>3.55f,"cavalry"=>1.95f,_=>1.65f
+            "breaker"=>3.55f,"cavalry"=>1.95f,_=>1.65f
         };
         internal static float HalfLength(string role) => role switch
         {
-            "ram"=>3.8f,"breaker"=>2.45f,"cavalry"=>1.32f,_=>.8f
+            "breaker"=>2.45f,"cavalry"=>1.32f,_=>.8f
         };
         static int Band(string role) => role=="breaker"?2:CombatBeat.Support(role)?1:0;
 
@@ -79,7 +79,7 @@ namespace Zhulu.Presentation
         public readonly bool Fired,Struck;
         public const float Release=.55f;
         public static bool Ranged(string role) => role is "bow" or "breaker";
-        public static bool Engine(string role) => role=="ram" || role=="breaker";
+        public static bool Engine(string role) => role=="breaker";
         public static bool Support(string role) => Ranged(role) || role=="medic";
         public static string Backup(string troop,bool mounted,bool vehicle) => troop switch
         {
@@ -88,10 +88,10 @@ namespace Zhulu.Presentation
         };
 
         // Target distances in units of the same scale used to draw the models.
-        // Siege wheels, raised lances and a lowered ram all need more space.
+        // Siege wheels and raised lances need more space.
         public static float Distance(string role) => role switch
         {
-            "ram"=>4.65f, "breaker"=>9.4f, "cavalry"=>2.62f, "pike"=>1.72f,
+            "breaker"=>9.4f, "cavalry"=>2.62f, "pike"=>1.72f,
             "bow"=>5.35f, "medic"=>3.85f, _=>1.32f
         };
         public static bool Ready(RealmJob job,double clock,float remaining) =>
@@ -109,10 +109,10 @@ namespace Zhulu.Presentation
             float flight=role=="breaker"?.56f:shot?.30f:0;
             float prepare=role switch
             {
-                "guard"=>.47f,"pike"=>.61f,"cavalry"=>.55f,"ram"=>.76f,
+                "guard"=>.47f,"pike"=>.61f,"cavalry"=>.55f,
                 "breaker"=>.84f,"medic"=>.84f,_=>.72f
             };
-            float recover=role switch { "ram" or "breaker"=>.65f,"medic"=>.72f,_=>.48f };
+            float recover=role switch { "breaker"=>.65f,"medic"=>.72f,_=>.48f };
             // Stagger the wind-up but keep every actual impact on its exchange.
             prepare*=1f-(lane%4)*.055f;
             double next=clock-due;
@@ -127,7 +127,7 @@ namespace Zhulu.Presentation
             Reaction=Struck?Clamp(age/.32f):0;
             Recoil=Struck?(float)Math.Sin(Math.PI*Reaction):0;
             Reach=Distance(role);
-            float urge=role switch { "ram"=>.20f, "cavalry"=>.40f, "pike"=>.19f, "guard"=>.12f, _=>0 };
+            float urge=role switch { "cavalry"=>.40f, "pike"=>.19f, "guard"=>.12f, _=>0 };
             Step=urge*Smooth(Phase,.33f,.55f)*(1-Smooth(Phase,.58f,.85f))-.14f*Recoil;
         }
         // Continue the last visible model only for a rank removed by this

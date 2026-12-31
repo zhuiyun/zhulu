@@ -3,7 +3,7 @@ namespace Zhulu.Presentation
 {
     public static class VoiceBook
     {
-        public const int ClipCount = 1490;
+        public const int ClipCount = 1386;
         // ID is the persistent simulation identity, never the pooled view ID.
         public static string PathFor(string role, int id, string evt, int variant)
         {
@@ -94,28 +94,6 @@ namespace Zhulu.Presentation
                         case "victory": count = 3; break;
                         case "special": count = 4; break;
                         case "idle": count = 5; break;
-                        case "hurt": count = 4; break;
-                        case "death": count = 3; break;
-                        default: return null;
-                    }
-                    break;
-                case "ram":
-                    bank = "ram"; voices = 2;
-                    switch (evt)
-                    {
-                        case "train": count = 2; break;
-                        case "select": count = 5; break;
-                        case "move": count = 5; break;
-                        case "rally": count = 3; break;
-                        case "arrive": count = 2; break;
-                        case "patrol": count = 2; break;
-                        case "spot": count = 3; break;
-                        case "attack": count = 4; break;
-                        case "fight": count = 5; break;
-                        case "retreat": count = 3; break;
-                        case "victory": count = 3; break;
-                        case "special": count = 4; break;
-                        case "idle": count = 4; break;
                         case "hurt": count = 4; break;
                         case "death": count = 3; break;
                         default: return null;

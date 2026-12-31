@@ -127,7 +127,7 @@ namespace Zhulu.Presentation
             }
             _actorsSeen.Add(pawn.Id); actor.Seen=_clock; actor.Pawn=pawn;
             var root=actor.Model.Root.transform;
-            float stature=pawn.Troop switch {"cavalry"=>1.65f,"ram"=>1.8f,"breaker"=>2.4f,"guard"=>1.05f,"pike"=>1.08f,"bow"=>1.03f,_=>actor.Mounted?1.65f:1f};
+            float stature=pawn.Troop switch {"cavalry"=>1.65f,"breaker"=>2.4f,"guard"=>1.05f,"pike"=>1.08f,"bow"=>1.03f,_=>actor.Mounted?1.65f:1f};
             float size=stature*1.65f*LocalScale/Mathf.Max(.1f,actor.Model.RestBounds.size.y);
             root.localScale=Vector3.one*size;
             root.localPosition=new Vector3(x,ground-actor.Model.RestBounds.min.y*size,-y);

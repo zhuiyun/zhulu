@@ -41,7 +41,7 @@ def pose(rig, tracks, i):
 
 class FieldActions(unittest.TestCase):
     def test_repeat_bake_preserves_rigs_and_motion(self):
-        self.assertEqual(set(action.SOURCE), {'guard', 'pike', 'bow', 'cavalry', 'ram', 'breaker', 'medic'})
+        self.assertEqual(set(action.SOURCE), {'guard', 'pike', 'bow', 'cavalry', 'breaker', 'medic'})
         for role, source in action.SOURCE.items():
             with self.subTest(role=role):
                 raw, doc, _, tracks = load_model(role)
@@ -106,9 +106,6 @@ class FieldActions(unittest.TestCase):
         self.assertLess(math.dist(hips[0], hips[-1]), .001)
 
     def test_engine_release_sockets(self):
-        _, _, _, ram = load_model('ram')
-        beam = ram['Striker', 'translation']
-        self.assertGreater(beam[33][2]-beam[23][2], .72)
         _, _, rig, tracks = load_model('breaker')
         pose(rig, tracks, 33)
         self.assertLess(math.dist(rig.pose('Shot')[0], (0, 4.95, .48)), .01)

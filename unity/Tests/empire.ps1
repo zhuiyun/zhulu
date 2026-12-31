@@ -11,7 +11,7 @@ $r.EnableEmpire()
 Check (($r.Pawns | Where-Object Order -eq Gather).Count -eq 4) 'opening idle'
 Check (($r.Local.Gathering | Where-Object Resource -eq 0).Count -eq 2) 'opening balance'
 $pace=[RealmState].GetMethod('PawnSpeed',[Reflection.BindingFlags]'NonPublic,Instance')
-$roles=@{guard=2.5;pike=2.6;bow=2.8;cavalry=4.5;ram=1.65;breaker=1.4;medic=2.9;farmer=3;scout=5}
+$roles=@{guard=2.5;pike=2.6;bow=2.8;cavalry=4.5;breaker=1.4;medic=2.9;farmer=3;scout=5}
 $speeds=foreach($troop in [RealmState]::Units){
   $actor=[WorldPawn]::new()
   $actor.Kind=if($troop -eq 'farmer'){'Farmer'}elseif($troop -eq 'scout'){'Scout'}else{'Army'}
@@ -25,7 +25,7 @@ $speeds=foreach($troop in [RealmState]::Units){
 }
 Check (($speeds|Sort-Object -Unique).Count -eq [RealmState]::Units.Length) 'duplicate role pace'
 $column=[RealmState].GetMethod('ColumnSpeed',[Reflection.BindingFlags]'NonPublic,Static')
-$job=[RealmJob]::new(); $job.Units=[int[]]@(3,5,0); $job.Number=3
+$job=[RealmJob]::new(); $job.Units=[int[]]@(3,4,0); $job.Number=3
 Check ([math]::Abs($column.Invoke($null,@($job))-.42) -lt .0001) 'column ignored slowest siege unit'
 $job.Number=1
 Check ([math]::Abs($column.Invoke($null,@($job))-1.35) -lt .0001) 'cavalry pace lost after casualties'
@@ -36,7 +36,7 @@ Check ($r.Found($c.X,$c.Y) -eq '') 'found'
 Check ($r.Local.Wood -eq 0 -and $r.Local.Metal -eq 0 -and $r.Local.Coins -eq 860) 'legacy resources'
 Check ($r.PlaceWorldBuilding('ore',$c.X+8,$c.Y) -ne '') 'mine'
 Check ($r.Enlist(0,-1,4,1) -ne '') 'facility bypass'
-Check ($r.Enlist(0,-1,7,99) -ne '') 'overpopulation'
+Check ($r.Enlist(0,-1,6,99) -ne '') 'overpopulation'
 $r.Local.Coins=5000
 Check ($r.UpgradeTown(0) -eq '') 'level two'
 Check ($r.WallLine($c.X+8,$c.Y,1,0,13) -ne '') 'wall cap'
@@ -52,7 +52,7 @@ foreach($kind in [RealmState]::Sites[1..11]){
 $r.Advance(35)
 Check ($r.ValidWorld() -and $r.Buildings.Count -eq 11) 'invalid buildings'
 Check ($r.UpgradeTown(0) -eq '') 'level three'
-foreach($i in 0..7){
+foreach($i in 0..6){
   $id=[RealmState]::Facility[$i]-1
   $f=$r.Local.Food
   $money=$r.Local.Coins
@@ -61,18 +61,18 @@ foreach($i in 0..7){
 }
 $opts=[JsonSerializerOptions]::new(); $opts.IncludeFields=$true; $opts.IgnoreReadOnlyProperties=$true
 $r=[JsonSerializer]::Deserialize([JsonSerializer]::Serialize($r,[RealmState],$opts),[RealmState],$opts)
-Check ($r.ValidWorld() -and $r.Orders.Count -ge 8) 'pending save'
+Check ($r.ValidWorld() -and $r.Orders.Count -ge 7) 'pending save'
 $r.Advance(100)
 Check ($r.WorkerResource(4) -ge 0) 'new farmer idle'
 Check ($r.AssignWorker(4,0) -eq '') 'fifth worker'
 Check ($r.ValidWorld()) 'invalid worker save'
-foreach($kind in [RealmState]::Units[0..6]) {Check (($r.Pawns|Where-Object Troop -eq $kind).Count -gt 0) "missing $kind"}
+foreach($kind in [RealmState]::Units[0..5]) {Check (($r.Pawns|Where-Object Troop -eq $kind).Count -gt 0) "missing $kind"}
 # The same facility queues serially. A different facility progresses concurrently.
 $camp=($r.Buildings|Where-Object Kind -eq camp).Id
 $shop=($r.Buildings|Where-Object Kind -eq workshop).Id
 $r.Local.Coins=$r.Local.Food=4000
 $guards=$r.Local.Drilled[0]
-$ram=$r.Local.Drilled[4]
+$breakers=$r.Local.Drilled[4]
 # A separate snapshot keeps the existing normal-price queue scenario unchanged.
 $debt=[JsonSerializer]::Deserialize([JsonSerializer]::Serialize($r,[RealmState],$opts),[RealmState],$opts)
 $debt.Local.RationCarry=10000
@@ -97,18 +97,18 @@ $legacy.Unit=0
 $legacy.End=16
 $legacy.Count=2
 Check ($legacy.Next -eq 8 -and $legacy.FoodPerUnit -eq 30 -and $legacy.CoinsPerUnit -eq 10) 'legacy production defaults'
-Check ($r.Enlist(0,$camp,0,5) -eq '') 'five shields'
+Check ($r.Enlist(0,$camp,0,6) -eq '') 'six shields'
 Check ($r.Enlist(0,$camp,1,2) -eq '') 'two spears'
 Check ($r.Enlist(0,$shop,4,1) -eq '') 'workshop parallel'
 $r.Advance(7)
 Check ($r.Local.Drilled[0] -eq $guards) 'early release'
 $r.Advance(1)
-Check ($r.Local.Drilled[0] -eq $guards+1 -and $r.Reserved(0) -eq 9) 'first at 8s'
+Check ($r.Local.Drilled[0] -eq $guards+1 -and $r.Reserved(0) -eq 11) 'first at 8s'
 $r.Advance(8)
 Check ($r.Local.Drilled[0] -eq $guards+2) 'second at 16s'
 $r=[JsonSerializer]::Deserialize([JsonSerializer]::Serialize($r,[RealmState],$opts),[RealmState],$opts)
-$r.Advance(9)
-Check ($r.Local.Drilled[0] -eq $guards+3 -and $r.Local.Drilled[4] -eq $ram+1) 'parallel after load'
+$r.Advance(19)
+Check ($r.Local.Drilled[0] -eq $guards+4 -and $r.Local.Drilled[4] -eq $breakers+1) 'parallel after load'
 $order=$r.Orders|Where-Object { $_.Side -eq 0 -and $_.Unit -eq 0 }
 $food=$r.Local.Food
 $cash=$r.Local.Coins

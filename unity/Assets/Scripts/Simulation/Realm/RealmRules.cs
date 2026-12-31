@@ -16,7 +16,6 @@ namespace Zhulu.Simulation
             ["cavalry"]=("cavalry",190),
             ["medic"]=("medic",85),
             ["builder"]=("builder",90),
-            ["ram"]=("ram",290),
             ["palace"]=("guard",135),
         };
         // Building costs for early world saves that predate the coin economy.

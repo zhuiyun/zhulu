@@ -110,7 +110,7 @@ public static class EnvironmentProbe {
             new HanModelImporter().OnImportAsset(ctx);
             var model=(HanModelAsset)ctx.Main;
             Geometry(model.Geometry);
-            if(model.name is "C_farmer" or "K_guard" or "K_scout" or "K_pike" or "K_bow" or "K_cavalry" or "K_medic" or "K_ram" or "K_breaker")
+            if(model.name is "C_farmer" or "K_guard" or "K_scout" or "K_pike" or "K_bow" or "K_cavalry" or "K_medic" or "K_breaker")
                 CheckMotion(model);
             Require(model.Joints.Length==model.Geometry.bindposes.Length,"Bind pose mismatch "+model.name);
             if(path.Contains("HanVegetation")){

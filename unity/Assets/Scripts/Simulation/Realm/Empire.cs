@@ -75,16 +75,17 @@ namespace Zhulu.Simulation
         public static readonly string[] Sites={"base","house","farm","market","camp","workshop","clinic","wall","gate","tower","stakes","trap"};
         public static readonly string[] SiteLabels={"主城","民居","农田","市集","军营","攻城工坊","医馆","城墙","城门","警戒箭塔","拒马","陷阱"};
         public static readonly int[] Prices={0,60,50,90,120,180,100,15,65,100,25,30};
-        public static readonly string[] Units={"guard","pike","bow","cavalry","ram","breaker","medic","farmer","scout","builder","palace"};
-        public static readonly string[] UnitLabels={"盾卫","长枪兵","弓手","骑兵","冲车","投石车","军医","农民","斥候","营造队","宫门卫"};
-        public static readonly int[] Grain={30,25,25,50,20,30,40,30,25,30,45}, Cash={10,15,20,40,100,150,30,0,8,20,24},
-            Seconds={8,8,10,15,25,35,12,8,7,12,15},Unlock={1,1,1,2,2,3,2,1,1,2,2},Facility={4,4,4,4,5,5,6,0,4,5,4};
-        public static bool Soldier(int u)=>(uint)u<Units.Length && u!=7;
+        public static readonly string[] Units={"guard","pike","bow","cavalry","breaker","medic","farmer","scout","builder","palace"};
+        public static readonly string[] UnitLabels={"盾卫","长枪兵","弓手","骑兵","投石车","军医","农民","斥候","营造队","宫门卫"};
+        public static readonly int[] Grain={30,25,25,50,30,40,30,25,30,45}, Cash={10,15,20,40,150,30,0,8,20,24},
+            Seconds={8,8,10,15,35,12,8,7,12,15},Unlock={1,1,1,2,3,2,1,1,2,2},Facility={4,4,4,4,5,6,0,4,5,4};
+        public const int FarmerUnit=6;
+        public static bool Soldier(int u)=>(uint)u<Units.Length && u!=FarmerUnit;
         public static int UnitPopulation(string troop)
         {
             if(string.IsNullOrEmpty(troop)) return 1;
             string kind=RealmRules.Catalog.TryGetValue(troop,out var spec)?spec.BaseKind:troop;
-            return kind switch { "cavalry"=>2, "ram"=>3, "breaker"=>4, _=>1 };
+            return kind switch { "cavalry"=>2, "breaker"=>4, _=>1 };
         }
         public static int UnitPopulation(int unitId)=>Soldier(unitId)?UnitPopulation(Units[unitId]):1;
         public static int BuildingDamageTakenPct(string kind)=>kind switch {
@@ -96,7 +97,7 @@ namespace Zhulu.Simulation
         {
             if(string.IsNullOrEmpty(troop)) return 6;
             string kind=RealmRules.Catalog.TryGetValue(troop,out var spec)?spec.BaseKind:troop;
-            return kind switch { "breaker"=>24, "ram"=>21, "bow"=>3, "medic"=>0, _=>6 };
+            return kind switch { "breaker"=>24, "bow"=>3, "medic"=>0, _=>6 };
         }
         public static float UnitSiegeRange(string troop)
         {
@@ -114,7 +115,7 @@ namespace Zhulu.Simulation
             return sum;
         }
         public static bool InTradition(int side,int u)=>(uint)u<Units.Length;
-        public static readonly int[] TroopIcon={0,1,2,3,4,5,6,7,3,4,0};
+        public static readonly int[] TroopIcon={0,1,2,3,5,6,7,3,4,0};
         public static int Price(string k)=>Prices[Array.IndexOf(Sites,k)];
         public void EnableEmpire()
         {
@@ -246,7 +247,7 @@ namespace Zhulu.Simulation
         public string TrainTogether(List<int> ids,int fallback,int unit,int count)
         {
             if(WatchWorld||AllAI||(uint)unit>=Units.Length||!InTradition(Player,unit)||count<1||count>99)return "无法训练";
-            if(ids==null||ids.Count<2||unit==7)return Enlist(Player,fallback,unit,count);
+            if(ids==null||ids.Count<2||unit==FarmerUnit)return Enlist(Player,fallback,unit,count);
             var sites=Buildings.FindAll(b=>ids.Contains(b.Id)&&b.Ready&&b.Health>0&&b.Kind==Sites[Facility[unit]]);
             if(sites.Count==0)return "生产建筑不可用";
             var price=TrainingCost(unit);
@@ -470,7 +471,7 @@ namespace Zhulu.Simulation
                 try {
                 bool human=o.Side==Player&&!AllAI;
                 var home=Cells[f.Capital];
-                if(o.Unit==7)
+                if(o.Unit==FarmerUnit)
                 {
                     int worker=f.Workers++;
                     if(human)
@@ -561,9 +562,9 @@ namespace Zhulu.Simulation
             if(k==0&&f.Tier<3)UpgradeTown(a);
             else if(k>0&&f.Coins>=Prices[k]&&b[k]<12){f.Coins-=Prices[k];b[k]++;}
             if(b[4]==0)return;
-            if(f.Workers<5&&Time<600)Enlist(a,-1,7,1);
-            int u=threat?1:b[5]>0&&f.Drilled[4]==0?4:f.Tier==3&&f.Drilled[5]==0?5:
-                b[6]>0&&f.Drilled[6]==0?6:(int)((Time/60+a)%4);
+            if(f.Workers<5&&Time<600)Enlist(a,-1,FarmerUnit,1);
+            int u=threat?1:b[5]>0&&f.Tier>=3&&f.Drilled[4]==0?4:
+                b[6]>0&&f.Drilled[5]==0?5:(int)((Time/60+a)%4);
             if(f.Tier<Unlock[u])u=0;
             if(f.Coins>100||threat||Time%180==0)Enlist(a,-Facility[u]-1,u,1);
         }
@@ -618,9 +619,9 @@ namespace Zhulu.Simulation
             if(field?.Units!=null)
             {
                 for(int i=0;i<Math.Min(number,field.Units.Length);i++)
-                    power-=field.Units[i] switch {4 or 9=>1,5=>2,_=>0};
+                    power-=field.Units[i] switch {8=>1,4=>2,_=>0};
             }
-            else power-=f.Drilled[4]+2*f.Drilled[5];
+            else power-=2*f.Drilled[4];
             return Math.Max(0,number-Math.Max(0,power));
         }
         public string WallLineFree(int x0,int y0,int x1,int y1)

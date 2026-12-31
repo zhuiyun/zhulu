@@ -377,8 +377,8 @@ namespace Zhulu.Presentation
                     if(local)Report("trained");
                     if(gain>.02f)
                     {
-                        Soundscape.Fx(o.Unit==3?"rider":o.Unit==4||o.Unit==5?"gear":o.Unit==7?"deploy":"trained",gain*.69f,side,"build");
-                        if(o.Unit<7)
+                        Soundscape.Fx(o.Unit==3?"rider":o.Unit==4?"gear":o.Unit==RealmState.FarmerUnit?"deploy":"trained",gain*.69f,side,"build");
+                        if(o.Unit<RealmState.FarmerUnit)
                         {
                             int id=o.Facility;
                             string role=RealmState.Units[o.Unit];
@@ -392,7 +392,7 @@ namespace Zhulu.Presentation
                 if(!queued||gain<=.04f||o.Next-world.Time>o.Duration)continue;
                 if(o.Unit<4)Soundscape.Loop("drill",gain*.27f,side,"build");
                 else if(tick!=world.Time && world.Time%3==1)
-                    Soundscape.Fx(o.Unit==6?"mortar":o.Unit==7?"haul":"forge",gain*.38f,side,"build");
+                    Soundscape.Fx(o.Unit==5?"mortar":o.Unit==RealmState.FarmerUnit?"haul":"forge",gain*.38f,side,"build");
             }
             foreach(var o in completed)orders.Remove(o);
             foreach(var o in training)orders[o]=new OrderState{count=o.Count,next=o.Next};
@@ -528,7 +528,7 @@ namespace Zhulu.Presentation
             {
                 if(!first && walking && !Walk(clip))
                 {
-                    if(role=="cavalry"||role=="ram"||role=="breaker")Soundscape.Fx("brake",gain*.44f,pan,"march");
+                    if(role=="cavalry"||role=="breaker")Soundscape.Fx("brake",gain*.44f,pan,"march");
                     if(id>=0 && role!="farmer" && role!="scout" && clip=="Idle")Bark(role,id,"arrive",pan,gain);
                 }
                 if(!first && walking && work>=0 && role=="farmer")Bark(role,id,"resume",pan,gain);
@@ -584,7 +584,7 @@ namespace Zhulu.Presentation
             {
                 string sound=role switch{
                     "pike" or "Guard"=>"pike","cavalry"=>"lance","bow" or "BanditArcher"=>"bow",
-                    "ram"=>"ram","breaker"=>"launch","medic"=>"heal",_=>"blade"
+                    "breaker"=>"launch","medic"=>"heal",_=>"blade"
                 };
                 Soundscape.Fx(sound,gain*.71f,pan);
                 if(sound=="blade" && Math.Abs(id)%3==0) Soundscape.Fx("parry",gain*.38f,pan);
@@ -593,7 +593,7 @@ namespace Zhulu.Presentation
                 if(now>=m.voice)
                 {
                     m.voice=now+11;
-                    Bark(role,id,!string.IsNullOrEmpty(role)&&char.IsUpper(role[0])?"work":role is "medic" or "ram" or "breaker"?"special":"fight",pan,gain);
+                    Bark(role,id,!string.IsNullOrEmpty(role)&&char.IsUpper(role[0])?"work":role is "medic" or "breaker"?"special":"fight",pan,gain);
                 }
             }
         }

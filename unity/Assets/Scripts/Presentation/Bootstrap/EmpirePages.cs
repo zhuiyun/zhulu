@@ -244,7 +244,7 @@ namespace Zhulu.Presentation
             new[]{"地图","单指拖动","双指缩放、旋转，点正北回正","选中","双击单位","选择附近同类，点主城回城","行动","点击目标","点空地移动，点敌方据点进攻"},
 #endif
             new[]{"内政","居民自动采收","点顶部资源条一键调农商比例","清障","直接点树石或清障","点右下清障圈批量整平建城区","建造","选建筑拖动旋转","0°～359°自由朝向，确认即施工"},
-            new[]{"军营","训练四类士兵","盾卫、长枪兵、弓手、骑兵","支援","工坊与医馆","制造冲车、投石车，招募军医","编队","点队号合选或归队","点敌城确认进攻，在原地交战"},
+            new[]{"军营","训练四类士兵","盾卫、长枪兵、弓手、骑兵","支援","工坊与医馆","制造投石车，招募军医","编队","点队号合选或归队","点敌城确认进攻，在原地交战"},
             new[]{"时间","主动暂停","暂停时可布令，离线可补算","存档","游戏菜单","手动存档、自动存档和每日结算","观战","全境观战","独立观看，不覆盖玩家进度"}
         };
         void KingdomHelp()
@@ -666,11 +666,18 @@ namespace Zhulu.Presentation
                 }
                 CountArmy(_subsetOnly);
                 if(EB(715,31,168,47,"兵种 "+(_typePage+1)+" / 2"))_typePage=(_typePage+1)%2;
+                int[] soldierUnits={0,1,2,3,4,5,7,8,9};
                 for(int slot=0;slot<8;slot++){
-                    int i=slot==7?7:_typePage==0?slot:_typePage*7+1+slot;
-                    if(i>=RealmState.Units.Length)continue;
-                    string name=i==7?(_subsetOnly?"保留全部":"全军"):RealmState.UnitLabels[i];
-                    if(EB(77+slot%4*214,116+slot/4*71,202,60,name+" "+_typeCount[i],i==7,_typeCount[i]==0)){
+                    int i;
+                    if(slot==7) i=RealmState.FarmerUnit;
+                    else {
+                        int idx=_typePage*7+slot;
+                        if(idx>=soldierUnits.Length) continue;
+                        i=soldierUnits[idx];
+                    }
+                    bool all=i==RealmState.FarmerUnit;
+                    string name=all?(_subsetOnly?"保留全部":"全军"):RealmState.UnitLabels[i];
+                    if(EB(77+slot%4*214,116+slot/4*71,202,60,name+" "+_typeCount[i],all,_typeCount[i]==0)){
                         FilterArmy(i,_subsetOnly);return;
                     }
                 }
@@ -793,7 +800,7 @@ namespace Zhulu.Presentation
             if(_pendingSite>=0)
             {
                 var site=_realm.Cells[_pendingSite];
-                string attack=p.Troop=="ram"?"破门":p.Troop=="breaker"?"攻击城门":"集中攻击";
+                string attack=p.Troop=="breaker"?"攻击城门":"集中攻击";
                 int key=Dock(site.Name+" · 守军 "+site.Garrison+" 人","撤回",attack);
                 if(key==1)
                 {
@@ -909,7 +916,7 @@ namespace Zhulu.Presentation
             ChibiTheme.Fill(new Rect(r.x+6,r.y+5,r.width-12,24),new Color32(252,243,218,255),10);
 
             string formTag=_formationKind>0 && _formationKind<=FormationNames.Length ? " · "+FormationNames[_formationKind-1] : "";
-            string role=p.Troop=="medic"?"军医随队":p.Troop=="ram"?"冲车破门":p.Troop=="breaker"?"投石攻城":
+            string role=p.Troop=="medic"?"军医随队":p.Troop=="breaker"?"投石攻城":
                 _attackMoveMode?"攻移模式":anyCombat?"激战中":anyMoving?"行军中":"待命";
             Label(new Rect(r.x+10,r.y+5,r.width-20,24),$"已选 {n} 人 · {role}{formTag}",13,PineText,TextAnchor.MiddleCenter,true,true);
 

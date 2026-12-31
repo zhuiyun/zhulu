@@ -334,7 +334,7 @@ namespace Zhulu.Presentation
                 if(JewelButton(allX,baseY,54,34,"全军"))
                 {
                     ChooseIdleArmy();
-                    if(_worldSelectedPawns.Count==0) FilterArmy(7,false);
+                    if(_worldSelectedPawns.Count==0) FilterArmy(RealmState.FarmerUnit,false);
                 }
             }
             int shown=0;

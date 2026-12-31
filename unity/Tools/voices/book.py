@@ -9,7 +9,7 @@ BOOK = ROOT / 'lines.tsv'
 CS = ROOT.parent.parent / 'Assets/Scripts/Presentation/Soundscape/VoiceBook.cs'
 CAST = {
     'guard': (58, 72, 88), 'pike': (62, 75, 89), 'bow': (60, 73, 92),
-    'cavalry': (66, 86, 97), 'ram': (70, 81), 'breaker': (76, 93),
+    'cavalry': (66, 86, 97), 'breaker': (76, 93),
     'medic': (8, 31, 49), 'farmer': (63, 77, 82, 94),
     'TigerChief': (90,), 'BanditArcher': (65,), 'Raider': (78,),
     'Guard': (68,), 'Merchant': (79,), 'Scholar': (85,),
@@ -67,7 +67,7 @@ def compile_book():
         for evt, texts in zip(events,lines):
             cases.append(f'                        case "{evt}": count = {len(texts)}; break;')
         cases += ['                        default: return null;', '                    }', '                    break;']
-    if len(rows)!=1490 or len({r[0].lower() for r in rows})!=1490:
+    if len(rows)!=1386 or len({r[0].lower() for r in rows})!=1386:
         raise ValueError('incorrect voice budget or duplicate path')
     buf = io.StringIO()
     out = csv.writer(buf, delimiter='\t', lineterminator='\n')
@@ -78,7 +78,7 @@ namespace Zhulu.Presentation
 {
     public static class VoiceBook
     {
-        public const int ClipCount = 1490;
+        public const int ClipCount = 1386;
         // ID is the persistent simulation identity, never the pooled view ID.
         public static string PathFor(string role, int id, string evt, int variant)
         {
@@ -105,4 +105,4 @@ if __name__ == '__main__':
                 raise SystemExit('Out of date: '+str(file))
         else:
             file.write_text(data, encoding='utf8')
-    print('PASS 29 character voices, 1 ensemble, 1 announcer, 1490 cue paths')
+    print('PASS 27 character voices, 1 ensemble, 1 announcer, 1386 cue paths')

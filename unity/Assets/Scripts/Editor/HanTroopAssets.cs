@@ -42,7 +42,6 @@ namespace Zhulu.Editor
                     Bind("cavalry","Imported/recruits/warhorse",Rig.Horse,2.36f),
                     Bind("medic","QuestGranny",Rig.Chibi,1.69f),
                     Bind("builder","PeasantMilitia",Rig.Chibi,1.83f),
-                    Bind("ram","FieldKit/medieval-battering-ram",Rig.Engine,3.6f),
                     Bind("palace","Imported/recruits/guard",Rig.Soldier,1.90f)
                 }
             };

@@ -77,14 +77,14 @@ namespace Zhulu.Simulation
                     if(f.Gathering[i]?.Resource<0)
                         for(int n=0;n<3;n++)if(AssignWorkerFor(a,i,(i+n)%3)=="")break;
             if(resources && !danger && free>3 && f.Workers<Math.Min(12,5+districts/2+f.Tier) &&
-                !Orders.Exists(o=>o.Side==a&&o.Unit==7)&&Enlist(a,-1,7,1)=="")free--;
+                !Orders.Exists(o=>o.Side==a&&o.Unit==FarmerUnit)&&Enlist(a,-1,FarmerUnit,1)=="")free--;
             if(b[4]==0||free<=0)return;
             int turn=(int)(Time/30)+a;
-            int unit=danger?1:b[5]>0&&f.Tier>=3&&turn%9==0?5:
-                b[5]>0&&turn%6==0?4:b[6]>0&&turn%11==0?6:
+            int unit=danger?1:b[5]>0&&f.Tier>=3&&turn%9==0?4:
+                b[6]>0&&turn%11==0?5:
                 f.Tier>=2&&military&&turn%3==0?3:turn%4;
             if(!danger && f.Tier>=2 && turn%5==0){
-                int specialist=8+(turn/5)%3;
+                int specialist=7+(turn/5)%3;
                 if(b[Facility[specialist]]>0 && f.Tier>=Unlock[specialist])unit=specialist;
             }
             if(f.Tier<Unlock[unit])unit=0;

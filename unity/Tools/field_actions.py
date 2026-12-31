@@ -13,14 +13,13 @@ import struct
 
 ROOT = Path(__file__).resolve().parents[1] / 'Assets/Resources/Han3D'
 SOURCE = {'guard':'Attack', 'pike':'LungeThrust', 'bow':'DrawAndLoose',
-          'cavalry':'RideAttack', 'ram':'Action', 'breaker':'Action', 'medic':'GourdTend'}
+          'cavalry':'RideAttack', 'breaker':'Action', 'medic':'GourdTend'}
 # Preparation, hold, fast contact, follow-through and recovery in source time.
 KEYS = {
     'guard':   [(0,0),(.26,.22),(.40,.27),(.55,.40),(.68,.57),(.82,.73),(1,1)],
     'pike':    [(0,0),(.30,.22),(.43,.31),(.55,.58),(.61,.66),(.78,.8),(1,1)],
     'bow':     [(0,0),(.20,.24),(.39,.43),(.53,.60),(.55,.64),(.65,.77),(1,1)],
     'cavalry': [(0,0),(.25,.21),(.41,.35),(.55,.55),(.70,.70),(1,1)],
-    'ram':     [(0,0),(.26,.27),(.41,.34),(.55,.55),(.63,.62),(.80,.77),(1,1)],
     'breaker': [(0,0),(.22,.23),(.39,.32),(.55,.49),(.67,.63),(.84,.80),(1,1)],
     'medic':   [(0,0),(.2,.2),(.55,.54),(.69,.65),(1,1)]
 }

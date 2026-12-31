@@ -168,7 +168,7 @@ namespace Zhulu.Presentation
             foreach(var p in _realm.Pawns)
             {
                 if(!_replySelection.Contains(p.Id))continue;
-                int slot=p.Kind==WorldPawnKind.Farmer?7:
+                int slot=p.Kind==WorldPawnKind.Farmer?RealmState.FarmerUnit:
                     p.Kind==WorldPawnKind.Army?Array.IndexOf(RealmState.Units,p.Troop??"guard"):-1;
                 if(slot<0)continue;
                 int count=++_replyCounts[slot];
@@ -504,8 +504,8 @@ namespace Zhulu.Presentation
                 if(p.Kind!=WorldPawnKind.Army||_realm.PawnSoldiers(p)<=0||(subset&&!_scope.Contains(p.Id)))continue;
                 int u=Array.IndexOf(RealmState.Units,p.Troop??"guard");
                 if(RealmState.Soldier(u))_typeCount[u]++;
-                _typeCount[7]++;
-                if(choose==7||choose==u)result?.Add(p.Id);
+                _typeCount[RealmState.FarmerUnit]++;
+                if(choose==RealmState.FarmerUnit||choose==u)result?.Add(p.Id);
             }
         }
         void FilterArmy(int unit,bool subset)
@@ -597,7 +597,7 @@ namespace Zhulu.Presentation
             if(_wheel){
                 int sector=WheelSector();DropGesture();
                 if(sector<0)return;
-                if(sector==2){FilterArmy(7,false);return;}
+                if(sector==2){FilterArmy(RealmState.FarmerUnit,false);return;}
                 var kind=_realm.Pawn(_worldPawn)?.Kind;
                 if(kind!=WorldPawnKind.Army){
                     if(sector==1){

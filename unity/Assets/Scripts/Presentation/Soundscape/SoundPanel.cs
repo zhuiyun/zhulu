@@ -6,7 +6,7 @@ namespace Zhulu.Presentation
     public sealed partial class RealmBootstrap
     {
         int _audioPage, _sampleRole=-1;
-        readonly int[] _samples=new int[14];
+        readonly int[] _samples=new int[13];
         static readonly string[] ChannelLabels={
             "总音量","背景音乐","环境声音","天气声音","建造声音","劳动声音",
             "行军声音","战斗声音","角色语音","军情播报","界面操作"};
@@ -25,14 +25,14 @@ namespace Zhulu.Presentation
             SoundPrefs.Set(key,next);
 
         }
-        static NeutralRole SampleNeutral(int role)=>(NeutralRole)(1+role-8);
+        static NeutralRole SampleNeutral(int role)=>(NeutralRole)(1+role-7);
         void VoiceSample(int role=0)
         {
             if(!SoundPrefs.Enabled("voice")||SoundPrefs.Enabled("mute")||SoundPrefs.Get("master")==0||SoundPrefs.Get("voice")==0)
             { _notice="请开启角色回应并调高总音量和语音音量";return; }
             _notice="";
             _sampleRole=role;
-            string name=role<8?RealmState.Units[role]:SampleNeutral(role).ToString();
+            string name=role<7?RealmState.Units[role]:SampleNeutral(role).ToString();
             Soundscape.Audition(name,_samples[role]++,"select");
         }
         void PreviewLine(string role,string evt)
@@ -54,7 +54,7 @@ namespace Zhulu.Presentation
                 if(EmpireHeader("角色试听 · 再点轮换声线")){_audioPage=1;_notice="";return;}
                 for(int i=0;i<_samples.Length;i++)
                 {
-                    string name=i<8?RealmState.UnitLabels[i]:WorldNeutrals.Title(SampleNeutral(i));
+                    string name=i<7?RealmState.UnitLabels[i]:WorldNeutrals.Title(SampleNeutral(i));
                     if(EB(85+168*(i%5),104+63*(i/5),158,54,name,i==_sampleRole))VoiceSample(i);
                 }
                 if(EB(88,371,183,48,"返回音量")){_audioPage=1;_notice="";}

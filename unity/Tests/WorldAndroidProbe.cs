@@ -291,7 +291,7 @@ namespace Zhulu.Presentation
         }
         internal bool ProbeTransitions()
         {
-            foreach(string key in new[]{"C_farmer","K_guard","K_pike","K_bow","K_medic","K_cavalry","K_scout","K_ram","K_breaker"})
+            foreach(string key in new[]{"C_farmer","K_guard","K_pike","K_bow","K_medic","K_cavalry","K_scout","K_breaker"})
             {
                 var rig=HanModelInstance.Create(key,_root.transform,_actorMaterial);
                 if(rig==null) return false;
@@ -563,10 +563,10 @@ namespace Zhulu.Presentation
             SoundPrefs.Set("music",0f);
             yield return new WaitForSecondsRealtime(.6f);
             int voiceIndex=0;
-            for(int roleIndex=0;roleIndex<8;roleIndex++)
+            for(int roleIndex=0;roleIndex<7;roleIndex++)
             {
                 var role=RealmState.Units[roleIndex];
-                int voices=role switch {"farmer"=>4,"ram" or "breaker"=>2,_=>3};
+                int voices=role switch {"farmer"=>4,"breaker"=>2,_=>3};
                 for(int id=0;id<voices;id++)
                 {
                     _mixProbe.StartTake($"sample{voiceIndex++:D2}");

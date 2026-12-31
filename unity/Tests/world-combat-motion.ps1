@@ -11,14 +11,14 @@ public static class CombatTimingProbe
     static void Check(bool ok,string why){if(!ok)throw new Exception(why);}
     public static void Run()
     {
-        var roles=new[]{"guard","pike","bow","cavalry","ram","breaker","medic"};
+        var roles=new[]{"guard","pike","bow","cavalry","breaker","medic"};
         var spaces=new CombatSlot[12];
         // Every four-unit combination as well as its full 12-unit formation.
         int layouts=0;
-        for(int mask=0;mask<2401;mask++)
+        for(int mask=0;mask<1296;mask++)
         {
-            for(int i=0,bits=mask;i<4;i++,bits/=7)
-                spaces[i].Role=spaces[i+4].Role=spaces[i+8].Role=roles[bits%7];
+            for(int i=0,bits=mask;i<4;i++,bits/=6)
+                spaces[i].Role=spaces[i+4].Role=spaces[i+8].Role=roles[bits%6];
             foreach(int n in new[]{4,12})
             {
                 CombatSlot.Arrange(spaces,n);
@@ -99,8 +99,8 @@ public static class CombatTimingProbe
         Check(!lastImpact.Active(100.48) && !new CombatBeat(lastImpact,"bow",101.85,0).Fired,"phantom return fire");
         Check(!default(FieldImpact).Active(0),"uninitialized exchange");
         Check(CombatBeat.Distance("pike")>CombatBeat.Distance("guard") &&
-            CombatBeat.Distance("breaker")>CombatBeat.Distance("ram"),"weapon spacing");
-        Console.WriteLine($"PASS {cases} combat poses, {layouts} formations, 7 roles, release, projectile travel, casualties, pause and restore");
+            CombatBeat.Distance("breaker")>CombatBeat.Distance("bow"),"weapon spacing");
+        Console.WriteLine($"PASS {cases} combat poses, {layouts} formations, 6 roles, release, projectile travel, casualties, pause and restore");
     }
 }
 '@
