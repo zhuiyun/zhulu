@@ -271,7 +271,9 @@ namespace Zhulu.Presentation
                 if(shot=="keep-close")
                 {
                     MacPress(KeyCode.H);
-                    ZoomAtlas(3.5f,Vector2.zero);
+                    ZoomAtlas(3.1f,Vector2.zero);
+                    WorldFocus+=new Vector2(0,2.8f);
+                    ClampAtlas();
                 }
                 if(shot=="orbit")
                 {
@@ -280,7 +282,7 @@ namespace Zhulu.Presentation
                     foreach(var view in new[]{
                         ("stone-arch","ArchBridge",1341.172f,600.993f,2f,26f,-63f),
                         ("timber","Bridge",1365.374f,556.740f,1.4f,23f,0f),
-                        ("ridge","CliffA",1308.548f,595.321f,7f,24f,0f),
+                        ("ridge","CliffA",1308.548f,595.321f,7f,15f,0f),
                         ("peak","PeakA",393.987f,464.075f,16.8f,23f,0f),
                         ("snow","SnowA",505.693f,766.589f,18.2f,25f,0f),
                         ("meadow","FieldFarm",1497.82f,528.674f,3.5f,18f,0f)})

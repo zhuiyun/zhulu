@@ -340,7 +340,7 @@ def ridge(m,k,lod,rng):
     rock=('39494b','56625e','76817c','979d8d','b6b4a0')
     if snow: rock=('344554','506171','758691','9caab0','c7d1d0')
     moss=('dbe7ee','fffef8') if snow else ('667e3e','98a94e')
-    rings=[(0,.94),(.21,1.17),(.35,1.05),(.375,.94),(.49,.92),(.535,.79),
+    rings=[(0,.94),(.21,1.25),(.35,1.09),(.375,1.01),(.49,.93),(.535,.81),
            (.66,.74),(.69,.62),(.78,.56),(.815,.47),(.89,.38),(.95,.26),(.985,.14),(1,.047)]
     if cliff:
         rings=[(y,max(radius, .48+.035*(12-i)) if i<13 else .28) for i,(y,radius) in enumerate(rings)]
@@ -361,7 +361,7 @@ def ridge(m,k,lod,rng):
             ravine=max(0,math.cos(4*a+phase-.32*y))**6
             scree=math.sin(9*a+2*phase+y*4)*math.sin(math.pi*y)
             wave=math.sin(3*a+phase)
-            relief=.18*fold+.088*wave-.19*ravine+.047*scree
+            relief=.21*fold+.105*wave-.23*ravine+.062*scree
             radius=r*rings[row][1]*(1+relief*min(1,8*(1-y)))
             point[0]=mirror*x+radius*math.cos(a)+lean*y
             point[2]=z+radius*.89*math.sin(a)+.11*math.sin(y*3+phase)
@@ -371,10 +371,10 @@ def ridge(m,k,lod,rng):
             tone=max(0,min(4,int(3.8*light+1.9*y-1.18)))
             # Snow descends into gullies. Vegetation follows flatter benches,
             # leaving the steep bedrock and exposed high crests bare.
-            cap=(y>.78+.09*wave-.11*ravine) if snow else (
+            cap=(y>.65+.13*wave-.15*ravine+.10*(1-h)) if snow else (
                 (cliff and row>=11) or (row in (3,5,7,9) and wave>.12 and fold<.55))
             base=bytes.fromhex(moss[int(light>.55)] if cap else rock[tone])
-            shade=1-.20*ravine-.095*(row in (2,4,6,8))+.055*scree
+            shade=1-.20*ravine-.048*(row in (2,4,6,8))+.055*scree
             m.c[start+t]=bytes(min(255,round(value*shade)) for value in base)
     if lod and not snow:
         # A wind-pruned pine on a shoulder, kept below the highest crest.

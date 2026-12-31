@@ -219,12 +219,15 @@ Shader "Zhulu/URP/WorldMap"
                     {
                         half bank=1-smoothstep(.08,.56,p.surface.x+.19*mottling);
                         half cliff=1-smoothstep(.53h,.94h,p.surface.z);
-                        float bed=p.surface.x*.71+ground.x*.074-ground.y*.046+mottling*.28+grit*.11;
-                        float band=abs(frac(bed)-.5);
-                        float aa=max(.012,fwidth(bed));
-                        half strata=(1-smoothstep(.016,.072+aa,band))*cliff*(1-smoothstep(.08,.36,aa));
+                        // Broken outcrops follow the slope without tracing elevation contours.
+                        float2 bluff=float2(ground.x+.47*ground.y,p.surface.x+.24*ground.y);
+                        float2 faceUV=float2(ground.y-.38*ground.x,p.surface.x-.31*ground.x);
+                        half stone=SAMPLE_TEXTURE2D(_Soil,sampler_Soil,bluff*.017).r-.5h;
+                        half chip=SAMPLE_TEXTURE2D(_Soil,sampler_Soil,faceUV*.069).r-.5h;
+                        half outcrop=smoothstep(-.14h,.16h,stone+.48h*chip+.35h*mottling);
                         rgb*=lerp(half3(1,1,1),half3(.68h,.79h,.81h),bank);
-                        rgb*=1-.23h*strata;
+                        half3 slate=lerp(half3(.91h,.88h,.92h),half3(1.48h,1.09h,1.04h),outcrop);
+                        rgb*=lerp(half3(1,1,1),slate*(1+.65h*stone+.62h*chip),cliff);
                         float2 offset=ground-_KeepFootprint.xy;
                         half townWeight=_KeepFootprint.z*(1-smoothstep(28.0*28.0,40.0*40.0,dot(offset,offset)));
                         // Use the same contrast on all sixteen tiles. A slow warp
@@ -265,13 +268,9 @@ Shader "Zhulu/URP/WorldMap"
                             float2 uvB=float2(local.y-.57*local.x,h+.26*local.x);
                             half crag=SAMPLE_TEXTURE2D(_Soil,sampler_Soil,uvA*float2(.063,.115)).r-.5h;
                             half fissure=SAMPLE_TEXTURE2D(_Soil,sampler_Soil,uvB*float2(.027,.084)).r-.5h;
-                            float bedding=h*.62+local.x*.12-local.y*.075+.27*fissure+.12*crag;
-                            float edge=frac(bedding)-.5;
-                            float fade=1-smoothstep(.08,.42,fwidth(bedding));
-                            half split=1-smoothstep(.012,.093,abs(edge));
-                            half rim=1-smoothstep(.015,.105,abs(edge-.095));
-                            rgb*=1+(.47h*crag+.54h*fissure)*nearWeight+
-                                (.11h*rim-.26h*split)*slope*fade;
+                            half seam=1-smoothstep(.008h,.055h,abs(fissure+.34h*crag+.05h));
+                            half split=seam*smoothstep(-.09h,.13h,crag);
+                            rgb*=1+(.61h*crag+.65h*fissure-.17h*split*slope)*nearWeight;
                             rgb*=lerp(half3(1,1,1),half3(.89h,.93h,1.02h),slope);
                         }
                         else

@@ -47,8 +47,8 @@ namespace Zhulu.Presentation
         void Stone(Vector3 foot,int spin,float r,bool wet)
         {
             int n=Points.Count;
-            var baseTone=wet ? new Color32(67,87,78,255) : new Color32(113,90,61,255);
-            var cap=wet ? new Color32(166,177,150,255) : new Color32(210,186,136,255);
+            var baseTone=wet ? new Color32(67,87,78,255) : new Color32(78,87,82,255);
+            var cap=wet ? new Color32(166,177,150,255) : new Color32(166,173,151,255);
             for(int k=0;k<6;k++)
             {
                 var radial=D(spin+k*32/6);
@@ -70,9 +70,9 @@ namespace Zhulu.Presentation
             int n=Points.Count;
             var side=new Vector3(-tangent.z,0,tangent.x);
             bool moss=(seed&3)!=0;
-            var baseTint=wet?new Color32(62,91,93,255):new Color32(76,63,78,255);
-            var face=wet?new Color32(117,139,132,255):new Color32(155,123,107,255);
-            var rim=wet?new Color32(191,189,155,255):new Color32(207,172,130,255);
+            var baseTint=wet?new Color32(62,91,93,255):new Color32(59,68,73,255);
+            var face=wet?new Color32(117,139,132,255):new Color32(110,128,125,255);
+            var rim=wet?new Color32(191,189,155,255):new Color32(164,174,157,255);
             var cap=moss?(wet?new Color32(147,174,83,255):new Color32(158,163,76,255)):rim;
             for(int k=0;k<10;k++)
             {
