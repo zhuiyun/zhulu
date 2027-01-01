@@ -830,6 +830,8 @@ namespace Zhulu.Presentation
             var archer=Array.Find(force,p=>p.Troop=="bow");
             MacAssert(_realm.SaveWorldGroup(10,new[]{archer.Id},false)=="","archer group");
             Debug.Log($"MAC_MUSTER site={target.Id} at={tx},{ty} sent={sent} arrival={arrival}");
+            foreach(var p in force)_worldSelectedPawns.Add(p.Id);
+            SyncWorldLeader();
             _realm.Advance(arrival-5-_realm.Time);
             _accumulator=0;
             MacPress(KeyCode.N);
@@ -872,6 +874,9 @@ namespace Zhulu.Presentation
                         battle=_realm.Jobs.Find(j=>j.Side==_realm.Player && j.To==target.Id && j.Kind=="move");
                         MacAssert(battle!=null && battle.Number==4 && battle.Due==arrival+1,"field transfer");
                     }
+                    if(f>=5*fps && battle.Occupant(0)==null)
+                        MacAssert(_selectedAssault==battle && _worldPawn<0 && _worldSelectedPawns.Count==0,
+                            "battle card lost or stale pawn");
                     if(f<6*fps)_worldView.CheckMacApproach(f,target.Id,force,battle,rigs,positions,
                         ref maxStep,ref minGap,ref handoff);
                     if(f==6*fps)MacAssert(battle.LastExchange==_realm.Time && battle.ContactTime>0,"missing exchange");
@@ -887,15 +892,24 @@ namespace Zhulu.Presentation
                         }
                         if(occupation>=0 && f==occupation+fps)
                         {
-                            int id=battle.Occupant(0).Id;
+                            var guard=battle.Occupant(0);
+                            int id=guard.Id;
+                            MacAssert(_selectedAssault==null && _worldPawn==id && _worldSelectedPawns.Count==battle.Number &&
+                                PartyActivity(guard,out _,out _)=="进驻中","survivor not selected during walk");
+                            ClearWorldSelection();
                             SelectWorldPosition(_worldView.MacGuardPoint(id));
                             MacAssert(_worldPawn==id && _worldSelectedPawns.Contains(id),"select walking survivor");
                         }
                         if(occupation>=0 && f==occupation+fps+6)MacCapture(dir,"regroup");
-                        if(f==frames-1)MacCapture(dir,"occupation");
+                        if(f==frames-1)
+                        {
+                            MacAssert(PartyActivity(battle.Occupant(0),out _,out _)=="已驻防","stale garrison walk");
+                            MacCapture(dir,"occupation");
+                        }
                     }
                     if(f==fps)MacCapture(dir,"approach");
                     if(f==5*fps)MacCapture(dir,"formed");
+                    if(f==5*fps+3)MacCapture(dir,"combat");
                     if(f==6*fps-1)MacCapture(dir,"strike");
                     if(f==6*fps+5)MacCapture(dir,"exchange");
                     image.ReadPixels(new Rect(0,0,image.width,image.height),0,0);
@@ -913,7 +927,7 @@ namespace Zhulu.Presentation
             var veteran=_realm.Pawn(_worldPawn);
             MacAssert(_worldSelectedPawns.Count==1 && veteran!=null && veteran.Troop=="bow" &&
                 veteran.Site==target.Id && veteran.CommandGroup==10,"archer group lost on capture");
-            Debug.Log($"MAC_OCCUPATION frame={occupation} survivors={battle.Number} walk={walkFrames} step={walkStep:F4} handoff={transfer:F4} pick=ok idle=ok group=10");
+            Debug.Log($"MAC_OCCUPATION frame={occupation} survivors={battle.Number} walk={walkFrames} step={walkStep:F4} handoff={transfer:F4} pick=ok idle=ok group=10 selected=ok status=ok");
             ClearWorldSelection();
 
             Leave();

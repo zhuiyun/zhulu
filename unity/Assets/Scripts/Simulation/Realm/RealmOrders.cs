@@ -336,9 +336,11 @@ namespace Zhulu.Simulation
                     if(index>=job.FieldGroups.Length)break;
                     int group=job.FieldGroups[index];
                     pawn.Formation=job.Formation;
-                    if(job.LastExchange>0 && index<job.Number && index<12)
+                    if(job.LastExchange>0 && index<job.Number)
                     {
-                        job.Occupants??=new WorldPawn[Math.Min(12,job.Number)];
+                        // The view only models the front ranks. Selection
+                        // follows the complete roster, including the rear.
+                        job.Occupants??=new WorldPawn[Math.Min(job.FieldGroups.Length,job.Number)];
                         job.Occupants[index]=pawn;
                     }
                     pawn.Troop=MarchKind(job,index++);

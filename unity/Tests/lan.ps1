@@ -145,7 +145,14 @@ try {
         Assert-Lan ($stopped.WorkerResource(0) -eq -1 -and $stopped.Treasury(1).Available -eq ($beforeStop.Treasury(1).Available+1)) 'civic work resumes'
         Assert-Lan ((Issue-Campaign @{Op='resume-work'}) -eq '') 'guest resumes work'
     }
-    Assert-Lan ((Issue-Campaign @{Op='train';Id=-1;A=[RealmState]::FarmerUnit;B=1}) -eq '') 'guest training'
+    $client=Sync-Campaign
+    $toHost=[Collections.Generic.List[RealmState+AtlasOrder]]::new()
+    $client.Forward={param($command) $toHost.Add($command)}
+    Assert-Lan ($client.Enlist($client.Player,-1,[RealmState]::FarmerUnit,1) -eq '') 'guest capital training request'
+    $client.Forward=$null
+    Assert-Lan ($toHost.Count -eq 1 -and $toHost[0].Op -eq 'train' -and $toHost[0].Id -eq -1 -and
+        $toHost[0].A -eq [RealmState]::FarmerUnit -and $toHost[0].B -eq 1) 'wrong training command from guest'
+    Assert-Lan ((Issue-Campaign $toHost[0]) -eq '') 'guest training'
     Assert-Lan ((Issue-Campaign @{Op='reserve';A=300}) -eq '') 'reserve'
     Assert-Lan ((Issue-Campaign @{Op='group';Id=$guard.Id;A=10}) -eq '') 'guest group 10'
     Assert-Lan ((Issue-Campaign @{Op='group';Id=$guard.Id;A=11}) -ne '') 'invalid group accepted'
@@ -168,6 +175,7 @@ try {
     Assert-Lan $done 'no guest plot'
     $atlas.Advance(90)
     $remote=Sync-Campaign
+    Assert-Lan ($atlas.Powers[$atlas.Peer].Workers -eq $remote.Local.Workers) 'guest worker count differs from host'
     Assert-Lan ($remote.Local.Workers -eq $farms+1 -and $remote.Buildings.Exists({param($b)$b.Kind -eq 'house' -and $b.Ready})) 'missing guest town'
     # Isolate replication from third-party attacks by selecting a nearby neutral.
     $dest=$remote.Cells.Where({$_.Owner -lt 0 -and !$_.Capital -and $_.Site -ne [WorldSite]::Clearing}) |

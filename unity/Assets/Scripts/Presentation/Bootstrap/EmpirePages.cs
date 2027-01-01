@@ -1046,11 +1046,7 @@ namespace Zhulu.Presentation
             }
             var r=DockArea;
             int n=_worldSelectedPawns.Count;
-            bool anyCombat=_worldSelectedPawns.Exists(id=>{
-                var q=_realm.Pawn(id);
-                return q!=null && (q.Order==WorldPawnOrder.Attack || q.ChaseSide>=0 || q.TargetBuilding>=0);
-            });
-            bool anyMoving=anyCombat || _worldSelectedPawns.Exists(id=>_realm.Pawn(id)?.Order==WorldPawnOrder.Move);
+            string role=PartyActivity(p,out bool anyMoving,out bool guarding);
 
             int types=0;
             if(n>1)
@@ -1149,7 +1145,7 @@ namespace Zhulu.Presentation
                         int uIdx=Array.IndexOf(RealmState.Units,WorldTroop(sp));
                         UnitPortrait(new Rect(pr.x+4,pr.y+2+(down?1:0),36,35),uIdx);
                         bool fighting=sp.Order==WorldPawnOrder.Attack || sp.ChaseSide>=0 || sp.TargetBuilding>=0;
-                        Color32 state=fighting?new Color32(215,65,47,255):sp.Order==WorldPawnOrder.Move?
+                        Color32 state=fighting?new Color32(215,65,47,255):sp.Order==WorldPawnOrder.Move || _worldView?.EnteringGarrison(sp)==true?
                             new Color32(66,144,223,255):new Color32(45,178,124,255);
                         ChibiTheme.Fill(new Rect(pr.xMax-11,pr.y+4,7,7),state,3.5f);
                         if(tap)
@@ -1168,9 +1164,6 @@ namespace Zhulu.Presentation
             // The portrait strip, status and orders share a single footprint.
             // Direct terrain taps still move, enemy taps still attack.
             string formTag=_formationKind>0 && _formationKind<=FormationNames.Length ? " · "+FormationNames[_formationKind-1] : "";
-            string role=_attackMoveMode?"点地攻移":
-                p.Impact.Active(_realm.Time)?"交战中":p.ChaseSide>=0?"追击中":
-                anyCombat?"进攻中":p.AttackMove?"攻移中":anyMoving?"行军中":"待命";
             int unit=Array.IndexOf(RealmState.Units,WorldTroop(p));
             string name=types>=2?"混编":RealmState.Soldier(unit)?RealmState.UnitLabels[unit]:"士兵";
             if(SelectionHeader(r,$"{name} {n} · {role}{formTag}",true)){DismissArmyOptions();return;}
@@ -1185,8 +1178,14 @@ namespace Zhulu.Presentation
                 _attackMoveMode=!_attackMoveMode;
                 _notice=_attackMoveMode?"攻移 · 点地图推进，遇敌自动接战":"已取消攻移";
             }
-            if(Order(1,anyMoving?"停步":"驻守",UiMark.Shield))
+            if(Order(1,anyMoving?"停步":"驻守",UiMark.Shield,guarding && !anyMoving))
             {
+                if(guarding && !anyMoving)
+                {
+                    _attackMoveMode=false;
+                    _notice="正在驻防 · 点地即可改派";
+                    return;
+                }
                 foreach(int id in _worldSelectedPawns) _realm.StopPawn(id);
                 _attackMoveMode=false;
                 Soundscape.Fx("brake",.62f,0,"march");

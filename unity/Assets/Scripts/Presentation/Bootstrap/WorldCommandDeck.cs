@@ -100,6 +100,7 @@ namespace Zhulu.Presentation
 
         private void ResetWorldCommands()
         {
+            _selectedAssault=null;
             LeavePlan();
             CollapseWorldOrders();
             _peekScale=0;
@@ -160,8 +161,64 @@ namespace Zhulu.Presentation
             return true;
         }
 
-        // A march replaces individual pawns on contact. Preserve surviving
-        // members on return without ever reusing their departed leader's ID.
+        // On contact a direct order replaces the pawns with a single battle.
+        // Only follow an exact selection. A subset, another detachment or a
+        // snapshot without arrival identities must never acquire extra troops.
+        RealmJob _selectedAssault;
+        RealmJob SelectedAssault()
+        {
+            int n=_worldSelectedPawns.Count;
+            foreach(var j in _realm.Jobs)
+            {
+                if(j.Side!=_realm.Player || j.Kind!="move" || j.Arrival(n-1)==null || j.Arrival(n)!=null ||
+                   (uint)j.To>=_realm.Cells.Count || _realm.Cells[j.To].Owner==_realm.Player || _realm.Cells[j.To].Garrison<=0)continue;
+                int i=0;
+                while(i<n && _worldSelectedPawns.Contains(j.Arrival(i).Id))i++;
+                if(i==n)return j;
+            }
+            return null;
+        }
+
+        void FollowAssault()
+        {
+            var j=_selectedAssault;
+            if(j==null)return;
+            if(_worldPawn>=0 || _worldSelectedPawns.Count>0 || _worldBuilding>=0 || _worldSiteSelected ||
+               _worldBuildOpen || _placingCapital || _planning || _groups || _rallyFacilities!=null ||
+               j.Side!=_realm.Player || (uint)j.To>=_realm.Cells.Count)
+            { _selectedAssault=null;return; }
+            if(_realm.Jobs.Contains(j))return;
+            _selectedAssault=null;
+            if(_realm.Cells[j.To].Owner!=_realm.Player)return;
+            for(int i=0;j.Occupant(i)!=null;i++)
+            {
+                var p=j.Occupant(i);
+                if(p.Site==j.To && p.Kind==WorldPawnKind.Army && _realm.Pawn(p.Id)==p && _realm.PawnSoldiers(p)>0)
+                    _worldSelectedPawns.Add(p.Id);
+            }
+            if(_worldSelectedPawns.Count>0)SyncWorldLeader();
+        }
+
+        string PartyActivity(WorldPawn lead,out bool moving,out bool guarding)
+        {
+            bool attacking=false,entering=false;
+            moving=false;
+            guarding=_worldSelectedPawns.Count>0;
+            foreach(int id in _worldSelectedPawns)
+            {
+                var p=_realm.Pawn(id);
+                if(p==null){guarding=false;continue;}
+                attacking|=p.Order==WorldPawnOrder.Attack || p.ChaseSide>=0 || p.TargetBuilding>=0;
+                moving|=p.Order==WorldPawnOrder.Move;
+                guarding&=p.Soldiers==0 && p.Order==WorldPawnOrder.Idle && _realm.PawnSoldiers(p)>0;
+                entering|=_worldView?.EnteringGarrison(p)==true;
+            }
+            moving|=attacking;
+            return _attackMoveMode?"点地攻移":lead.Impact.Active(_realm.Time)?"交战中":
+                lead.ChaseSide>=0?"追击中":attacking?"进攻中":lead.AttackMove?"攻移中":
+                moving?"行军中":entering?"进驻中":guarding?"已驻防":"待命";
+        }
+
         private void RefreshWorldRoster()
         {
             // When construction finishes the palace becomes a site. A
@@ -171,15 +228,22 @@ namespace Zhulu.Presentation
                 _worldBuilding=-1;
                 _worldSelectedBuildings.Clear();
             }
+            FollowAssault();
             if(_lastWorldCount==_realm.Pawns.Count && _lastWorldNext==_realm.NextPawnId) return;
             _lastWorldCount=_realm.Pawns.Count;
             _lastWorldNext=_realm.NextPawnId;
             if(_worldSelectedPawns.Count==0) return;
             _worldMemberSet.Clear();
             foreach(var p in _realm.Pawns) _worldMemberSet.Add(p.Id);
+            var assault=_worldMemberSet.Contains(_worldPawn)?null:SelectedAssault();
             if(_worldSelectedPawns.RemoveAll(id=>!_worldMemberSet.Contains(id))==0) return;
             CloseWorldOrders();
             SyncWorldLeader();
+            if(assault!=null && _worldPawn<0)
+            {
+                ClearWorldSelection();
+                _selectedAssault=assault;
+            }
         }
 
         // A single representative per accepted order, even for a mixed selection.
@@ -216,6 +280,7 @@ namespace Zhulu.Presentation
 
         private void SyncWorldLeader()
         {
+            _selectedAssault=null;
             _memberPage=0;_membersOpen=false;
             _worldPawn=_worldSelectedPawns.Count>0?_worldSelectedPawns[0]:-1;
             var p=_realm.Pawn(_worldPawn);

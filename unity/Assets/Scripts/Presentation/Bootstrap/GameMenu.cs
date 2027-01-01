@@ -367,7 +367,7 @@ namespace Zhulu.Presentation
             if(_layerInfo.width>0 && _worldView!=null && _worldView.Highlight>=0)
             { _worldView.Highlight=-1;return true; }
             if(_placingCapital || _worldSiteSelected || _worldBuilding>=0 ||
-                _worldPawn>=0 || _rallyFacilities!=null){EmpireClose();return true;}
+                _worldPawn>=0 || _selectedAssault!=null || _rallyFacilities!=null){EmpireClose();return true;}
             if(AtWorldOverview){ToggleWorldOverview();return true;}
             ShowMenu();
             return true;

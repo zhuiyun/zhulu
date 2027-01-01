@@ -53,7 +53,7 @@ namespace UnityEngine {
         public Color32(byte r,byte g,byte b,byte a) {}
         public static implicit operator int(Color32 c)=>0;
     }
-    public enum UiMark { Clear,Party,Hammer,Home,Compass,Close,Shield,Grain,Coin,Retreat,Select,People,Army,Fold,ChevronUp,Route,Patrol,Map }
+    public enum UiMark { Clear,Party,Hammer,Home,Compass,Close,Swords,Shield,Grain,Coin,Retreat,Select,People,Army,Fold,ChevronUp,Route,Patrol,Map }
     public static class ChibiTheme {
         public const int Pine=3,SeaGlass=4,Rule=5,Mint=6,Muted=7;
         public static bool closeNext;
@@ -153,6 +153,8 @@ namespace Zhulu.Presentation {
         int _buildFacing,_facingPreview;
         bool _watchClean,_buildRotating,_dragRotate;
         class WorldAtlasView {
+            public WorldPawn walkingGuard;
+            public bool EnteringGarrison(WorldPawn p)=>walkingGuard==p;
             public WorldAtlasView() {}
             public WorldAtlasView(RealmState realm,object catalog) { _realm=realm; }
             public const float OverviewScale=1.25f;
@@ -1033,6 +1035,113 @@ namespace Zhulu.Presentation {
             }
             _worldView.elevation=0;
         }
+        void CheckAssaultSelection(byte[] map)
+        {
+            var field=RealmState.CreateWorld(2718,RealmState.CampaignWorld,0,0,1,map);
+            field.EnableDirectControl();field.EnableEmpire();
+            var home=field.Cells[field.Local.Capital];
+            Check(field.Found(home.X,home.Y)=="","assault camera capital");
+            field.Advance(31);
+            Province target=null;
+            float best=float.MaxValue;
+            foreach(var c in field.Cells)
+            {
+                if(c.Owner>=0 || c.Capital || c.Garrison!=2)continue;
+                float dx=c.X-home.X,dy=c.Y-home.Y;
+                if(dx*dx+dy*dy>=best)continue;
+                best=dx*dx+dy*dy;target=c;
+            }
+            Check(target!=null,"missing assault target");
+            var ids=new List<int>();
+            long arrival=field.Time;
+            field.FieldPoint(target.Id,out float x,out float y);
+            foreach(var p in field.Pawns)
+            {
+                if(field.PawnSoldiers(p)==0 || field.MovePawn(p.Id,x,y,target.Id)!="")continue;
+                ids.Add(p.Id);
+                arrival=Math.Max(arrival,p.Arrives);
+            }
+            Check(ids.Count>=4,"assault muster");
+            WorldHudProbe Arm(bool subset=false)
+            {
+                var panel=new WorldHudProbe{_realm=field,_viewingRealm=field};
+                panel._worldView._realm=field;
+                panel.ResizeAtlas(new Rect(0,0,panel.W,panel.H));
+                panel._cellSize=12;
+                panel.ClearWorldSelection();
+                panel._worldSelectedPawns.AddRange(ids);
+                panel._worldSelectedPawns.Reverse();
+                if(subset)panel._worldSelectedPawns.RemoveAt(0);
+                panel.SyncWorldLeader();
+                panel.RefreshWorldRoster();
+                Check(panel.PartyActivity(field.Pawn(panel._worldPawn),out bool moving,out _)=="进攻中" && moving,
+                    "attack status");
+                return panel;
+            }
+            var follow=Arm();
+            var dismiss=Arm();
+            var choose=Arm();
+            var subset=Arm(true);
+            var reset=Arm();
+            var lost=Arm();
+            var build=Arm();
+            var all=new[]{follow,dismiss,choose,subset,reset,lost,build};
+            field.Advance(arrival-field.Time);
+            var job=field.Jobs.Find(j=>j.Side==field.Player && j.To==target.Id && j.Arrival(0)!=null);
+            Check(job!=null && job.Number==ids.Count,"missing assault");
+            foreach(var panel in all)
+            {
+                panel.RefreshWorldRoster();
+                Check(panel._worldPawn<0 && panel._worldSelectedPawns.Count==0 &&
+                    panel._selectedAssault==(panel==subset?null:job),"wrong party followed");
+            }
+            Event.current=new Event{type=EventType.Repaint};
+            foreach(bool left in new[]{false,true})
+            {
+                follow.LeftHanded=left;
+                follow._hudBlocks.Clear();
+                follow.DrawThumbShortcuts();
+                Check(follow._hudBlocks.Contains(follow.ActivityBar) &&
+                    !follow.AtlasAccepts(follow._worldViewport,follow.ActivityBar.center),"battle card leaked to map");
+            }
+            dismiss.ClearWorldSelection();
+            int worker=field.Pawns.Find(p=>p.Kind==WorldPawnKind.Farmer).Id;
+            choose.SelectWorldPawn(worker);
+            reset.ResetWorldCommands();
+            build._worldBuildOpen=true;
+            build.RefreshWorldRoster();
+            build._worldBuildOpen=false;
+            field.Jobs.Remove(job);
+            lost.RefreshWorldRoster();
+            Check(lost._selectedAssault==null && lost._worldPawn==-1,"retired defeat kept selection");
+            field.Jobs.Add(job);
+            field.Advance(1);
+            follow.RefreshWorldRoster();
+            Check(follow._selectedAssault==job && job.LastExchange>0,"first exchange lost selection");
+            for(int i=0;i<12 && field.Jobs.Contains(job);i++)field.Advance(2);
+            foreach(var panel in all)
+            {
+                panel.RefreshWorldRoster();
+                Check(panel._selectedAssault==null,"stale battle card");
+                if(panel!=follow)Check(panel._worldPawn==(panel==choose?worker:-1),"victory stole another selection");
+            }
+            Check(target.Owner==field.Player && job.Occupant(0)!=null && job.Number==follow._worldSelectedPawns.Count,
+                "missing victory selection");
+            for(int i=0;i<job.Number;i++)Check(follow._worldSelectedPawns[i]==job.Occupant(i).Id,"wrong veteran");
+            var survivor=job.Occupant(0);
+            follow._worldView.walkingGuard=survivor;
+            Check(follow.PartyActivity(survivor,out bool walking,out bool guard)=="进驻中" && !walking && guard,
+                "walking garrison shown as idle");
+            follow._worldView.walkingGuard=null;
+            Check(follow.PartyActivity(survivor,out _,out guard)=="已驻防" && guard,"guard status");
+            follow._worldView.walkingGuard=survivor;
+            follow.SendWorldParty(new Vector2(target.X+9,target.Y+8));
+            follow._worldView.walkingGuard=null;
+            Check(follow.PartyActivity(survivor,out walking,out guard)=="行军中" && walking && !guard &&
+                follow._acceptedOrders.Count==job.Number,"redirect ignored survivors");
+            Console.WriteLine($"PASS battle selection on both hands, {ids.Count} attackers, {job.Number} redirected, no stolen input");
+        }
+
         void CheckWorldGroups()
         {
             W=920; H=490;
@@ -1657,6 +1766,7 @@ namespace Zhulu.Presentation {
             new WorldHudProbe().CheckRadar(map,terrain);
             new WorldHudProbe().CheckPlotSuggestion(map,plots,dir);
             new WorldHudProbe().CheckFormationGoals(map);
+            new WorldHudProbe().CheckAssaultSelection(map);
             foreach(bool left in new[]{false,true})new WorldHudProbe().CheckCivilianTray(map,left);
             Console.WriteLine("PASS both hands, one-tap harvesting, build return, scout recall, stop and dismiss");
             CheckActorMotion();

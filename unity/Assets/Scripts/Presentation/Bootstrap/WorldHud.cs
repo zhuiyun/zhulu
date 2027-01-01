@@ -76,6 +76,7 @@ namespace Zhulu.Presentation
 
         private void ClearWorldSelection()
         {
+            _selectedAssault=null;
             _memberPage=0;_membersOpen=false;
             CollapseWorldOrders();
             _formation=_inlineFormations=_gatherPick=_groups=_wallChain=_attackMoveMode=_buildRotating=false;
@@ -95,6 +96,7 @@ namespace Zhulu.Presentation
 
         private void SelectWorldPawn(int id)
         {
+            _selectedAssault=null;
             var p=_realm.Pawn(id);
             if (p==null) return;
             bool all=DoubleWorldTap(id,0);
@@ -754,6 +756,33 @@ namespace Zhulu.Presentation
             if(_placingCapital || _worldBuildOpen || _ordersOpen || _planning || AtWorldOverview ||
                _worldSiteSelected || _worldBuilding>=0 || _worldSelectedPawns.Count>0 || _rallyFacilities!=null)return;
             Rect r=ActivityBar;
+            if(_selectedAssault!=null)
+            {
+                var job=_selectedAssault;
+                var site=_realm.Cells[job.To];
+                BlockHud(r);
+                ChibiTheme.Toolbar(r);
+                var head=new Rect(r.x+4,r.y+4,r.width-58,54);
+                var close=new Rect(r.xMax-52,r.y+4,48,54);
+                bool focus=ChibiTheme.Tap(head,true,out bool held);
+                bool dismiss=ChibiTheme.Tap(close,true,out bool down);
+                if(held)ChibiTheme.Fill(head,ChibiTheme.Mint,10);
+                if(down)ChibiTheme.Fill(close,ChibiTheme.Mint,10);
+                ChibiTheme.Mark(new Rect(head.x+6,head.y+(held?14:12),30,30),UiMark.Swords);
+                ResourceText(new Rect(head.x+41,head.y+2,head.width-42,24),site.Name+" · 交战中",15,PineText,true);
+                ResourceText(new Rect(head.x+41,head.y+26,head.width-42,23),$"我军 {job.Number} · 守军 {site.Garrison}",14,ChibiTheme.Muted,true);
+                ChibiTheme.Fill(new Rect(close.x-2,close.y+11,1,32),ChibiTheme.Rule,0);
+                ChibiTheme.Mark(new Rect(close.x+11,close.y+(down?16:14),26,26),UiMark.Close);
+                if(dismiss){ClearWorldSelection();MenuCue("close");}
+                else if(focus)
+                {
+                    _cellSize=Mathf.Max(_cellSize,Mathf.Min(_worldFrame.width,_worldFrame.height)/32f);
+                    WorldFocus=WorldPoint(site);
+                    ClampAtlas();
+                    MenuCue("tap");
+                }
+                return;
+            }
             if(!_realm.Local.Founded)
             {
                 var baseSite=_realm.Buildings.Find(b=>b.Kind=="base");

@@ -329,6 +329,7 @@ namespace Zhulu.Presentation
         private void SelectWorldPosition(Vector2 point)
         {
             if (_realm.WatchWorld) { InspectWatchPoint(point); return; }
+            _selectedAssault=null;
             _pendingSite=-1;_gatherPick=false;
             var home=_realm.Cells[_realm.Local.Capital];
             var raw=_worldView?.GroundPoint(point) ?? point+new Vector2(0,WorldAtlasView.ProjectionSlope*home.Elevation);

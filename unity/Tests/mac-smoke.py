@@ -46,13 +46,13 @@ def validate(folder, mode, log):
     for shot in ("city", "district-orbit", "army"):
         check(f"MAC_DEPOSITS {shot} labels=3 glyphs=6 " in log, f"missing resource names in {shot}")
     check("MAC_MOTION fps=24 frames=408 rigs=4 " in log, "no continuous combat measurement")
-    check("MAC_OCCUPATION frame=" in log and "pick=ok idle=ok group=10" in log, "incomplete capture and garrison walk")
+    check("MAC_OCCUPATION frame=" in log and "pick=ok idle=ok group=10 selected=ok status=ok" in log, "incomplete capture and garrison walk")
     for index in range(408):
         frame = folder / f"motion-{index:03d}.jpg"
         check(frame.stat().st_size > 15000, f"empty encounter frame {index}")
     frames = {}
     for name in ("home", "home-settings", "home-help", "home-slots", "lan", "lan-view", "lan-host", "watch-setup", "watch-join",
-                 "resume", "autosaves", "radar", "radar-fog", "layers", "worker", "scout", "orders", "district", "district-orbit", "approach", "formed", "strike", "exchange", "victory", "regroup", "occupation", "city", "keep-close", "stone-arch", "timber", "ridge", "peak", "snow", "meadow", "orbit", "overview", "north", "return",
+                 "resume", "autosaves", "radar", "radar-fog", "layers", "worker", "scout", "orders", "district", "district-orbit", "approach", "formed", "combat", "strike", "exchange", "victory", "regroup", "occupation", "city", "keep-close", "stone-arch", "timber", "ridge", "peak", "snow", "meadow", "orbit", "overview", "north", "return",
                  "setup", "build", "build-military", "camp-plot", "upgrade", "capital", "farmers", "recruit", "quantity", "rally-group", "recruit-two", "recruit-active", "queue", "house-left",
                  "build-defense", "ledger", "groups-new", "army-groups", "army", "members", "formation", "shield-line", "patrol", "recall", "groups", "pause", "settings", "help", "slots", "retire", "report"):
         check(f"MAC_FRAME {name} " in log, f"no frame marker for {name}")

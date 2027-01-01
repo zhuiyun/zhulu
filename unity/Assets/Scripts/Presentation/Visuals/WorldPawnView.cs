@@ -481,6 +481,10 @@ namespace Zhulu.Presentation
 
         public bool HasGroundRoute => _routeCount>0;
 
+        internal bool EnteringGarrison(WorldPawn p) =>
+            p.Soldiers==0 && p.Order==WorldPawnOrder.Idle && _visibleUnits.Units.ContainsKey(p.Id) &&
+            _actors.TryGetValue(p.Id,out var a) && a.Pawn==p && a.Occupation.Active;
+
         public Vector2 DisplayedPawn(WorldPawn p)
         {
             if(_visibleUnits.Units.TryGetValue(p.Id,out var at))return at;
