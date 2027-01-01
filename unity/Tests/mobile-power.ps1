@@ -7,7 +7,15 @@ $driver=@'
 namespace UnityEngine {
     public static class Application {
         public static bool isFocused=true;
-        public static int targetFrameRate=-1;
+        public static bool surfaceReleased;
+        static int frameRate=-1;
+        public static int targetFrameRate {
+            get=>frameRate;
+            set {
+                if(surfaceReleased)throw new System.Exception("frame pacing after Android surface teardown");
+                frameRate=value;
+            }
+        }
         public static event System.Action lowMemory;
         public static void Trim() => lowMemory?.Invoke();
     }
@@ -85,10 +93,23 @@ namespace Zhulu.Presentation {
             app._worldView=new object();
             Application.Trim();
             Check(app._worldView==null,"memory pressure");
+            Application.surfaceReleased=true;
             app.EndMobilePower();
+            app.EndMobilePower();
+            app._background=false;
+            app.UpdateMobilePower(true);
             app._worldView=new object();
             Application.Trim();
-            Check(app._worldView!=null && Application.targetFrameRate==-1,"lifecycle");
+            Check(app._worldView!=null && Application.targetFrameRate==10,"inactive lifecycle");
+            Application.surfaceReleased=false;
+            var reopened=new RealmBootstrap();
+            reopened.BeginMobilePower();
+            Check(Application.targetFrameRate==15,"reopened scene retained background rate");
+            reopened._page=Page.World;
+            reopened.UpdateMobilePower(true);
+            Check(Application.targetFrameRate==30,"reopened world");
+            Application.surfaceReleased=true;
+            reopened.EndMobilePower();
         }
     }
 }
@@ -118,4 +139,4 @@ foreach($prefix in $cases.Keys) {
         } finally { $gzip.Dispose(); $source.Dispose() }
     }
 }
-Write-Host 'PASS mobile frame policy, camera restoration, atlas expiry, 153 stream packets and size limits'
+Write-Host 'PASS mobile frame policy, Android shutdown and relaunch, atlas expiry, 153 stream packets and size limits'

@@ -25,13 +25,19 @@ namespace Zhulu.Presentation
 #if (UNITY_ANDROID || UNITY_IOS) && !UNITY_EDITOR
     public sealed partial class RealmBootstrap
     {
-        private int _previousRate, _currentRate;
+        private int _currentRate;
+#if UNITY_IOS
+        private int _previousRate;
+#endif
         private double _interactiveUntil, _lastWorldView;
         private bool _powerActive;
 
         partial void BeginMobilePower()
         {
-            _previousRate=_currentRate=Application.targetFrameRate;
+            _currentRate=Application.targetFrameRate;
+#if UNITY_IOS
+            _previousRate=_currentRate;
+#endif
             _powerActive=true;
             Application.lowMemory+=TrimAtlas;
             UpdateMobilePower(false);
@@ -74,9 +80,13 @@ namespace Zhulu.Presentation
         partial void EndMobilePower()
         {
             if (!_powerActive) return;
-            Application.lowMemory-=TrimAtlas;
-            Application.targetFrameRate=_previousRate;
             _powerActive=false;
+            Application.lowMemory-=TrimAtlas;
+            // Android can destroy its Vulkan surface before OnDestroy.
+            // Writing a frame target here calls Swappy after its teardown.
+#if UNITY_IOS
+            Application.targetFrameRate=_previousRate;
+#endif
         }
     }
 #endif
