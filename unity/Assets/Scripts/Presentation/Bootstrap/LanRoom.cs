@@ -263,9 +263,8 @@ namespace Zhulu.Presentation
             }
             ResourceText(new Rect(x+5,y+92,300,32),"房主的 IPv4 地址",16,Ink,true);
             ResourceText(new Rect(x+329,y+92,172,32),watch?"六位观战码":"六位房间码",16,Ink,true);
-            _ip=Field(x,y+126,310,_ip,15);
-            if(watch)_watchPin=Field(x+324,y+126,182,_watchPin,6);
-            else _pin=Field(x+324,y+126,182,_pin,6);
+            Field(x,y+126,310,MenuField.Host);
+            Field(x+324,y+126,182,watch?MenuField.WatchCode:MenuField.RoomCode);
             _beacon??=new LanBeacon(false);
             var found=_beacon.Discovered();
             if(found.Count==0)

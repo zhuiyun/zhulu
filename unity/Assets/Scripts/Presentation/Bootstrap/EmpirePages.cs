@@ -106,11 +106,6 @@ namespace Zhulu.Presentation
             HomeCaption(new Rect(14,13,105,27),"v"+Application.version,14);
         }
 
-        string EmpireField(float x,float y,float width,string value,int limit)
-        {
-            var r=ER(x,y,width,46);
-            return Field(r.x,r.center.y-23,r.width,value,limit);
-        }
         void KingdomSetup()
         {
             float w=Mathf.Clamp(W*.35f,342,392),x=W-w-28,y=(H-308)*.5f;
@@ -130,10 +125,10 @@ namespace Zhulu.Presentation
             else
             {
                 FieldName(43,"势力名");
-                _worldName=Field(x+73,y+43,w-73,_worldName,16);
+                Field(x+73,y+43,w-73,MenuField.Faction);
             }
             FieldName(98,"种子");
-            _seedField=Field(x+73,y+98,w-174,_seedField,10);
+            Field(x+73,y+98,w-174,MenuField.Seed);
             if(JewelButton(x+w-94,y+98,94,46,"重抽"))RerollWorld();
             string[] titles={"轻松","标准","困难"};
             float third=(w-14)/3;

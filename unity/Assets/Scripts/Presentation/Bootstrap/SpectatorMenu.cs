@@ -11,7 +11,7 @@ namespace Zhulu.Presentation
             float x=r.x,y=r.y,w=r.width;
             ResourceText(new Rect(x,y+46,w,31),"万里山河 · 2 名玩家与 70 家势力同图对战",16,ChibiTheme.Muted);
             ResourceText(new Rect(x+2,y+88,92,46),"地图种子",16,Ink,true);
-            _seedField=Field(x+98,y+88,295,_seedField,10);
+            Field(x+98,y+88,295,MenuField.Seed);
             if(JewelButton(x+403,y+88,103,46,"重抽"))RerollWorld();
             if(ToggleItem(new Rect(x,y+146,w,46),"允许全图观战",_plannedWatch==WatchAll))
                 _plannedWatch=_plannedWatch==WatchClosed?WatchAll:WatchClosed;

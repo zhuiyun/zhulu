@@ -4,11 +4,17 @@ using namespace Microsoft.CodeAnalysis.CSharp
 using namespace Microsoft.CodeAnalysis.CSharp.Syntax
 $ErrorActionPreference = 'Stop'
 $root = Join-Path $PSScriptRoot '../Assets/Scripts/Presentation'
-$menu = [CSharpSyntaxTree]::ParseText([IO.File]::ReadAllText("$root/Bootstrap/GameMenu.cs"))
+$android = [CSharpParseOptions]::Default.WithPreprocessorSymbols([string[]]@('UNITY_ANDROID'))
+$menu = [CSharpSyntaxTree]::ParseText([IO.File]::ReadAllText("$root/Bootstrap/GameMenu.cs"),$android)
 $button = $menu.GetRoot().DescendantNodes() | Where-Object {
-    $_ -is [MethodDeclarationSyntax] -and $_.Identifier.ValueText -in 'Btn','JewelButton'
+    ($_ -is [MethodDeclarationSyntax] -and $_.Identifier.ValueText -in 'Btn','JewelButton','Field','FormValue','EntryLimit',
+        'EntryLabel','EntryKeyboard','BeginPhoneEdit','EndPhoneEdit','DrawPhoneEdit','Inset') -or
+    ($_ -is [EnumDeclarationSyntax] -and $_.Identifier.ValueText -eq 'MenuField') -or
+    ($_ -is [FieldDeclarationSyntax] -and $_.Declaration.Variables[0].Identifier.ValueText -in
+        '_editingField','_editingPage','_phoneKeyboard','_priorHideInput')
 }
 $probe = @'
+#define UNITY_ANDROID
 using System;
 using System.Collections.Generic;
 using UnityEngine;
@@ -19,10 +25,31 @@ namespace UnityEngine
     {
         public float x,y,width,height;
         public Rect(float a,float b,float w,float h){x=a;y=b;width=w;height=h;}
+        public float yMax=>y+height;
         public Vector2 center=>new Vector2(x+width/2,y+height/2);
         public bool Contains(Vector2 p)=>p.x>=x && p.x<x+width && p.y>=y && p.y<y+height;
     }
-    public enum EventType { MouseDown, MouseDrag, MouseUp, Repaint, Ignore, Used }
+    public class UnityException : Exception {}
+    public enum KeyCode { None, Escape }
+    public enum TouchScreenKeyboardType { Default, NumberPad, NumbersAndPunctuation }
+    public class TouchScreenKeyboard
+    {
+        public enum Status { Visible, Done, Canceled, LostFocus }
+        public Status status;
+        public bool active=true;
+        public static bool hideInput;
+        public TouchScreenKeyboardType type;
+        public string text;
+        public int limit;
+        public static TouchScreenKeyboard Open(string text,TouchScreenKeyboardType type,bool correct,bool lines,
+            bool secure,bool alert,string title,int limit)
+        {
+            if(GUIUtility.hotControl!=0 || GUIUtility.keyboardControl!=0 || !hideInput || title.Length<3)
+                throw new Exception("platform editor opened before pointer release");
+            return new TouchScreenKeyboard{text=text,type=type,limit=limit};
+        }
+    }
+    public enum EventType { KeyDown,MouseDown, MouseDrag, MouseUp, Repaint, Ignore, Used }
     public enum FocusType { Passive }
     public enum TextAnchor { MiddleCenter }
     public class Event
@@ -30,13 +57,14 @@ namespace UnityEngine
         public static Event current;
         public EventType type,rawType;
         public int button;
+        public KeyCode keyCode;
         public Vector2 mousePosition;
         public EventType GetTypeForControl(int id)=>type;
         public void Use()=>type=EventType.Used;
     }
     public static class GUIUtility
     {
-        public static int hotControl,sequence;
+        public static int hotControl,keyboardControl,sequence;
         public static int GetControlID(int hint,FocusType focus,Rect r)=>++sequence;
     }
     public static class Mathf
@@ -109,7 +137,7 @@ namespace UnityEngine
         public static void UnloadAsset(TextAsset t){}
     }
     public static class ImageConversion { public static bool LoadImage(Texture2D t,byte[] b,bool release)=>true; }
-    public static class Debug { public static void LogError(string message)=>throw new Exception(message); }
+    public static class Debug { public static void LogWarning(string message){} public static void LogError(string message)=>throw new Exception(message); }
     public static class GUI
     {
         public static bool enabled=true,changed;
@@ -136,6 +164,17 @@ namespace Zhulu.Presentation
     public class ControlProbe
     {
         /* button */
+        const float W=920;
+        static Color Ink=>ChibiTheme.Ink;
+        string _ip="",_pin="000123",_watchPin="000456",_seedField="77",_worldName="云",_notice="";
+        string shown;
+        void PhoneValue(Rect box,string text,TouchScreenKeyboard keyboard)
+            =>ResourceText(Inset(box,6),text,19,Ink,true);
+        void ResourceText(Rect r,string text,int size,Color color,bool left=false)
+        {
+            if(r.x<0 || r.x+r.width>W || r.yMax>90)throw new Exception("editor behind the keyboard");
+            if(left)shown=text;
+        }
         enum Page {Home,Setup}
         Page _page=Page.Setup;
         void HomeCaption(Rect r,string text,int size) { labelY=r.y; }
@@ -157,6 +196,54 @@ namespace Zhulu.Presentation
             bool clicked=Btn(0,0,100,44,"确认建造",active:true,disabled:disabled);
             Check(!ChibiTheme.Tap(new Rect(105,0,90,44),true,out bool over) && !over,"adjacent button took pointer");
             return clicked;
+        }
+        void EditButton(float x)
+        {
+            foreach(var ev in new[]{EventType.MouseDown, EventType.MouseUp})
+            {
+                Pointer(ev,x);Event.current.mousePosition=new Vector2(x,44);
+                Check(DrawPhoneEdit(),"editor leaked tap");
+            }
+        }
+        void CheckPhoneEditor()
+        {
+            foreach(var field in new[]{MenuField.Seed,MenuField.RoomCode,MenuField.WatchCode,MenuField.Faction,MenuField.Host})
+            {
+                GUIUtility.keyboardControl=11;
+                Pointer(EventType.MouseDown,45);Field(0,0,240,field);
+                Check(_phoneKeyboard==null && GUIUtility.hotControl!=0,"opening on touch down");
+                Pointer(EventType.MouseUp,45);Field(0,0,240,field);
+                var k=_phoneKeyboard;
+                Check(k!=null && k.text==FormValue(field) && k.limit==EntryLimit(field),"bad initial value");
+                var original=k.text;
+                k.text=field==MenuField.Host?"192.168.1.2":field==MenuField.Faction?"云城":"000123";
+                Pointer(EventType.Repaint,600);Check(DrawPhoneEdit() && shown==k.text,"edit not visible");
+                GUIUtility.hotControl=24;
+                k.status=TouchScreenKeyboard.Status.Canceled;
+                Check(DrawPhoneEdit() && FormValue(field)==original && !k.active && !TouchScreenKeyboard.hideInput,
+                    "keyboard cancel changed value");
+                Check(GUIUtility.hotControl==0 && GUIUtility.keyboardControl==0 &&
+                    !Button(EventType.MouseDown,20) && Button(EventType.MouseUp,20),"next button stuck after Android input");
+            }
+            BeginPhoneEdit(MenuField.Seed);
+            Check(_phoneKeyboard.type==TouchScreenKeyboardType.NumberPad,"seed must use number keys");
+            EditButton(563);
+            Check(_phoneKeyboard.text=="" && _seedField=="77","clear committed too early");
+            _phoneKeyboard.text="2718";
+            EditButton(761);
+            Check(_phoneKeyboard==null && _seedField=="2718","done did not commit seed");
+            BeginPhoneEdit(MenuField.RoomCode);_phoneKeyboard.text="000005";
+            _phoneKeyboard.status=TouchScreenKeyboard.Status.Done;
+            Check(DrawPhoneEdit() && _pin=="000005" && _watchPin=="000456","mixed up room codes");
+            BeginPhoneEdit(MenuField.WatchCode);_phoneKeyboard.text="123456";EditButton(670);
+            Check(_watchPin=="000456" && _phoneKeyboard==null,"cancel button changed watch code");
+            BeginPhoneEdit(MenuField.Faction);_phoneKeyboard.text="不保存";
+            Pointer(EventType.KeyDown,1);Event.current.keyCode=KeyCode.Escape;
+            Check(DrawPhoneEdit() && _worldName=="云" && Event.current.type==EventType.Used,"back left editing page");
+            BeginPhoneEdit(MenuField.Host);_phoneKeyboard.text="127.0.0.1";
+            _phoneKeyboard.status=TouchScreenKeyboard.Status.LostFocus;
+            Check(DrawPhoneEdit() && _ip=="" && !DrawPhoneEdit(),"lost focus trapped input");
+            Console.WriteLine("PASS phone entry, visible text, separate codes, clear, cancel, done, keyboard dismiss and next tap");
         }
         public static void Run()
         {
@@ -267,6 +354,7 @@ namespace Zhulu.Presentation
                 Check(GUI.uv.x==i%4*.25f && GUI.uv.width==.25f,"wrong icon tile");
             }
             Check(Texture2D.uploads==oldUploads+1,"rebuilt action atlas");
+            p.CheckPhoneEditor();
         }
     }
 }

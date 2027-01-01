@@ -92,17 +92,165 @@ namespace Zhulu.Presentation
             return pressed;
         }
 
-        private string Field(float x,float y,float width,string value,int max)
+        enum MenuField { Faction, Seed, Host, RoomCode, WatchCode }
+
+        ref string FormValue(MenuField field)
         {
+            switch(field)
+            {
+                case MenuField.Faction:return ref _worldName;
+                case MenuField.Seed:return ref _seedField;
+                case MenuField.Host:return ref _ip;
+                case MenuField.RoomCode:return ref _pin;
+                case MenuField.WatchCode:return ref _watchPin;
+                default:throw new ArgumentOutOfRangeException(nameof(field));
+            }
+        }
+
+        static int EntryLimit(MenuField field)=>field switch
+        {
+            MenuField.Faction=>16, MenuField.Seed=>10, MenuField.Host=>15, _=>6
+        };
+
+        void Field(float x,float y,float width,MenuField field)
+        {
+            var r=new Rect(x,y,width,46);
+            ref string value=ref FormValue(field);
+            ChibiTheme.Info(r);
+            ChibiTheme.Fill(new Rect(x+11,y+41,width-22,2),ChibiTheme.Edge,1);
+#if UNITY_ANDROID && !UNITY_EDITOR
+            // A TextField can keep IMGUI's pointer after the Android IME is
+            // dismissed. Release our tap before opening the platform editor.
+            bool open=ChibiTheme.Tap(r,true,out bool held);
+            if(held)ChibiTheme.Fill(Inset(r,3),ChibiTheme.Mint,8);
+            ResourceText(new Rect(x+8,y,width-16,44),value??"",19,Ink);
+            if(open)BeginPhoneEdit(field);
+#else
             _field??=new GUIStyle(GUI.skin.textField) {font=GameSkin.Font,fontSize=20,alignment=TextAnchor.MiddleCenter,
                 padding=new RectOffset(12,12,7,7),border=new RectOffset(),richText=false};
             _field.normal.background=_field.focused.background=_field.hover.background=_field.active.background=null;
             _field.normal.textColor=_field.focused.textColor=_field.hover.textColor=_field.active.textColor=ChibiTheme.Ink;
-            var r=new Rect(x,y,width,46);
-            ChibiTheme.Info(r);
-            ChibiTheme.Fill(new Rect(x+11,y+41,width-22,2),ChibiTheme.Edge,1);
-            return GUI.TextField(r,value,max,_field);
+            value=GUI.TextField(r,value,EntryLimit(field),_field);
+#endif
         }
+
+#if UNITY_ANDROID && !UNITY_EDITOR
+        TouchScreenKeyboard _phoneKeyboard;
+        MenuField _editingField;
+        Page _editingPage;
+        bool _priorHideInput;
+
+        static string EntryLabel(MenuField field)=>field switch
+        {
+            MenuField.Faction=>"势力名", MenuField.Seed=>"地图种子", MenuField.Host=>"房主地址",
+            MenuField.RoomCode=>"房间码", _=>"观战码"
+        };
+
+        static TouchScreenKeyboardType EntryKeyboard(MenuField field)=>field switch
+        {
+            MenuField.Faction=>TouchScreenKeyboardType.Default,
+            MenuField.Host=>TouchScreenKeyboardType.NumbersAndPunctuation,
+            _=>TouchScreenKeyboardType.NumberPad
+        };
+
+        void BeginPhoneEdit(MenuField field)
+        {
+            if(_phoneKeyboard!=null)return;
+            GUIUtility.hotControl=GUIUtility.keyboardControl=0;
+            _editingField=field;
+            _editingPage=_page;
+            _priorHideInput=TouchScreenKeyboard.hideInput;
+            TouchScreenKeyboard.hideInput=true;
+            try
+            {
+                _phoneKeyboard=TouchScreenKeyboard.Open(FormValue(field)??"",EntryKeyboard(field),
+                    false,false,false,false,EntryLabel(field),EntryLimit(field));
+            }
+            catch(UnityException ex){Debug.LogWarning("Android keyboard unavailable: "+ex.Message);}
+            finally
+            {
+                if(_phoneKeyboard==null)
+                {
+                    TouchScreenKeyboard.hideInput=_priorHideInput;
+                    _notice="无法打开键盘，请重新点按输入框";
+                }
+            }
+        }
+
+        void EndPhoneEdit(bool accept)
+        {
+            var keyboard=_phoneKeyboard;
+            if(keyboard==null)return;
+            _phoneKeyboard=null;
+            if(accept && _editingPage==_page)
+            {
+                var text=keyboard.text??"";
+                int count=Math.Min(text.Length,EntryLimit(_editingField));
+                if(count>0 && char.IsHighSurrogate(text[count-1]))count--;
+                FormValue(_editingField)=text.Substring(0,count);
+                _notice="";
+            }
+            keyboard.active=false;
+            TouchScreenKeyboard.hideInput=_priorHideInput;
+        }
+
+        void PhoneValue(Rect box,string text,TouchScreenKeyboard keyboard)
+        {
+            var rect=Inset(box,6);
+            ResourceText(rect,text,19,Ink,true);
+            if(_resourceStyle==null)return;
+            _resourceContent.text=text;
+            if(ChibiTheme.Tap(box,keyboard.canSetSelection,out _))
+            {
+                int pos=_resourceStyle.GetCursorStringIndex(rect,_resourceContent,Event.current.mousePosition);
+                keyboard.selection=new RangeInt(Mathf.Clamp(pos,0,text.Length),0);
+            }
+            if(Event.current.type!=EventType.Repaint)return;
+            var range=keyboard.canGetSelection?keyboard.selection:new RangeInt(text.Length,0);
+            float X(int i)=>Mathf.Clamp(_resourceStyle.GetCursorPixelPosition(
+                rect,_resourceContent,Mathf.Clamp(i,0,text.Length)).x,rect.x,rect.xMax-2);
+            float a=X(range.start),b=X(range.end);
+            if(b>a)ChibiTheme.Fill(new Rect(a,rect.y+4,b-a,rect.height-8),new Color32(26,103,87,45),1);
+            else if(Time.unscaledTime%1f<.63f)
+                ChibiTheme.Fill(new Rect(a,rect.center.y-11,2,22),ChibiTheme.Pine,1);
+        }
+
+        // Landscape keyboards can cover most of a phone. Keep a single live
+        // value above them and never let their dismissing tap reach the menu.
+        bool DrawPhoneEdit()
+        {
+            var keyboard=_phoneKeyboard;
+            if(keyboard==null)return false;
+            var status=keyboard.status;
+            var e=Event.current;
+            bool back=e.type==EventType.KeyDown && e.keyCode==KeyCode.Escape;
+            if(back)e.Use();
+            if(back || status!=TouchScreenKeyboard.Status.Visible || _editingPage!=_page)
+            {
+                GUIUtility.hotControl=GUIUtility.keyboardControl=0;
+                EndPhoneEdit(!back && status==TouchScreenKeyboard.Status.Done);
+                return true;
+            }
+            const float width=744;
+            float x=(W-width)*.5f;
+            ChibiTheme.Panel(new Rect(x,10,width,76));
+            ResourceText(new Rect(x+7,22,103,50),EntryLabel(_editingField),17,ChibiTheme.Pine);
+            var box=new Rect(x+113,23,332,50);
+            ChibiTheme.Fill(box,ChibiTheme.Porcelain,9);
+            ChibiTheme.Fill(new Rect(box.x+8,box.yMax-3,box.width-16,2),ChibiTheme.Pine,1);
+            var text=keyboard.text??"";
+            PhoneValue(box,text,keyboard);
+            if(JewelButton(x+453,23,79,50,"清空",false,text.Length==0))keyboard.text="";
+            bool cancel=JewelButton(x+540,23,82,50,"取消");
+            bool done=JewelButton(x+630,23,103,50,"完成",true);
+            if(cancel || done)
+            {
+                GUIUtility.hotControl=GUIUtility.keyboardControl=0;
+                EndPhoneEdit(done);
+            }
+            return true;
+        }
+#endif
 
         bool MenuBack()
         {
@@ -209,6 +357,9 @@ namespace Zhulu.Presentation
             GUI.matrix=Matrix4x4.TRS(new Vector3(safe.x,Screen.height-safe.yMax,0),Quaternion.identity,new Vector3(scale,scale,1));
             try
             {
+#if UNITY_ANDROID && !UNITY_EDITOR
+                if(DrawPhoneEdit())return;
+#endif
                 if(DrawRecovery()) return;
 #if UNITY_STANDALONE_OSX
                 if(DesktopInput(Event.current,waiting))return;
