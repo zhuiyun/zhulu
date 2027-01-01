@@ -222,10 +222,10 @@ namespace Zhulu.Presentation
                     for(int x=91;x<1007;x++)
                     {
                         var p=data[(image.height-1-y)*image.width+x];
-                        if(y<56 && x>730 && p.r>220 && p.g>127 && p.g<254 && p.r>p.b+80)faces++;
+                        if(y<56 && x>730 && p.r>235 && p.g>218 && p.b>185 && p.r>p.b+9)faces++;
                         if(y>=90 && x<920 && p.r+p.g+p.b<270 && p.r<126 && p.g<126 && p.b<126)plates++;
                     }
-                    Debug.Log($"MAC_PLATES warm={faces} nameplates={plates}");
+                    Debug.Log($"MAC_PLATES paper={faces} nameplates={plates}");
                     MacAssert(faces>=3500 && plates>=20000,"missing control or place-name backplates");
                 }
                 if(name=="city" || name=="district-orbit" || name=="army")
@@ -269,6 +269,9 @@ namespace Zhulu.Presentation
             _store=new SlotStore(Path.Combine(dir,"slots"));
             Debug.Log($"MAC_PLATFORM {Application.platform} {SystemInfo.operatingSystem} cpu={SystemInfo.processorType} graphics={SystemInfo.graphicsDeviceType}");
             MacAssert(Application.platform==RuntimePlatform.OSXPlayer && _page==Page.Home,"Mac menu");
+            var symbols=Resources.Load<TextAsset>("UI/Orchard");
+            MacAssert(symbols && symbols.bytes.Length>12000,"missing icon atlas");
+            Resources.UnloadAsset(symbols);
             if(!Application.isBatchMode)
             {
                 MacAssert(SystemInfo.graphicsDeviceType==UnityEngine.Rendering.GraphicsDeviceType.Metal,"Metal");

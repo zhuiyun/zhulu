@@ -5,7 +5,7 @@ namespace Zhulu.Presentation
 {
     public sealed partial class RealmBootstrap
     {
-        Texture2D _empireAtlas,_empirePanel,_unitPortraits;
+        Texture2D _empireAtlas,_unitPortraits;
         int _unitChoice=-1,_trainCount=1,_queueOffset,_panelId=-99,_buildTab;
         bool _queueOpen,_training,_batchMode,_economyDetail;
         readonly System.Collections.Generic.HashSet<Production> _refundOrders=new System.Collections.Generic.HashSet<Production>();
@@ -18,10 +18,9 @@ namespace Zhulu.Presentation
         {
             _booksWorld=null;_books=null;_confirmDistrict=-1;
             if(_empireAtlas!=null) { UnityEngine.Object.Destroy(_empireAtlas); _empireAtlas=null; }
-            if(_empirePanel!=null) { UnityEngine.Object.Destroy(_empirePanel); _empirePanel=null; }
             if(_unitPortraits!=null) { UnityEngine.Object.Destroy(_unitPortraits); _unitPortraits=null; }
         }
-        static readonly Color Brown=new Color32(72,42,20,255);
+        static readonly Color Brown=ChibiTheme.Ink;
         static Texture2D EmpireTexture(string name)
         {
             var asset=Resources.Load<TextAsset>("ZhuluWorld/"+name);
@@ -76,15 +75,14 @@ namespace Zhulu.Presentation
         bool EmpireHeader(string n)
         {
             if(_page==Page.World&&Event.current.type==EventType.Repaint)_overlayBlock=WorldBuildPanel;
-            if(!_empirePanel)_empirePanel=EmpireTexture("EmpirePanel");
-            if(_empirePanel) GUI.DrawTexture(ER(0,0,1000,470),_empirePanel);
-            else ChibiTheme.Panel(ER(0,0,1000,470));
-            HomeCaption(ER(312,24,376,55),n,Mathf.RoundToInt(30*FitEmpire));
-            bool close=ChibiTheme.Tap(ER(895,13,95,89),true,out bool down);
-            var face=ER(910,24,66,66);
-            face.y+=ChibiTheme.Jewel(face,down,0);
-            face.y-=3*FitEmpire;
-            Label(face,"×",Mathf.RoundToInt(39*FitEmpire),ChibiTheme.Caption(),TextAnchor.MiddleCenter,true,true);
+            ChibiTheme.Panel(ER(32,12,936,446));
+            ChibiTheme.Hills(ER(45,350,910,105),.14f);
+            SheetTitle(ER(123,23,754,62),n);
+            bool close=ChibiTheme.Tap(ER(895,13,79,78),true,out bool down);
+            var face=ER(909,30,42,42);
+            if(down)ChibiTheme.Fill(face,ChibiTheme.Peach,18);
+            ChibiTheme.Mark(Inset(face,4),UiMark.Close);
+            Rule(89,64,872);
             if(!close)return false;
             MenuCue("close");
             return true;
@@ -98,16 +96,12 @@ namespace Zhulu.Presentation
         {
             if(Event.current.type!=EventType.Repaint)return;
             _overlayBlock=r;
-            ChibiTheme.Fill(r,new Color32(94,58,35,252),17);
-            ChibiTheme.Fill(Inset(r,2),new Color32(226,182,106,248),16);
-            ChibiTheme.Fill(Inset(r,5),new Color32(250,236,202,255),13);
+            ChibiTheme.Panel(r);
         }
         void PaperCard(Rect r,bool chosen)
         {
-            ChibiTheme.Fill(r,chosen?new Color32(46,134,108,255):new Color32(198,154,84,235),13);
-            float k=chosen?3f:2f;
-            ChibiTheme.Fill(new Rect(r.x+k,r.y+k,r.width-k*2,r.height-k*2),
-                chosen?new Color32(252,243,216,255):new Color32(246,233,198,250),11);
+            ChibiTheme.Fill(r,chosen?ChibiTheme.Mint:ChibiTheme.Porcelain,11);
+            if(chosen)ChibiTheme.Fill(new Rect(r.center.x-r.width*.24f,r.yMax-3,r.width*.48f,3),ChibiTheme.Pine,1.5f);
         }
         // The left tool row ends at x=204. Reserve the alert column on the
         // right, even when the north button and three alerts are visible.
@@ -126,6 +120,8 @@ namespace Zhulu.Presentation
             _resourceContent.text=text;
             _resourceStyle.alignment=left?TextAnchor.MiddleLeft:TextAnchor.MiddleCenter;
             _resourceStyle.normal.textColor=color;
+            _resourceStyle.font=size<17?GameSkin.Body:GameSkin.Font;
+            _resourceStyle.fontStyle=size<17?FontStyle.Normal:FontStyle.Bold;
             _resourceStyle.fontSize=size;
             float needed=_resourceStyle.CalcSize(_resourceContent).x+3;
             while(needed>area.width && _resourceStyle.fontSize>13)
@@ -148,23 +144,24 @@ namespace Zhulu.Presentation
         }
         void EmpireBar()
         {
-            float step=Mathf.Min(132,(W-312)/4);
-            // Unified carved-walnut & burnished-brass top resource ribbon
-            var ribbon=new Rect(4,5,step*4+4,54);
-            ChibiTheme.ResourcePlate(ribbon);
+            float step=Mathf.Min(120,(W-320)/4);
+            var ribbon=new Rect(10,9,step*4,51);
+            ChibiTheme.Toolbar(ribbon);
             var books=_realm.Stewardship?CurrentBooks():null;
             long calendar=_realm.CalendarSeconds;
-            HomeCaption(new Rect(6,8,step-2,23),"第 "+(calendar/86400+1)+" 日",13);
-            HomeCaption(new Rect(6,30,step-2,22),$"{calendar/3600%24:00}:{calendar/60%60:00} "+(_realm.LivingWorld?RealmState.Skies[_realm.WeatherAt(_realm.Time)]:""),11);
+            int hour=(int)(calendar/3600%24);
+            ChibiTheme.Mark(new Rect(16,20,28,28),hour>=6 && hour<18?UiMark.Sun:UiMark.Moon);
+            ResourceText(new Rect(44,13,step-38,21),"第 "+(calendar/86400+1)+" 日",15,Ink);
+            string sky=_realm.LivingWorld?" "+RealmState.Skies[_realm.WeatherAt(_realm.Time)]:"";
+            ResourceText(new Rect(44,34,step-38,20),$"{hour:00}:{calendar/60%60:00}"+sky,13,ChibiTheme.Muted);
             for(int j=0;j<3;j++)
             {
-                float x=step*(j+1),sz=Mathf.Min(step*.30f,30);
-                // Subtle brass divider between resource cells
-                ChibiTheme.Fill(new Rect(x-2,13,1.5f,36),new Color32(226,182,106,115),1);
-                var hit=new Rect(x,8,step,48);
+                float x=ribbon.x+step*(j+1),sz=28;
+                ChibiTheme.Fill(new Rect(x,19,1,30),ChibiTheme.Rule,0);
+                var hit=new Rect(x,9,step,ribbon.height);
                 bool toggle=ChibiTheme.Tap(hit,true,out bool held);
-                var tile=new Rect(hit.x+1,hit.y,hit.width-2,hit.height);
-                float lift=ChibiTheme.Jewel(tile,held,_economyDetail?1:0);
+                if(held || _economyDetail)ChibiTheme.Fill(Inset(hit,3),held?ChibiTheme.Peach:ChibiTheme.Mint,10);
+                float lift=held?1:0;
                 if(toggle)
                 {
                     CancelAtlasInput();
@@ -172,25 +169,25 @@ namespace Zhulu.Presentation
                     _economyDetail=!_economyDetail;
                     if(_economyDetail){ _radarOpen=false; _layerMenu=false; if(_worldView!=null) _worldView.Highlight=-1; }
                 }
-                var r=new Rect(x+5,30+lift-sz/2,sz,sz);
-                if(j==1)ChibiTheme.Icon(r,3);else EmpirePicture(r,j==0?22:23);
+                var r=new Rect(x+8,34+lift-sz/2,sz,sz);
+                ChibiTheme.Mark(r,j==0?UiMark.Grain:j==1?UiMark.Coin:UiMark.People);
                 var v=j==0?_realm.Local.Food.ToString():j==1?_realm.Local.Coins.ToString():_realm.Population+"/"+_realm.Capacity(_realm.Player);
                 bool dual=j==0||books!=null;
-                var value=new Rect(x+sz+5,(dual?11:14)+lift,step-sz-14,dual?21:31);
-                ResourceText(value,v,dual?16:18,ChibiTheme.Caption());
+                var value=new Rect(x+sz+8,(dual?12:17)+lift,step-sz-14,dual?22:32);
+                ResourceText(value,v,18,Ink);
                 if(books!=null)
                 {
                     int balance=j==0?books.BalanceFood:j==1?books.BalanceCoin:0;
                     string hint=j==2?"待用 "+_realm.Reserved(_realm.Player):NetRate(balance)+"/分";
-                    ResourceText(new Rect(value.x,30+lift,value.width,18),hint,14,
-                        balance<0?ChibiTheme.Danger:ChibiTheme.Caption());
+                    ResourceText(new Rect(value.x,34+lift,value.width,20),hint,14,
+                        balance<0?ChibiTheme.Danger:j==2?ChibiTheme.Muted:ChibiTheme.Pine);
                 }
                 else if(j==0)
                 {
                     int net=_realm.EstimateDailyGrainNet(_realm.Player);
                     string trend=net>=0?$"+{net}/日":$"{net}/日";
                     if(net<0 && _realm.Local.Food>0 && _realm.Local.Food/-net<=3) trend+="·缺粮";
-                    ResourceText(new Rect(value.x,30+lift,value.width,18),trend,14,net<0?ChibiTheme.Danger:ChibiTheme.Caption());
+                    ResourceText(new Rect(value.x,34+lift,value.width,20),trend,14,net<0?ChibiTheme.Danger:ChibiTheme.Pine);
                 }
             }
             if(_economyDetail)
@@ -200,9 +197,7 @@ namespace Zhulu.Presentation
                 var ink=ChibiTheme.Caption();
                 var muted=new Color32(120,65,28,255);
                 var rule=new Color32(219,160,83,255);
-                ChibiTheme.Fill(card,new Color32(106,52,21,255),14);
-                ChibiTheme.Fill(Inset(card,2),new Color32(255,193,77,255),12);
-                ChibiTheme.Fill(Inset(card,5),new Color32(255,241,203,255),10);
+                ChibiTheme.Panel(card);
                 if(books!=null){ DrawTreasury(card,books);return; }
                 int net=_realm.EstimateDailyGrainNet(_realm.Player);
                 _realm.EconomySummary(_realm.Player,out int fpm,out int cpm,out int tierPm,out int coinUp5m);
@@ -267,9 +262,9 @@ namespace Zhulu.Presentation
             DrawDrawer(drawer);
             float tx=drawer.x+10, ty=drawer.y+9;
             for(int t=0;t<BuildTabNames.Length;t++)
-                if(JewelButton(tx+t*89,ty,82,38,BuildTabNames[t],selected:_buildTab==t))
+                if(Tab(new Rect(tx+t*89,ty,82,38),BuildTabNames[t],_buildTab==t))
                 { _buildTab=t; return; }
-            if(JewelButton(drawer.xMax-82,ty,72,38,"收起")){ OpenWorldBuild();return; }
+            if(ActionItem(new Rect(drawer.xMax-96,ty,86,38),"收起",UiMark.Fold)){ OpenWorldBuild();return; }
             var items=BuildTabs[_buildTab];
             int cols=items.Length;
             float gap=6f,cw=(drawer.width-20-(cols-1)*gap)/cols,cy=drawer.y+53,ch=88;
@@ -293,6 +288,7 @@ namespace Zhulu.Presentation
                 bool afford=i==0 || _realm.Local.Coins>=RealmState.Prices[i];
                 bool go=ChibiTheme.Tap(r,!lockIt,out bool down);
                 PaperCard(r,down);
+                if(lockIt)ChibiTheme.Mark(new Rect(r.xMax-23,r.y+5,18,18),UiMark.Lock);
                 EmpirePicture(new Rect(r.x+6,r.y+2+(down?2:0),r.width-12,41),i);
                 ResourceText(new Rect(r.x+4,r.y+43,r.width-8,21),RealmState.SiteLabels[i],15,Brown);
                 string sub=i==0?(manage?"管理主城":"免费"):lockIt?(_realm.Local.Founded?"主城二级":"先建主城"):RealmState.Prices[i]+"钱 · "+SiteTags[i];
@@ -364,7 +360,7 @@ namespace Zhulu.Presentation
             bool Tool(float width,string label,bool selected=false)
             {
                 rx-=width+5;
-                return JewelButton(rx+5,hy,width,38,label,selected:selected);
+                return Tab(new Rect(rx+5,hy,width,38),label,selected);
             }
             if(Tool(66,_training?"返回":"收起"))
             {
@@ -409,7 +405,10 @@ namespace Zhulu.Presentation
             if(next!=null)
             {
                 var strip=new Rect(drawer.x+10,drawer.y+51,drawer.width-20,40);
-                ChibiTheme.Fill(strip,new Color32(237,214,164,255),9);
+                ChibiTheme.Fill(strip,ChibiTheme.Porcelain,9);
+                float span=Mathf.Max(1,next.Duration);
+                float progress=Mathf.Clamp01(1-(next.Next-_realm.Time)/span);
+                ChibiTheme.Fill(new Rect(strip.x+6,strip.yMax-3,(strip.width-102)*progress,3),ChibiTheme.Pine,1.5f);
                 long rem=Math.Max(0,next.Next-_realm.Time);
                 string status=$"{RealmState.UnitLabels[next.Unit]} ×{next.Count}   下一名 {rem} 秒";
                 ResourceText(new Rect(strip.x+8,strip.y,strip.width-108,40),status,15,Brown,true);
@@ -432,6 +431,8 @@ namespace Zhulu.Presentation
                 bool tap=ChibiTheme.Tap(r,canTap,out bool down);
                 PaperCard(r,_unitChoice==u || down);
 
+                if(locked)ChibiTheme.Mark(new Rect(r.xMax-23,r.y+5,18,18),UiMark.Lock);
+                else if(!horizontal && _unitChoice==u)ChibiTheme.Mark(new Rect(r.xMax-21,r.y+4,17,17),UiMark.Check);
                 float portrait=horizontal?60:39;
                 UnitPortrait(new Rect(horizontal?r.x+8:r.center.x-portrait/2,r.y+3+(down?2:0),portrait,portrait),u);
                 float tx=horizontal?r.x+70:r.x+3, ty=horizontal?r.y+3:r.y+42;
@@ -539,6 +540,12 @@ namespace Zhulu.Presentation
                 ResourceText(new Rect(x+53,top,112,50),RealmState.UnitLabels[o.Unit]+" × "+o.Count,16,Brown,true);
                 long wait=o.Next-o.Duration-_realm.Time;
                 ResourceText(new Rect(x+169,top,165,50),wait>0?$"等待 {wait} 秒":$"下一名 {Math.Max(0,o.Next-_realm.Time)} 秒",15,PineText,true);
+                if(wait<=0)
+                {
+                    float done=Mathf.Clamp01(1-(o.Next-_realm.Time)/Mathf.Max(1,o.Duration));
+                    ChibiTheme.Fill(new Rect(x+168,top+41,146,3),ChibiTheme.Peach,1.5f);
+                    ChibiTheme.Fill(new Rect(x+168,top+41,146*done,3),ChibiTheme.Pine,1.5f);
+                }
                 if(_batchMode)
                 {
                     if(JewelButton(x+343,top+5,241,40,picked?"已选 · 取消选择":"选取",selected:picked))

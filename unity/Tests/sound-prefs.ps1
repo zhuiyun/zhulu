@@ -67,7 +67,8 @@ namespace Zhulu.Presentation
             rects.Add((x,y,w,h));
             return 0;
         }
-        bool EB(int x,int y,int w,int h,string name,bool hot=false){ER(x,y,w,h);return false;}
+        bool ToggleItem(int r,string label,bool value)=>false;
+        bool EB(int x,int y,int w,int h,string name,bool hot=false,bool locked=false,bool selected=false){ER(x,y,w,h);return false;}
         public static void Validate()
         {
             var ui=new RealmBootstrap();

@@ -66,7 +66,7 @@ namespace Zhulu.Presentation
                 for(int i=0;i<_samples.Length;i++)
                 {
                     string name=i<7?RealmState.UnitLabels[i]:WorldNeutrals.Title(SampleNeutral(i));
-                    if(EB(85+168*(i%5),104+63*(i/5),158,54,name,i==_sampleRole))VoiceSample(i);
+                    if(EB(85+168*(i%5),104+63*(i/5),158,54,name,selected:i==_sampleRole))VoiceSample(i);
                 }
                 if(EB(88,371,183,48,_sampleParent==0?"返回设置":"返回音量"))BackSoundPage();
                 if(EB(282,371,183,48,"农民闲聊"))PreviewLine("farmer","idle");
@@ -88,7 +88,7 @@ namespace Zhulu.Presentation
                 {
                     string key=SoundPrefs.Options[i];
                     bool on=SoundPrefs.Enabled(key);
-                    if(EB(97+272*(i%3),108+67*(i/3),262,53,SwitchLabels[i]+(on?"　开":"　关"),on))
+                    if(ToggleItem(ER(97+272*(i%3),108+67*(i/3),262,53),SwitchLabels[i],on))
                     {
                         SoundPrefs.Set(key,!on);
 

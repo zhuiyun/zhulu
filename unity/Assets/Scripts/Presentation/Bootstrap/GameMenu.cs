@@ -63,10 +63,11 @@ namespace Zhulu.Presentation
         private void Label(Rect rect,string label,int size,Color color,TextAnchor align,bool literal=false,bool bold=false)
         {
             _label??=new GUIStyle(GUI.skin.label){font=GameSkin.Font,richText=false,wordWrap=false,clipping=TextClipping.Clip};
+            _label.font=size<=16?GameSkin.Body:GameSkin.Font;
             ChibiTheme.SetFace(_label,size,true);
             _label.normal.textColor=color;
             _label.alignment=align;
-            _label.fontStyle=bold ? FontStyle.Bold : FontStyle.Normal;
+            _label.fontStyle=bold && size>16 ? FontStyle.Bold : FontStyle.Normal;
             GUI.Label(rect,literal ? label : MenuText(label),_label);
         }
 
@@ -84,9 +85,9 @@ namespace Zhulu.Presentation
             bool pressed=ChibiTheme.Tap(r,!disabled,out bool down);
             bool emphasized=active || warm || selected;
             float shift=ChibiTheme.Jewel(r,down,warm?2:emphasized?1:0,disabled,selected);
-            var text=new Rect(x,y+shift,w,h-4);
+            var text=new Rect(x,y+shift,w,h-shift);
             Label(text,label,Mathf.Min(_page==Page.Home ? (h>60 ? 26 : 20) : 17,Mathf.Max(12,Mathf.FloorToInt((w-10)/Mathf.Max(1,label.Length)))),
-                ChibiTheme.Caption(emphasized,disabled),TextAnchor.MiddleCenter,bold:true);
+                ChibiTheme.ButtonText(active,disabled,warm,selected),TextAnchor.MiddleCenter,bold:true);
             if(pressed) MenuCue(selected?"tab":active||warm?"confirm":"tap");
             return pressed;
         }
@@ -187,7 +188,7 @@ namespace Zhulu.Presentation
                 var screen=new Rect(0,0,Screen.width,Screen.height);
                 if(_worldView?.DrawPausedFrame(screen)!=true && ValleyArt!=null)
                     GUI.DrawTexture(screen,ValleyArt,ScaleMode.ScaleAndCrop,false);
-                Box(0,0,Screen.width,Screen.height,new Color32(247,214,153,39));
+                Box(0,0,Screen.width,Screen.height,ChibiTheme.Veil);
             }
             else
             {
@@ -195,7 +196,7 @@ namespace Zhulu.Presentation
                 else GUI.DrawTexture(new Rect(0,0,Screen.width,Screen.height),ValleyArt,ScaleMode.ScaleAndCrop,false);
                 if(_page==Page.WorldSetup) DrawCampaignMap(new Rect(0,0,Screen.width,Screen.height));
                 else if(_page==Page.Watch) Box(0,0,Screen.width,Screen.height,new Color32(247,214,153,100));
-                else if(_page!=Page.Home) Box(0,0,Screen.width,Screen.height,new Color32(252,228,184,48));
+                else if(_page!=Page.Home) Box(0,0,Screen.width,Screen.height,ChibiTheme.Veil);
             }
             GUI.matrix=Matrix4x4.TRS(new Vector3(safe.x,Screen.height-safe.yMax,0),Quaternion.identity,new Vector3(scale,scale,1));
             try
@@ -264,7 +265,11 @@ namespace Zhulu.Presentation
                 ChibiTheme.Fill(note,new Color32(65,38,20,220),13);
                 ResourceText(Inset(note,5),_notice,longText?14:15,ChibiTheme.Porcelain);
             }
-            else HomeCaption(note,_notice,longText ? 13 : 15);
+            else
+            {
+                ChibiTheme.ResourcePlate(note);
+                ResourceText(Inset(note,3),_notice,longText ? 13 : 15,ChibiTheme.Porcelain);
+            }
         }
 
         private void HomeCaption(Rect r,string text,int size)
@@ -285,13 +290,67 @@ namespace Zhulu.Presentation
             var r=new Rect(x,y,w,h);
             bool click=ChibiTheme.Tap(r,!disabled,out bool down);
             float shift=ChibiTheme.Jewel(r,down,warm ? 2 : active || selected ? 1 : 0,disabled,selected);
-            float inset=icon<0 ? 0 : h*.72f;
-            if(icon>=0) ChibiTheme.Icon(new Rect(x+7,y+h*.14f+shift,inset,inset),icon);
-            int size=Mathf.Min(h>=60 ? 27 : 19,Mathf.Max(12,Mathf.FloorToInt((w-inset-18)/Mathf.Max(1,label.Length))));
-            Label(new Rect(x+inset,y+shift-1,w-inset,h),label,size,
-                ChibiTheme.Caption(active||warm||selected,disabled),TextAnchor.MiddleCenter,literal:true,bold:true);
+            int length=Mathf.Max(1,label.Length);
+            float glyph=icon<0 ? 0 : Mathf.Min(32,h*.58f);
+            float inset=glyph>0 ? glyph+7 : 0;
+            int size=Mathf.Min(h>=56 ? 23 : h>=45 ? 18 : 16,Mathf.Max(12,Mathf.FloorToInt((w-inset-10)/length)));
+            float center=x+w*.5f;
+            if(icon>=0)
+            {
+                float start=Mathf.Max(x+4,center-(size*length+inset)*.5f);
+                ChibiTheme.Mark(new Rect(start,y+(h-glyph+shift)*.5f,glyph,glyph),(UiMark)icon,disabled?.45f:1);
+                center+=inset*.5f;
+            }
+            Label(new Rect(center-(w-inset)*.5f,y+shift,w-inset,h-shift),label,size,
+                ChibiTheme.ButtonText(active,disabled,warm,selected),TextAnchor.MiddleCenter,literal:true,bold:true);
             if(click) MenuCue(selected?"tab":active||warm?"confirm":"tap");
             return click;
+        }
+
+        // Tabs choose content, while an action immediately operates on the
+        // current object. Neither needs a separate raised button background.
+        bool Tab(Rect r,string label,bool selected)
+        {
+            bool click=ChibiTheme.Tap(r,true,out bool down);
+            if(down)ChibiTheme.Fill(r,ChibiTheme.Peach,9);
+            ResourceText(new Rect(r.x+2,r.y,r.width-4,r.height-3),label,16,
+                selected?ChibiTheme.Pine:ChibiTheme.Muted);
+            if(selected)ChibiTheme.Fill(new Rect(r.x+r.width*.18f,r.yMax-4,r.width*.64f,3),ChibiTheme.Pine,1.5f);
+            if(click)MenuCue("tab");
+            return click;
+        }
+
+        bool ActionItem(Rect r,string label,UiMark mark,bool selected=false,bool stacked=false,bool caution=false)
+        {
+            bool click=ChibiTheme.Tap(r,true,out bool down);
+            if(down || selected)ChibiTheme.Fill(Inset(r,1),selected?ChibiTheme.Mint:ChibiTheme.Peach,11);
+            var color=caution?ChibiTheme.Danger:selected?ChibiTheme.Pine:Ink;
+            float nudge=down?1.5f:0;
+            if(stacked)
+            {
+                float size=Mathf.Min(32,r.height-22);
+                ChibiTheme.Mark(new Rect(r.center.x-size*.5f,r.y+2+nudge,size,size),mark);
+                ResourceText(new Rect(r.x+1,r.y+size+1+nudge,r.width-2,20),label,14,color);
+            }
+            else
+            {
+                float size=mark==UiMark.None?0:Mathf.Min(26,r.height*.57f);
+                float gap=size>0?6:0;
+                int font=Mathf.Min(17,Mathf.Max(13,Mathf.FloorToInt((r.width-size-gap-6)/Mathf.Max(1,label.Length))));
+                float start=r.center.x-(size+gap+font*label.Length)*.5f;
+                if(size>0)ChibiTheme.Mark(new Rect(start,r.center.y-size/2+nudge,size,size),mark);
+                ResourceText(new Rect(r.x+size+gap,r.y+nudge,r.width-size-gap,r.height),label,font,color);
+            }
+            if(click)MenuCue("tap");
+            return click;
+        }
+
+        void SheetTitle(Rect r,string title)
+        {
+            float b=Mathf.Min(134,r.width*.23f);
+            ChibiTheme.Branch(new Rect(r.x+4,r.center.y-b/8,b,b/4));
+            ChibiTheme.Branch(new Rect(r.xMax-4-b,r.center.y-b/8,b,b/4),true);
+            ResourceText(new Rect(r.x+b,r.y,r.width-2*b,r.height),title,22,Ink);
         }
 
         private void Landscape(Rect rect,int index)

@@ -1,0 +1,208 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1152" height="864" viewBox="0 0 512 384">
+  <title>逐鹿 · 桃源界面图标与题花</title>
+  <defs>
+    <linearGradient id="clay" x2="0" y2="1"><stop stop-color="#ff9161"/><stop offset="1" stop-color="#d64b3f"/></linearGradient>
+    <linearGradient id="jade" x2="0" y2="1"><stop stop-color="#65c5ab"/><stop offset="1" stop-color="#268377"/></linearGradient>
+    <linearGradient id="sky" x2="0" y2="1"><stop stop-color="#a8e6e1"/><stop offset="1" stop-color="#5299ac"/></linearGradient>
+    <linearGradient id="silk" x2="0" y2="1"><stop stop-color="#fffcee"/><stop offset="1" stop-color="#f9d59b"/></linearGradient>
+    <linearGradient id="corn" x2="0" y2="1"><stop stop-color="#ffe593"/><stop offset="1" stop-color="#f0a24b"/></linearGradient>
+    <linearGradient id="petal" x2="0" y2="1"><stop stop-color="#ffe4cc"/><stop offset="1" stop-color="#f28279"/></linearGradient>
+    <path id="spark" d="M0 -6Q1 -1 5 0Q1 1 0 6Q-1 1 -5 0Q-1 -1 0 -6Z" fill="#fff9c9" stroke="none"/>
+    <g id="flag">
+      <path d="M18 10Q29 4 39 10T58 10L50 23L56 35Q46 40 36 34T18 35Z" fill="url(#clay)"/>
+      <path d="M22 15Q28 12 35 14M23 29Q28 26 35 28" stroke="#ffd388" stroke-width="2" fill="none"/>
+      <path d="M11 9Q15 5 18 9L18 56Q15 60 11 56Z" fill="#c98856"/>
+      <circle cx="14" cy="10" r="5" fill="url(#corn)"/><use xlink:href="#spark" x="37" y="22"/>
+    </g>
+    <g id="scroll">
+      <path d="M12 12H48Q57 12 57 23H44V49H15Z" fill="#edb67e"/>
+      <path d="M12 17Q12 9 20 9H50Q43 10 43 18V51H12Z" fill="url(#silk)"/>
+      <path d="M21 20H35M21 27H31" fill="none" stroke="#b67b51"/>
+      <path d="M6 40H37Q37 53 44 53H14Q6 53 6 40Z" fill="#dfa066"/>
+      <circle cx="44" cy="38" r="10" fill="url(#clay)"/>
+      <path d="M40 37L43 40L49 34" fill="none" stroke="#fff3bf" stroke-width="3"/>
+    </g>
+    <g id="book">
+      <path d="M6 17Q19 10 32 20Q46 10 58 17V51Q45 47 32 55Q19 47 6 51Z" fill="url(#jade)"/>
+      <path d="M10 11Q22 8 32 16Q42 8 54 11V44Q43 41 32 49Q21 41 10 44Z" fill="url(#silk)"/>
+      <path d="M32 16V48M16 21L25 23M16 28L25 30M39 25L48 22M39 32L48 29" stroke="#b57954" stroke-width="2.5" fill="none"/>
+      <path d="M41 11L47 10V27L44 24L41 28Z" fill="#f3785b" stroke="none"/>
+    </g>
+    <g id="saber">
+      <path d="M13 12L16 13L26 25L22 29L10 17Z" fill="#b97452"/>
+      <path d="M22 27L27 22L55 48L56 58L46 55L22 30Z" fill="url(#sky)"/>
+      <path d="M27 27L51 51" stroke="#f4ffff" stroke-width="3"/>
+      <path d="M15 32L32 15L37 20L20 37Z" fill="url(#corn)"/>
+      <circle cx="11" cy="12" r="5" fill="url(#clay)"/>
+    </g>
+    <g id="tower">
+      <path d="M14 26H50V45H14Z" fill="#ef9565"/>
+      <path d="M7 42H16V37H24V42H40V37H48V42H57L59 55H5Z" fill="url(#silk)"/>
+      <path d="M26 56V50A6 6 0 0 1 38 50V56" fill="#935645"/>
+      <path d="M9 19Q16 22 28 9H36Q48 22 55 19L53 27Q32 32 11 27Z" fill="url(#jade)"/>
+      <path d="M16 22Q32 25 48 22M21 31V37M32 31V37M43 31V37" fill="none" stroke="#fff0ad" stroke-width="2"/>
+      <circle cx="32" cy="9" r="3.5" fill="#faad55"/>
+    </g>
+    <g id="coin">
+      <ellipse cx="32" cy="35" rx="24" ry="22" fill="#d78546"/>
+      <ellipse cx="32" cy="30" rx="24" ry="22" fill="url(#corn)"/>
+      <ellipse cx="32" cy="30" rx="18" ry="16" fill="none" stroke="#d28b43" stroke-width="2"/>
+      <rect x="25" y="23" width="14" height="14" rx="2" fill="#b56a3e"/>
+      <path d="M13 25Q16 16 26 13" stroke="#fffbd8" fill="none"/>
+      <use xlink:href="#spark" x="48" y="12"/>
+    </g>
+    <g id="bud">
+      <path d="M0 0C-8 -1 -12 -10 -4 -14L0 -12L4 -14C12 -10 8 -1 0 0" fill="url(#petal)" stroke="#e3876e" stroke-width=".5"/>
+    </g>
+    <g id="blossom">
+      <use xlink:href="#bud"/><use xlink:href="#bud" transform="rotate(72)"/><use xlink:href="#bud" transform="rotate(144)"/>
+      <use xlink:href="#bud" transform="rotate(216)"/><use xlink:href="#bud" transform="rotate(288)"/>
+      <circle r="4" fill="#c75a49"/><circle r="2.7" fill="#ffc670"/>
+      <path d="M0 0L-5 -6M0 0L2 -6M0 0L7 0M0 0L1 6M0 0L-6 3" stroke="#ffe8a2" stroke-width=".8"/>
+    </g>
+    <g id="leaf" fill="#729c76"><path d="M0 0Q2 -10 21 -10Q14 3 0 0"/><path d="M0 0L14 -7" stroke="#c5cd89"/></g>
+  </defs>
+  <g stroke="#663e32" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round">
+    <!-- Row 0. Start, resume, saves, network, watch, guide, preferences, close. -->
+    <use xlink:href="#flag"/>
+    <g transform="translate(64)">
+      <path d="M16 13Q16 6 23 10L54 28Q60 32 54 36L23 54Q16 58 16 51Z" fill="url(#jade)"/>
+      <path d="M22 21V16L36 25" stroke="#d3fff0" stroke-width="3" fill="none"/>
+    </g>
+    <use xlink:href="#scroll" x="128"/>
+    <g transform="translate(192)">
+      <path d="M32 15L13 46H51Z" fill="none" stroke-width="6"/>
+      <circle cx="32" cy="15" r="10" fill="url(#clay)"/><circle cx="14" cy="46" r="10" fill="url(#jade)"/><circle cx="50" cy="46" r="10" fill="url(#corn)"/>
+    </g>
+    <g transform="translate(256)">
+      <path d="M5 32Q30 -6 59 32Q32 69 5 32Z" fill="#fff4d8"/>
+      <circle cx="32" cy="32" r="14" fill="url(#sky)"/><circle cx="32" cy="32" r="7" fill="#3f494b"/>
+      <circle cx="27" cy="27" r="4" fill="white" stroke="none"/>
+    </g>
+    <use xlink:href="#book" x="320"/>
+    <g transform="translate(384)">
+      <path d="M26 6H38L40 13L46 16L53 15L59 25L53 31V35L58 41L52 51L44 49L39 52L38 58H26L24 52L18 49L11 51L5 41L11 35V30L5 25L11 15L18 16L24 13Z" fill="url(#sky)"/>
+      <circle cx="32" cy="32" r="14" fill="url(#silk)"/><circle cx="32" cy="32" r="7" fill="url(#jade)"/>
+    </g>
+    <path d="M465 17L495 47M465 47L495 17" stroke-width="7" stroke="#885143"/>
+    <!-- Row 1. Map, home, hammer, pause, attack, hold, retreat, split. -->
+    <g transform="translate(0 64)">
+      <path d="M6 13L23 7L41 14L58 9V51L41 57L23 50L6 55Z" fill="url(#silk)"/>
+      <path d="M23 9V48M41 15V55" stroke="#dbac77" stroke-width="2"/>
+      <path d="M10 44Q18 31 32 38Q43 44 54 35" fill="none" stroke="#58a58e" stroke-width="4"/>
+      <path d="M41 34C35 29 24 12 41 12C58 12 47 29 41 34Z" fill="url(#clay)"/>
+      <circle cx="41" cy="21" r="4" stroke="none" fill="#fff2be"/>
+    </g>
+    <use xlink:href="#tower" x="64" y="64"/>
+    <g transform="translate(128 64) rotate(38 32 32)">
+      <rect x="27" y="10" width="10" height="52" rx="4" fill="#bf8057"/>
+      <rect x="10" y="11" width="45" height="23" rx="6" fill="url(#sky)"/>
+      <path d="M13 18H51" stroke="#e4ffff"/>
+      <rect x="16" y="10" width="7" height="25" rx="3" fill="url(#corn)"/>
+      <rect x="41" y="10" width="7" height="25" rx="3" fill="url(#corn)"/>
+    </g>
+    <g transform="translate(192 64)" fill="url(#clay)">
+      <rect x="12" y="10" width="15" height="44" rx="5"/><rect x="37" y="10" width="15" height="44" rx="5"/>
+      <path d="M19 16V25M44 16V25" stroke="#ffd29c" stroke-width="3"/>
+    </g>
+    <use xlink:href="#saber" transform="translate(256 128) scale(1 -1)"/>
+    <use xlink:href="#saber" transform="translate(320 128) scale(-1 -1)"/>
+    <g transform="translate(320 64)">
+      <path d="M32 6Q45 15 55 14Q58 46 32 59Q6 46 9 14Q19 15 32 6Z" fill="url(#corn)"/>
+      <path d="M32 14L48 20Q47 40 32 50Q17 40 16 20Z" fill="url(#jade)"/>
+      <path d="M32 19V43" stroke="#d1f5cf" stroke-width="3"/>
+    </g>
+    <path d="M411 71L389 96L411 121L418 114L403 96L418 78Z M433 71L411 96L433 121L440 114L425 96L440 78Z" fill="url(#clay)"/>
+    <g transform="translate(448 64)">
+      <path d="M26 56V39L14 26L6 33V9H30L22 17L32 28L42 17L34 9H58V33L50 26L38 39V56Z" fill="url(#sky)"/>
+    </g>
+    <!-- Row 2. Formation, orders, party, north, time, grain, coin, people. -->
+    <g transform="translate(0 128)" fill="url(#jade)">
+      <circle cx="32" cy="13" r="8" fill="url(#clay)"/><circle cx="12" cy="32" r="7"/><circle cx="52" cy="32" r="7"/>
+      <circle cx="32" cy="33" r="6"/><circle cx="21" cy="51" r="7"/><circle cx="43" cy="51" r="7"/>
+    </g>
+    <use xlink:href="#scroll" x="64" y="128"/>
+    <g transform="translate(128 128)">
+      <path d="M4 47Q4 29 17 29Q30 29 30 48Z M34 48Q34 29 47 29Q60 29 60 47Z" fill="url(#sky)"/>
+      <circle cx="16" cy="25" r="9" fill="url(#corn)"/><circle cx="48" cy="25" r="9" fill="url(#corn)"/>
+      <path d="M14 55Q13 33 32 33Q51 33 50 55Z" fill="url(#clay)"/>
+      <circle cx="32" cy="22" r="13" fill="url(#silk)"/>
+    </g>
+    <g transform="translate(192 128)">
+      <circle cx="32" cy="32" r="22" fill="url(#silk)"/>
+      <path d="M32 5L42 32H22Z" fill="url(#clay)"/><path d="M32 59L42 32H22Z" fill="url(#jade)"/>
+      <circle cx="32" cy="32" r="5" fill="#fff7da"/>
+    </g>
+    <g transform="translate(256 128)">
+      <path d="M14 10H50Q52 24 37 32Q52 40 50 54H14Q12 40 27 32Q12 24 14 10Z" fill="url(#sky)"/>
+      <path d="M13 10H51M13 54H51" stroke="#784631" stroke-width="10"/>
+      <path d="M13 10H51M13 54H51" stroke="#efaf61" stroke-width="5"/>
+      <path d="M22 20H42L32 29Z M20 49L32 38L44 49Z" fill="#fff4c4" stroke="none"/>
+    </g>
+    <g transform="translate(320 128) rotate(27 32 32)" fill="url(#corn)" stroke-width="2.6">
+      <path d="M32 60V16M32 56Q13 54 11 39Q25 39 32 56M32 56Q51 54 53 39Q39 39 32 56" fill="#76ac6a"/>
+      <path d="M32 23Q20 15 32 3Q44 15 32 23Z M30 34Q18 34 15 16Q30 18 30 34Z M34 34Q46 34 49 16Q34 18 34 34Z M30 48Q18 47 15 30Q30 32 30 48Z M34 48Q46 47 49 30Q34 32 34 48Z"/>
+    </g>
+    <use xlink:href="#coin" x="384" y="128"/>
+    <g transform="translate(448 128)">
+      <path d="M14 55Q15 43 32 41Q49 43 50 55Z" fill="url(#jade)"/>
+      <ellipse cx="32" cy="30" rx="22" ry="19" fill="url(#silk)"/>
+      <circle cx="32" cy="10" r="7" fill="#82523e"/>
+      <path d="M10 29C4 5 55 0 54 29Q42 25 32 15Q24 26 10 29" fill="#845641"/>
+      <path d="M23 31V34M41 31V34M29 40Q32 43 35 40" fill="none"/>
+    </g>
+    <!-- Row 3. Lock, selected, sun, moon, radar, clear, select, fold. -->
+    <g transform="translate(0 192)">
+      <path d="M18 31V20A14 14 0 0 1 46 20V31" stroke-width="7" fill="none"/>
+      <rect x="9" y="24" width="46" height="32" rx="7" fill="url(#corn)"/>
+      <path d="M32 37V45" stroke-width="6"/>
+    </g>
+    <path d="M78 223L91 237L116 209" fill="none" stroke="#257a69" stroke-width="8"/>
+    <g transform="translate(128 192)" stroke="#d57949">
+      <circle cx="32" cy="32" r="16" fill="url(#corn)"/>
+      <path d="M32 5V10M32 54V59M5 32H10M54 32H59M13 13L17 17M51 13L47 17M13 51L17 47M51 51L47 47" stroke-width="5"/>
+    </g>
+    <path d="M227 199Q204 217 219 232Q233 247 248 228Q244 255 218 248Q195 240 201 217Q206 199 227 199Z" fill="url(#corn)"/>
+    <g transform="translate(256 192)">
+      <circle cx="32" cy="32" r="25" fill="url(#jade)"/><circle cx="32" cy="32" r="15" stroke="#d3ffe0" stroke-width="2" fill="none"/>
+      <path d="M32 32L52 14A24 24 0 0 0 33 8Z" fill="#b7ebba" stroke="none"/><circle cx="22" cy="37" r="5" fill="#ff926d" stroke-width="2"/>
+    </g>
+    <path d="M338 229L345 237L374 205Q374 197 366 199Z" fill="#bb8457"/>
+    <path d="M338 221Q333 234 325 238Q334 250 350 250L355 234Z" fill="url(#corn)"/>
+    <path d="M340 223L355 235" stroke="#ad5841" stroke-width="6"/>
+    <g transform="translate(384 192)">
+      <path d="M8 51V10H50V51Z" stroke-dasharray="7 6" fill="none"/>
+      <path d="M25 24L57 35L45 41L53 53L46 57L37 45L30 54Z" fill="url(#sky)"/>
+    </g>
+    <path d="M464 217L480 232L496 217" stroke="#875b42" stroke-width="6" fill="none"/>
+  </g>
+  <!-- A single branch, flipped by the caller. -->
+  <g transform="translate(0 256)">
+    <path d="M3 18C51 26 75 12 113 32Q161 50 203 28Q164 55 109 37Q61 21 28 28L3 28Z M48 27Q61 51 95 43Q64 51 45 29" fill="#a0634d"/>
+    <use xlink:href="#leaf" transform="translate(35 21) rotate(-38)"/><use xlink:href="#leaf" transform="translate(66 22) rotate(56)"/>
+    <use xlink:href="#leaf" transform="translate(95 25) rotate(-22)"/><use xlink:href="#leaf" transform="translate(139 40) rotate(-8)"/>
+    <use xlink:href="#leaf" transform="translate(172 39) scale(.8) rotate(42)"/>
+    <use xlink:href="#blossom" transform="translate(20 21) scale(1.15)"/>
+    <use xlink:href="#blossom" transform="translate(44 38) scale(1.45) rotate(17)"/>
+    <use xlink:href="#blossom" transform="translate(67 16) scale(.92)"/>
+    <use xlink:href="#blossom" transform="translate(90 41) scale(.77)"/>
+    <use xlink:href="#blossom" transform="translate(122 35) scale(1.1)"/>
+    <use xlink:href="#blossom" transform="translate(169 35) scale(.75)"/>
+    <use xlink:href="#bud" transform="translate(202 31) scale(.7) rotate(37)"/>
+    <use xlink:href="#bud" transform="translate(219 49) scale(.55) rotate(72)"/>
+    <use xlink:href="#bud" transform="translate(242 30) scale(.7) rotate(-112)"/>
+    <use xlink:href="#blossom" transform="translate(288 32) scale(1.72)"/>
+  </g>
+  <!-- A landscape for the foot of a sheet. -->
+  <g transform="translate(0 320)">
+    <circle cx="405" cy="25" r="20" fill="#f7ac73"/>
+    <path d="M1 62Q21 55 30 46C45 29 44 37 59 20Q74 3 96 33C110 50 103 26 119 34Q145 51 180 55T279 62Q328 54 349 32T378 33Q403 54 423 37Q466 3 483 39L511 55V63H1Z" fill="#cdd7b4"/>
+    <path d="M1 59Q39 36 59 45Q95 58 123 44T166 51Q180 60 229 62H308Q336 63 378 43Q406 38 426 46Q444 57 457 40Q481 17 511 41V63H1Z" fill="#8bbca2"/>
+    <path d="M40 32Q52 28 65 30H106Q93 35 81 34ZM379 33Q416 26 448 31L419 34Z" fill="#fff7e0"/>
+    <path d="M1 53Q22 52 38 57Q106 62 146 58L190 63H1ZM350 63Q398 54 438 56Q474 60 511 49V63Z" fill="#599a8f"/>
+    <g stroke="#669586" fill="#86ab92" stroke-width="1.2">
+      <path d="M55 56V32H66V56M49 32Q59 31 61 18Q64 30 73 32Z M47 42Q59 40 61 33Q64 41 75 42Z M46 50Q59 48 61 41Q63 47 76 50Z"/>
+    </g>
+    <path d="M151 32Q158 30 163 35Q166 29 174 27M179 22Q184 20 189 24Q191 19 196 18M326 31Q331 32 335 36Q338 32 343 32" fill="none" stroke="#a58c6b" stroke-width="1.5"/>
+  </g>
+</svg>

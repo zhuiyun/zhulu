@@ -62,6 +62,7 @@ namespace Zhulu.Presentation
 
         private void Leave()
         {
+            _homeSave=null;
             ReleaseWorldView();
             ClearRecovery();
             _skipResumeDelta=false;
@@ -173,6 +174,7 @@ namespace Zhulu.Presentation
             ClearWorldCards(true);
             ReleaseWorldView();
             ReleaseEmpireTextures();
+            ChibiTheme.Release();
             ChibiActionIcons.Release();
             CloseNetwork();
             ResetWatch();

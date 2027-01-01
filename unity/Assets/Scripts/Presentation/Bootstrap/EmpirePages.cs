@@ -8,13 +8,13 @@ namespace Zhulu.Presentation
     {
         int _guideTab, _overwrite=-1;
         bool _savePage, _exitPrompt;
-        static readonly Color PineText=new Color32(13,88,68,255);
+        static readonly Color PineText=ChibiTheme.Pine;
 
         void JadeText(float x,float y,float w,float h,string value,int size=21)
             => Label(ER(x,y,w,h),value,Mathf.RoundToInt(size*FitEmpire),PineText,TextAnchor.MiddleCenter,true,true);
 
         void Rule(float y,float left=110,float width=780)
-            => ChibiTheme.Fill(ER(left,y,width,1.5f),new Color32(189,139,69,144),1);
+            => ChibiTheme.Fill(ER(left,y,width,1.5f),ChibiTheme.Rule,1);
 
         void ReturnPage()
         {
@@ -42,35 +42,52 @@ namespace Zhulu.Presentation
             if(_exitPrompt)
             {
                 var r=new Rect(W/2-174,H/2-70,348,140);
-                ChibiTheme.ResourcePlate(r);
-                HomeCaption(new Rect(r.x,r.y+14,r.width,46),"确定退出逐鹿？",23);
+                ChibiTheme.Panel(r);
+                SheetTitle(new Rect(r.x,r.y+14,r.width,46),"确定退出逐鹿？");
                 if(JewelButton(r.x+16,r.y+75,152,48,"返回",true)) _exitPrompt=false;
                 if(JewelButton(r.x+180,r.y+75,152,48,"退出游戏",warm:true)) Application.Quit();
                 return;
             }
-            const float width=314;
-            float x=Mathf.Min(W-width-18,W*.785f-width/2), y=(H-380)/2;
-            var title=new Rect(x-12,y-3,width+24,146);
-            if(TitleArt!=null) GUI.DrawTexture(title,TitleArt,ScaleMode.ScaleToFit,true);
+            if(_homeSave==null)FindCampaign();
+            bool recent=!string.IsNullOrEmpty(_homeSave);
+            const float width=336;
+            float x=Mathf.Min(W-width-26,W*.785f-width/2);
+            float height=recent?418:354;
+            float y=(H-height)*.5f;
+            var title=new Rect(x+24,y-3,width-48,132);
+            if(TitleArt!=null)GUI.DrawTexture(title,TitleArt,ScaleMode.ScaleToFit,true);
             else Label(title,"逐  鹿",76,Ink,TextAnchor.MiddleCenter);
-            HomeCaption(new Rect(x,y+145,width,24),"VYING FOR SUPREMACY",16);
-            if(JewelButton(x,y+189,width,68,"开疆立国",true)) OpenCampaignSetup();
-            float half=(width-10)/2;
-            if(JewelButton(x,y+270,half,50,"继续游戏",icon:8)) ContinueCampaign();
-            if(JewelButton(x+half+10,y+270,half,50,"我的存档")) OpenShelf(false);
-            if(JewelButton(x,y+330,half,50,"局域网对战"))
-            { _page=Page.Network; _pin=""; _notice=""; }
-            if(JewelButton(x+half+10,y+330,half,50,"观战",true,icon:15)) EnterWatchMenu();
-            if(JewelButton(22,H-70,half,48,"玩法说明"))
-            { _previous=Page.Home; _page=Page.Help; _notice=""; }
-            if(JewelButton(32+half,H-70,half,48,"游戏设置",icon:9))
-            { _previous=Page.Home; _page=Page.Sound; _notice=""; }
-            if(Crest!=null)
+            float top=y+143;
+            var page=new Rect(x,top,width,height-143);
+            ChibiTheme.Panel(page);
+            ChibiTheme.Branch(new Rect(x+4,top-15,124,31));
+            ChibiTheme.Mark(new Rect(page.xMax-27,top-9,28,28),UiMark.Flower);
+            if(JewelButton(x+16,top+20,width-32,56,recent?"继续游戏":"开疆立国",true,
+                icon:(int)(recent?UiMark.Play:UiMark.Flag)))
             {
-                GUI.DrawTexture(new Rect(24,23,47,47),Crest);
-                HomeCaption(new Rect(77,33,78,27),"v"+Application.version,15);
+                if(recent)ContinueCampaign();else OpenCampaignSetup();
+                return;
             }
+            float menu=top+87;
+            if(recent)
+            {
+                ResourceText(new Rect(x+13,top+78,width-26,28),_homeStamp,13,ChibiTheme.Muted);
+                if(ActionItem(new Rect(x+16,top+109,width-32,39),"开启新战局",UiMark.Flag))OpenCampaignSetup();
+                menu=top+151;
+            }
+            float step=(width-24)/3;
+            ChibiTheme.Fill(new Rect(x+18,menu-2,width-36,1),ChibiTheme.Rule,0);
+            bool Open(int i,string text,UiMark mark)=>ActionItem(new Rect(x+12+step*i,menu+5,step,56),text,mark,stacked:true);
+            if(Open(0,"存档",UiMark.Save))OpenShelf(false);
+            if(Open(1,"局域网",UiMark.Network)){_page=Page.Network;_pin="";_notice="";}
+            if(Open(2,"观战",UiMark.Watch))EnterWatchMenu();
+            float bottom=page.yMax-47;
+            ChibiTheme.Fill(new Rect(x+18,bottom-3,width-36,1),ChibiTheme.Rule,0);
+            if(ActionItem(new Rect(x+10,bottom,155,42),"玩法帮助",UiMark.Book))OpenSub(Page.Help);
+            if(ActionItem(new Rect(x+171,bottom,155,42),"设置",UiMark.Gear))OpenSub(Page.Sound);
+            HomeCaption(new Rect(14,13,105,27),"v"+Application.version,14);
         }
+
         string EmpireField(float x,float y,float width,string value,int limit)
         {
             var r=ER(x,y,width,46);
@@ -84,10 +101,10 @@ namespace Zhulu.Presentation
             HomeCaption(new Rect(12,H*.38f+72,left,42),
                 $"{RealmState.CampaignWidth} × {RealmState.CampaignHeight}  ·  {RealmState.Starts[RealmState.CampaignWorld]} 家势力  ·  上限 {RealmState.Limits[RealmState.CampaignWorld]} 家",17);
             if(JewelButton(20,16,112,48,"返回")){_page=Page.Home;_notice="";return;}
-            ChibiTheme.ResourcePlate(new Rect(x-13,y-12,w+26,332));
-            HomeCaption(new Rect(x,y,w,38),_watchOpening?"全境观战":"开疆立国",24);
+            ChibiTheme.Panel(new Rect(x-16,y-14,w+32,332));
+            SheetTitle(new Rect(x,y-6,w,42),_watchOpening?"全境观战":"开疆立国");
             void FieldName(float top,string text) =>
-                Label(new Rect(x,y+top,70,46),text,17,ChibiTheme.Porcelain,TextAnchor.MiddleCenter,true,true);
+                Label(new Rect(x,y+top,70,46),text,17,Ink,TextAnchor.MiddleCenter,true,true);
             if(_watchOpening)
             {
                 if(JewelButton(x,y+43,w,46,"局域网观战")){_page=Page.Watch;return;}
@@ -103,12 +120,12 @@ namespace Zhulu.Presentation
             string[] titles={"轻松","标准","困难"};
             float third=(w-14)/3;
             for(int i=0;i<3;i++)
-                if(JewelButton(x+i*(third+7),y+156,third,44,titles[i],selected:_difficulty==i))_difficulty=i;
+                if(Tab(new Rect(x+i*(third+7),y+156,third,44),titles[i],_difficulty==i))_difficulty=i;
             string error=_watchOpening?"":RealmState.NameProblem(_worldName);
             if(error=="" && !uint.TryParse(_seedField,out _))error="请填写 0 到 4294967295 之间的数字种子";
             string status=_watchOpening?"全势力自主发展 · 不覆盖存档":"初始粮食 1,200    铜钱 860";
             ResourceText(new Rect(x+4,y+205,w-8,39),error==""?status:error,16,
-                error==""?ChibiTheme.Porcelain:new Color32(255,198,114,255));
+                error==""?ChibiTheme.Muted:ChibiTheme.Danger);
             if(JewelButton(x,y+250,w,54,_watchOpening?"进入观战":"开始游戏",true,error!=""))BeginCampaign();
         }
         void KingdomPause()
@@ -119,9 +136,9 @@ namespace Zhulu.Presentation
             if(_retireConfirm)
             {
                 float cy=H/2-87;
-                ChibiTheme.ResourcePlate(new Rect(x-12,cy-10,w+24,194));
-                HomeCaption(new Rect(x,cy+2,w,39),"结算当前战局",22);
-                HomeCaption(new Rect(x,cy+43,w,63),"进度会自动保存。查看战绩后，\n仍可继续征战或旁观。",17);
+                ChibiTheme.Panel(new Rect(x-12,cy-10,w+24,194));
+                SheetTitle(new Rect(x,cy+2,w,39),"结算当前战局");
+                Label(new Rect(x,cy+43,w,63),"进度会自动保存。查看战绩后，\n仍可继续征战或旁观。",17,Ink,TextAnchor.MiddleCenter,true);
                 if(JewelButton(x,cy+117,(w-10)/2,46,"取消")) _retireConfirm=false;
                 if(JewelButton(x+(w+10)/2,cy+117,(w-10)/2,46,"查看结算",true))
                 {
@@ -134,40 +151,44 @@ namespace Zhulu.Presentation
                 }
                 return;
             }
-            int rows=IsNetworked?2:watch?1:4;
-            float header=IsNetworked?84:52;
-            float height=header+rows*52+10, y=(H-height)/2;
-            ChibiTheme.ResourcePlate(new Rect(x-12,y,w+24,height));
-            HomeCaption(new Rect(x,y+6,w,42),IsNetworked?"局域网对局仍在进行":watch?"万里山河 · 全境观战":"战局已暂停",22);
-            bool Key(int col,int row,string label,bool hot=false)=>JewelButton(x+col*(w+8)/2,y+header+row*52,(w-8)/2,46,label,hot);
+            float height=IsNetworked?224:watch?152:302, y=(H-height)/2;
+            ChibiTheme.Panel(new Rect(x-16,y,w+32,height));
+            SheetTitle(new Rect(x,y+6,w,46),IsNetworked?"局域网对局":watch?"全境观战":"战局已暂停");
+            bool Key(int col,float top,string label,UiMark icon,bool caution=false)=>
+                ActionItem(new Rect(x+col*(w+4)/2,y+top,(w-4)/2,46),label,icon,caution:caution);
+            void Divider(float top)=>ChibiTheme.Fill(new Rect(x+6,y+top,w-12,1),ChibiTheme.Rule,0);
             if(IsNetworked)
             {
-                HomeCaption(new Rect(x,y+43,w,32),Broadcasting?"观战码 "+_watchPin+" · 观众 "+_watchLink.Count:"万里山河 · 局域网",20);
-                if(Key(0,0,"结算并离房")){_manualOutcome=true;_page=Page.World;return;}
-                if(Key(1,0,"返回地图",true))_page=Page.World;
-                if(Key(0,1,"游戏设置"))OpenSub(Page.Sound);
-                if(Key(1,1,"操作帮助"))OpenSub(Page.Help);
+                ResourceText(new Rect(x,y+49,w,34),Broadcasting?"观战码 "+_watchPin+" · 观众 "+_watchLink.Count:"局域网对局仍在进行",16,ChibiTheme.Muted);
+                if(JewelButton(x,y+86,w,50,"返回地图",true,icon:(int)UiMark.Play))_page=Page.World;
+                if(ActionItem(new Rect(x,y+146,122,52),"设置",UiMark.Gear))OpenSub(Page.Sound);
+                if(ActionItem(new Rect(x+122,y+146,108,52),"帮助",UiMark.Book))OpenSub(Page.Help);
+                if(ActionItem(new Rect(x+230,y+146,138,52),"结算并离房",UiMark.Flag,caution:true))
+                {_manualOutcome=true;_page=Page.World;return;}
                 return;
             }
             if(watch)
             {
-                if(Key(0,0,"结算并退出")){_manualOutcome=true;_page=Page.World;Paused=true;return;}
-                if(Key(1,0,"继续观战",true)){_page=Page.World;Paused=false;}
+                if(JewelButton(x,y+56,w,46,"继续观战",true,icon:(int)UiMark.Play)){_page=Page.World;Paused=false;}
+                if(ActionItem(new Rect(x,y+104,w,42),"结算并退出",UiMark.Flag,caution:true))
+                {_manualOutcome=true;_page=Page.World;Paused=true;}
                 return;
             }
-            if(Key(0,1,"保存战局")) OpenShelf(true);
-            if(Key(1,1,"读取存档")) OpenShelf(false);
-            if(Key(0,2,"游戏设置")) OpenSub(Page.Sound);
-            if(Key(1,2,"操作帮助")) OpenSub(Page.Help);
-            if(Key(0,3,"保存并暂离")&&AutoSave()){Leave();return;}
-            if(Key(1,0,"继续游戏",true)){_page=_resume;Paused=false;_notice="";}
-            if(Key(0,0,"旁观当前世界"))
+            if(JewelButton(x+5,y+55,w-10,50,"继续游戏",true,icon:(int)UiMark.Play))
+            {_page=_resume;Paused=false;_notice="";return;}
+            if(Key(0,111,"保存战局",UiMark.Save))OpenShelf(true);
+            if(Key(1,111,"读取存档",UiMark.Book))OpenShelf(false);
+            if(Key(0,157,"游戏设置",UiMark.Gear))OpenSub(Page.Sound);
+            if(Key(1,157,"操作帮助",UiMark.Map))OpenSub(Page.Help);
+            Divider(205);
+            if(Key(0,209,"旁观当前世界",UiMark.Watch))
             {
                 ClearWorldSelection(); CancelAtlasInput(); _realm.WatchWorld=true;
                 _page=Page.World; Paused=false; _realm.Clashes.Clear();
                 _following=null; _watchClean=_watchFollow=false; _marchIndex=0; _watchSideIndex=_realm.Player;
             }
-            if(Key(1,3,"结算本局")) _retireConfirm=true;
+            if(Key(1,209,"结算本局",UiMark.Flag,true))_retireConfirm=true;
+            if(ActionItem(new Rect(x,y+254,w,43),"保存并暂离",UiMark.Retreat)&&AutoSave()){Leave();return;}
         }
 
         void EmpireShelf()
@@ -176,25 +197,34 @@ namespace Zhulu.Presentation
             float width=Mathf.Min(W-40,690), left=(W-width)*.5f;
             float row=Mathf.Min(50,(H-119)/SlotCount);
             float y=(H-60-row*SlotCount)*.5f;
-            ChibiTheme.ResourcePlate(new Rect(left-10,y-12,width+20,84+row*SlotCount));
+            ChibiTheme.Panel(new Rect(left-14,y-12,width+28,84+row*SlotCount));
             if(JewelButton(left,y,108,48,"返回")){ReturnPage();return;}
             if(!save)
             {
                 string[] tabs={"手动存档","自动存档","每日结算"};
                 float w=(width-134)/3;
                 for(int i=0;i<3;i++)
-                    if(JewelButton(left+118+i*(w+8),y,w,48,tabs[i],selected:i==_slotTab))
+                    if(Tab(new Rect(left+118+i*(w+8),y,w,48),tabs[i],i==_slotTab))
                     { _slotTab=i;RefreshTitles(); }
             }
-            else HomeCaption(new Rect(left+120,y,width-122,50),_overwrite<0?"选择存档位置":"再次点击确认覆盖已有存档",19);
+            else ResourceText(new Rect(left+120,y,width-122,50),_overwrite<0?"选择存档位置":"再次点击确认覆盖已有存档",19,Ink);
             for(int i=0;i<SlotCount;i++)
             {
                 float top=y+62+i*row;
                 bool used=!string.IsNullOrEmpty(_titles[i]);
-                ChibiTheme.Info(new Rect(left,top,width-118,row-5));
-                ResourceText(new Rect(left+13,top,width-144,row-5),$"{i+1:00}    "+(used?_titles[i]:"空存档"),
-                    used&&_titles[i].Length>27?15:17,Ink,true);
-                if(!JewelButton(left+width-110,top,110,row-5,save?(used?(_overwrite==i?"确认覆盖":"覆盖"):"保存"):"读取",!save||_overwrite==i,!save&&!used)) continue;
+                var slot=new Rect(left,top,width,row-4);
+                bool available=used||save;
+                bool tap=ChibiTheme.Tap(slot,available,out bool down);
+                if(_overwrite==i || down)ChibiTheme.Fill(slot,ChibiTheme.Peach,10);
+                else if(used)ChibiTheme.Fill(slot,ChibiTheme.Porcelain,10);
+                ChibiTheme.Mark(new Rect(left+10,slot.center.y-12,24,24),UiMark.Save,used?1:.42f);
+                ResourceText(new Rect(left+39,top,width-154,row-4),$"{i+1:00}    "+(used?_titles[i]:"空存档"),
+                    used&&_titles[i].Length>27?15:16,used?Ink:ChibiTheme.Muted,true);
+                ResourceText(new Rect(slot.xMax-112,top,108,row-4),
+                    save?(used?(_overwrite==i?"确认覆盖":"覆盖"):"保存"):used?"读取  ›":"",
+                    16,_overwrite==i?ChibiTheme.Danger:PineText);
+                if(!tap)continue;
+                MenuCue("tap");
                 if(!save) { LoadSlot(_readKeys[i]);return; }
                 if(used&&_overwrite!=i) { _overwrite=i;return; }
                 if(WriteSlot(SlotKey(i))) _notice="已保存至 "+(i+1)+" 号位";
@@ -213,16 +243,18 @@ namespace Zhulu.Presentation
             MenuSheet("游戏设置");
             bool Toggle(int i,string label,string key,bool value)
             {
-                if(!EB(72+216*(i%4),235+60*(i/4),206,49,label+(value?"  开":"  关"),selected:value))return value;
+                if(!ToggleItem(ER(72+216*(i%4),235+60*(i/4),206,49),label,value))return value;
                 PlayerPrefs.SetInt(key,value?0:1);PlayerPrefs.Save();
                 return !value;
             }
-            SettingsVolume("music","背景音乐",70,90,418,52);
-            SettingsVolume("master","总音量",508,90,418,52);
+            SettingsVolume("master","总音量",70,90,418,52);
+            SettingsVolume("music","背景音乐",508,90,418,52);
             SettingsVolume("voice","角色语音",70,155,418,52);
+            ET(508,155,86,48,"画质",19);
             for(int i=0;i<4;i++)
-                if(EB(508+106*i,155,100,48,Tiers[i],selected:Quality==i))
+                if(Tab(ER(596+83*i,155,81,48),Tiers[i],Quality==i))
                 { Quality=i;PlayerPrefs.SetInt("zl.quality",i);PlayerPrefs.Save();ApplyDetail(); }
+            Rule(219,72,856);
             LeftHanded=Toggle(0,"左手布局","zl.left",LeftHanded);
             _buildingNames=Toggle(1,"建筑名称","zl.buildingNames",_buildingNames);
             _alertsEnabled=Toggle(2,"交战提醒","zl.alerts",_alertsEnabled);
@@ -244,11 +276,21 @@ namespace Zhulu.Presentation
             if(EB(374,369,250,48,"角色试听"))OpenVoiceSamples();
             if(EB(639,369,250,48,"完成",true)) ReturnPage();
         }
+        bool ToggleItem(Rect r,string label,bool value)
+        {
+            bool click=ChibiTheme.Tap(r,true,out bool down);
+            if(down)ChibiTheme.Fill(r,ChibiTheme.Peach,10);
+            ResourceText(new Rect(r.x+7,r.y,r.width-65,r.height),label,15,Ink,true);
+            ChibiTheme.Switch(new Rect(r.xMax-51,r.center.y-11,42,22),value,down);
+            if(click)MenuCue("tab");
+            return click;
+        }
+
         void MenuSheet(string name)
         {
-            ChibiTheme.ResourcePlate(ER(40,13,920,435));
-            ChibiTheme.Fill(ER(47,20,906,421),new Color32(255,233,186,250),16);
-            JadeText(75,26,850,50,name,28);
+            ChibiTheme.Panel(ER(40,13,920,435));
+            SheetTitle(ER(63,20,874,60),name);
+            Rule(81,72,856);
         }
 
         static readonly string[][] Lessons={
@@ -257,8 +299,8 @@ namespace Zhulu.Presentation
 #else
             new[]{"地图","单指平移或框选","双指平移、缩放、旋转，点正北回正","选中","双击单位","选择附近同类，点主城回城","行动","点击目标","点空地移动，点敌方据点进攻"},
 #endif
-            new[]{"内政","居民自动采收","点顶部资源条查看收支与分工","清障","直接点树石或清障","点「清障」批量整平建城区","建造","拖图选址，点建筑","拖动箭头旋转，确认后施工"},
-            new[]{"军营","点兵牌直接训练","点 ×1 切换批量，队列可撤销","支援","工坊与医馆","制造投石车，招募军医","编队","点队号合选或归队","选兵后点敌方据点即可进攻"},
+            new[]{"内政","居民自动采收","点顶部资源查看收支与分工","清障","直接点树石或清障","点底部「清障」批量整平建城区","建造","底部「建造」选择建筑","点地图选址，拖动箭头调整朝向"},
+            new[]{"军营","点兵牌直接训练","点 ×1 切换批量，队列可撤销","军令","选兵后点地行军","点敌进攻，攻移可在途中自动迎敌","编队","点队号合选或归队","点状态栏右侧的叉号取消选中"},
             new[]{"时间","主动暂停","暂停时可布令，离线可补算","存档","游戏菜单","手动存档、自动存档和每日结算","观战","全境观战","独立观看，不覆盖玩家进度"},
             new[]{"新局","农商固定各半","停止外采可回城上岗，先看岗位缺口","粮道","点外郡看断供风险","两人守城，通路且粮饷足时四分钟安定","战备","点资源条打开账本","战备预留只管自动训练，手动仍可救急"}
         };
@@ -285,7 +327,7 @@ namespace Zhulu.Presentation
                 ResourceText(ER(491,y,411,60),t[i*3+2],16,Brown);Rule(y+60);
             }
             string[] tabs={"基础操作","采集建造","部队战斗","战局","粮道与战备","鸣谢"};
-            for(int j=0;j<tabs.Length;j++) if(EB(68+j*145,316,138,45,tabs[j],selected:_guideTab==j)) _guideTab=j;
+            for(int j=0;j<tabs.Length;j++) if(Tab(ER(68+j*145,316,138,45),tabs[j],_guideTab==j)) _guideTab=j;
             if(EB(348,373,304,46,"知道了",true)) ReturnPage();
         }
 
@@ -301,21 +343,23 @@ namespace Zhulu.Presentation
         {
             var r=DetailCard;
             DrawDrawer(r);
-            ResourceText(new Rect(r.x+17,r.y+9,r.width-108,40),title,20,Brown,true);
-            ChibiTheme.Fill(new Rect(r.x+15,r.y+53,r.width-30,1),new Color32(211,157,82,215),0);
-            return JewelButton(r.xMax-84,r.y+10,72,38,back?"返回":"收起");
+            ChibiTheme.Mark(new Rect(r.x+13,r.y+16,25,25),UiMark.Flower);
+            ResourceText(new Rect(r.x+44,r.y+9,r.width-145,40),title,20,Brown,true);
+            ChibiTheme.Fill(new Rect(r.x+15,r.y+53,r.width-30,1),ChibiTheme.Rule,0);
+            return ActionItem(new Rect(r.xMax-96,r.y+7,86,42),back?"返回":"收起",back?UiMark.Retreat:UiMark.Fold);
         }
         void Hero(int icon,string name,string heading,string a,string av,string b,string bv,string c,string cv)
         {
             var r=DetailCard;
-            EmpirePicture(new Rect(r.x+21,r.y+58,88,84),icon);
+            ChibiTheme.Fill(new Rect(r.x+20,r.y+63,90,90),ChibiTheme.Peach,45);
+            EmpirePicture(new Rect(r.x+21,r.y+56,88,86),icon);
             ResourceText(new Rect(r.x+10,r.y+142,110,25),name,15,Brown);
             float x=r.x+130;
             ResourceText(new Rect(x,r.y+56,r.width-145,31),heading,17,PineText,true);
             void Stat(int i,string key,string value)
             {
                 float y=r.y+87+i*27;
-                ResourceText(new Rect(x,y,97,26),key,15,Brown,true);
+                ResourceText(new Rect(x,y,97,26),key,14,ChibiTheme.Muted,true);
                 ResourceText(new Rect(x+99,y,r.width-243,26),value,15,PineText,true);
             }
             Stat(0,a,av); Stat(1,b,bv); Stat(2,c,cv);
@@ -508,9 +552,7 @@ namespace Zhulu.Presentation
             Rect bar=new Rect(dock.x,dock.y-54,dock.width,48);
             if(Event.current.type==EventType.Repaint)
                 _overlayBlock=Rect.MinMaxRect(Mathf.Min(dock.xMin,bar.xMin),Mathf.Min(dock.yMin,bar.yMin),Mathf.Max(dock.xMax,bar.xMax),Mathf.Max(dock.yMax,bar.yMax));
-            ChibiTheme.Fill(bar,new Color32(94,58,35,252),14);
-            ChibiTheme.Fill(new Rect(bar.x+1.5f,bar.y+1.5f,bar.width-3,bar.height-4),new Color32(226,182,106,240),13);
-            ChibiTheme.Fill(new Rect(bar.x+3,bar.y+3,bar.width-6,bar.height-7),new Color32(245,231,196,252),12);
+            ChibiTheme.Toolbar(bar);
             if(JewelButton(bar.x+8,bar.y+7,52,32,"-15°")) degrees=(degrees+345)%360;
             float next=GUI.HorizontalSlider(new Rect(bar.x+68,bar.y+15,bar.width-196,20),degrees,0f,359f);
             int rounded=Mathf.Clamp(Mathf.RoundToInt(next),0,359);
@@ -528,10 +570,8 @@ namespace Zhulu.Presentation
             Rect r=DockArea;
             if(Event.current.type==EventType.Repaint)
                 _overlayBlock=_overlayBlock.width>0&&_overlayBlock.x==r.x&&_overlayBlock.yMax==r.yMax?_overlayBlock:r;
-            ChibiTheme.Fill(r,new Color32(94,58,35,252),18);
-            ChibiTheme.Fill(new Rect(r.x+1.5f,r.y+1.5f,r.width-3,r.height-4),new Color32(226,182,106,240),17);
-            ChibiTheme.Fill(new Rect(r.x+3,r.y+3,r.width-6,r.height-7),new Color32(245,231,196,252),15);
-            ChibiTheme.Fill(new Rect(r.x+6,r.y+6,r.width-12,38),new Color32(252,243,218,255),13);
+            ChibiTheme.Toolbar(r);
+            ChibiTheme.Fill(new Rect(r.x+14,r.y+45,r.width-28,1),ChibiTheme.Rule,0);
             Label(new Rect(r.x+10,r.y+5,r.width-20,40),title,title.Length>20?14:17,PineText,TextAnchor.MiddleCenter,true,true);
             int n=extra!=null?4:third==null?2:3;
             float w=(r.width-18)/n;
@@ -583,19 +623,20 @@ namespace Zhulu.Presentation
             long wcal=_realm.CalendarSeconds;
             HomeCaption(new Rect(8,8,215,42),$"观战 · 第 {wcal/86400+1} 日 {wcal/3600%24:00}:{wcal/60%60:00} "+(_realm.LivingWorld?RealmState.Skies[_realm.WeatherAt(_realm.Time)]:""),14);
             float x=W-575;
-            if(JewelButton(x,7,87,44,AtWorldOverview?"近景":"全图"))
+            ChibiTheme.Toolbar(new Rect(x-5,5,571,48));
+            if(ActionItem(new Rect(x,7,87,44),AtWorldOverview?"近景":"全图",UiMark.Map))
             { _watchFollow=false;_following=null;ToggleWorldOverview(); }
-            if(JewelButton(x+94,7,88,44,"跟随",_watchFollow))
+            if(ActionItem(new Rect(x+94,7,88,44),"跟随",UiMark.Flag,_watchFollow))
             {
                 _watchFollow=!_watchFollow;
                 if(_watchFollow)_worldView.Highlight=_watchSideIndex;
                 else _following=null;
             }
-            if(JewelButton(x+189,7,88,44,_watchDirector?"追战中":"战况",_watchDirector))
+            if(ActionItem(new Rect(x+189,7,88,44),_watchDirector?"追战中":"战况",UiMark.Swords,_watchDirector))
             { _following=null;_watchDirector=!_watchDirector;_directorNextAt=0;if(_watchDirector)WatchNextConflict(); }
-            if(JewelButton(x+284,7,88,44,Paused?"继续":"暂停",Paused)) Paused=!Paused;
-            if(JewelButton(x+379,7,88,44,"净屏")) { _watchClean=true;_watchFollow=false;_notice=""; }
-            if(JewelButton(x+474,7,88,44,RemoteViewer||_realm.AllAI?"退出":"返回"))
+            if(ActionItem(new Rect(x+284,7,88,44),Paused?"继续":"暂停",Paused?UiMark.Play:UiMark.Pause,Paused)) Paused=!Paused;
+            if(ActionItem(new Rect(x+379,7,88,44),"净屏",UiMark.Watch)) { _watchClean=true;_watchFollow=false;_notice=""; }
+            if(ActionItem(new Rect(x+474,7,88,44),RemoteViewer||_realm.AllAI?"退出":"返回",UiMark.Retreat))
             {
                 if(RemoteViewer||_realm.AllAI||!_realm.Local.Active)ShowMenu();
                 else { _realm.WatchWorld=false;_realm.Clashes.Clear();CancelAtlasInput();ClearWorldSelection();WorldHome(); }
@@ -864,7 +905,8 @@ namespace Zhulu.Presentation
             {
                 var r=ER(86+i%4*210,143+i/4*113,190,92);
                 bool click=ChibiTheme.Tap(r,true,out bool down);
-                float shift=ChibiTheme.Jewel(r,down,_formationKind==i+1?1:0,selected:_formationKind==i+1);
+                PaperCard(r,_formationKind==i+1 || down);
+                float shift=down?1:0;
                 var center=new Vector2(r.x+r.width*.26f,r.center.y+shift);
                 for(int j=0;j<9;j++)
                 {
@@ -911,16 +953,15 @@ namespace Zhulu.Presentation
             {
                 var bar=new Rect(r.x,r.y-86,r.width,80);
                 BlockHud(bar);
-                ChibiTheme.Fill(bar,new Color32(94,58,35,252),15);
-                ChibiTheme.Fill(new Rect(bar.x+1.5f,bar.y+1.5f,bar.width-3,bar.height-4),new Color32(226,182,106,240),14);
-                ChibiTheme.Fill(new Rect(bar.x+3,bar.y+3,bar.width-6,bar.height-7),new Color32(245,231,196,252),12);
+                ChibiTheme.Toolbar(bar);
                 float fw=(bar.width-20)/4f;
                 for(int i=0;i<8;i++)
                 {
                     var fr=new Rect(bar.x+7+(i%4)*(fw+2),bar.y+6+(i/4)*35,fw,32);
                     bool sel=_formationKind==i+1;
                     bool click=ChibiTheme.Tap(fr,true,out bool down);
-                    float shift=ChibiTheme.Jewel(fr,down,0,selected:sel);
+                    if(down || sel)ChibiTheme.Fill(fr,sel?ChibiTheme.Mint:ChibiTheme.Peach,9);
+                    float shift=down?1:0;
                     var center=new Vector2(fr.x+18,fr.center.y+shift);
                     for(int j=0;j<5;j++)
                     {
@@ -1013,29 +1054,35 @@ namespace Zhulu.Presentation
                 }
             }
 
-            // 2. Main 2x3 Zero-Submenu Micro Command Pad inside DockArea (exact 370x114 footprint)
+            // The portrait strip, status and orders share a single footprint.
+            // Direct terrain taps still move, enemy taps still attack.
             BlockHud(r);
-            if(Event.current.type==EventType.Repaint) _overlayBlock=r;
-            ChibiTheme.Fill(r,new Color32(94,58,35,252),18);
-            ChibiTheme.Fill(new Rect(r.x+1.5f,r.y+1.5f,r.width-3,r.height-4),new Color32(226,182,106,240),17);
-            ChibiTheme.Fill(new Rect(r.x+3,r.y+3,r.width-6,r.height-7),new Color32(245,231,196,252),15);
-            ChibiTheme.Fill(new Rect(r.x+6,r.y+5,r.width-12,24),new Color32(252,243,218,255),10);
-
+            if(Event.current.type==EventType.Repaint)_overlayBlock=r;
+            ChibiTheme.Toolbar(r);
             string formTag=_formationKind>0 && _formationKind<=FormationNames.Length ? " · "+FormationNames[_formationKind-1] : "";
             string role=p.Troop=="medic"?"军医随队":p.Troop=="breaker"?"投石攻城":
                 _attackMoveMode?"攻移模式":anyCombat?"激战中":anyMoving?"行军中":"待命";
-            Label(new Rect(r.x+10,r.y+5,r.width-20,24),$"已选 {n} 人 · {role}{formTag}",13,PineText,TextAnchor.MiddleCenter,true,true);
-
-            float bw=(r.width-24)/3f, bh=36f, y1=r.y+32, y2=r.y+72;
-            float Col(int c)=>r.x+8+c*(bw+4);
-
-            // Primary movement orders.
-            if(JewelButton(Col(0),y1,bw,bh,_attackMoveMode?"攻移·开":"攻移",selected:_attackMoveMode))
+            ResourceText(new Rect(r.x+15,r.y+3,r.width-160,38),$"{n} 人 · {role}{formTag}",16,PineText,true);
+            if(ActionItem(new Rect(r.xMax-144,r.y+2,88,40),"编队",UiMark.Party))
+            { _inlineFormations=false;_groups=true;return; }
+            var close=new Rect(r.xMax-52,r.y+2,48,40);
+            bool clear=ChibiTheme.Tap(close,true,out var held);
+            ChibiTheme.Fill(new Rect(close.x,close.y+9,1,22),ChibiTheme.Rule,0);
+            ChibiTheme.Mark(new Rect(close.x+10,close.y+(held?9:7),26,26),UiMark.Close);
+            if(clear){MenuCue("close");ClearWorldSelection();return;}
+            ChibiTheme.Fill(new Rect(r.x+9,r.y+44,r.width-18,1),ChibiTheme.Rule,0);
+            float bw=(r.width-12)/6;
+            bool Order(int col,string name,UiMark mark,bool selected=false)
+            {
+                var cell=new Rect(r.x+6+bw*col,r.y+50,bw,58);
+                return ActionItem(cell,name,mark,selected,true);
+            }
+            if(Order(0,"攻移",UiMark.Swords,_attackMoveMode))
             {
                 _attackMoveMode=!_attackMoveMode;
                 _notice=_attackMoveMode?"攻移 · 点地图推进，遇敌自动接战":"已取消攻移";
             }
-            if(JewelButton(Col(1),y1,bw,bh,"驻守"))
+            if(Order(1,anyMoving?"停步":"驻守",UiMark.Shield))
             {
                 foreach(int id in _worldSelectedPawns) _realm.StopPawn(id);
                 _attackMoveMode=false;
@@ -1043,23 +1090,26 @@ namespace Zhulu.Presentation
                 WorldAck("rally",_worldSelectedPawns);
                 _notice="所选部队已原地驻守";
             }
-            if(JewelButton(Col(2),y1,bw,bh,"后撤",active:anyCombat))
+            if(Order(2,"后撤",UiMark.Retreat))
             {
                 KiteRetreatSelected();
             }
 
-            // Row 2: 半队 (Split Half) · 阵型 (Inline Formation Pop-Strip) · 军令 (Orders)
-            if(JewelButton(Col(0),y2,bw,bh,n>=2?$"半队 {(n+1)/2}":"半队",disabled:n<2))
+            if(n>=2)
             {
-                PickWorldHalf();
+                if(Order(3,"半队",UiMark.Split))PickWorldHalf();
             }
-            string fLabel=_formationKind>0 && _formationKind<=FormationNames.Length ? "阵·"+FormationNames[_formationKind-1] : "阵型";
-            if(JewelButton(Col(1),y2,bw,bh,fLabel,selected:_inlineFormations))
+            else if(Order(3,"定位",UiMark.Compass))
+            {
+                _realm.PawnPosition(p,_realm.Time+_accumulator,out float px,out float py);
+                FocusWorldPoint(_worldView.PreviewFoot(new Vector2(px,py)));
+            }
+            if(Order(4,"阵型",UiMark.Formation,_inlineFormations))
             {
                 _inlineFormations=!_inlineFormations;
                 _notice="";
             }
-            if(JewelButton(Col(2),y2,bw,bh,"军令",active:true))
+            if(Order(5,"军令",UiMark.Orders))
             {
                 _inlineFormations=false;
                 _ordersOpen=true;
@@ -1164,6 +1214,8 @@ namespace Zhulu.Presentation
             bool close=EmpireHeader(title);
 
             PaperCard(ER(58,96,380,276),false);
+            PaperCard(ER(458,96,482,276),false);
+            ChibiTheme.Fill(ER(72,108,110,102),ChibiTheme.Peach,42);
             int icon=won?0:defeated?8:watchMode?0:1;
             EmpirePicture(ER(74,108,112,102),icon);
             string heroName=watchMode?_realm.Powers[leader].Name:_realm.Local.Name;
@@ -1222,7 +1274,7 @@ namespace Zhulu.Presentation
                 var pw=_realm.Powers[pid];
                 bool isMe=!watchMode&&pid==myIdx;
                 int ry=154+r*42;
-                if(isMe) ChibiTheme.Fill(ER(468,ry-2,462,38),new Color32(246,214,132,78),8);
+                if(isMe) ChibiTheme.Fill(ER(468,ry-2,462,38),ChibiTheme.Mint,8);
                 string tag=isMe?"（我方）":"";
                 string stat=!pw.Active?"已覆灭":accounts!=null?$"国力 {Score(pid)}  ·  安定 {accounts[pid]?.Stable??0}":
                     $"据点 {sites[pid]}  ·  兵力 {troops[pid]}";

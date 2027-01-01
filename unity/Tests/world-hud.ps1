@@ -13,7 +13,7 @@ $controls=Members 'Bootstrap/WorldHud' @('WorldNote','DrawMarchPlan','ShowNorth'
 $controls+=Members 'Bootstrap/WorldHud' @('OverviewHeader','LayerButton','OverviewHint')
 $controls+=Members 'Bootstrap/WorldHud' @('WatchMarchPoint','WatchNextConflict')
 $controls+=Members 'Bootstrap/EmpirePages' @('DockArea','DetailCard','GroupPanel')
-$controls+=Members 'Bootstrap/WorldHud' @('OpenWorldBuild','DrawQuickGroupStrip')
+$controls+=Members 'Bootstrap/WorldHud' @('OpenWorldBuild','DrawQuickGroupStrip','DrawThumbShortcuts','ActivityBar')
 $controls+=Members 'Bootstrap/EmpireHud' @('SideDrawer','BuildDrawer','TrainDrawer','CancelOrderButton')
 $deck=[CSharpSyntaxTree]::ParseText([IO.File]::ReadAllText("$scripts/Presentation/Bootstrap/WorldCommandDeck.cs"))
 $deckClass=$deck.GetRoot().DescendantNodes() | Where-Object { $_ -is [ClassDeclarationSyntax] -and $_.Identifier.ValueText -eq 'RealmBootstrap' }
@@ -48,7 +48,12 @@ namespace UnityEngine {
         public Color32(byte r,byte g,byte b,byte a) {}
         public static implicit operator int(Color32 c)=>0;
     }
+    public enum UiMark { Clear,Party,Hammer,Home }
     public static class ChibiTheme {
+        public const int Pine=3,SeaGlass=4;
+        public static void Shadow(Rect r,float radius){}
+        public static void Toolbar(Rect r){}
+        public static void Panel(Rect r){}
         public const int Ink=0, Gold=1, Porcelain=2;
         public static int Caption(bool active=false)=>0;
         public static float Jewel(Rect r,bool down,int tone,bool disabled=false,bool selected=false)=>0;
@@ -291,7 +296,10 @@ namespace Zhulu.Presentation {
         bool Paused {get=>_realm.Paused;set=>_realm.Pause(value);}
         void AutoSave(){_autoSaves++;}
         void ConfirmSettlement() => throw new Exception("unexpected construction");
-        void ChooseWorldBlueprint(string kind) {}
+        void WorldHome(){}
+        bool ActionItem(Rect r,string name,UiMark mark,bool selected=false,bool stacked=false)
+            =>JewelButton(r.x,r.y,r.width,r.height,name,selected:selected);
+        void ChooseWorldBlueprint(string kind) {_worldBlueprint=kind;}
         bool JewelButton(float x,float y,float w,float h,string label,bool active=false,bool disabled=false,bool warm=false,bool selected=false,int icon=-1)
         {
             Check(x>=0 && x+w<=W && y>=(_planning?0:70) && y+h<=H && h>=(_checkingDrawers?38:48) && w>=48,"unsafe deck target");
@@ -1109,9 +1117,20 @@ namespace Zhulu.Presentation {
                 if(selected){_worldSelectedPawns.Add(troops[0].Id);SyncWorldLeader();}
                 DrawQuickGroupStrip();
                 Check(_probeButtons.Count>2,"missing quick strip");
+                int quickCount=_probeButtons.Count;
+                DrawThumbShortcuts();
+                Check(_probeButtons.Count-quickCount==(selected?0:3),"wrong actions for current selection");
+                for(int k=quickCount;k<_probeButtons.Count;k++)
+                {
+                    var idleItem=_probeButtons[k];
+                    Check(ActivityBar.Contains(idleItem.center) && !AtlasAccepts(_worldViewport,idleItem.center),
+                        "idle action leaked through");
+                    for(int j=0;j<k;j++)Check(!Overlap(idleItem,_probeButtons[j]),"idle toolbar overlap");
+                }
+                _probeButtons.RemoveRange(quickCount,_probeButtons.Count-quickCount);
                 foreach(var r in _probeButtons)
                 {
-                    Check(!Overlap(r,selected?DockArea:WorldOrderToggle)&&!Overlap(r,WorldNote(500)),
+                    Check(!Overlap(r,selected?DockArea:ActivityBar)&&!Overlap(r,WorldNote(500)),
                         "quick actions overlap group toggle, orders or tutorial");
                     Check(!AtlasAccepts(_worldViewport,r.center),"quick action tap reached map");
                 }

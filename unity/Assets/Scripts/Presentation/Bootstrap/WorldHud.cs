@@ -119,7 +119,7 @@ namespace Zhulu.Presentation
             WorldAck("select");
         }
 
-        private bool WorldIconButton(float x,int icon,string title,bool active=false,bool selected=false,bool home=false)
+        private bool WorldIconButton(float x,UiMark icon,string title,bool selected=false,bool home=false)
         {
             var r=new Rect(x,8,55,52);
             bool press=Event.current.type==EventType.MouseDown;
@@ -136,12 +136,10 @@ namespace Zhulu.Presentation
 #endif
                 click=HandleWorldHome(click,down,press,interrupted);
             }
-            int tone=active ? 1 : 0;
-            float y=r.y+ChibiTheme.Jewel(r,down,tone,selected:selected);
-            var pic=new Rect(x+13,y+2,29,29);
-            if(home||title=="建造"||title=="全图")EmpirePicture(pic,home?0:title=="全图"?20:21);
-            else ChibiTheme.Icon(pic,icon);
-            Label(new Rect(x,y+30,55,18),title,12,ChibiTheme.Caption(active||selected),TextAnchor.MiddleCenter,bold:true);
+            if(down || selected)ChibiTheme.Fill(Inset(r,3),selected?ChibiTheme.Mint:ChibiTheme.Peach,12);
+            float y=r.y+(down?2:0);
+            ChibiTheme.Mark(new Rect(x+14,y+3,27,27),icon);
+            ResourceText(new Rect(x,y+29,55,20),title,13,selected?ChibiTheme.Pine:Ink);
             if (click) SelectCue();
             return click;
         }
@@ -275,19 +273,12 @@ namespace Zhulu.Presentation
 
         private void DrawMiniRadar()
         {
-            if(_placingCapital || _worldBuildOpen || _panelId>=-1 || _planning || AtWorldOverview || _layerMenu) return;
-            Rect radarBtn=new Rect(136,76,68,44);
-            BlockHud(radarBtn);
-            if(JewelButton(radarBtn.x,radarBtn.y,radarBtn.width,radarBtn.height,_radarOpen?"收雷达":"雷达",selected:_radarOpen))
-            {
-                _radarOpen=!_radarOpen;
-                if(_radarOpen){ _economyDetail=false; if(_worldView!=null) _worldView.Highlight=-1; }
-            }
+            if(_planning || AtWorldOverview || _layerMenu)return;
             if(!_radarOpen) return;
             Rect box=new Rect(12,126,176,116);
             BlockHud(box);
             ChibiTheme.ResourcePlate(box);
-            ChibiTheme.Fill(new Rect(box.x+4,box.y+4,box.width-8,box.height-8),new Color32(226,182,106,195),11);
+
             ChibiTheme.Fill(new Rect(box.x+5.5f,box.y+5.5f,box.width-11,box.height-11),new Color32(54,96,80,235),9);
             foreach(var c in _realm.Cells)
             {
@@ -347,7 +338,7 @@ namespace Zhulu.Presentation
                 }
             }
             int shown=0;
-            float limit=onLeft ? (_worldSelectedPawns.Count>0 ? W-DockArea.width-24 : W-112) : (_worldSelectedPawns.Count>0 ? DockArea.width+24 : 112);
+            float limit=onLeft ? (_worldSelectedPawns.Count>0 ? W-DockArea.width-24 : W-254) : (_worldSelectedPawns.Count>0 ? DockArea.width+24 : 254);
             for(int g=1;g<=RealmState.MaxCommandGroups && shown<5;g++)
             {
                 int count=0;
@@ -700,12 +691,38 @@ namespace Zhulu.Presentation
             }
         }
 
+        // Empty selection = world actions. A selection replaces this entire
+        // dock, so the new controls never float over the selected object.
+        private Rect ActivityBar => new Rect(LeftHanded?12:W-240,H-74,228,62);
         private void DrawThumbShortcuts()
         {
-            if(_placingCapital || _worldBuildOpen || _panelId>=-1 || _ordersOpen || _planning || AtWorldOverview || _worldSiteSelected || _worldSelectedPawns.Count>0 || !_realm.CanOpenLand) return;
-            float bx=LeftHanded?14:W-96;
-            BlockHud(new Rect(bx,H-106,82,38));
-            if(JewelButton(bx,H-106,82,38,"清障")) ChooseWorldBlueprint("clear");
+            if(_placingCapital || _worldBuildOpen || _ordersOpen || _planning || AtWorldOverview ||
+               _worldSiteSelected || _worldBuilding>=0 || _worldSelectedPawns.Count>0 || _rallyFacilities!=null)return;
+            Rect r=ActivityBar;
+            if(!_realm.Local.Founded)
+            {
+                var baseSite=_realm.Buildings.Find(b=>b.Kind=="base");
+                if(baseSite!=null)return;
+                var build=new Rect(LeftHanded?r.x:r.xMax-160,r.y+6,160,56);
+                BlockHud(build);
+                if(JewelButton(build.x,build.y,build.width,build.height,"建造主城",true,icon:(int)UiMark.Home))
+                    ChooseWorldBlueprint("base");
+                return;
+            }
+            BlockHud(r);
+            ChibiTheme.Toolbar(r);
+            Rect Item(int i) => new Rect(r.x+4+(LeftHanded?2-i:i)*73,r.y+3,73,56);
+            if(ActionItem(Item(0),"清障",UiMark.Clear,stacked:true))
+            {
+                if(_realm.CanOpenLand) ChooseWorldBlueprint("clear");
+                else _notice="当前没有可清理的障碍";
+            }
+            if(ActionItem(Item(1),"编队",UiMark.Party,stacked:true))
+            {
+                if(StrategicView)WorldHome();
+                _groups=true;
+            }
+            if(ActionItem(Item(2),"建造",UiMark.Hammer,stacked:true)){if(StrategicView)WorldHome();OpenWorldBuild();}
         }
 
         void OpenCapitalUpgrade()
@@ -943,7 +960,7 @@ namespace Zhulu.Presentation
                 return;
             }
             TerritoryControls();
-            if(ShowNorth && JewelButton(NorthButton.x,NorthButton.y,NorthButton.width,NorthButton.height,"正北"))
+            if(ShowNorth && JewelButton(NorthButton.x,NorthButton.y,NorthButton.width,NorthButton.height,"正北",icon:(int)UiMark.Compass))
             {
                 CancelAtlasInput();
                 TurnAtlas(-MapBearing.Degrees,_worldFrame.center-view.center);
@@ -984,7 +1001,7 @@ namespace Zhulu.Presentation
             if(OverviewHeader)
             {
                 HomeCaption(OverviewHint,"全图 · 点势力看详情，点空地定位",20);
-                if(JewelButton(W-297,12,112,49,"主城")){ClearWorldSelection();WorldHome();return;}
+                if(JewelButton(W-297,12,112,49,"主城",icon:(int)UiMark.Home)){ClearWorldSelection();WorldHome();return;}
                 if(JewelButton(W-175,12,162,49,"返回近景"))ToggleWorldOverview();
                 return;
             }
@@ -994,21 +1011,21 @@ namespace Zhulu.Presentation
             EmpireBar();
             if(!_economyDetail && _worldBuilding<0 && !_worldSiteSelected && !_worldBuildOpen && !_placingCapital)
             {
-                DrawMiniRadar();
                 DrawQuickAlerts();
                 DrawQuickGroupStrip();
                 DrawThumbShortcuts();
             }
             DrawSiteIntelCard();
             DrawContextualHint();
-            float x=W-240;
-            if (WorldIconButton(x-59,AtWorldOverview?13:12,AtWorldOverview?"返回":"全图",selected:AtWorldOverview))
+            float x=W-244;
+            ChibiTheme.Toolbar(new Rect(x-61,8,295,52));
+            if (WorldIconButton(x-59,UiMark.Map,"全图",selected:AtWorldOverview))
             {
                 _economyDetail=_radarOpen=false;
                 CollapseWorldOrders();
                 ToggleWorldOverview();
             }
-            if (WorldIconButton(x,6,"主城",home:true))
+            if (WorldIconButton(x,UiMark.Home,"主城",home:true))
             {
                 _economyDetail=_radarOpen=_layerMenu=false;
                 EmpireClose(); WorldHome();
@@ -1025,11 +1042,17 @@ namespace Zhulu.Presentation
                 Label(new Rect(W-245,72,240,38),"仅查看 · 松手返回",17,ChibiTheme.Ink,TextAnchor.MiddleCenter);
                 return;
             }
-            if (WorldIconButton(x+59,10,"建造",active:true,selected:_worldBuildOpen))
-            { OpenWorldBuild(); }
-            if(IsNetworked&&!_link.Server) HomeCaption(new Rect(x+118,8,55,52),Paused?"暂停":"联机",15);
-            else if (WorldIconButton(x+118,Paused?14:7,Paused?"继续":"暂停",selected:Paused)) Paused=!Paused;
-            if (WorldIconButton(x+177,9,"菜单")) { ShowMenu(); return; }
+            if (WorldIconButton(x+59,UiMark.Radar,"雷达",selected:_radarOpen))
+            {
+                _radarOpen=!_radarOpen;
+                _layerMenu=_economyDetail=false;
+                if(_worldView!=null)_worldView.Highlight=-1;
+                CancelAtlasInput();
+            }
+            if(IsNetworked&&!_link.Server)ResourceText(new Rect(x+118,8,55,52),Paused?"暂停":"联机",15,Ink);
+            else if (WorldIconButton(x+118,Paused?UiMark.Play:UiMark.Pause,Paused?"继续":"暂停",selected:Paused)) Paused=!Paused;
+            if (WorldIconButton(x+177,UiMark.Gear,"菜单")) { ShowMenu(); return; }
+            if(_radarOpen && !_economyDetail)DrawMiniRadar();
             if(_economyDetail)return;
             if (_worldBuildOpen) EmpireGrid();
             else if (!StrategicView)
@@ -1056,7 +1079,7 @@ namespace Zhulu.Presentation
                 if(_placingCapital){ DrawPlacement();return; }
                 if(_worldSiteSelected&&_land>=0){SitePage();return;}
                 var pawn=_realm.Pawn(_worldPawn);
-                if(pawn!=null && !_ordersOpen && !_gatherPick && !_wallChain && !_inlineFormations)
+                if(pawn!=null && (pawn.Kind!=WorldPawnKind.Army || _pendingSite>=0) && !_ordersOpen && !_gatherPick && !_wallChain && !_inlineFormations)
                 {
                     var cancel=CancelSelectionArea;
                     BlockHud(cancel);
@@ -1065,13 +1088,7 @@ namespace Zhulu.Presentation
                 }
                 if(pawn?.Kind==WorldPawnKind.Farmer){FarmerPanel(pawn);return;}
                 if(pawn?.Kind==WorldPawnKind.Army){PartyPanel(pawn);return;}
-                if(WorldCardsVisible&&!_ordersOpen)
-                {
-                    var r=WorldOrderToggle;
-                    if(JewelButton(r.x,r.y,r.width,r.height,"编队"))_groups=true;
-                    return;
-                }
-                DrawWorldOrders();
+                if(_ordersOpen)DrawWorldOrders();
             }
         }
     }

@@ -84,7 +84,7 @@ namespace UnityEngine
         public void SetPixels32(Color32[] data)
         {
             pixels=data;
-            if(name=="Peach")
+            if(name=="OrchardFace")
             {
                 if(data.Length!=width*height)throw new Exception("bad dimensions");
                 for(int y=15;y<85;y++)
@@ -119,7 +119,7 @@ namespace UnityEngine
         public static Texture2D face;
         public static void DrawTexture(Rect r,Texture2D t)
         {
-            if(t.name!="Peach" || r.width<=0 || r.height<=0)throw new Exception("bad face");
+            if(t.name!="OrchardFace" || r.width<=0 || r.height<=0)throw new Exception("bad face");
             face=t;
             fills.Add(t.RGB(t.width/2,t.height/2));
         }
@@ -163,13 +163,13 @@ namespace Zhulu.Presentation
             var p=new ControlProbe();
             p.Button(EventType.MouseDown,20);
             p.Button(EventType.Repaint,20);
-            Check(Math.Abs(p.labelY-2f)<.001f && p.caption.rgb==0x491c09 && GUI.fills.Count==2 && GUI.fills[1]!=0xffbf4f,"missing pressed text shift");
+            Check(Math.Abs(p.labelY-2f)<.001f && p.caption.rgb==0xfffbef && GUI.fills.Count==2 && GUI.fills[1]!=0xffbf4f,"missing pressed text shift");
             p.Button(EventType.MouseDrag,135);
             p.Button(EventType.Repaint,135);
             Check(p.labelY==0 && !p.Button(EventType.MouseUp,135) && GUIUtility.hotControl==0,"released outside");
             p.Button(EventType.MouseDown,20,true);
             p.Button(EventType.Repaint,20,true);
-            Check(GUI.fills.Count==1 && p.labelY==0 && p.caption.rgb==0x4a392c,"disabled face moves");
+            Check(GUI.fills.Count==1 && p.labelY==0 && p.caption.rgb==0x7d6e63,"disabled face moves");
             Check(!p.Button(EventType.MouseUp,20) && p.cues==0,"enabled during hold");
             p.Button(EventType.MouseDown,20);
             Check(!p.Button(EventType.MouseUp,20,true) && p.cues==0 && GUIUtility.hotControl==0,"disabled during hold");
@@ -182,7 +182,15 @@ namespace Zhulu.Presentation
             Pointer(EventType.Repaint,0);
             ChibiTheme.Control(r);
             var plain=GUI.face;
-            Check(plain.RGB(110,50)==0xffc856 && plain.RGB(110,93)==0xc84e0e,"peach body and depth");
+            Check(plain.RGB(110,50)==0xfef3e2 && plain.RGB(110,93)==0xfdecd5,"warm porcelain wash");
+            for(int x=1;x<plain.width-1;x++)
+                Check(plain.RGB(x,50)==plain.RGB(110,50),"raised bevel or rim");
+            ChibiTheme.Control(r,true);
+            var primary=GUI.face;
+            int body=primary.RGB(110,50);
+            Check((body>>16)>170 && ((body>>8)&255)<80 && (body&255)<70,"primary is not coral");
+            Check(ChibiTheme.ButtonText(false,false,true,false).rgb==ChibiTheme.Danger.rgb &&
+                ChibiTheme.ButtonText(true,false,false,true).rgb==ChibiTheme.Pine.rgb,"semantic text emphasis");
             var tint=GUI.color;
             foreach(var rect in new[]{new Rect(0,0,55,52),new Rect(.6f,1,54,34),new Rect(0,0,88,52),
                 new Rect(0,0,141,148),new Rect(0,0,422,49),new Rect(0,0,96,215)})
@@ -203,7 +211,7 @@ namespace Zhulu.Presentation
             void Colored(int rgb)
             {
                 int red=rgb>>16, green=(rgb>>8)&255, blue=rgb&255;
-                Check(Math.Max(red,Math.Max(green,blue))>=90 && Math.Min(red,Math.Min(green,blue))<=200,
+                Check(Math.Max(red,Math.Max(green,blue))>=50 && Math.Min(red,Math.Min(green,blue))<=240,
                     "black or white background "+rgb.ToString("X6"));
             }
             foreach(var paint in new[]{ChibiTheme.Lagoon,ChibiTheme.LagoonPanel,ChibiTheme.SeaGlass,
@@ -230,20 +238,20 @@ namespace Zhulu.Presentation
             }
             Pointer(EventType.Repaint,0);
             ChibiTheme.Control(r,selected:true);
-            Check(GUI.face.RGB(9,50)==0x7f2c0b && GUI.face.RGB(13,50)==0xa83d0c,"selection missing");
+            Check(GUI.face.RGB(110,97)==0x318b71 && GUI.face.RGB(110,50)!=plain.RGB(110,50),"selection missing");
             Pointer(EventType.Repaint,0);
             ChibiTheme.Control(r,warm:true);
-            Check(GUI.face.RGB(7,50)==0xa93715,"destructive control not distinct");
+            Check(GUI.face.RGB(7,50)!=plain.RGB(7,50) && GUI.face.RGB(7,50)!=primary.RGB(7,50),"destructive control not distinct");
             Pointer(EventType.Repaint,0);
             Pointer(EventType.MouseDown,20);
             Check(!p.JewelButton(0,0,120,44,"观战"),"activated before release");
             Pointer(EventType.Repaint,20);
             p.JewelButton(0,0,120,44,"观战");
-            Check(p.labelY==1,"raised label did not move");
+            Check(p.labelY==2,"raised label did not move");
             Pointer(EventType.MouseUp,20);
             Check(p.JewelButton(0,0,120,44,"观战") && p.cues==2,"spectator button lost press");
             Pointer(EventType.Repaint,0);
-            Check(ChibiTheme.Jewel(new Rect(0,0,41,39),true,2)==2 && GUI.fills.Count==2 && GUI.face.RGB(7,50)!=0xffc944,"spectator bevel or press missing");
+            Check(ChibiTheme.Jewel(new Rect(0,0,41,39),true,2)==2 && GUI.fills.Count==2 && GUI.face.RGB(7,50)!=0xffc944,"spectator press missing");
             Pointer(EventType.MouseDown,110);
             float v=ChibiTheme.Slider(r,0);
             Check(v==.5f && GUI.changed && GUIUtility.hotControl!=0,"slider press");

@@ -575,11 +575,10 @@ namespace Zhulu.Presentation
                     float x=cx+(i==1||i==4||i==7?96:i==3||i==5||i==6?-96:0);
                     float y=cy+(i==2||i==6||i==7?68:i==0||i==4||i==5?-68:0);
                     bool hot=hotIdx==i;
-                    ChibiTheme.Fill(new Rect(x-42,y-22,84,47),new Color32(72,44,26,238),17);
-                    ChibiTheme.Fill(new Rect(x-40,y-22,80,43),hot?new Color32(118,236,196,255):new Color32(226,182,106,250),16);
+                    ChibiTheme.Shadow(new Rect(x-39,y-21,78,42),12);
                     var r=new Rect(x-38,y-20,76,39);
-                    ChibiTheme.Fill(r,hot?new Color32(46,134,108,255):new Color32(248,236,204,252),14);
-                    ChibiTheme.Fill(new Rect(r.x+4,r.y+1,r.width-8,r.height*.36f),new Color32(255,250,234,(byte)(hot?72:125)),8);
+                    ChibiTheme.Fill(r,hot?ChibiTheme.Pine:ChibiTheme.SeaGlass,14);
+
                     Label(r,names[i],17,hot?ChibiTheme.Porcelain:ChibiTheme.Ink,TextAnchor.MiddleCenter);
                 }
                 return;
@@ -710,9 +709,7 @@ namespace Zhulu.Presentation
             }
             if(!_ordersOpen) return;
             var r=WorldCommandArea;
-            ChibiTheme.Fill(r,new Color32(94,58,35,252),17);
-            ChibiTheme.Fill(new Rect(r.x+1.5f,r.y+1.5f,r.width-3,r.height-4),new Color32(226,182,106,240),16);
-            ChibiTheme.Fill(new Rect(r.x+3,r.y+3,r.width-6,r.height-7),new Color32(245,231,196,252),14);
+            ChibiTheme.Panel(r);
             float pitch=(r.width-12)/4;
             float At(int i)=>r.x+9+pitch*(LeftHanded?3-i%4:i%4);
             bool Key(int i,string text,bool hot=false,bool disabled=false,bool selected=false) =>

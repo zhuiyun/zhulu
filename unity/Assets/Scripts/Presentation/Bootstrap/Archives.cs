@@ -51,6 +51,7 @@ namespace Zhulu.Presentation
                 else _store.Write(key,stamp,json);
                 if(automatic)
                 {
+                    _homeSave=null;
                     PlayerPrefs.SetString(LatestKey,key);
                     PlayerPrefs.SetInt(Prefix+".next",(autoIndex+1)%3);
                     if(!asyncDisk) PlayerPrefs.Save();
@@ -80,8 +81,12 @@ namespace Zhulu.Presentation
                 StringComparison.Ordinal) ? title : "";
         }
 
-        private void ContinueCampaign()
+        // Resolve the actual campaign ring once on entering the home screen.
+        // Reading full save files during every repaint would stall the menu.
+        private string _homeSave,_homeStamp;
+        private void FindCampaign()
         {
+            _homeSave=_homeStamp="";
             // A previous build's latest pointer may refer to a different mode.
             // Search only the campaign and legacy world autosave rings.
             foreach(string prefix in new[]{CampaignPrefix,"world"})
@@ -93,12 +98,20 @@ namespace Zhulu.Presentation
                 for(int i=0;i<3;i++)
                 {
                     string key=prefix+"A"+((next+2-i)%3);
-                    if(CampaignTitle(key)=="") continue;
-                    LoadSlot(key,true);
+                    string title=CampaignTitle(key);
+                    if(title=="")continue;
+                    _homeSave=key;
+                    _homeStamp=title;
                     return;
                 }
             }
-            _notice="还没有万里山河的自动存档";
+        }
+
+        private void ContinueCampaign()
+        {
+            FindCampaign();
+            if(_homeSave!="") LoadSlot(_homeSave,true);
+            else _notice="还没有万里山河的自动存档";
         }
 
         private void LoadSlot(string key,bool resume=false)

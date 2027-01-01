@@ -2,25 +2,83 @@ using UnityEngine;
 
 namespace Zhulu.Presentation
 {
+    // Tile order in Tools/orchard.svg. The last two rows contain illustrations.
+    internal enum UiMark
+    {
+        None=-1, Flag, Play, Save, Network, Watch, Book, Gear, Close,
+        Map, Home, Hammer, Pause, Swords, Shield, Retreat, Split,
+        Formation, Orders, Party, Compass, Time, Grain, Coin, People,
+        Lock, Check, Sun, Moon, Radar, Clear, Select, Fold, Flower=36
+    }
+
     // Menu controls and the repaint-only battle HUD share a face and a content offset.
     // Only menu controls participate in IMGUI input. Map gestures keep their own hit boxes.
     internal static class ChibiTheme
     {
-        internal static readonly Color Ink = new Color32(54, 33, 20, 255);
-        internal static readonly Color Porcelain = new Color32(255, 249, 234, 255);
-        internal static readonly Color SeaGlass = new Color32(245, 231, 196, 255);
-        internal static readonly Color PageGold = new Color32(236, 194, 114, 245);
-        internal static readonly Color Lagoon = new Color32(94, 58, 35, 255);
-        internal static readonly Color Veil = new Color32(92, 60, 38, 152);
-        internal static readonly Color LagoonPanel = new Color32(94, 58, 35, 244);
-        internal static readonly Color Edge = new Color32(154, 112, 68, 255);
-        internal static readonly Color Muted = new Color32(114, 82, 54, 255);
-        internal static readonly Color Gold = new Color32(142, 86, 30, 255);
-        internal static readonly Color Pine = new Color32(46, 126, 102, 255);
-        internal static readonly Color Danger = new Color32(178, 52, 36, 255);
-        static readonly Color Track = new Color32(46, 126, 102, 255);
-        static readonly Color Amber = new Color32(228, 188, 122, 255);
-        static Texture2D _icons;
+        internal static readonly Color Ink = new Color32(72, 45, 38, 255);
+        internal static readonly Color Porcelain = new Color32(255, 251, 239, 255);
+        internal static readonly Color SeaGlass = new Color32(255, 246, 227, 255);
+        internal static readonly Color PageGold = new Color32(245, 212, 175, 255);
+        internal static readonly Color Lagoon = new Color32(88, 62, 52, 248);
+        internal static readonly Color Veil = new Color32(53, 36, 43, 104);
+        internal static readonly Color LagoonPanel = new Color32(89, 61, 53, 242);
+        internal static readonly Color Edge = new Color32(182, 127, 88, 255);
+        internal static readonly Color Muted = new Color32(118, 89, 74, 255);
+        internal static readonly Color Gold = new Color32(156, 79, 33, 255);
+        internal static readonly Color Pine = new Color32(26, 103, 87, 255);
+        internal static readonly Color Danger = new Color32(174, 56, 43, 255);
+        internal static readonly Color Coral = new Color32(191, 65, 53, 255);
+        internal static readonly Color Mint = new Color32(216, 239, 220, 255);
+        internal static readonly Color Peach = new Color32(251, 227, 206, 255);
+        internal static readonly Color Rule = new Color32(183, 128, 87, 88);
+        static readonly Color Track = new Color32(57, 151, 129, 255);
+        static Texture2D _icons,_orchard;
+
+        internal static void Release()
+        {
+            if(_orchard!=null)Object.Destroy(_orchard);
+            if(_icons!=null)Object.Destroy(_icons);
+            _icons=_orchard=null;
+            foreach(var face in Faces.Values)Object.Destroy(face);
+            Faces.Clear();
+            FaceOrder.Clear();
+#if UNITY_STANDALONE_OSX
+            foreach(var mask in Plates.Values)Object.Destroy(mask);
+            Plates.Clear();
+#endif
+        }
+
+        static void Art(Rect r,int x,int y,int columns,bool mirror,float opacity)
+        {
+            if(Event.current.type!=EventType.Repaint || r.width<=0 || r.height<=0)return;
+            if(_orchard==null)
+            {
+                var asset=Resources.Load<TextAsset>("UI/Orchard");
+                if(asset==null)return;
+                var t=new Texture2D(2,2,TextureFormat.RGBA32,true,false)
+                    {name="逐鹿 · 桃花与军令",filterMode=FilterMode.Bilinear,wrapMode=TextureWrapMode.Clamp};
+                bool loaded=ImageConversion.LoadImage(t,asset.bytes,true);
+                Resources.UnloadAsset(asset);
+                if(!loaded){Object.Destroy(t);return;}
+                _orchard=t;
+            }
+            var tint=GUI.color;
+            try
+            {
+                GUI.color=new Color32(255,255,255,(byte)(255*opacity));
+                // Inset the source by a texel to keep adjacent tiles out.
+                float u=x/8f+1f/1152, w=columns/8f-2f/1152;
+                GUI.DrawTextureWithTexCoords(r,_orchard,new Rect(mirror?u+w:u,
+                    (5-y)/6f+1f/864,mirror?-w:w,1f/6-2f/864),true);
+            }
+            finally {GUI.color=tint;}
+        }
+        internal static void Mark(Rect r,UiMark mark,float opacity=1)
+        {
+            if(mark!=UiMark.None)Art(r,(int)mark%8,(int)mark/8,1,false,opacity);
+        }
+        internal static void Branch(Rect r,bool right=false,float opacity=1) => Art(r,0,4,4,right,opacity);
+        internal static void Hills(Rect r,float opacity=.28f) => Art(r,0,5,8,false,opacity);
 
         internal static void Fill(Rect r, Color color, float radius = 14)
         {
@@ -99,8 +157,11 @@ namespace Zhulu.Presentation
             return click;
         }
 
-        internal static Color Caption(bool active = false, bool disabled = false) =>
-            disabled ? new Color32(74, 57, 44, 255) : active ? new Color32(73, 28, 9, 255) : new Color32(86, 37, 14, 255);
+        internal static Color Caption(bool active=false,bool disabled=false) =>
+            disabled ? new Color32(125,110,99,255) : active ? Pine : Ink;
+
+        internal static Color ButtonText(bool primary,bool disabled,bool caution,bool selected) =>
+            disabled ? Caption(false,true) : selected ? Pine : caution ? Danger : primary ? Porcelain : Ink;
 
         // A face is one quad even under a fractional safe-area transform. Three
         // independently rasterised cap/inlay quads used to leave a one-pixel slit.
@@ -112,12 +173,6 @@ namespace Zhulu.Presentation
             (byte)(a.r+(b.r-a.r)*f+.5f),(byte)(a.g+(b.g-a.g)*f+.5f),
             (byte)(a.b+(b.b-a.b)*f+.5f),255);
 
-        static bool Shine(float x,float y,float cx,float cy,float rx,float ry,float slope)
-        {
-            float i=(x-cx)/rx, j=(y-cy+(x-cx)*slope)/ry;
-            return i*i+j*j<1;
-        }
-
         static Texture2D Face(Rect r,int state)
         {
             bool card = r.height>110;
@@ -128,47 +183,32 @@ namespace Zhulu.Presentation
             if(Faces.TryGetValue(key,out var cached) && cached!=null) return cached;
             bool pressed=(state&1)!=0, selected=(state&2)!=0, disabled=(state&4)!=0;
             bool action=(state&8)!=0, alert=(state&16)!=0;
-            float radius=card?15:Mathf.Min(34,w*.34f);
+            float radius=card?10:Mathf.Min(25,w*.27f);
+            // Resting controls have a light wash. The only saturated surface
+            // is the primary action. A slim baseline survives greyscale mode.
+            var top=disabled?new Color32(238,232,221,255):selected?new Color32(227,245,228,255):
+                alert?new Color32(255,239,225,255):action?new Color32(212,80,60,255):new Color32(255,252,241,255);
+            var bottom=disabled?top:selected?new Color32(198,232,215,255):
+                alert?new Color32(255,215,195,255):action?new Color32(183,57,47,255):new Color32(253,235,211,255);
             var data=new Color32[w*h];
             for(int y=0;y<h;y++)
             {
                 float t=y/99f,dy=Mathf.Min(y,h-1-y)+.5f;
-                var top=new Color32(255,239,134,255);
-                var bottom=alert ? new Color32(255,132,65,255) : action ? new Color32(255,145,27,255) : new Color32(255,163,40,255);
-                var body=Mix(top,bottom,t*t*(3-2*t));
+                var body=Mix(top,bottom,t);
+                if(pressed)body=Mix(body,new Color32(107,68,49,255),.13f);
                 for(int x=0;x<w;x++)
                 {
                     float dx=Mathf.Min(x,w-1-x)+.5f;
                     float a=Mathf.Max(0,radius-dx),b=Mathf.Max(0,radius-dy);
                     float edge=radius-(float)System.Math.Sqrt(a*a+b*b);
-                    float rim=card?edge*2.7f:edge;
                     var c=body;
-                    if(t<.37f+.07f*(float)System.Math.Sin(Mathf.Min(50,dx)*.032f))
-                        c=Mix(c,new Color32(255,255,212,255),.44f);
-                    if(rim<12)c=new Color32(252,135,26,255);
-                    if(rim<9)c=new Color32(255,216,77,255);
-                    if(y>(card?92:77) && rim<16)c=new Color32(239,117,23,255);
-                    if(y>(card?93:82) && rim<12)c=new Color32(200,78,14,255);
-                    if(rim<4.7f)c=new Color32(114,44,13,255);
-                    if(y<(card?5:14) && rim>8)c=new Color32(255,251,185,255);
-                    float sx=card?x*2:x, sy=card?y*2:y;
-                    if(Shine(sx,sy,23,18,11,5,.52f) || Shine(sx,sy,12,30,3,4,.1f) ||
-                       Shine(sx,sy,(card?2:1)*w-16,20,4,5,-.2f)) c=new Color32(255,255,237,255);
-                    if(alert && rim>=5 && rim<11)c=new Color32(169,55,21,255);
-                    if(selected)
-                    {
-                        if(rim>=5 && rim<12)c=new Color32(255,255,226,255);
-                        if(rim>=12 && rim<16)c=new Color32(168,61,12,255);
-                        if(dx<(card?6:12) && System.Math.Abs(y-48)<11-dx/2)c=new Color32(127,44,11,255);
-                    }
-                    if(pressed)c=Mix(c,new Color32(212,90,10,255),.29f);
-                    if(disabled)c=Mix(c,new Color32(195,185,164,255),rim<5?.53f:.90f);
+                    if(selected && y>=95 && dx>w*.22f)c=new Color32(49,139,113,255);
                     c.a=(byte)(255*Mathf.Clamp01(edge+.5f)+.5f);
                     data[(h-1-y)*w+x]=c;
                 }
             }
             var skin=new Texture2D(w,h,TextureFormat.RGBA32,true,false)
-                {name="Peach", filterMode=FilterMode.Bilinear,wrapMode=TextureWrapMode.Clamp};
+                {name="OrchardFace", filterMode=FilterMode.Bilinear,wrapMode=TextureWrapMode.Clamp};
             skin.SetPixels32(data);
             skin.Apply(true,true);
             if(Faces.Count>=64)
@@ -197,8 +237,8 @@ namespace Zhulu.Presentation
             {
                 if(!disabled)
                 {
-                    GUI.color=new Color32(71,34,10,86);
-                    GUI.DrawTexture(new Rect(r.x,r.y+2,r.width,r.height),skin);
+                    GUI.color=new Color32(89,48,30,48);
+                    GUI.DrawTexture(new Rect(r.x,r.y+1.25f,r.width,r.height),skin);
                 }
                 GUI.color=Color.white;
                 r.y+=shift;
@@ -208,25 +248,40 @@ namespace Zhulu.Presentation
             finally { GUI.color=old; }
             return shift;
         }
-        internal static void ResourcePlate(Rect r)
+        internal static void Shadow(Rect r,float radius)
         {
-            Fill(r, new Color32(218,174,104,244), 14);
-            Fill(new Rect(r.x+1.8f,r.y+1.8f,r.width-3.6f,r.height-3.6f),Lagoon,12);
+            Fill(new Rect(r.x-2,r.y+2,r.width+4,r.height+3),new Color32(62,35,30,25),radius+2);
+            Fill(new Rect(r.x,r.y+2,r.width,r.height),new Color32(62,35,30,44),radius);
         }
 
-        // No raised edges on static resource readouts and save-slot rows.
-        internal static void Info(Rect r)
+        // Cocoa is reserved for short overlays carrying light text.
+        internal static void ResourcePlate(Rect r)
         {
-            float radius = Mathf.Min(11, r.height * .45f);
-            Fill(r, new Color32(148, 106, 62, 248), radius);
-            Fill(new Rect(r.x + 1.5f, r.y + 1.5f, r.width - 3, r.height - 3), SeaGlass, radius - 1.5f);
+            Shadow(r,14);
+            Fill(r,LagoonPanel,14);
         }
+
+        internal static void Info(Rect r) => Fill(r,new Color32(248,229,204,255),Mathf.Min(10,r.height*.42f));
 
         internal static void Panel(Rect r)
         {
-            Fill(new Rect(r.x, r.y + 4, r.width, r.height), new Color32(46, 24, 12, 94), 20);
-            Fill(r, new Color32(118, 76, 44, 255), 20);
-            Fill(new Rect(r.x + 2.5f, r.y + 2.5f, r.width - 5, r.height - 5), SeaGlass, 18);
+            Shadow(r,18);
+            Fill(r,SeaGlass,18);
+        }
+
+        internal static void Toolbar(Rect r)
+        {
+            Shadow(r,16);
+            Fill(r,new Color32(255,249,232,249),16);
+        }
+
+        internal static void Switch(Rect r,bool enabled,bool held)
+        {
+            float radius=r.height*.5f;
+            Fill(r,enabled?Track:new Color32(179,163,143,255),radius);
+            float x=r.x+(enabled?r.width-r.height:0);
+            Fill(new Rect(x+2,r.y+2,r.height-4,r.height-4),held?Peach:Porcelain,radius-2);
+            if(enabled)Mark(new Rect(x+3,r.y+3,r.height-6,r.height-6),UiMark.Check);
         }
 
         internal static float Slider(Rect r, float value)
@@ -254,12 +309,13 @@ namespace Zhulu.Presentation
             if (e.type == EventType.Repaint)
             {
                 float mid = r.center.y, dx = Mathf.Clamp01(value) * travel;
-                Fill(new Rect(start - 6, mid - 6, travel + 12, 12), Caption(), 6);
-                Fill(new Rect(start - 4, mid - 4, travel + 8, 8), PageGold, 4);
-                Fill(new Rect(start - 4, mid - 4, dx + 8, 8), Track, 4);
-                var thumb = new Rect(r.x + dx, mid - size * .5f, size, size);
-                float offset = Control(thumb, true, GUIUtility.hotControl == id);
-                Fill(new Rect(start + dx - 4, mid - 5 + offset, 8, 8), Amber, 4);
+                Fill(new Rect(start-3,mid-3,travel+6,6),new Color32(225,206,182,255),3);
+                Fill(new Rect(start-3,mid-3,dx+6,6),Track,3);
+                float radius=GUIUtility.hotControl==id?13:11;
+                var thumb=new Rect(start+dx-radius,mid-radius,radius*2,radius*2);
+                Fill(new Rect(thumb.x,thumb.y+1,thumb.width,thumb.height),new Color32(69,40,34,70),radius);
+                Fill(thumb,Porcelain,radius);
+                Fill(new Rect(start+dx-6,mid-6,12,12),Track,6);
             }
             return value;
         }
@@ -294,7 +350,7 @@ namespace Zhulu.Presentation
                 new Rect((index % 4) * .25f, 1f-((index/4==0?120:index/4==1?460:830)+340)/1280f, .25f, 340f/1280),true);
             GUI.color=color;
         }
-    // ---- 字号阶梯（只调整字号，不改动上面的任何颜色取值）----
+    // 字号阶梯
     // 辅助档及以下换成调用方传入的开源黑体：楷体笔画细，小字和数字在手机上偏虚。
     internal static int Type(int size)
     {
