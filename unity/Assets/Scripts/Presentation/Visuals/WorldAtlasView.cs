@@ -82,8 +82,7 @@ namespace Zhulu.Presentation
         private static readonly Color OldReport = new Color32(173,187,182,250);
         private static readonly Color Ink = new Color32(19,38,36,225);
         private static readonly string[] Resources3D = {"Food","Market","Market"};
-        private static readonly string[] ResourceNames = {"粮","钱","钱"};
-        private static readonly Color[] ResourceColors = {Gold, Jade, ResourceBlue};
+        private static readonly string[] ResourceNames = {"粮食","铜钱","铜钱"};
         private static readonly float[] CapitalSize = {1.82f,1.25f,.97f,.67f,.57f};
 
         private RealmState _realm;
@@ -107,7 +106,7 @@ namespace Zhulu.Presentation
         private GameObject _cityPreview;
         private Material _previewTint, _previewSource;
         private int _previewHome = -1, _previewRadius = -1, _previewBuildings = -1;
-        private GUIStyle _style;
+        private GUIStyle _style, _depositStyle;
         internal bool HideWatchLabels,ShowBuildingNames;
         internal int PreviewFacing=-1, BuildFacing;
         internal bool ShowRotationGuide;
@@ -971,9 +970,32 @@ namespace Zhulu.Presentation
                 clipping=TextClipping.Clip, wordWrap=false, richText=false,
                 padding=new RectOffset(0,0,0,0)
             };
+            // NameFlag uses the small body face. Do not inherit it after an overview.
+            _style.font=GameSkin.Font;
             ChibiTheme.SetFace(_style,fontSize,small:GameSkin.Body);
             _style.normal.textColor=labelInk;
             GUI.Label(new Rect(rect.x+18,rect.y,rect.width-20,rect.height),name,_style);
+        }
+
+        // The wheat and coin icons carry the same meaning as the stock bar.
+        // Keep an independent face so a flag or a viewport change cannot alter it.
+        private void DepositLabel(Vector2 center,int id,bool depleted)
+        {
+            if(!OnScreen(center,0))return;
+            float width=depleted?102:60;
+            var plate=new Rect(center.x-width*.5f,center.y-11,width,22);
+            _captions.Add(plate);
+            if(!depleted)AddLabelHit(_resourceLabels,id,center,width);
+            Paint(plate,new Color32(255,251,229,218),6);
+            ChibiTheme.Icon(new Rect(plate.x+2,plate.y+1,20,20),id==0?0:3);
+            _depositStyle??=new GUIStyle(GUI.skin.label)
+            {
+                alignment=TextAnchor.MiddleCenter, font=GameSkin.Body, fontSize=14,
+                clipping=TextClipping.Clip, wordWrap=false, richText=false, padding=new RectOffset()
+            };
+            _depositStyle.normal.textColor=depleted?new Color32(109,94,78,255):new Color32(81,36,18,255);
+            GUI.Label(new Rect(plate.x+21,plate.y,width-22,plate.height),
+                depleted?ResourceNames[id]+"已采尽":ResourceNames[id],_depositStyle);
         }
 
         private void Connections()
@@ -1226,8 +1248,7 @@ namespace Zhulu.Presentation
                         bool depleted=_realm.GatherLeftAt(home.Id,j)<=0;
                         foreach(var hit in _resourceHits)
                             if(hit.Id==j) { p.y=ScreenPoint(hit.Body.min).y-13; break; }
-                        if(!depleted) AddLabelHit(_resourceLabels,j,p,52);
-                        Label(p,ResourceNames[j]+(depleted?" · 已采尽":""),depleted?OldReport:ResourceColors[j],true);
+                        DepositLabel(p,j,depleted);
                     }
                 }
                 if (_placing)

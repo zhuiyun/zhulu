@@ -57,6 +57,35 @@ namespace Zhulu.Presentation
             }
         }
 
+        // Test the rendered ink of both characters independently. A correctly
+        // picked plate can still be blank after resizing a native Metal window.
+        internal void CheckMacDeposits(Color32[] pixels,int width,int height,string shot)
+        {
+            if(_resourceLabels.Count!=3)throw new InvalidDataException("deposit count "+shot);
+            float scale=width/(_middle.x*2);
+            int minInk=int.MaxValue;
+            foreach(var tag in _resourceLabels)
+            {
+                Vector2 at=ScreenPoint(tag.Bounds.center);
+                if(PickResource(tag.Bounds.center)!=tag.Id)throw new InvalidDataException("deposit hit "+tag.Id);
+                for(int glyph=0;glyph<2;glyph++)
+                {
+                    int ink=0;
+                    int cx=Mathf.RoundToInt((at.x+3+14*glyph)*scale),cy=Mathf.RoundToInt(at.y*scale);
+                    int r=Mathf.RoundToInt(7*scale);
+                    for(int y=Math.Max(0,cy-r);y<Math.Min(height,cy+r);y++)
+                    for(int x=Math.Max(0,cx-r);x<Math.Min(width,cx+r);x++)
+                    {
+                        Color32 c=pixels[(height-y-1)*width+x];
+                        if(c.r<166 && c.g<135 && c.b<112)ink++;
+                    }
+                    if(ink<10)throw new InvalidDataException($"blank deposit {shot} tag={tag.Id} glyph={glyph} center={cx},{cy} ink={ink}");
+                    minInk=Math.Min(minInk,ink);
+                }
+            }
+            Debug.Log($"MAC_DEPOSITS {shot} labels=3 glyphs=6 minInk={minInk}");
+        }
+
         internal void LogMacSky() =>
             Debug.Log($"MAC_SKY composite={_presented!=null && _presented==_framed} view={_drawn} bearing={_drawnBearing.Degrees}");
         internal bool MacReady(bool overview) => _ready && _art!=null &&
@@ -154,7 +183,7 @@ namespace Zhulu.Presentation
             Debug.Log($"MAC_AUDIO comic={takes} banks=3");
         }
 
-        static void MacCapture(string dir,string name)
+        void MacCapture(string dir,string name)
         {
             var image=new Texture2D(Screen.width,Screen.height,TextureFormat.RGBA32,false);
             try
@@ -199,6 +228,8 @@ namespace Zhulu.Presentation
                     Debug.Log($"MAC_PLATES warm={faces} nameplates={plates}");
                     MacAssert(faces>=3500 && plates>=20000,"missing control or place-name backplates");
                 }
+                if(name=="city" || name=="district-orbit" || name=="army")
+                    _worldView.CheckMacDeposits(data,image.width,image.height,name);
                 if(name!="home")MacAssert(uncovered<data.Length/100,"exposed background "+name);
                 MacAssert(samples>0 && bright>samples/2 && high-low>24 && magenta<samples/100+1,"frame "+name);
             }

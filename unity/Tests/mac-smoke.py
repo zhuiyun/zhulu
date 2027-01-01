@@ -36,6 +36,8 @@ def validate(folder, mode, log):
     check("graphics=Metal" in log, "unexpected graphics backend")
     check("MAC_CLOSE base faces=20512 " in log, "missing detailed palace mesh")
     check("MAC_UI compact=ok queue=ok back=ok hands=both" in log, "incomplete interface checks")
+    for shot in ("city", "district-orbit", "army"):
+        check(f"MAC_DEPOSITS {shot} labels=3 glyphs=6 " in log, f"missing resource names in {shot}")
     frames = {}
     for name in ("home", "city", "keep-close", "stone-arch", "timber", "ridge", "peak", "snow", "meadow", "orbit", "overview", "north", "return",
                  "setup", "build", "upgrade", "capital", "farmers", "recruit", "recruit-active", "queue", "house-left",
