@@ -366,7 +366,7 @@ namespace Zhulu.Presentation
                 rx-=width+5;
                 var rect=new Rect(rx+5,hy,width,38);
                 if(pick)ChibiTheme.Fill(rect,ChibiTheme.Peach,9);
-                return ActionItem(rect,label,icon,selected);
+                return ActionItem(rect,label,pick&&selected?UiMark.ChevronUp:icon,selected);
             }
             if(Tool(66,_training||choosing?"返回":"收起",_training||choosing?UiMark.Retreat:UiMark.Fold))
             {

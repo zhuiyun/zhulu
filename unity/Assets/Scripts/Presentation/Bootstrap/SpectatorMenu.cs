@@ -7,20 +7,20 @@ namespace Zhulu.Presentation
     {
         private void DrawRoomSetup()
         {
-            float x=W/2-295,y=H/2-155;
-            ChibiTheme.ResourcePlate(new Rect(x-16,y-16,622,342));
-            HomeCaption(new Rect(x,y,590,50),"万里山河 · 双人同图",28);
-            _seedField=Field(x,y+65,390,_seedField,10);
-            if(JewelButton(x+400,y+65,190,46,"重抽种子"))RerollWorld();
-            if(JewelButton(x,y+130,590,50,_plannedWatch==WatchClosed?"局域网观战 · 关闭":"局域网观战 · 开放全图"))
+            var r=RoomPanel("创建房间",302);
+            float x=r.x,y=r.y,w=r.width;
+            ResourceText(new Rect(x,y+46,w,31),"万里山河 · 2 名玩家与 70 家势力同图对战",16,ChibiTheme.Muted);
+            ResourceText(new Rect(x+2,y+88,92,46),"地图种子",16,Ink,true);
+            _seedField=Field(x+98,y+88,295,_seedField,10);
+            if(JewelButton(x+403,y+88,103,46,"重抽"))RerollWorld();
+            if(ToggleItem(new Rect(x,y+146,w,46),"允许全图观战",_plannedWatch==WatchAll))
                 _plannedWatch=_plannedWatch==WatchClosed?WatchAll:WatchClosed;
-            HomeCaption(new Rect(x,y+186,590,40),"两名玩家与 70 家 AI 势力共用地图，断线暂停",17);
-            if(JewelButton(x,y+240,220,54,"返回"))_page=Page.Network;
-            if(JewelButton(x+230,y+240,360,54,"创建房间",true))
-            {
-                if(!uint.TryParse(_seedField,out Seed)){_notice="请填写有效种子";return;}
-                Connect(true);
-            }
+            bool valid=uint.TryParse(_seedField,out uint seed);
+            string tip=_plannedWatch==WatchAll?"开房后生成独立观战码，双方同意后开局":"仅两人参战，断线时暂停并等待重连";
+            ResourceText(new Rect(x,y+193,w,33),valid?tip:"种子应在 0 到 4294967295 之间",15,valid?ChibiTheme.Muted:ChibiTheme.Danger);
+            if(JewelButton(x,y+239,144,50,"返回")){MenuBack();return;}
+            if(JewelButton(x+155,y+239,w-155,50,"创建房间",true,!valid,icon:(int)UiMark.Network))
+            {Seed=seed;Connect(true);}
         }
 
         private static string WatchRuleName(int value) => value switch {
@@ -36,34 +36,13 @@ namespace Zhulu.Presentation
 
         private void DrawWatchMenu()
         {
-            float x = W/2-400, y = H/2-222;
-            if (JewelButton(x,y,100,44,"返回"))
-            {
-                if (RemoteViewer) { CloseAudience(); _watchRole=WatchRole.None; EnterWatchMenu(); }
-                else { _page=Page.WorldSetup; _notice=""; }
-                return;
-            }
-            if(_page==Page.WatchLobby) Txt(x+119,y,415,44,"局域网观战",27);
-            else HomeCaption(new Rect(x+125,y,420,44),"局域网观战",30);
-            if (_page == Page.WatchLobby)
-            {
-                Txt(x,y+105,800,42,_watchLink.Status,23);
-                if (_watchRoom != null)
-                {
-                    Txt(x,y+165,800,44,"万里山河 · 双人同图 · 开放全图");
-                    Txt(x,y+212,800,44,$"观众 {_watchCount}/{SpectatorLink.Capacity}    等待双方准备，开战后自动进入。");
-                }
-                else Txt(x,y+165,800,44,"等待房主发送房间信息。请确认同一局域网、游戏版本与观战码。");
-                return;
-            }
-
-            ChibiTheme.Panel(new Rect(x,y+90,800,220));
-            Txt(x+23,y+113,350,32,"房主的 IPv4 地址");
-            Txt(x+382,y+113,190,32,"六位观战码");
-            _ip=Field(x+23,y+157,335,_ip,15);
-            _watchPin=Field(x+382,y+157,183,_watchPin,6);
-            if(JewelButton(x+586,y+155,190,50,"加入观战",true)) JoinAudience();
-            Txt(x+23,y+235,755,36,"请使用同版本和可信 Wi-Fi。观战码与参战码不同，退出观战不影响对局。",16);
+            if(_page==Page.Watch){DrawNetworkEntry();return;}
+            var r=RoomPanel("等待观战",222);
+            ResourceText(new Rect(r.x,r.y+51,r.width,38),_watchLink.Status,18,Ink);
+            string tip=_watchRoom==null?"等待房主发送房间信息，请确认版本与观战码":
+                $"观众 {_watchCount}/{SpectatorLink.Capacity} · 双方准备后自动进入全图观战";
+            ResourceText(new Rect(r.x,r.y+98,r.width,37),tip,16,ChibiTheme.Muted);
+            if(JewelButton(r.x+97,r.y+154,r.width-194,52,"退出等待"))MenuBack();
         }
 
         private void DrawAudienceAccess(float x, float y, float width)

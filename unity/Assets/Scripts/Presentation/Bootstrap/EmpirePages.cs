@@ -36,6 +36,24 @@ namespace Zhulu.Presentation
             _overwrite=-1;
             _savePage=save;
             Slots();
+            if(save || _page!=Page.Slots || ShelfHasSaves())return;
+            // A new player often has only the automatic campaign save.
+            // Search only on entry. Never redirect an explicit tab selection.
+            for(int tab=1;tab<=2;tab++)
+            {
+                _slotTab=tab;
+                RefreshTitles();
+                if(ShelfHasSaves())return;
+            }
+            _slotTab=0;
+            RefreshTitles();
+        }
+
+        bool ShelfHasSaves()
+        {
+            for(int i=0;i<SlotCount;i++)
+                if(!string.IsNullOrEmpty(_titles[i]))return true;
+            return false;
         }
         void KingdomHome()
         {
@@ -79,7 +97,7 @@ namespace Zhulu.Presentation
             ChibiTheme.Fill(new Rect(x+18,menu-2,width-36,1),ChibiTheme.Rule,0);
             bool Open(int i,string text,UiMark mark)=>ActionItem(new Rect(x+12+step*i,menu+5,step,56),text,mark,stacked:true);
             if(Open(0,"存档",UiMark.Save))OpenShelf(false);
-            if(Open(1,"局域网",UiMark.Network)){_page=Page.Network;_pin="";_notice="";}
+            if(Open(1,"局域网",UiMark.Network))OpenRoomBrowser();
             if(Open(2,"观战",UiMark.Watch))EnterWatchMenu();
             float bottom=page.yMax-47;
             ChibiTheme.Fill(new Rect(x+18,bottom-3,width-36,1),ChibiTheme.Rule,0);
@@ -107,7 +125,7 @@ namespace Zhulu.Presentation
                 Label(new Rect(x,y+top,70,46),text,17,Ink,TextAnchor.MiddleCenter,true,true);
             if(_watchOpening)
             {
-                if(JewelButton(x,y+43,w,46,"局域网观战")){_page=Page.Watch;return;}
+                if(JewelButton(x,y+43,w,46,"局域网观战")){OpenSub(Page.Watch);return;}
             }
             else
             {
@@ -195,9 +213,11 @@ namespace Zhulu.Presentation
         {
             bool save=_savePage&&_previous==Page.Pause;
             float width=Mathf.Min(W-40,690), left=(W-width)*.5f;
-            float row=Mathf.Min(50,(H-119)/SlotCount);
-            float y=(H-60-row*SlotCount)*.5f;
-            ChibiTheme.Panel(new Rect(left-14,y-12,width+28,84+row*SlotCount));
+            // Anchor the tabs even when switching between 3, 5 and 7 slots.
+            bool empty=!save && !ShelfHasSaves();
+            float y=save?(H-310)*.5f:Mathf.Min((H-310)*.5f,H-404);
+            float row=Mathf.Min(50,(H-y-96)/SlotCount);
+            ChibiTheme.Panel(new Rect(left-14,y-12,width+28,empty?176:84+row*SlotCount));
             if(JewelButton(left,y,108,48,"返回")){ReturnPage();return;}
             if(!save)
             {
@@ -205,7 +225,19 @@ namespace Zhulu.Presentation
                 float w=(width-134)/3;
                 for(int i=0;i<3;i++)
                     if(Tab(new Rect(left+118+i*(w+8),y,w,48),tabs[i],i==_slotTab))
-                    { _slotTab=i;RefreshTitles(); }
+                    {
+                        if(i!=_slotTab){_slotTab=i;RefreshTitles();}
+                        return;
+                    }
+                if(empty)
+                {
+                    ChibiTheme.Mark(new Rect(left+width/2-15,y+67,30,30),UiMark.Save,.63f);
+                    string prompt=_slotTab==0?"还没有手动存档。在战局菜单里点「保存战局」即可创建。":
+                        _slotTab==1?"还没有自动存档。开始一局游戏后，进度会自动保存。":
+                        "还没有每日结算。游戏内一天结束后，进度会保存在这里。";
+                    ResourceText(new Rect(left+16,y+101,width-32,42),prompt,16,ChibiTheme.Muted);
+                    return;
+                }
             }
             else ResourceText(new Rect(left+120,y,width-122,50),_overwrite<0?"选择存档位置":"再次点击确认覆盖已有存档",19,Ink);
             for(int i=0;i<SlotCount;i++)
@@ -993,7 +1025,7 @@ namespace Zhulu.Presentation
             float width=title.width-65;
             ResourceText(new Rect(title.x+44,title.y+(guide?0:2),width,guide?23:38),status,16,PineText,true);
             if(guide)ResourceText(new Rect(title.x+44,title.y+21,width,20),"点地移动 · 点敌进攻",13,ChibiTheme.Muted,true);
-            ChibiTheme.Mark(new Rect(title.xMax-24,title.y+11,19,19),n==1?UiMark.Compass:_membersOpen?UiMark.Close:UiMark.Fold);
+            ChibiTheme.Mark(new Rect(title.xMax-24,title.y+11,19,19),n==1?UiMark.Compass:_membersOpen?UiMark.Fold:UiMark.ChevronUp);
             if(!click)return false;
             if(n==1)FocusWorldLeader();
             else {_membersOpen=!_membersOpen;_memberPage=0;_inlineFormations=false;}

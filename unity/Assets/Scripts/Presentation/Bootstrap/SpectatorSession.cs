@@ -37,6 +37,7 @@ namespace Zhulu.Presentation
             try
             {
                 _watchLink = new SpectatorLink(false, _ip.Trim(), _watchPin);
+                StopDiscovery();
                 _watchRole = WatchRole.Remote;
                 _watchRule = WatchClosed;
                 _page = Page.WatchLobby;

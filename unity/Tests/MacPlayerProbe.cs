@@ -330,6 +330,56 @@ namespace Zhulu.Presentation
                 MacAssert(SystemInfo.graphicsDeviceType==UnityEngine.Rendering.GraphicsDeviceType.Metal,"Metal");
                 yield return new WaitForEndOfFrame();
                 MacCapture(dir,"home");
+                // Only the entry screens are captured. Never publish an address,
+                // a live room code, or a room discovered on the local network.
+                void Entry(string shot)
+                {
+                    MacAssert(_ip=="" && _pin=="" && _watchPin=="" && !IsNetworked &&
+                        (_beacon==null || _beacon.Discovered().Count==0),"room information visible");
+                    MacCapture(dir,shot);
+                }
+                OpenSub(Page.Sound);
+                yield return new WaitForEndOfFrame();
+                MacCapture(dir,"home-settings");
+                MacPress(KeyCode.Escape);
+                OpenSub(Page.Help);
+                yield return new WaitForEndOfFrame();
+                MacCapture(dir,"home-help");
+                MacPress(KeyCode.Escape);
+                OpenShelf(false);
+                yield return new WaitForEndOfFrame();
+                MacAssert(_slotTab==0 && !_savePage && !ShelfHasSaves(),"empty archive");
+                MacCapture(dir,"home-slots");
+                MacPress(KeyCode.Escape);
+                MacAssert(_page==Page.Home,"menu return");
+                OpenRoomBrowser();
+                yield return new WaitForEndOfFrame();
+                Entry("lan");
+                OpenSub(Page.Watch);
+                yield return new WaitForEndOfFrame();
+                Entry("lan-view");
+                SetupRoom();
+                _seedField="2718";
+                yield return new WaitForEndOfFrame();
+                Entry("lan-host");
+                MacPress(KeyCode.Escape);
+                MacAssert(_page==Page.Watch,"host back to previous tab");
+                MacPress(KeyCode.Escape);
+                MacAssert(_page==Page.Network,"watch tab back to LAN");
+                MacPress(KeyCode.Escape);
+                MacAssert(_page==Page.Home && _beacon==null,"close LAN");
+                EnterWatchMenu();
+                _seedField="2718";
+                yield return new WaitForEndOfFrame();
+                MacCapture(dir,"watch-setup");
+                OpenSub(Page.Watch);
+                yield return new WaitForEndOfFrame();
+                Entry("watch-join");
+                MacPress(KeyCode.Escape);
+                MacAssert(_page==Page.WorldSetup && _watchOpening && _beacon==null,"watch return to setup");
+                MacPress(KeyCode.Escape);
+                MacAssert(_page==Page.Home,"watch return home");
+                Debug.Log("MAC_ENTRY home=ok lan=ok host=ok watch=ok back=ok");
             }
             CheckMacPackets();
             OpenCampaignSetup();
@@ -362,6 +412,18 @@ namespace Zhulu.Presentation
             {
                 if(shot=="keep-close")
                 {
+                    _radarOpen=true;
+                    yield return new WaitForEndOfFrame();
+                    MacAssert(_radarOpen && !AtlasAccepts(_worldViewport,new Vector2(90,175)),"radar leaked a move");
+                    MacCapture(dir,"radar");
+                    MacPress(KeyCode.Escape);
+                    _layerMenu=true;
+                    yield return new WaitForEndOfFrame();
+                    MacAssert(!_radarOpen && _layerMenu && !AtlasAccepts(_worldViewport,_layerBar.center),
+                        "layer controls overlapped a map action");
+                    MacCapture(dir,"layers");
+                    MacPress(KeyCode.Escape);
+                    MacAssert(_page==Page.World && !_layerMenu,"map tray return");
                     MacPress(KeyCode.B);
                     yield return new WaitForEndOfFrame();
                     MacAssert(_worldBuildOpen && _overlayBlock==BuildDrawer && _empireAtlas &&
@@ -731,6 +793,12 @@ namespace Zhulu.Presentation
             yield return new WaitForEndOfFrame();
             MacAssert(_page==Page.Home && !string.IsNullOrEmpty(_homeSave),"resume entry");
             MacCapture(dir,"resume");
+            OpenShelf(false);
+            yield return new WaitForEndOfFrame();
+            MacAssert(_slotTab==1 && !_savePage && ShelfHasSaves(),"auto saves hidden behind an empty tab");
+            MacCapture(dir,"autosaves");
+            MacPress(KeyCode.Escape);
+            MacAssert(_page==Page.Home,"automatic shelf return");
             ContinueCampaign();
             MacAssert(_page==Page.World && _realm!=null && _realm.ValidWorld() &&
                 _realm.DirectControl && _realm.Local.Name==original.Local.Name,"resume recent save");

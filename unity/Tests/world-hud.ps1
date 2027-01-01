@@ -48,7 +48,7 @@ namespace UnityEngine {
         public Color32(byte r,byte g,byte b,byte a) {}
         public static implicit operator int(Color32 c)=>0;
     }
-    public enum UiMark { Clear,Party,Hammer,Home,Compass,Close,Shield,Grain,Coin,Retreat,Select,People,Army,Fold,Route,Patrol,Map }
+    public enum UiMark { Clear,Party,Hammer,Home,Compass,Close,Shield,Grain,Coin,Retreat,Select,People,Army,Fold,ChevronUp,Route,Patrol,Map }
     public static class ChibiTheme {
         public const int Pine=3,SeaGlass=4,Rule=5,Mint=6,Muted=7;
         public static bool closeNext;
@@ -58,7 +58,8 @@ namespace UnityEngine {
             if(!enabled || !closeNext)return false;
             closeNext=false;return true;
         }
-        public static void Mark(Rect r,UiMark mark){}
+        public static UiMark lastMark;
+        public static void Mark(Rect r,UiMark mark){lastMark=mark;}
         public static void Shadow(Rect r,float radius){}
         public static void Toolbar(Rect r){}
         public static void Panel(Rect r){}
@@ -345,7 +346,7 @@ namespace Zhulu.Presentation {
 #if UNITY_STANDALONE_OSX
         bool _choosingTarget;
         object Catalog;
-        enum Page { World, Home, Pause, Sound, Help, Slots, WorldSetup, Setup, Network, Watch }
+        enum Page { World, Home, Pause, Sound, Help, Slots, WorldSetup, Setup, Network, Watch, Lobby, WatchLobby }
         Page _page=Page.World,_resume;
         bool _exitPrompt,_retireConfirm,_watchDirector;
         bool RemoteViewer,IsSpectating,WaitingForRecoveryChoice,_skipResumeDelta;
@@ -359,7 +360,21 @@ namespace Zhulu.Presentation {
         int _confirmDistrict=-1,_levySite=-1;
         void ResetBatch()=>_batchMode=false;
         void Leave()=>_page=Page.Home;
-        void ReturnPage()=>_page=Page.Home;
+        const string CampaignPrefix="campaign";
+        readonly string[] _titles=new string[7],_readKeys=new string[7];
+        readonly HashSet<string> existingSlots=new();
+        int _slotTab;
+        bool _savePage;
+        string CampaignTitle(string key)=>existingSlots.Contains(key)?key:"";
+        Page _previous;
+        bool _setupFromWatch;
+        enum WatchRole { None, Remote }
+        WatchRole _watchRole;
+        string _pin="",_ip="",_watchPin="";
+        int closes,searchStops;
+        void StopDiscovery()=>searchStops++;
+        void CloseNetwork(){closes++;IsNetworked=false;}
+        void CloseAudience()=>_watchPin="";
         void BackSoundPage()=>_audioPage=0;
         void ShowMenu(){_resume=_page;_page=Page.Pause;}
 
@@ -485,6 +500,57 @@ namespace Zhulu.Presentation {
             Paused=true;ShowMenu();PressKey(KeyCode.Escape);
             Check(Paused && _page==Page.World,"Escape restarted a paused battle");
             Paused=false;
+            OpenRoomBrowser();
+            _ip="127.0.0.1";_pin="137159";
+            OpenSub(Page.Watch);
+            _watchRole=WatchRole.Remote;_page=Page.WatchLobby;
+            _watchPin="268435";
+            PressKey(KeyCode.Escape);
+            Check(_watchRole==WatchRole.None && _page==Page.Watch && _watchPin=="" && _pin=="137159",
+                "spectator cancel leaked an audience or lost the player code");
+            PressKey(KeyCode.Escape);
+            Check(_page==Page.Network && _ip=="127.0.0.1" && _pin=="137159" && searchStops==0,"watch lost LAN origin");
+            _page=Page.WorldSetup;OpenSub(Page.Watch);
+            PressKey(KeyCode.Escape);
+            Check(_page==Page.WorldSetup && searchStops==1,"watch lost campaign origin");
+            _page=Page.Lobby;_link.Server=false;IsNetworked=true;
+            PressKey(KeyCode.Escape);
+            Check(_page==Page.Network && _pin=="137159" && !IsNetworked,"guest could not edit a failed join");
+            _page=Page.Lobby;_link.Server=true;IsNetworked=true;
+            PressKey(KeyCode.Escape);
+            Check(_page==Page.Setup && _pin=="" && !IsNetworked && closes==2,"host code survived room cancellation");
+            PressKey(KeyCode.Escape);
+            Check(_page==Page.Network,"room setup did not return to LAN");
+            OpenSub(Page.Watch);_setupFromWatch=true;_page=Page.Setup;
+            PressKey(KeyCode.Escape);Check(_page==Page.Watch,"creation lost the selected tab");
+            PressKey(KeyCode.Escape);Check(_page==Page.Network,"watch did not return to LAN");
+            _setupFromWatch=false;
+            PressKey(KeyCode.Escape);
+            Check(_page==Page.Home,"LAN did not return to main menu");
+            OpenShelf(false);
+            Check(_page==Page.Slots && !ShelfHasSaves() && _slotTab==0,"empty shelf");
+            PressKey(KeyCode.Escape);
+            existingSlots.Add("worldD6");
+            OpenShelf(false);
+            Check(ShelfHasSaves() && _slotTab==2 && _readKeys[6]=="worldD6","missing legacy day");
+            PressKey(KeyCode.Escape);
+            existingSlots.Add("campaignA2");
+            OpenShelf(false);
+            Check(_slotTab==1 && _readKeys[2]=="campaignA2","empty manual tab hid the auto save");
+            _slotTab=0;RefreshTitles();
+            Check(_slotTab==0 && !ShelfHasSaves(),"manual selection redirected");
+            PressKey(KeyCode.Escape);
+            _page=Page.Pause;_overwrite=3;OpenShelf(true);
+            Check(_slotTab==0 && _savePage && _overwrite==-1,"write mode escaped the manual slots");
+            PressKey(KeyCode.Escape);
+            existingSlots.Add("campaignM4");
+            OpenShelf(false);
+            Check(_slotTab==0 && !_savePage && _readKeys[4]=="campaignM4","manual saves should open first");
+            PressKey(KeyCode.Escape);
+            Check(_page==Page.Pause,"read shelf lost the originating screen");
+            _page=Page.World;
+            Console.WriteLine("PASS shelf priority, manual write isolation, legacy days, fixed tab choice and back");
+            Console.WriteLine("PASS LAN tabs, spectator origins, failed join, host close and address retention");
             Console.WriteLine("PASS macOS camera, keys, modifiers, box, clicks, LAN authority, focus and overview");
         }
 #endif
@@ -1197,8 +1263,10 @@ namespace Zhulu.Presentation {
             ChibiTheme.closeNext=true;
             Check(PartyHeading(DockArea,"盾卫") && _membersOpen && total==_worldSelectedPawns.Count,
                 "unit heading must expand portraits without issuing orders");
+            Check(ChibiTheme.lastMark==UiMark.ChevronUp,"closed roster must point towards the portraits");
             ChibiTheme.closeNext=true;
             Check(PartyHeading(DockArea,"盾卫") && !_membersOpen,"portrait toggle did not close");
+            Check(ChibiTheme.lastMark==UiMark.Fold,"collapse and deselect must have different symbols");
             _memberPage=1;
             Check(FirstMember(7)==6 && FirstMember(6)==0 && FirstMember(1)==0,"portrait page out of range");
             _memberPage=2;
@@ -1482,7 +1550,9 @@ if ($Mac) {
     $controls+=Members 'Bootstrap/WorldMenu' @('WorldHome')
     $controls+=Members 'Bootstrap/GameMenu' @('MenuBack')
     $controls+=Members 'Bootstrap/EmpireHud' @('CloseQueue','EmpireClose','ValidateOrderPress')
-    $controls+=Members 'Bootstrap/EmpirePages' @('CloseGroupPicker')
+    $controls+=Members 'Bootstrap/EmpirePages' @('CloseGroupPicker','OpenSub','ReturnPage','OpenShelf','ShelfHasSaves')
+    $controls+=Members 'Bootstrap/Archives' @('SlotKey','SlotCount','RefreshTitles','Slots')
+    $controls+=Members 'Bootstrap/LanRoom' @('CloseWaitingRoom','OpenRoomBrowser')
     $controls+=Members 'Bootstrap/WorldHud' @('OpenCapitalUpgrade')
     $pages=[CSharpSyntaxTree]::ParseText([IO.File]::ReadAllText("$scripts/Presentation/Bootstrap/EmpirePages.cs"))
     $controls+=@($pages.GetRoot().DescendantNodes() | Where-Object {

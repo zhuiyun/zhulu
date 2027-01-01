@@ -108,9 +108,15 @@ namespace Zhulu.Presentation
         {
             if(_page==Page.Home){_exitPrompt=!_exitPrompt;return true;}
             if(_page==Page.WorldSetup){_page=Page.Home;_notice="";return true;}
-            if(_page==Page.Setup){_page=Page.Network;_notice="";return true;}
+            if(_page==Page.Setup){_page=_setupFromWatch?Page.Watch:Page.Network;_notice="";return true;}
             if(_page==Page.Network){Leave();return true;}
-            if(_page==Page.Watch){_page=Page.WorldSetup;_notice="";return true;}
+            if(_page==Page.Watch)
+            {
+                if(_previous!=Page.Network)StopDiscovery();
+                ReturnPage();
+                return true;
+            }
+            if(_page==Page.Lobby || _page==Page.WatchLobby){CloseWaitingRoom();return true;}
             if(_page==Page.Pause)
             {
                 if(_retireConfirm){_retireConfirm=false;return true;}
@@ -166,7 +172,7 @@ namespace Zhulu.Presentation
         {
             if(_store==null) return;
             ValidateOrderPress(Event.current);
-            bool waiting=WatchDisconnected || IsNetworked && _started && !_link.Online;
+            bool waiting=_page==Page.World && (WatchDisconnected || IsNetworked && _started && !_link.Online);
             Rect safe=ScreenLayout.Current;
             if (_menuRevision != ScreenLayout.Revision)
             {
@@ -198,7 +204,6 @@ namespace Zhulu.Presentation
                 if(ValleyArt==null) Box(0,0,Screen.width,Screen.height,Ink);
                 else GUI.DrawTexture(new Rect(0,0,Screen.width,Screen.height),ValleyArt,ScaleMode.ScaleAndCrop,false);
                 if(_page==Page.WorldSetup) DrawCampaignMap(new Rect(0,0,Screen.width,Screen.height));
-                else if(_page==Page.Watch) Box(0,0,Screen.width,Screen.height,new Color32(247,214,153,100));
                 else if(_page!=Page.Home) Box(0,0,Screen.width,Screen.height,ChibiTheme.Veil);
             }
             GUI.matrix=Matrix4x4.TRS(new Vector3(safe.x,Screen.height-safe.yMax,0),Quaternion.identity,new Vector3(scale,scale,1));

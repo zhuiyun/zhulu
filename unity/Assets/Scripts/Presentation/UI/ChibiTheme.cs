@@ -5,7 +5,7 @@ namespace Zhulu.Presentation
     // Tile order in Tools/orchard.svg. The last two rows contain illustrations.
     internal enum UiMark
     {
-        None=-1, Flag, Play, Save, Network, Watch, Book, Gear, Close,
+        ChevronUp=-2, None=-1, Flag, Play, Save, Network, Watch, Book, Gear, Close,
         Map, Home, Hammer, Pause, Swords, Shield, Retreat, Split,
         Formation, Orders, Party, Compass, Time, Grain, Coin, People,
         Lock, Check, Sun, Moon, Radar, Clear, Select, Fold, Flower=36, Army, Route, Patrol
@@ -48,7 +48,7 @@ namespace Zhulu.Presentation
 #endif
         }
 
-        static void Art(Rect r,int x,int y,int columns,bool mirror,float opacity)
+        static void Art(Rect r,int x,int y,int columns,bool mirror,float opacity,bool flipY=false)
         {
             if(Event.current.type!=EventType.Repaint || r.width<=0 || r.height<=0)return;
             if(_orchard==null)
@@ -68,14 +68,18 @@ namespace Zhulu.Presentation
                 GUI.color=new Color32(255,255,255,(byte)(255*opacity));
                 // Inset the source by a texel to keep adjacent tiles out.
                 float u=x/8f+1f/1152, w=columns/8f-2f/1152;
-                GUI.DrawTextureWithTexCoords(r,_orchard,new Rect(mirror?u+w:u,
-                    (5-y)/6f+1f/864,mirror?-w:w,1f/6-2f/864),true);
+                float v=(5-y)/6f+1f/864, h=1f/6-2f/864;
+                GUI.DrawTextureWithTexCoords(r,_orchard,new Rect(mirror?u+w:u,flipY?v+h:v,
+                    mirror?-w:w,flipY?-h:h),true);
             }
             finally {GUI.color=tint;}
         }
         internal static void Mark(Rect r,UiMark mark,float opacity=1)
         {
-            if(mark!=UiMark.None)Art(r,(int)mark%8,(int)mark/8,1,false,opacity);
+            if(mark==UiMark.None)return;
+            bool up=mark==UiMark.ChevronUp;
+            int tile=(int)(up?UiMark.Fold:mark);
+            Art(r,tile%8,tile/8,1,false,opacity,up);
         }
         internal static void Branch(Rect r,bool right=false,float opacity=1) => Art(r,0,4,4,right,opacity);
         internal static void Hills(Rect r,float opacity=.28f) => Art(r,0,5,8,false,opacity);

@@ -38,6 +38,7 @@ def validate(folder, mode, log):
     check("MAC_UI compact=ok queue=ok back=ok hands=both" in log, "incomplete interface checks")
     check(re.search(r"MAC_PRESENTED selected=(?:[7-9]|[1-9][0-9]+) positions=ok", log), "selection preceded recruitment")
     check("MAC_PATH menu=ok patrol=ok recall=ok selection=kept" in log, "maneuver controls and selection")
+    check("MAC_ENTRY home=ok lan=ok host=ok watch=ok back=ok" in log, "home and network navigation")
     check("MAC_TRAYS worker=left scout=right orders=ok continue=ok" in log, "incomplete command and resume checks")
     for shot in ("city", "district-orbit", "army"):
         check(f"MAC_DEPOSITS {shot} labels=3 glyphs=6 " in log, f"missing resource names in {shot}")
@@ -46,7 +47,8 @@ def validate(folder, mode, log):
         frame = folder / f"motion-{index:03d}.jpg"
         check(frame.stat().st_size > 15000, f"empty encounter frame {index}")
     frames = {}
-    for name in ("home", "resume", "worker", "scout", "orders", "district", "district-orbit", "approach", "formed", "strike", "exchange", "city", "keep-close", "stone-arch", "timber", "ridge", "peak", "snow", "meadow", "orbit", "overview", "north", "return",
+    for name in ("home", "home-settings", "home-help", "home-slots", "lan", "lan-view", "lan-host", "watch-setup", "watch-join",
+                 "resume", "autosaves", "radar", "layers", "worker", "scout", "orders", "district", "district-orbit", "approach", "formed", "strike", "exchange", "city", "keep-close", "stone-arch", "timber", "ridge", "peak", "snow", "meadow", "orbit", "overview", "north", "return",
                  "setup", "build", "upgrade", "capital", "farmers", "recruit", "quantity", "rally-group", "recruit-active", "queue", "house-left",
                  "build-defense", "ledger", "groups-new", "army-groups", "army", "members", "formation", "patrol", "recall", "groups", "pause", "settings", "help", "slots", "retire", "report"):
         check(f"MAC_FRAME {name} " in log, f"no frame marker for {name}")
