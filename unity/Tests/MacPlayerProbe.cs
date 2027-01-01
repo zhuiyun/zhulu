@@ -11,10 +11,13 @@ namespace Zhulu.Presentation
 {
     internal sealed partial class WorldAtlasView
     {
+        internal bool MacTerrainReady(Vector2 point) =>
+            _ready && _art!=null && _art.Detailed && _art.ReadyAt(point.x,point.y) &&
+            _drawn==_requested && _drawnBearing.Degrees==Bearing.Degrees;
+
         internal bool MacLandscapeReady(string name,Vector2 point)
         {
-            if(!_ready || _art==null || !_art.Detailed || !_art.ReadyAt(point.x,point.y) ||
-               _drawn!=_requested || _drawnBearing.Degrees!=Bearing.Degrees) return false;
+            if(!MacTerrainReady(point))return false;
             for(int i=0;i<_art.VisibleScenery;i++)
             {
                 var prop=_art.VisibleProp(i);
@@ -803,6 +806,63 @@ namespace Zhulu.Presentation
             MacAssert(_page==Page.World && _realm!=null && _realm.ValidWorld() &&
                 _realm.DirectControl && _realm.Local.Name==original.Local.Name,"resume recent save");
             Debug.Log("MAC_TRAYS worker=left scout=right orders=ok continue=ok");
+
+            // Check a real, non-combat line after loading the same campaign.
+            // Keep the column interception and the preceding clip independent.
+            ClearWorldSelection();
+            Paused=false;
+            _skipResumeDelta=true;
+            yield return new WaitForEndOfFrame();
+            MacPress(KeyCode.H);
+            MacPress(KeyCode.N);
+            foreach(var guard in _realm.Pawns)
+            {
+                if(guard.Kind!=WorldPawnKind.Army || _realm.PawnSoldiers(guard)!=1 ||
+                    WorldTroop(guard)!="guard" || guard.Order!=WorldPawnOrder.Idle)continue;
+                _worldSelectedPawns.Add(guard.Id);
+                if(_worldSelectedPawns.Count==5)break;
+            }
+            SyncWorldLeader();
+            int shields=_worldSelectedPawns.Count;
+            MacAssert(shields>=4,"not enough idle guards for march check: "+shields);
+            _formationKind=3;
+            var parade=new Vector2(_realm.Local.HomeX,_realm.Local.HomeY+13.75f);
+            _cellSize=66;
+            int loaded=0;
+            float paradeDeadline=Time.realtimeSinceStartup+35;
+            while(loaded<8)
+            {
+                WorldFocus=_worldView.PreviewFoot(parade)-Vector2.up*.8f;
+                ClampAtlas();
+                _skipResumeDelta=true;
+                yield return new WaitForEndOfFrame();
+                MacAssert(Time.realtimeSinceStartup<paradeDeadline,"march area not ready");
+                loaded=_worldView.MacTerrainReady(parade)?loaded+1:0;
+            }
+            SendWorldParty(parade);
+            MacAssert(_acceptedOrders.Count==shields,"partial shield line: "+_acceptedOrders.Count+" / "+shields);
+            long assemble=_realm.Time;
+            foreach(int id in _worldSelectedPawns)assemble=Math.Max(assemble,_realm.Pawn(id).Arrives);
+            _realm.Advance(Math.Max(1,assemble-_realm.Time));
+            _accumulator=0;
+            _notice="";
+            var slots=WorldMoveTargets(parade,shields);
+            float clearance=float.MaxValue;
+            for(int i=0;i<shields;i++)
+            {
+                var guard=_realm.Pawn(_worldSelectedPawns[i]);
+                _realm.PawnPosition(guard,_realm.Time,out float gx,out float gy);
+                MacAssert((new Vector2(gx,gy)-slots[i]).sqrMagnitude<.0025f,"wrong shield position "+i);
+                if(i>0)clearance=Math.Min(clearance,slots[i].x-slots[i-1].x);
+            }
+            for(int i=0;i<16;i++)
+            {
+                _skipResumeDelta=true;
+                yield return new WaitForEndOfFrame();
+            }
+            MacAssert(_worldView.MacUnitsPresented(_worldSelectedPawns) && clearance>=1,"stacked guards after march");
+            MacCapture(dir,"shield-line");
+            Debug.Log($"MAC_LINE visible={shields} spacing={clearance:F4} order=ok");
         }
     }
 }

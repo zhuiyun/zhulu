@@ -18,7 +18,7 @@ $controls+=Members 'Bootstrap/EmpireHud' @('SideDrawer','BuildDrawer','TrainDraw
 $deck=[CSharpSyntaxTree]::ParseText([IO.File]::ReadAllText("$scripts/Presentation/Bootstrap/WorldCommandDeck.cs"))
 $deckClass=$deck.GetRoot().DescendantNodes() | Where-Object { $_ -is [ClassDeclarationSyntax] -and $_.Identifier.ValueText -eq 'RealmBootstrap' }
 $controls+=@($deckClass.Members|ForEach-Object { $_.ToString() })
-$controls+=Members 'Bootstrap/WorldMenu' @('MapBearing','WorldFit','FrameHome','WorldFocus','FitWorld','ResizeAtlas','AtWorldOverview','StrategicView','ToggleWorldOverview','FocusWorldPoint','FocusCapital','RememberWorldView','WorldPoint','GatherPoint','FormationOffset','WorldMoveTarget','MoveWorldPawn','AttackWorldSite','SendWorldParty','GatherResource')
+$controls+=Members 'Bootstrap/WorldMenu' @('MapBearing','WorldFit','FrameHome','WorldFocus','FitWorld','ResizeAtlas','AtWorldOverview','StrategicView','ToggleWorldOverview','FocusWorldPoint','FocusCapital','RememberWorldView','WorldPoint','GatherPoint','FormationOffset','MarchPitch','SpaceRanks','WorldMoveTargets','DispatchCount','MoveWorldPawn','AttackWorldSite','SendWorldParty','GatherResource')
 $controls+=Members 'Bootstrap/RealmMenu' @('ClampAtlas','SetPreviewCell','ZoomAtlas','TurnAtlas','TwistAtlas','SelectAtlasPosition','BeginAtlasDrag','ContinueAtlasDrag','CancelAtlasInput','AtlasTouch','AtlasInput')
 $atlasTree=[CSharpSyntaxTree]::ParseText([IO.File]::ReadAllText("$scripts/Presentation/Visuals/WorldAtlasView.cs"))
 $bearing=($atlasTree.GetRoot().DescendantNodes() | Where-Object { $_ -is [StructDeclarationSyntax] -and $_.Identifier.ValueText -eq 'AtlasBearing' }).ToString()
@@ -211,7 +211,8 @@ namespace Zhulu.Presentation {
             public float BlockedX=float.NaN;
             public bool TraversableGround(float x,float y)=>x!=BlockedX;
             public Vector2 DisplayedPawn(WorldPawn p)=>new Vector2(p.X,p.Y);
-            public float[] Route(WorldPawn p,Vector2 v)=>v.x<0?null:new[]{p.X,p.Y,v.x,v.y};
+            public int BlockedMarcher=-1;
+            public float[] Route(WorldPawn p,Vector2 v)=>v.x<0||p.Id==BlockedMarcher?null:new[]{p.X,p.Y,v.x,v.y};
             public bool InSight(int id)=>id!=hidden;
             public int hidden=-1;
             public bool PawnVisible(int id)=>id!=3;
@@ -622,8 +623,8 @@ namespace Zhulu.Presentation {
             SetPreviewCell(new Vector2(-5,-7));
             Check(_candidate.sqrMagnitude==0,"negative preview coordinates");
             var goal=new Vector2(width-12,height-18);
-            Check((WorldMoveTarget(goal,0,1)-goal).sqrMagnitude<.001f,"march to far corner clipped");
-            var edge=WorldMoveTarget(new Vector2(width,height),7,8);
+            Check((WorldMoveTargets(goal,1)[0]-goal).sqrMagnitude<.001f,"march to far corner clipped");
+            var edge=WorldMoveTargets(new Vector2(width,height),8)[7];
             Check(edge.x<width && edge.y<height && edge.x>width-1 && edge.y>height-1,"formation escaped map");
             _cellSize=8; _atlasCenter=goal-new Vector2(190,90);
             var pointer=new Vector2(154,108);
@@ -1386,7 +1387,96 @@ namespace Zhulu.Presentation {
             Act(null);
             Check(_worldSelectedPawns.Count==0,"scout not dismissed");
         }
+        void CheckFormationGoals(byte[] map)
+        {
+            _realm=RealmState.CreateWorld(0,RealmState.CampaignWorld,0,0,1,map);
+            _realm.EnableDirectControl();
+            _realm.Pawns.Clear();
+            _worldSelectedPawns.Clear();
+            var center=new Vector2(328,917);
+            var roles=new[]{"guard","guard","bow","breaker","cavalry","pike","medic","guard"};
+            int layouts=0;
+            Check(WorldMoveTargets(center,0).Length==0,"empty order");
+            foreach(int count in new[]{1,2,3,4,5,7,8,10,19,32,65})
+            {
+                while(_worldSelectedPawns.Count<count)
+                {
+                    int id=_worldSelectedPawns.Count;
+                    _worldSelectedPawns.Add(id);
+                    _realm.Pawns.Add(new WorldPawn{Id=id,Kind=WorldPawnKind.Army,Soldiers=1,Troop=roles[id%roles.Length]});
+                }
+                float Diameter(int i) => roles[i%roles.Length] switch
+                {
+                    "breaker"=>3.10f, "cavalry"=>1.9f, _=>1.0f
+                };
+                foreach(int angle in new[]{0,37,90,179,243,315})
+                {
+                    _worldView.Bearing=new AtlasBearing(angle,new Vector2(1777,1234));
+                    for(int shape=0;shape<=8;shape++)
+                    {
+                        _formationKind=shape;
+                        var goals=WorldMoveTargets(center,count);
+                        if(count==1)Check((goals[0]-center).sqrMagnitude<1e-5,"single soldier displaced");
+                        foreach(var anchor in new[]{center,Vector2.zero,new Vector2(2400,0),new Vector2(0,1600),new Vector2(2400,1600)})
+                        {
+                            var pos=WorldMoveTargets(anchor,count);
+                            for(int i=0;i<count;i++)
+                            {
+                                var pt=pos[i];
+                                Check(pt.x>=0 && pt.y>=0 && pt.x<2400 && pt.y<1600,"march formation outside map");
+                                Check(((pt-pos[0])-(goals[i]-goals[0])).sqrMagnitude<.00001f,"border distorted formation");
+                                for(int j=0;j<i;j++)
+                                {
+                                    float d=(Diameter(i)+Diameter(j))*.5f;
+                                    Check((pt-pos[j]).sqrMagnitude>=d*d,"soldiers shared a formation slot");
+                                }
+                                if(shape==3||shape==2)
+                                {
+                                    var delta=MapBearing.Forward(pt)-MapBearing.Forward(pos[0]);
+                                    Check(Math.Abs(shape==3?delta.y:delta.x)<.002,"formation ignored bearing");
+                                }
+                            }
+                            layouts++;
+                        }
+                        foreach(var pt in WorldMoveTargets(center,count,rally:true))
+                            Check(pt.y>=center.y,"recall placed units behind the gate");
+                    }
+                }
+            }
+            _formationKind=3;
+            _worldView.Bearing=default;
+            _realm.Pawns.ForEach(p=>p.Troop="guard");
+            var line=WorldMoveTargets(center,5);
+            Check((line[2]-center).sqrMagnitude<.00001f && line[4].x-line[0].x>=4,"shield line overlapped");
+            var chase=WorldMoveTargets(center,5,pursuing:true);
+            Check((chase[2]-center).sqrMagnitude<.00001f && chase[4].x-chase[0].x<1.5f,"pursuit lost contact");
+            _formationKind=0;
+            var two=WorldMoveTargets(center,2);
+            Check(((two[0]+two[1])*.5f-center).sqrMagnitude<.00001f,"two guards missed tap center");
+            _realm=RealmState.CreateWorld(1,RealmState.CampaignWorld,0,0,1,map);
+            _realm.EnableDirectControl();_realm.EnableEmpire();
+            var c=_realm.Cells[_realm.Local.Capital];
+            Check(_realm.Found(c.X,c.Y)=="","march feedback capital");
+            _realm.Advance(31);
+            _worldSelectedPawns.Clear();
+            foreach(var p in _realm.Pawns)
+                if(_realm.PawnSoldiers(p)>0 && _worldSelectedPawns.Count<3)_worldSelectedPawns.Add(p.Id);
+            SyncWorldLeader();
+            Check(_worldSelectedPawns.Count==3,"party for partial march");
+            foreach(int blocked in new[]{0,2})
+            {
+                _worldView.BlockedMarcher=_worldSelectedPawns[blocked];
+                SendWorldParty(new Vector2(c.X+16,c.Y+15));
+                Check(_acceptedOrders.Count==2 && !_acceptedOrders.Contains(_worldView.BlockedMarcher) &&
+                    _notice.Contains("2/3") && _notice.Contains("1 人未出发"),"missed partial move "+_notice);
+            }
+            _worldView.BlockedMarcher=-1;
+            SendWorldParty(new Vector2(c.X+14,c.Y+17));
+            Check(_acceptedOrders.Count==3 && _notice=="已下令 3 人移动","stale partial move notice");
+            Console.WriteLine($"PASS {layouts} formation layouts, mixed march spacing, rotated ranks, all four edges, tight pursuit and partial dispatch");
+        }
         public static void Run(byte[] map,byte[] overview,byte[] plots) {
+            new WorldHudProbe().CheckFormationGoals(map);
             foreach(bool left in new[]{false,true})new WorldHudProbe().CheckCivilianTray(map,left);
             Console.WriteLine("PASS both hands, one-tap harvesting, build return, scout recall, stop and dismiss");
             CheckActorMotion();

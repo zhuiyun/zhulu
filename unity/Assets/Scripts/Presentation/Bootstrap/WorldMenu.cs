@@ -470,7 +470,7 @@ namespace Zhulu.Presentation
 
         private static Vector2 FormationOffset(int kind,int index,int count)
         {
-            int cols=kind==2?1:kind==3?count:(int)Math.Ceiling(Math.Sqrt(count));
+            int cols=kind==0?Math.Min(4,count):kind==2?1:kind==3?count:(int)Math.Ceiling(Math.Sqrt(count));
             int rows=(count+cols-1)/cols;
             var delta=new Vector2(index%cols-(cols-1)*.5f,index/cols-(rows-1)*.5f);
             if(kind==4||kind==5){
@@ -489,19 +489,111 @@ namespace Zhulu.Presentation
             return delta;
         }
 
-        private Vector2 WorldMoveTarget(Vector2 point,int index,int count)
+        // Distances are in the same model units as WorldAtlasView.LocalScale.
+        // Allow room for a horse or cart to turn without giving every other
+        // rank in a mixed force the width of its largest member.
+        private float MarchPitch(int index)
         {
-            float spacing=1.8f*_realm.WorldUnit;
-            if(_formationKind>0&&count>1)
-            {
-                var delta=FormationOffset(_formationKind,index,count)*spacing;
-                var pos=point+(MapBearing.Inverse(delta)-MapBearing.Inverse(Vector2.zero));
-                return new Vector2(Mathf.Clamp(pos.x,0,_realm.Width-.1f),Mathf.Clamp(pos.y,0,_realm.WorldHeight-.1f));
-            }
-            float offset=count>1 ? (index%4-1.5f)*spacing : 0;
-            return new Vector2(Mathf.Clamp(point.x+offset,0,_realm.Width-.1f),
-                Mathf.Clamp(point.y+index/4*spacing,0,_realm.WorldHeight-.1f));
+            var pawn=index<_worldSelectedPawns.Count ? _realm.Pawn(_worldSelectedPawns[index]) : null;
+            float span=pawn?.Troop switch { "cavalry"=>3.2f, "breaker"=>5.2f, _=>1.65f };
+            return _realm.SiteRadius/8f*span;
         }
+
+        private static void SpaceRanks(Vector2[] slots,float[] pitch,bool across)
+        {
+            float first=float.MaxValue;
+            foreach(var slot in slots)first=Math.Min(first,across?slot.x:slot.y);
+            // Non-circular patterns use consecutive rows and columns. Each
+            // axis is packed by the widest footprint in that rank.
+            var bands=new float[slots.Length];
+            for(int i=0;i<slots.Length;i++)
+            {
+                int k=Mathf.RoundToInt((across?slots[i].x:slots[i].y)-first);
+                bands[k]=Math.Max(bands[k],pitch[i]);
+            }
+            float cursor=0;
+            for(int i=0;i<bands.Length;i++)
+            {
+                float span=bands[i];
+                bands[i]=cursor+span*.5f;
+                cursor+=span;
+            }
+            for(int i=0;i<slots.Length;i++)
+            {
+                int k=Mathf.RoundToInt((across?slots[i].x:slots[i].y)-first);
+                if(across)slots[i].x=bands[k];
+                else slots[i].y=bands[k];
+            }
+        }
+
+        private Vector2[] WorldMoveTargets(Vector2 point,int count,bool pursuing=false,bool rally=false)
+        {
+            var slots=new Vector2[count];
+            if(count==0)return slots;
+            if(count>1)
+            {
+                int kind=_formationKind;
+                var pitch=new float[count];
+                float largest=0;
+                for(int i=0;i<count;i++)
+                {
+                    slots[i]=FormationOffset(kind==7?1:kind,i,count);
+                    // A direct pursuit must still converge on the marked
+                    // column. Only free movement uses standing clearances.
+                    pitch[i]=pursuing?1.8f*_realm.WorldUnit:MarchPitch(i);
+                    if(kind==7)pitch[i]*=1.8f;
+                    largest=Math.Max(largest,pitch[i]);
+                }
+                if(kind==6)
+                {
+                    for(int i=0;i<count;i++)slots[i]*=largest;
+                }
+                else
+                {
+                    SpaceRanks(slots,pitch,true);
+                    SpaceRanks(slots,pitch,false);
+                    if(kind==0||kind==1||kind==7||kind==8)
+                    {
+                        int cols=kind==0?Math.Min(4,count):kind==8?(count+1)/2:(int)Math.Ceiling(Math.Sqrt(count));
+                        int tail=count%cols;
+                        if(tail!=0)
+                        {
+                            float adjust=(slots[cols-1].x-slots[tail-1].x)*.5f;
+                            for(int i=count-tail;i<count;i++)slots[i].x+=adjust;
+                        }
+                    }
+                }
+                if(kind>0)
+                {
+                    var bearing=MapBearing;
+                    for(int i=0;i<count;i++)
+                    {
+                        var s=slots[i];
+                        slots[i]=new Vector2(bearing.Cos*s.x+bearing.Sin*s.y,bearing.Cos*s.y-bearing.Sin*s.x);
+                    }
+                }
+            }
+
+            // Translate a formation as a whole at the border. Clamping each
+            // rank independently used to put several soldiers on one spot.
+            float left=slots[0].x,right=left,top=slots[0].y,bottom=top;
+            foreach(var slot in slots)
+            {
+                left=Math.Min(left,slot.x);right=Math.Max(right,slot.x);
+                top=Math.Min(top,slot.y);bottom=Math.Max(bottom,slot.y);
+            }
+            float w=_realm.Width-.1f,h=_realm.WorldHeight-.1f;
+            float fit=Math.Min(1,Math.Min(w/Math.Max(.1f,right-left),h/Math.Max(.1f,bottom-top)));
+            float dx=(right-left)*fit,dy=(bottom-top)*fit;
+            float x=Mathf.Clamp(point.x-dx*.5f,0,Math.Max(0,w-dx));
+            float y=Mathf.Clamp(rally?point.y:point.y-dy*.5f,0,Math.Max(0,h-dy));
+            for(int i=0;i<count;i++)
+                slots[i]=new Vector2(x+(slots[i].x-left)*fit,y+(slots[i].y-top)*fit);
+            return slots;
+        }
+
+        private string DispatchCount => _acceptedOrders.Count==_worldSelectedPawns.Count
+            ? _acceptedOrders.Count.ToString() : $"{_acceptedOrders.Count}/{_worldSelectedPawns.Count}";
 
         private void PlayChargeAudio()
         {
@@ -518,7 +610,7 @@ namespace Zhulu.Presentation
             {
                 PlayChargeAudio();
                 _worldView?.PushRipple(point,new Color32(255,148,58,255));
-                _notice="攻移 · 已派 "+_acceptedOrders.Count+" 人推进，遇敌自动接战";
+                _notice="攻移 · 已派 "+DispatchCount+" 人推进，遇敌自动接战";
             }
         }
 
@@ -533,7 +625,7 @@ namespace Zhulu.Presentation
             {
                 PlayChargeAudio();
                 _worldView?.PushRipple(target,new Color32(238,94,76,255));
-                _notice=$"追击拦截 · 已派 {_acceptedOrders.Count} 人追击 {_realm.Powers[j.Side].Name} 部队（{j.Number} 人）";
+                _notice=$"追击拦截 · 已派 {DispatchCount} 人追击 {_realm.Powers[j.Side].Name} 部队（{j.Number} 人）";
             }
         }
 
@@ -562,7 +654,7 @@ namespace Zhulu.Presentation
             {
                 PlayChargeAudio();
                 _worldView?.PushRipple(new Vector2(b.X,b.Y),new Color32(238,94,76,255));
-                _notice=$"攻拆建筑 · 已派 {_acceptedOrders.Count} 人攻击 {foe.Name} 的{RealmState.WorldBuildName(b.Kind)}";
+                _notice=$"攻拆建筑 · 已派 {DispatchCount} 人攻击 {foe.Name} 的{RealmState.WorldBuildName(b.Kind)}";
             }
         }
 
@@ -580,10 +672,11 @@ namespace Zhulu.Presentation
         {
             _acceptedOrders.Clear();
             int count=_worldSelectedPawns.Count;
+            var goals=site<0 ? WorldMoveTargets(point,count,objective.Kind!=FieldTarget.Type.None) : null;
             for(int i=0;i<count;i++)
             {
                 int id=_worldSelectedPawns[i];
-                if(!MoveWorldPawn(id,site<0?WorldMoveTarget(point,i,count):point,site,attackMove,objective))continue;
+                if(!MoveWorldPawn(id,goals==null?point:goals[i],site,attackMove,objective))continue;
                 _acceptedOrders.Add(id);
                 var soldier=_realm.Pawn(id);
                 if(soldier?.Kind==WorldPawnKind.Army && soldier.Formation!=_formationKind && count>1){
@@ -594,7 +687,13 @@ namespace Zhulu.Presentation
             // A charge has its own ripple and voice. Do not acknowledge it
             // once as an ordinary walk and again as a combat order.
             if(attackMove || objective.Kind!=FieldTarget.Type.None)return;
-            if(_acceptedOrders.Count>0) _worldView?.PushRipple(point,site<0?new Color32(78,224,168,255):new Color32(238,94,76,255));
+            if(_acceptedOrders.Count>0)
+            {
+                _worldView?.PushRipple(point,site<0?new Color32(78,224,168,255):new Color32(238,94,76,255));
+                if(site<0 && count>1)
+                    _notice=_acceptedOrders.Count==count ? $"已下令 {count} 人移动" :
+                        $"已下令 {DispatchCount} 人移动 · {count-_acceptedOrders.Count} 人未出发";
+            }
             WorldAck(site<0?"move":"attack",_acceptedOrders);
         }
 

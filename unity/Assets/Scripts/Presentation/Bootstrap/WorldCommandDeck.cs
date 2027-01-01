@@ -328,7 +328,7 @@ namespace Zhulu.Presentation
         {
             int count=_worldSelectedPawns.Count;
             if(count==0) { CloseWorldOrders(); return; }
-            var points=new Vector2[count];
+            var points=rally?WorldMoveTargets(raw,count,rally:true):new Vector2[count];
             Vector2 center=Vector2.zero;
             for(int i=0;i<count;i++)
             {
@@ -339,13 +339,16 @@ namespace Zhulu.Presentation
                     CloseWorldOrders();
                     return;
                 }
+                if(rally)continue;
                 _realm.PawnPosition(p,_realm.Time,out float x,out float y);
                 points[i]=new Vector2(x,y);
                 center+=points[i];
             }
-            center=center/count;
-            for(int i=0;i<count;i++)
-                points[i]=rally ? WorldMoveTarget(raw,i,count) : points[i]+(raw-center);
+            if(!rally)
+            {
+                center=center/count;
+                for(int i=0;i<count;i++)points[i]+=raw-center;
+            }
             _worldTargets=points;
             _worldAction=rally?WorldAction.Rally:WorldAction.ConfirmShift;
             _notice=rally?"全队回到主城外集结":"金点为各人落位 · 点其他位置可调整阵心";
@@ -404,11 +407,9 @@ namespace Zhulu.Presentation
             if(_marchPlan.Count>=8){_notice="最多八个路标";return;}
             int n=_worldSelectedPawns.Count;
             if(n==0){_notice="请先选兵";return;}
-            var mark=new MarchMark{Ids=_worldSelectedPawns.ToArray(),Center=center,Goals=new Vector2[n]};
-            for(int i=0;i<n;i++){
-                if(_realm.PawnSoldiers(_realm.Pawn(mark.Ids[i]))==0){_notice="请重新选兵";return;}
-                mark.Goals[i]=WorldMoveTarget(center,i,n);
-            }
+            foreach(int id in _worldSelectedPawns)
+                if(_realm.PawnSoldiers(_realm.Pawn(id))==0){_notice="请重新选兵";return;}
+            var mark=new MarchMark{Ids=_worldSelectedPawns.ToArray(),Center=center,Goals=WorldMoveTargets(center,n)};
             _marchPlan.Add(mark);
             _notice="已排入 "+n+" 人";
         }
@@ -681,14 +682,16 @@ namespace Zhulu.Presentation
                 for(int i=stride;i<_stroke.Count-1;i+=stride)marks.Add(_stroke[i]);
                 marks.Add(_tip);
                 var points=new float[_worldSelectedPawns.Count][];
-                for(int i=0;i<points.Length;i++){
-                    var route=new List<float>();
-                    foreach(var mark in marks){
-                        var cell=_worldView.GroundPoint(_atlasCenter+AtlasBearing.Units(mark-view.center,_cellSize));
-                        var to=WorldMoveTarget(cell,i,points.Length);
-                        route.Add(to.x);route.Add(to.y);
+                for(int i=0;i<points.Length;i++)points[i]=new float[marks.Count*2];
+                for(int j=0;j<marks.Count;j++)
+                {
+                    var cell=_worldView.GroundPoint(_atlasCenter+AtlasBearing.Units(marks[j]-view.center,_cellSize));
+                    var goals=WorldMoveTargets(cell,points.Length);
+                    for(int i=0;i<points.Length;i++)
+                    {
+                        points[i][2*j]=goals[i].x;
+                        points[i][2*j+1]=goals[i].y;
                     }
-                    points[i]=route.ToArray();
                 }
                 string error=_realm.MarchWaypoints(_worldSelectedPawns,points,_worldView.TraversableGround);
                 if(error==""&&_mapTool==MapTool.Patrol)
