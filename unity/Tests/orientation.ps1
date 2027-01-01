@@ -22,7 +22,7 @@ if ($entry -notmatch 'PlayerSettings\.Android\.bundleVersionCode\s*=\s*(\d+)\s*;
 }
 if ($entry -notmatch 'void BuildAndroidCI\(\)\s*=>\s*BuildCampaign\(BuildTarget.Android\)' -or
     $entry -notmatch 'MobileModelTextures.Prepare\(\);\s*CreateCampaignScene\(\);\s*MobileModelTextures.Validate\(\)' -or
-    $entry -notmatch 'if\(target==BuildTarget.Android \|\| target==BuildTarget.iOS\) MobileLandscapeBuild.Apply\(\)') {
+    $entry -notmatch 'if\(target==BuildTarget.Android \|\| target==BuildTarget.iOS\) MobileLandscapeBuild.Apply\(target\)') {
     throw 'Scene or CI build no longer uses the landscape policy'
 }
 $harness = @'
@@ -31,9 +31,13 @@ using System.Reflection;
 namespace UnityEditor {
     public enum BuildTarget { StandaloneWindows64, Android, iOS }
     public enum UIOrientation { Portrait, AutoRotation }
+    [Flags] public enum AndroidApplicationEntry { Activity=1, GameActivity=2 }
     public static class PlayerSettings {
         public static class SplashScreen { public static UnityEngine.Color32 backgroundColor; }
-        public static class Android { public static bool forceInternetPermission, startInFullscreen, renderOutsideSafeArea; }
+        public static class Android {
+            public static AndroidApplicationEntry applicationEntry = AndroidApplicationEntry.GameActivity;
+            public static bool forceInternetPermission, startInFullscreen, renderOutsideSafeArea;
+        }
         public static bool runInBackground;
         public static bool allowedAutorotateToLandscapeLeft, allowedAutorotateToLandscapeRight;
         public static bool allowedAutorotateToPortrait = true, allowedAutorotateToPortraitUpsideDown = true;
@@ -95,9 +99,11 @@ namespace Probe$config {
     if ($settings::allowedAutorotateToLandscapeLeft -ne $mobile -or $settings::allowedAutorotateToLandscapeRight -ne $mobile -or
         $settings::allowedAutorotateToPortrait -eq $mobile -or $settings::allowedAutorotateToPortraitUpsideDown -eq $mobile -or
         ($settings::defaultInterfaceOrientation -eq 'AutoRotation') -ne $mobile) {throw "Build flags $config"}
-    if ($android::startInFullscreen -ne $mobile -or $android::renderOutsideSafeArea -ne $mobile) {
-        throw "Fullscreen Android flags $config"
-    }
+    $androidBuild = $config -eq 'Android'
+    if ($android::startInFullscreen -ne $androidBuild -or $android::renderOutsideSafeArea -ne $androidBuild -or
+        $android::forceInternetPermission -ne $androidBuild) {throw "Android flags $config"}
+    $expected = if ($androidBuild) { 'Activity' } else { 'GameActivity' }
+    if ($android::applicationEntry.ToString() -ne $expected) { throw "Unexpected launcher for $config" }
     $boot = $types | Where-Object Name -eq 'MobileLandscape'
     if ([bool]$boot -ne $mobile) {throw "Startup compile guard $config"}
     if ($mobile) {

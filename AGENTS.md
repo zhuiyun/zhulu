@@ -52,6 +52,7 @@
 ## 回归与交付
 
 - 修改观战或地图后运行 unity/Tests/world-watch.ps1、world-hud.ps1、fullscreen.ps1、recovery.ps1。交战规则运行 realm-combat.ps1。所有交战在大地图推进，旧存档只允许一次性迁移。
+- Android 只启用 UnityPlayerActivity 入口。退出时不得在已销毁的渲染表面上设置帧率。运行 mobile-power.ps1、orientation.ps1，并验证退出后立即重新打开、切换显示配置及读档，不得只检查是否有崩溃。
 - 设备可用时在 Android 验证普通横屏、超宽屏和挖孔屏，检查开局、全图、近景、交战和返回。区分模拟测试、渲染截图和真机结果，未验证项明确说明。安卓 PR 用同种子分别覆盖普通横屏和超宽屏，按 MAP_DISPLAY 与 MAP_CUTOUT 的实际回报核验挖孔安全区。
 - 在 qa/zhulu-macos 手动运行 Unity Android 构建时，勾选 emulator_qa 可复用 PR 的 Vulkan 与 GLES 采集流程。采集包名为 zhulu-android-world-probe，跳过交付。日常点按与存档测试使用不带采集代码的普通测试包。
 - 合并前核对其他分支和待接入补丁，避免覆盖并行修改。按本次授权处理推送、签名和发布，不把只取安装包当作公开发布许可。

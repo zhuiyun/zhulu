@@ -287,7 +287,7 @@ namespace Zhulu.Editor
             PlayerSettings.productName = "逐鹿";
             PlayerSettings.bundleVersion = "0.9.9";
             if(target==BuildTarget.StandaloneOSX) MacPlayerSettings.Apply();
-            if(target==BuildTarget.Android || target==BuildTarget.iOS) MobileLandscapeBuild.Apply();
+            if(target==BuildTarget.Android || target==BuildTarget.iOS) MobileLandscapeBuild.Apply(target);
             if(target==BuildTarget.Android)
             {
                 PlayerSettings.SetApplicationIdentifier(UnityEditor.Build.NamedBuildTarget.Android, "com.zhuiyun.zhulu");

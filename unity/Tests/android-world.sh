@@ -52,6 +52,11 @@ collect() {
 }
 trap collect EXIT
 activity=$(adb shell cmd package resolve-activity --brief "$pkg" | tail -1 | tr -d '\r')
+if [[ "$activity" != "$pkg/com.unity3d.player.UnityPlayerActivity" ]]; then
+  echo "Unexpected Android launcher: $activity" >&2
+  exit 1
+fi
+echo "Android launcher $activity"
 deadline=$((SECONDS + budget))
 for attempt in 1 2 3; do
   adb shell am start -W -S -n "$activity" --ez worldProbe true
