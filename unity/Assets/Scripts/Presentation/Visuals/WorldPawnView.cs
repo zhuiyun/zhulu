@@ -141,13 +141,12 @@ namespace Zhulu.Presentation
         }
 
         Hit ModelHit(int id,MeshFilter filter) => ModelHit(id,_art.ModelBounds(filter.sharedMesh),filter.transform);
-        Hit ModelHit(int id,Bounds b,Transform t)
+        Hit ModelHit(int id,Bounds b,Transform t) =>
+            ModelHit(id,b,t.localPosition,t.localRotation,t.localScale);
+        Hit ModelHit(int id,Bounds b,Vector3 at,Quaternion rotation,Vector3 scale)
         {
             // The atlas projection is affine. Project the three half axes
             // once instead of fetching the transform for every box corner.
-            var at=t.localPosition;
-            var rotation=t.localRotation;
-            var scale=t.localScale;
             var center=at+rotation*Vector3.Scale(b.center,scale);
             var half=Vector3.Scale(b.extents,scale);
             var mid=Project(new Vector2(center.x,-center.z),center.y);
@@ -171,6 +170,35 @@ namespace Zhulu.Presentation
             var hit=new Hit {Id=id,Body=rect,Bounds=new Rect(rect.center-size*.5f,size),World=position,Foot=Project(position,at.y)};
             hit.ProjectEdges(x,y,z,4);
             return hit;
+        }
+
+        // At zero facing the silhouette relative to its foot is constant
+        // across the search. Reuse the exact preview transform when loaded.
+        internal Rect PreviewOffsets(string kind)
+        {
+            string name=BuildingModel(kind);
+            float size=BuildingScale(kind);
+            var mesh=_art?.MeshFor(name,size);
+            if(mesh!=null)
+            {
+                var hit=ModelHit(-1,_art.ModelBounds(mesh),Vector3.zero,Quaternion.identity,ModelSize(name,size));
+                var box=hit.Body;
+                box.position-=hit.Foot;
+                return box;
+            }
+            // The first request can precede the streamed model by a few frames.
+            float r=kind=="base"?4.2f:RealmState.BuildingRadius(kind)+.4f;
+            return new Rect(-r,-3.4f*r,2*r,4.4f*r);
+        }
+
+        internal bool PreviewObstructed(Rect area)
+        {
+            bool Overlap(List<Hit> hits)
+            {
+                foreach(var hit in hits)if(area.Overlaps(hit.Body))return true;
+                return false;
+            }
+            return Overlap(_siteHits) || Overlap(_buildingHits) || Overlap(_resourceHits);
         }
 
         Hit BuildingHit(int id,MeshFilter filter)

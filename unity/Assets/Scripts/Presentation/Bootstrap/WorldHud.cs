@@ -171,16 +171,7 @@ namespace Zhulu.Presentation
                 SetPreviewCell(_worldView?.GroundPoint(focus) ?? focus);
                 // Search only around the current pointer, never jump to the spawn.
                 if(RealmState.IsClearing(kind)) { _notice="点地面开垦 · 农民可单独清障";CancelAtlasInput();return; }
-                int cx=(int)_candidate.x,cy=(int)_candidate.y;
-                int best=int.MaxValue;
-                for(int y=cy-12;y<=cy+12;y++)
-                for(int x=cx-12;x<=cx+12;x++)
-                {
-                    int d=(x-cx)*(x-cx)+(y-cy)*(y-cy);
-                    if(d>=best || !_realm.IsFreePlot(c.Id,x,y,kind)) continue;
-                    best=d;
-                    _candidate=new Vector2(x,y);
-                }
+                SuggestWorldPlot(c.Id,kind);
                 _notice="全图空地可建 · 拖动地图或点地面选址";
                 CancelAtlasInput();
                 return;
@@ -203,6 +194,47 @@ namespace Zhulu.Presentation
             FrameHome(c);
             _notice="拖动建筑或点地面选址，确认后位置固定";
             CancelAtlasInput();
+        }
+
+        // Called once on entry only. A tap, drag or rotation never snaps back
+        // to an automatic choice, even when a streamed model arrives later.
+        private void SuggestWorldPlot(int capital,string kind)
+        {
+            int cx=(int)_candidate.x,cy=(int)_candidate.y;
+            int best=int.MaxValue;
+            var offset=_worldView?.PreviewOffsets(kind) ?? default;
+            var dock=DockArea;
+            float vertical=AtlasBearing.VerticalScale(_cellSize);
+            for(int y=cy-12;y<=cy+12;y++)
+            for(int x=cx-12;x<=cx+12;x++)
+            {
+                int score=(x-cx)*(x-cx)+(y-cy)*(y-cy);
+                if(score>=best || !_realm.IsFreePlot(capital,x,y,kind))continue;
+                var cell=new Vector2(x,y);
+                if(_worldView!=null)
+                {
+                    var foot=_worldView.PreviewFoot(cell);
+                    var area=new Rect(foot.x+offset.x,foot.y+offset.y,offset.width,offset.height);
+                    var pixel=_worldViewport.center+AtlasBearing.Pixels(foot-_atlasCenter,_cellSize);
+                    var screen=new Rect(pixel.x+offset.x*_cellSize,pixel.y+offset.y*vertical,
+                        offset.width*_cellSize,offset.height*vertical);
+                    // A fully hidden target costs more than any distance in the
+                    // 25 x 25 search. Partial clipping matters less at close zoom.
+                    if(!_worldFrame.Contains(pixel) || dock.Contains(pixel))score+=900;
+                    if(_worldView.PreviewObstructed(area))score+=400;
+                    if(screen.Overlaps(dock) || screen.x<_worldFrame.x || screen.y<_worldFrame.y ||
+                        screen.xMax>_worldFrame.xMax || screen.yMax>_worldFrame.yMax)score+=100;
+                }
+                if(score>=best)continue;
+                if(_realm.Survey(kind,x,y).Count>0)score+=32;
+                // Prefer a site usable right now. If funds are short, still
+                // offer the best physical plot and show the usual cost warning.
+                if(score>=best)continue;
+                if(_realm.CanBuildWorld(kind,x,y)!="")score+=2048;
+                if(score>=best)continue;
+                best=score;
+                _candidate=cell;
+            }
         }
 
         private void DrawWorldContext()

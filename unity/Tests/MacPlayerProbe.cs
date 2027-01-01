@@ -39,6 +39,11 @@ namespace Zhulu.Presentation
             return ids.Count>0;
         }
 
+        internal bool MacPreviewReady => _cityPreview!=null && _cityPreview.activeSelf &&
+            _cityPreview.GetComponent<MeshFilter>().sharedMesh?.name=="Barracks";
+        internal bool MacPreviewVisible() => MacPreviewReady &&
+            !PreviewObstructed(ModelHit(-1,_cityPreview.GetComponent<MeshFilter>()).Body);
+
         internal bool MacCloseReady => _instances.Exists(s=>s.gameObject.activeSelf &&
             s.sharedMesh?.name=="base" && s.sharedMesh.GetIndexCount(0)==20512*3);
 
@@ -454,8 +459,28 @@ namespace Zhulu.Presentation
                     MacAssert(AtlasAccepts(_worldViewport,_worldFrame.center,true) &&
                         !AtlasAccepts(_worldViewport,_worldFrame.center),"pan but do not issue orders");
                     MacCapture(dir,"build-defense");
+                    _buildTab=1;
+                    yield return new WaitForEndOfFrame();
+                    MacCapture(dir,"build-military");
+                    ChooseWorldBlueprint("camp");
                     _buildTab=0;
-                    MacPress(KeyCode.B);
+                    var suggested=_candidate;
+                    for(int frame=0;frame<180;frame++)
+                    {
+                        _skipResumeDelta=true;
+                        yield return new WaitForEndOfFrame();
+                        if(frame>=5 && _worldView.MacPreviewReady)break;
+                    }
+                    var plotFoot=_worldView.PreviewFoot(suggested);
+                    var plotPixel=_worldViewport.center+AtlasBearing.Pixels(plotFoot-_atlasCenter,_cellSize);
+                    bool clear=_worldView.MacPreviewVisible();
+                    Debug.Log($"MAC_PLOT x={suggested.x} y={suggested.y} visible={clear} px={plotPixel}");
+                    MacCapture(dir,"camp-plot");
+                    MacAssert(_placingCapital && _candidate==suggested && clear && _worldFrame.Contains(plotPixel) &&
+                        !DockArea.Contains(plotPixel) && _realm.CanBuildWorld("camp",(int)suggested.x,(int)suggested.y)=="",
+                        "obstructed or invalid barracks preview");
+                    MacPress(KeyCode.Escape);
+                    MacAssert(!_placingCapital && !_worldBuildOpen,"cancel placement");
                     OpenCapitalUpgrade();
                     yield return new WaitForEndOfFrame();
                     MacAssert(_detailStep==DetailStep.Upgrade && _overlayBlock==DetailCard,"upgrade action");
@@ -578,7 +603,10 @@ namespace Zhulu.Presentation
             MacCapture(dir,"rally-group");
             MacPress(KeyCode.Escape);
             MacAssert(_trainPicker==TrainPicker.None && _worldBuilding==camp,"group return");
-            var result=_realm.TrainTogether(_worldSelectedBuildings,camp,0,2);
+            _trainCount=2;
+            yield return new WaitForEndOfFrame();
+            MacCapture(dir,"recruit-two");
+            var result=_realm.TrainTogether(_worldSelectedBuildings,camp,0,_trainCount);
             MacAssert(result=="","training "+result);
             _skipResumeDelta=true;
             yield return new WaitForEndOfFrame();

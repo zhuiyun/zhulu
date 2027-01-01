@@ -13,8 +13,8 @@ $controls=Members 'Bootstrap/WorldHud' @('WorldNote','DrawMarchPlan','ShowNorth'
 $controls+=Members 'Bootstrap/WorldHud' @('OverviewHeader','LayerButton','OverviewHint','RadarArea','FocusRadar')
 $controls+=Members 'Bootstrap/WorldHud' @('WatchMarchPoint','WatchNextConflict')
 $controls+=Members 'Bootstrap/EmpirePages' @('DockArea','DetailCard','GroupPanel','SelectionHeader','PartyHeading','UnitAction','ScoutPanel','FarmerPanel','EndSelectedHarvests')
-$controls+=Members 'Bootstrap/WorldHud' @('OpenWorldBuild','DrawQuickGroupStrip','DrawThumbShortcuts','ActivityBar')
-$controls+=Members 'Bootstrap/EmpireHud' @('SideDrawer','BuildDrawer','TrainDrawer','CancelOrderButton')
+$controls+=Members 'Bootstrap/WorldHud' @('OpenWorldBuild','SuggestWorldPlot','DrawQuickGroupStrip','DrawThumbShortcuts','ActivityBar')
+$controls+=Members 'Bootstrap/EmpireHud' @('SideDrawer','BuildDrawer','TrainBodyHeight','TrainToolbar','TrainDrawer','CancelOrderButton')
 $deck=[CSharpSyntaxTree]::ParseText([IO.File]::ReadAllText("$scripts/Presentation/Bootstrap/WorldCommandDeck.cs"))
 $deckClass=$deck.GetRoot().DescendantNodes() | Where-Object { $_ -is [ClassDeclarationSyntax] -and $_.Identifier.ValueText -eq 'RealmBootstrap' }
 $controls+=@($deckClass.Members|ForEach-Object { $_.ToString() })
@@ -119,6 +119,7 @@ namespace UnityEngine {
         public static bool operator !=(Rect a,Rect b)=>!(a==b);
         public override bool Equals(object o)=>o is Rect r && this==r;
         public override int GetHashCode()=>HashCode.Combine(x,y,width,height);
+        public bool Overlaps(Rect r)=>r.xMax>x && r.x<xMax && r.yMax>y && r.y<yMax;
         public bool Contains(Vector2 p)=>p.x>=x && p.x<x+width && p.y>=y && p.y<y+height;
     }
     public static class Mathf {
@@ -155,6 +156,9 @@ namespace Zhulu.Presentation {
             public int Highlight=-1;
             public AtlasBearing Bearing;
             public RealmState _realm;
+            public Rect obstruction;
+            public Rect PreviewOffsets(string kind)=>new Rect(-3.65f,-12.41f,7.3f,16.06f);
+            public bool PreviewObstructed(Rect area)=>area.Overlaps(obstruction);
             public float elevation;
             float Height(float x,float y,float fallback)=>elevation;
             public bool HitPreview(Vector2 point,Vector2 candidate,float scale)=>(point-PreviewFoot(candidate)).sqrMagnitude<1;
@@ -1327,6 +1331,9 @@ namespace Zhulu.Presentation {
                 foreach(int units in new[]{1,2,6})
                 {
                     Rect busy=TrainDrawer(units,true),idle=TrainDrawer(units,false);
+                    var bar=TrainToolbar(busy,units);
+                    Check(bar==TrainToolbar(idle,units) && bar.y>=busy.y+48 && bar.yMax<busy.yMax-(units<=2?68:106),
+                        "a new order displaced the controls or put cancel under close");
                     Check(idle.x==busy.x && idle.width==busy.width && idle.y+idle.height==busy.y+busy.height,"training targets moved on completion");
                 }
                 Check(cancel.y+cancel.height<=dock.y-(count>1?46:0)-6,"cancel covered unit filters");
@@ -1390,6 +1397,50 @@ namespace Zhulu.Presentation {
             Act(null);
             Check(_worldSelectedPawns.Count==0,"scout not dismissed");
         }
+        void CheckPlotSuggestion(byte[] map,byte[] plots,string dir)
+        {
+            _realm=RealmState.CreateWorld(2718,RealmState.CampaignWorld,0,Era.Kingdom,1,map);
+            _realm.InstallCampaignPlots(plots);
+            byte[] Read(string file)=>System.IO.File.ReadAllBytes(System.IO.Path.Combine(dir,file+".bytes"));
+            _realm.AttachOpenPlots(Read("OpenPlots"));
+            _realm.AttachClearance(Read("Clearance"));
+            _realm.AttachLandscape(new Plains(Read("LivingPlains")));
+            _realm.StartLivingWorld();
+            _worldView._realm=_viewingRealm=_realm;
+            var home=new Vector2(_realm.Local.HomeX,_realm.Local.HomeY);
+            var c=_realm.Local.Capital;
+            int money=_realm.Local.Coins,buildings=_realm.Buildings.Count,trials=0;
+            foreach(var size in new[]{new Vector2(1280,720),new Vector2(960,490),new Vector2(1600,720)})
+            foreach(bool left in new[]{false,true})
+            foreach(var angle in new[]{0,45,90,135,180,225,270,315})
+            {
+                LeftHanded=left;W=size.x;H=size.y;
+                ResizeAtlas(new Rect(0,0,W,H));
+                _worldView.Bearing=new AtlasBearing(angle,home);
+                _worldView.elevation=6;
+                var keep=_worldView.PreviewFoot(home);
+                _worldView.obstruction=new Rect(keep.x-4,keep.y-16,8,20);
+                FocusCapital(keep);
+                SetPreviewCell(_worldView.GroundPoint(WorldFocus));
+                Vector2 from=_candidate,focus=WorldFocus;
+                SuggestWorldPlot(c,"camp");
+                var foot=_worldView.PreviewFoot(_candidate);
+                var offset=_worldView.PreviewOffsets("camp");
+                var body=new Rect(foot.x+offset.x,foot.y+offset.y,offset.width,offset.height);
+                var pixel=_worldViewport.center+AtlasBearing.Pixels(foot-_atlasCenter,_cellSize);
+                Check(_realm.CanBuildWorld("camp",(int)_candidate.x,(int)_candidate.y)=="" &&
+                    Math.Abs(_candidate.x-from.x)<=12 && Math.Abs(_candidate.y-from.y)<=12,"invalid plot suggestion");
+                Check(!_worldView.PreviewObstructed(body) && _worldFrame.Contains(pixel) && !DockArea.Contains(pixel),
+                    $"plot obscured at {angle} degrees, left={left}, {W}x{H}");
+                Check((WorldFocus-focus).sqrMagnitude<.0001f && _realm.Local.Coins==money &&
+                    _realm.Buildings.Count==buildings,"suggestion moved the camera or ordered construction");
+                SetPreviewCell(home);
+                Check((_candidate-home).sqrMagnitude==0,"manual site snapped back");
+                trials++;
+            }
+            Console.WriteLine($"PASS {trials} visible barracks plots, 8 angles, both hands, raised terrain and manual override");
+        }
+
         void CheckFormationGoals(byte[] map)
         {
             _realm=RealmState.CreateWorld(0,RealmState.CampaignWorld,0,0,1,map);
@@ -1548,8 +1599,9 @@ namespace Zhulu.Presentation {
             Console.WriteLine($"PASS {cases} radar views, hidden battles, fog toggle, marker snap, selection and zoom");
         }
 
-        public static void Run(byte[] map,byte[] overview,byte[] plots,byte[] terrain) {
+        public static void Run(byte[] map,byte[] overview,byte[] plots,byte[] terrain,string dir) {
             new WorldHudProbe().CheckRadar(map,terrain);
+            new WorldHudProbe().CheckPlotSuggestion(map,plots,dir);
             new WorldHudProbe().CheckFormationGoals(map);
             foreach(bool left in new[]{false,true})new WorldHudProbe().CheckCivilianTray(map,left);
             Console.WriteLine("PASS both hands, one-tap harvesting, build return, scout recall, stop and dismiss");
@@ -1742,5 +1794,5 @@ if (!$result.Success) { $result.Diagnostics|Where-Object Severity -eq 'Error'|Fo
 [Zhulu.Presentation.WorldHudProbe]::Run([IO.File]::ReadAllBytes("$scripts/../Resources/ZhuluWorld/Map4.bytes"),
     [IO.File]::ReadAllBytes("$scripts/../Resources/ZhuluWorld/Stream/Overview4.bytes"),
     [IO.File]::ReadAllBytes("$scripts/../Resources/ZhuluWorld/CampaignPlots.bytes"),
-    [IO.File]::ReadAllBytes("$scripts/../Resources/ZhuluWorld/Territories.bytes"))
+    [IO.File]::ReadAllBytes("$scripts/../Resources/ZhuluWorld/Territories.bytes"),"$scripts/../Resources/ZhuluWorld")
 Write-Host 'PASS 48 dock layouts, 16 quick strips, build camera gestures, order identity, 360 zoom levels, 72 close rotations, tactical pause, simultaneous dispatch, subset, wheel, lasso, 10 group slots, full-page navigation, merge/half, peek, regroup, rally controls, march, recruitment, picking, HUD input, 72 opening and placement views, 600 new/legacy drag destinations, fitted overview header, pointer, touch, delayed tap/pan, rally hold, pinch, 72 bearings, elevated pivot, rotated blueprint, safe full map and march bounds'

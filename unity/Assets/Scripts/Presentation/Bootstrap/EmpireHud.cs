@@ -330,11 +330,14 @@ namespace Zhulu.Presentation
             EmpireClose();_notice=msg;AutoSave();
         }
         readonly int[] _trainOptions=new int[RealmState.Units.Length];
+        float TrainBodyHeight(int units)=>units<=2 && _trainPicker!=TrainPicker.Group?131:169;
+        Rect TrainToolbar(Rect drawer,int units)=>
+            new Rect(drawer.x+10,drawer.yMax-TrainBodyHeight(units)+9,drawer.width-20,38);
         Rect TrainDrawer(int units,bool hasQueue)
         {
-            // Anchor the cards to the lower edge when a job starts or completes.
+            // Pin the controls and cards to the bottom. New jobs expand upward.
             float w=units==1&&_worldBuilding<0?374:units<=2?558:Mathf.Max(566,units*112+14);
-            return SideDrawer(w,(units<=2 && _trainPicker!=TrainPicker.Group?131:169)+(hasQueue?44:0));
+            return SideDrawer(w,TrainBodyHeight(units)+(hasQueue?44:0));
         }
         void EmpireTrain(int k)
         {
@@ -359,12 +362,15 @@ namespace Zhulu.Presentation
             DrawDrawer(drawer);
             string heading=k==4&&_worldSelectedBuildings.Count>1 ? $"联合训练 · {_worldSelectedBuildings.Count} 座" :
                 k==4?"军营训练":k==5?"攻城工坊":k==6?"招募军医":"招募农民";
-            float hy=drawer.y+9, rx=drawer.xMax-10;
+            // A newly paid order must never put its cancel button under
+            // the finger reaching for Close. Keep the header at the same y.
+            var tools=TrainToolbar(drawer,total);
+            float hy=tools.y, rx=tools.xMax;
             bool choosing=_trainPicker!=TrainPicker.None;
             bool Tool(float width,string label,UiMark icon=UiMark.None,bool selected=false,bool pick=false)
             {
                 rx-=width+5;
-                var rect=new Rect(rx+5,hy,width,38);
+                var rect=new Rect(rx+5,hy,width,tools.height);
                 if(pick)ChibiTheme.Fill(rect,ChibiTheme.Peach,9);
                 return ActionItem(rect,label,pick&&selected?UiMark.ChevronUp:icon,selected);
             }
@@ -375,47 +381,77 @@ namespace Zhulu.Presentation
                 else EmpireClose();
                 return;
             }
-            if(Tool(78,jobs>0?$"队列 {jobs}":"队列",jobs>0?UiMark.None:UiMark.Orders))
-            { _trainPicker=TrainPicker.None;_queueOffset=0;_queueOpen=true;return; }
-            if(k!=0 && source!=null)
+            bool batch=_trainPicker==TrainPicker.Quantity;
+            int q=Math.Max(1,_trainCount);
+            if(batch)
             {
-                if(Tool(65,"连训",source.RepeatUnitPlusOne>0?UiMark.Check:UiMark.None,source.RepeatUnitPlusOne>0))
+                // The five choices take over the header only. Keep every
+                // troop portrait and cost visible while previewing an amount.
+                bool compact=drawer.width<500;
+                float left=compact?tools.x:tools.x+92, step=(rx-left)/5;
+                for(int i=1;i<=5;i++)
                 {
-                    if(source.RepeatUnitPlusOne==0 && _realm.Local.Tier<RealmState.Unlock[_unitChoice])
-                    { _notice="请先选择已解锁的兵种";return; }
-                    int repeat=source.RepeatUnitPlusOne>0?0:_unitChoice+1;
-                    foreach(var b in _realm.Buildings)
-                        if(b.Kind==source.Kind&&(b==source||_worldSelectedBuildings.Contains(b.Id))){ b.RepeatUnitPlusOne=repeat;_realm.ReportOrder("repeat",b.Id,repeat); }
-                    _notice=repeat==0?"已停止连训":"连训 · "+RealmState.UnitLabels[repeat-1];
-                    AutoSave();
-                }
-                if(Tool(85,source.RallyGroup==0?"不入队":$"入{source.RallyGroup}队",UiMark.Fold,_trainPicker==TrainPicker.Group,true))
-                {
-                    _trainPicker=_trainPicker==TrainPicker.Group?TrainPicker.None:TrainPicker.Group;
-                    return;
-                }
-                if(Tool(71,"集结",UiMark.Flag,source.RallyEnabled))
-                {
-                    int[] ids=_worldSelectedBuildings.Count>1?_worldSelectedBuildings.ToArray():new[]{source.Id};
-                    if(source.RallyEnabled)
+                    var choice=new Rect(left+(i-1)*step,hy-2,step-4,42);
+                    ChibiTheme.Fill(choice,ChibiTheme.Porcelain,9);
+                    if(ActionItem(choice,i+" 名",UiMark.None,_trainCount==i))
                     {
-                        foreach(var b in _realm.Buildings)if(Array.IndexOf(ids,b.Id)>=0){ b.RallyEnabled=false;_realm.ReportOrder("rally",b.Id,0); }
+                        _trainCount=i;
+                        _trainPicker=TrainPicker.None;
+                        return;
+                    }
+                    bool preview=GUIUtility.hotControl!=0;
+#if UNITY_STANDALONE_OSX
+                    preview=true;
+#endif
+                    if(preview && choice.Contains(Event.current.mousePosition))q=i;
+                }
+                rx=left;
+                heading=compact?"":"训练数量";
+            }
+            else
+            {
+                if(Tool(78,jobs>0?$"队列 {jobs}":"队列",jobs>0?UiMark.None:UiMark.Orders))
+                { _trainPicker=TrainPicker.None;_queueOffset=0;_queueOpen=true;return; }
+                if(k!=0 && source!=null)
+                {
+                    if(Tool(65,"连训",source.RepeatUnitPlusOne>0?UiMark.Check:UiMark.None,source.RepeatUnitPlusOne>0))
+                    {
+                        if(source.RepeatUnitPlusOne==0 && _realm.Local.Tier<RealmState.Unlock[_unitChoice])
+                        { _notice="请先选择已解锁的兵种";return; }
+                        int repeat=source.RepeatUnitPlusOne>0?0:_unitChoice+1;
+                        foreach(var b in _realm.Buildings)
+                            if(b.Kind==source.Kind&&(b==source||_worldSelectedBuildings.Contains(b.Id))){ b.RepeatUnitPlusOne=repeat;_realm.ReportOrder("repeat",b.Id,repeat); }
+                        _notice=repeat==0?"已停止连训":"连训 · "+RealmState.UnitLabels[repeat-1];
                         AutoSave();
                     }
-                    else { EmpireClose();_rallyFacilities=ids;_notice="点击地图插旗指定新兵集结点";return; }
+                    if(Tool(85,source.RallyGroup==0?"不入队":$"入{source.RallyGroup}队",UiMark.Fold,_trainPicker==TrainPicker.Group,true))
+                    {
+                        _trainPicker=_trainPicker==TrainPicker.Group?TrainPicker.None:TrainPicker.Group;
+                        return;
+                    }
+                    if(Tool(71,"集结",UiMark.Flag,source.RallyEnabled))
+                    {
+                        int[] ids=_worldSelectedBuildings.Count>1?_worldSelectedBuildings.ToArray():new[]{source.Id};
+                        if(source.RallyEnabled)
+                        {
+                            foreach(var b in _realm.Buildings)if(Array.IndexOf(ids,b.Id)>=0){ b.RallyEnabled=false;_realm.ReportOrder("rally",b.Id,0); }
+                            AutoSave();
+                        }
+                        else { EmpireClose();_rallyFacilities=ids;_notice="点击地图插旗指定新兵集结点";return; }
+                    }
                 }
+                if(Tool(66,"×"+_trainCount,UiMark.Fold,false,true))
+                {
+                    _trainPicker=TrainPicker.Quantity;
+                    return;
+                }
+                if(choosing)heading="新兵归队";
             }
-            if(Tool(66,"×"+_trainCount,UiMark.Fold,_trainPicker==TrainPicker.Quantity,true))
-            {
-                _trainPicker=_trainPicker==TrainPicker.Quantity?TrainPicker.None:TrainPicker.Quantity;
-                return;
-            }
-            if(choosing)heading=_trainPicker==TrainPicker.Group?"新兵归队":"训练数量";
-            ResourceText(new Rect(drawer.x+13,hy,rx-drawer.x-15,38),heading,17,PineText,true);
+            if(heading.Length!=0)ResourceText(new Rect(drawer.x+13,hy,rx-drawer.x-15,38),heading,17,PineText,true);
             Rect cancelOrder=default;
             if(next!=null)
             {
-                var strip=new Rect(drawer.x+10,drawer.y+51,drawer.width-20,40);
+                var strip=new Rect(drawer.x+10,drawer.y+6,drawer.width-20,40);
                 ChibiTheme.Fill(strip,ChibiTheme.Porcelain,9);
                 float span=Mathf.Max(1,next.Duration);
                 float progress=Mathf.Clamp01(1-(next.Next-_realm.Time)/span);
@@ -427,42 +463,30 @@ namespace Zhulu.Presentation
             }
             bool horizontal=total<=2;
             float gap=6,cw=(drawer.width-20-(total-1)*gap)/total,ch=horizontal && _trainPicker!=TrainPicker.Group?68:106;
-            // Replace the cards in place. Keep the controls, quota and
-            // active production strip anchored while choosing a batch or a
-            // destination. A choice never places a training order.
-            if(choosing)
+            if(_trainPicker==TrainPicker.Group && source!=null)
             {
-                bool group=_trainPicker==TrainPicker.Group && source!=null;
-                int options=group?RealmState.MaxCommandGroups+1:5;
-                int rows=group?2:1,cols=(options+rows-1)/rows;
-                float step=(drawer.width-16)/cols,row=(ch+4)/rows;
+                int options=RealmState.MaxCommandGroups+1,cols=(options+1)/2;
+                float step=(drawer.width-16)/cols,row=(ch+4)/2;
                 for(int i=0;i<options;i++)
                 {
                     float x=drawer.x+10+i%cols*step+(i>=cols?(cols*2-options)*step*.5f:0);
                     var choice=new Rect(x,drawer.yMax-10-ch+i/cols*row,step-4,row-4);
-                    bool active=group?source.RallyGroup==i:_trainCount==i+1;
-                    string label=group?(i==0?"不入队":i+" 队"):(i+1)+" 名";
                     ChibiTheme.Fill(choice,ChibiTheme.Porcelain,10);
-                    if(!ActionItem(choice,label,UiMark.None,active))continue;
-                    if(group)
-                    {
-                        foreach(var b in _realm.Buildings)
-                            if(b.Kind==source.Kind && (b==source || _worldSelectedBuildings.Contains(b.Id)))
-                            {
-                                b.RallyGroup=i;
-                                _realm.ReportOrder("roster",b.Id,i);
-                            }
-                        _notice=i==0?"新兵不自动编队":"新兵将加入 "+i+" 队";
-                        AutoSave();
-                    }
-                    else _trainCount=i+1;
+                    if(!ActionItem(choice,i==0?"不入队":i+" 队",UiMark.None,source.RallyGroup==i))continue;
+                    foreach(var b in _realm.Buildings)
+                        if(b.Kind==source.Kind && (b==source || _worldSelectedBuildings.Contains(b.Id)))
+                        {
+                            b.RallyGroup=i;
+                            _realm.ReportOrder("roster",b.Id,i);
+                        }
+                    _notice=i==0?"新兵不自动编队":"新兵将加入 "+i+" 队";
+                    AutoSave();
                     _trainPicker=TrainPicker.None;
                     return;
                 }
                 if(next!=null)CancelOrderButton(next,cancelOrder);
                 return;
             }
-            int q=Math.Max(1,_trainCount);
             int room=_realm.Capacity(_realm.Player)-_realm.Population-_realm.Reserved(_realm.Player);
             for(int j=0;j<total;j++)
             {
@@ -473,7 +497,7 @@ namespace Zhulu.Presentation
                 bool locked=_realm.Local.Tier<RealmState.Unlock[u];
                 bool popFull=!locked && q*uPop>room;
                 bool poor=!locked && !popFull && (_realm.Local.Coins<price.Coins*q || _realm.Local.Food<price.Food*q);
-                bool canTap=!locked;
+                bool canTap=!locked && !batch;
                 bool tap=ChibiTheme.Tap(r,canTap,out bool down);
                 PaperCard(r,_unitChoice==u || down);
 
