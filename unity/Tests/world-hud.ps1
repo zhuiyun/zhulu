@@ -28,6 +28,8 @@ $project=@($atlasTree.GetRoot().DescendantNodes() | Where-Object {
     $_ -is [FieldDeclarationSyntax] -and $_.Declaration.Variables[0].Identifier.ValueText -in @('ProjectionSlope','Slope')
 } | ForEach-Object { $_.ToString() })
 $project+=Members 'Visuals/WorldAtlasView' @('Project','PreviewFoot','WatchFoot','WatchInView','OnScreen','ScreenPoint','DepositScale')
+$androidProbe=[CSharpSyntaxTree]::ParseText([IO.File]::ReadAllText("$PSScriptRoot/WorldAndroidProbe.cs"))
+$project+=($androidProbe.GetRoot().DescendantNodes()|Where-Object { $_ -is [MethodDeclarationSyntax] -and $_.Identifier.ValueText -eq 'OpeningDepositSize' }).ToString()
 $project+=Members 'Visuals/WorldPawnView' @('GroundPoint')
 $pawnTree=[CSharpSyntaxTree]::ParseText([IO.File]::ReadAllText("$scripts/Presentation/Visuals/WorldPawnView.cs"))
 $hitType=($pawnTree.GetRoot().DescendantNodes() | Where-Object { $_ -is [StructDeclarationSyntax] -and $_.Identifier.ValueText -eq 'Hit' }).ToString()
@@ -180,6 +182,18 @@ namespace Zhulu.Presentation {
                         "incorrect grain or stall width");
                     Check(DepositScale(i,1,false)==(i==1?1.78f:1.93f),"legacy deposit scale");
                 }
+                // Reference measurements in Unity HUD pixels (landscape GLES).
+                float zoom=(89.67f-8)/(18.61733f*.56f*.72f);
+                var sheaf=OpeningDepositSize(0,zoom);
+                var stall=OpeningDepositSize(1,zoom);
+                var west=OpeningDepositSize(2,zoom);
+                Check((sheaf-new Vector2(52.46f,71.5f)).sqrMagnitude<.25f &&
+                    (stall-new Vector2(75.95f,112.92f)).sqrMagnitude<.25f && west.x<stall.x &&
+                    west.x>5.8f*zoom+8,"rotated deposit reference bounds");
+                float narrow=(80.24f-8)/(18.61733f*.56f*.72f);
+                Check((OpeningDepositSize(0,narrow)-new Vector2(47.33f,67.72f)).sqrMagnitude<.25f &&
+                    (OpeningDepositSize(1,narrow)-new Vector2(68.11f,106.66f)).sqrMagnitude<.25f,
+                    "ultrawide Vulkan deposit projection");
                 var land=new Vector2(1180,755);
                 _art.level=24;
                 var old=Bearing;

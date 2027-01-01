@@ -8,10 +8,10 @@ $android = [CSharpParseOptions]::Default.WithPreprocessorSymbols([string[]]@('UN
 $menu = [CSharpSyntaxTree]::ParseText([IO.File]::ReadAllText("$root/Bootstrap/GameMenu.cs"),$android)
 $button = $menu.GetRoot().DescendantNodes() | Where-Object {
     ($_ -is [MethodDeclarationSyntax] -and $_.Identifier.ValueText -in 'Btn','JewelButton','Field','FormValue','EntryLimit',
-        'EntryLabel','EntryKeyboard','BeginPhoneEdit','EndPhoneEdit','DrawPhoneEdit','Inset') -or
+        'EntryLabel','EntryKeyboard','PhoneEntryBox','BeginPhoneEdit','BeginUnityEditor','EndPhoneEdit','DrawPhoneEdit','Inset') -or
     ($_ -is [EnumDeclarationSyntax] -and $_.Identifier.ValueText -eq 'MenuField') -or
     ($_ -is [FieldDeclarationSyntax] -and $_.Declaration.Variables[0].Identifier.ValueText -in
-        '_editingField','_editingPage','_phoneKeyboard','_priorHideInput')
+        '_editingField','_editingPage','_phoneKeyboard','_priorHideInput','_nativeField')
 }
 $probe = @'
 #define UNITY_ANDROID
@@ -164,6 +164,20 @@ namespace Zhulu.Presentation
     public class ControlProbe
     {
         /* button */
+        sealed class NativeField
+        {
+            public static bool Available;
+            public int State;
+            public string Text;
+            public bool Closed;
+            public void Clear()=>Text="";
+            public void Dispose()=>Closed=true;
+            public static NativeField Open(string text,MenuField field,Rect box)
+            {
+                Check(box.x==201 && box.y==23 && box.yMax==73,"unsafe native field");
+                return Available ? new NativeField{ Text=text } : null;
+            }
+        }
         const float W=920;
         static Color Ink=>ChibiTheme.Ink;
         string _ip="",_pin="000123",_watchPin="000456",_seedField="77",_worldName="云",_notice="";
@@ -243,7 +257,27 @@ namespace Zhulu.Presentation
             BeginPhoneEdit(MenuField.Host);_phoneKeyboard.text="127.0.0.1";
             _phoneKeyboard.status=TouchScreenKeyboard.Status.LostFocus;
             Check(DrawPhoneEdit() && _ip=="" && !DrawPhoneEdit(),"lost focus trapped input");
-            Console.WriteLine("PASS phone entry, visible text, separate codes, clear, cancel, done, keyboard dismiss and next tap");
+            NativeField.Available=true;
+            BeginPhoneEdit(MenuField.Seed);
+            var editor=_nativeField;
+            Check(editor.Text=="2718" && _phoneKeyboard==null,"two keyboards opened");
+            EditButton(563);
+            Check(editor.Text=="" && _seedField=="2718","native clear submitted early");
+            editor.Text="31415";editor.State=1;
+            Pointer(EventType.Repaint,10);
+            Check(DrawPhoneEdit() && _nativeField==null && editor.Closed && _seedField=="31415" &&
+                !Button(EventType.MouseDown,20) && Button(EventType.MouseUp,20),"native done trapped next button");
+            BeginPhoneEdit(MenuField.RoomCode);_nativeField.Text="000456";_nativeField.State=2;
+            Check(DrawPhoneEdit() && _nativeField==null && _pin=="000005","system back wrote a code");
+            BeginPhoneEdit(MenuField.Host);_nativeField.Text="127.0.0.1";EditButton(761);
+            Check(_nativeField==null && _ip=="127.0.0.1","native confirm did not write");
+            BeginPhoneEdit(MenuField.WatchCode);_nativeField.Text="123456";EditButton(670);
+            Check(_nativeField==null && _watchPin=="000456","native cancel wrote a code");
+            BeginPhoneEdit(MenuField.Faction);_nativeField.Text="云城";_nativeField.State=3;
+            Check(DrawPhoneEdit() && _nativeField==null && _phoneKeyboard.text=="云","fallback copied unfinished input");
+            EndPhoneEdit(false);
+            NativeField.Available=false;
+            Console.WriteLine("PASS native and Unity phone entry, separate codes, clear, cancel, IME done, keyboard dismissal, fallback and next tap");
         }
         public static void Run()
         {

@@ -135,6 +135,46 @@ namespace Zhulu.Presentation
         }
 
 #if UNITY_ANDROID && !UNITY_EDITOR
+        // Only the value box is a native EditText. The buttons remain part
+        // of this menu, including its normal pointer capture and safe area.
+        sealed class NativeField : IDisposable
+        {
+            readonly AndroidJavaObject _editor;
+            NativeField(AndroidJavaObject editor)=>_editor=editor;
+            public int State=>_editor.Get<int>("state");
+            public string Text=>_editor.Get<string>("value");
+            public void Clear()=>_editor.Call("clear");
+            public void Dispose()
+            {
+                try { _editor.Call("close"); }
+                finally { _editor.Dispose(); }
+            }
+
+            public static NativeField Open(string text,MenuField field,Rect box)
+            {
+                try
+                {
+                    using var unity=new AndroidJavaClass("com.unity3d.player.UnityPlayer");
+                    using var activity=unity.GetStatic<AndroidJavaObject>("currentActivity");
+                    if(activity==null)return null;
+                    int mode=field==MenuField.Faction?0:field==MenuField.Host?2:1;
+                    var safe=ScreenLayout.Current;
+                    float scale=ScreenLayout.MenuScale(safe);
+                    return new NativeField(new AndroidJavaObject("com.zhuiyun.zhulu.ui.MenuEditor",
+                        activity,text,EntryLabel(field),mode,EntryLimit(field),
+                        (safe.x+(box.x+7)*scale)/Screen.width,
+                        (Screen.height-safe.yMax+(box.y+3)*scale)/Screen.height,
+                        (box.width-14)*scale/Screen.width,(box.height-6)*scale/Screen.height));
+                }
+                catch(AndroidJavaException)
+                {
+                    // A player missing the platform plug-in can still use the Unity editor.
+                    return null;
+                }
+            }
+        }
+
+        NativeField _nativeField;
         TouchScreenKeyboard _phoneKeyboard;
         MenuField _editingField;
         Page _editingPage;
@@ -153,12 +193,20 @@ namespace Zhulu.Presentation
             _=>TouchScreenKeyboardType.NumberPad
         };
 
+        Rect PhoneEntryBox()=>new Rect((W-744)*.5f+113,23,332,50);
+
         void BeginPhoneEdit(MenuField field)
         {
-            if(_phoneKeyboard!=null)return;
+            if(_phoneKeyboard!=null || _nativeField!=null)return;
             GUIUtility.hotControl=GUIUtility.keyboardControl=0;
             _editingField=field;
             _editingPage=_page;
+            _nativeField=NativeField.Open(FormValue(field)??"",field,PhoneEntryBox());
+            if(_nativeField==null)BeginUnityEditor(field);
+        }
+
+        void BeginUnityEditor(MenuField field)
+        {
             _priorHideInput=TouchScreenKeyboard.hideInput;
             TouchScreenKeyboard.hideInput=true;
             try
@@ -180,18 +228,25 @@ namespace Zhulu.Presentation
         void EndPhoneEdit(bool accept)
         {
             var keyboard=_phoneKeyboard;
-            if(keyboard==null)return;
+            var native=_nativeField;
+            if(keyboard==null && native==null)return;
             _phoneKeyboard=null;
+            _nativeField=null;
+            GUIUtility.hotControl=GUIUtility.keyboardControl=0;
             if(accept && _editingPage==_page)
             {
-                var text=keyboard.text??"";
+                var text=native?.Text??keyboard?.text??"";
                 int count=Math.Min(text.Length,EntryLimit(_editingField));
                 if(count>0 && char.IsHighSurrogate(text[count-1]))count--;
                 FormValue(_editingField)=text.Substring(0,count);
                 _notice="";
             }
-            keyboard.active=false;
-            TouchScreenKeyboard.hideInput=_priorHideInput;
+            native?.Dispose();
+            if(keyboard!=null)
+            {
+                keyboard.active=false;
+                TouchScreenKeyboard.hideInput=_priorHideInput;
+            }
         }
 
         void PhoneValue(Rect box,string text,TouchScreenKeyboard keyboard)
@@ -220,34 +275,36 @@ namespace Zhulu.Presentation
         bool DrawPhoneEdit()
         {
             var keyboard=_phoneKeyboard;
-            if(keyboard==null)return false;
-            var status=keyboard.status;
+            var native=_nativeField;
+            if(keyboard==null && native==null)return false;
             var e=Event.current;
             bool back=e.type==EventType.KeyDown && e.keyCode==KeyCode.Escape;
             if(back)e.Use();
-            if(back || status!=TouchScreenKeyboard.Status.Visible || _editingPage!=_page)
+            int state=native?.State??0;
+            var status=keyboard?.status??TouchScreenKeyboard.Status.Visible;
+            if(back || state!=0 || status!=TouchScreenKeyboard.Status.Visible || _editingPage!=_page)
             {
-                GUIUtility.hotControl=GUIUtility.keyboardControl=0;
-                EndPhoneEdit(!back && status==TouchScreenKeyboard.Status.Done);
+                EndPhoneEdit(!back && (state==1 || status==TouchScreenKeyboard.Status.Done));
+                if(state==3 && !back && _editingPage==_page)BeginUnityEditor(_editingField);
                 return true;
             }
             const float width=744;
             float x=(W-width)*.5f;
             ChibiTheme.Panel(new Rect(x,10,width,76));
             ResourceText(new Rect(x+7,22,103,50),EntryLabel(_editingField),17,ChibiTheme.Pine);
-            var box=new Rect(x+113,23,332,50);
+            var box=PhoneEntryBox();
             ChibiTheme.Fill(box,ChibiTheme.Porcelain,9);
             ChibiTheme.Fill(new Rect(box.x+8,box.yMax-3,box.width-16,2),ChibiTheme.Pine,1);
-            var text=keyboard.text??"";
-            PhoneValue(box,text,keyboard);
-            if(JewelButton(x+453,23,79,50,"清空",false,text.Length==0))keyboard.text="";
+            var text=native?.Text??keyboard?.text??"";
+            if(keyboard!=null)PhoneValue(box,text,keyboard);
+            if(JewelButton(x+453,23,79,50,"清空",false,text.Length==0))
+            {
+                if(native!=null)native.Clear();
+                else keyboard.text="";
+            }
             bool cancel=JewelButton(x+540,23,82,50,"取消");
             bool done=JewelButton(x+630,23,103,50,"完成",true);
-            if(cancel || done)
-            {
-                GUIUtility.hotControl=GUIUtility.keyboardControl=0;
-                EndPhoneEdit(done);
-            }
+            if(cancel || done)EndPhoneEdit(done);
             return true;
         }
 #endif

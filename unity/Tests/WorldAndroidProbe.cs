@@ -222,6 +222,20 @@ namespace Zhulu.Presentation
             center=default;
             return false;
         }
+        // Independent reference for the food sheaf and both stalls at north-up.
+        // The model pack stores X/Y/Z bounds. Y contributes to the projected
+        // height, and a rotated roof adds part of its depth to the width.
+        static Vector2 OpeningDepositSize(int slot,float zoom)
+        {
+            double angle=(slot==0?13:slot==1?16:10)*System.Math.PI/180;
+            float c=(float)System.Math.Cos(angle),s=(float)System.Math.Sin(angle);
+            float width=slot==0?3.485f:5.376f;
+            float depth=slot==0?3.073f:3.91f;
+            float height=slot==0?2.105f:4.16f;
+            return AtlasBearing.Pixels(new Vector2(width*c+depth*s,depth*c+width*s+ProjectionSlope*height),zoom)
+                +new Vector2(8,8);
+        }
+
         internal bool ProbeOpeningHits()
         {
             var home=_siteHits.Find(h=>h.Id==_realm.Local.Capital);
@@ -245,11 +259,14 @@ namespace Zhulu.Presentation
                 var tag=_resourceLabels.Find(h=>h.Id==i);
                 var body=AtlasBearing.Pixels(hit.Body.size,_scale);
                 var pad=AtlasBearing.Pixels(hit.Bounds.size,_scale);
-                Debug.Log($"MAP_PICK deposit={i} body={body} target={pad} label={tag.Bounds.center}");
-                if(body.x<3*_scale || body.x>5.8f*_scale+8 || body.y<_scale ||
-                   pad.x<51.95f || pad.y<51.95f || tag.Bounds.center.y>=hit.Body.yMin ||
-                   PickResource(At(hit,.22f,.5f))!=i || PickResource(At(hit,.78f,.5f))!=i ||
-                   PickResource(tag.Bounds.center)!=i) return false;
+                var model=OpeningDepositSize(i,_scale);
+                int left=PickResource(At(hit,.22f,.5f)),right=PickResource(At(hit,.78f,.5f));
+                int label=PickResource(tag.Bounds.center);
+                Debug.Log($"MAP_PICK deposit={i} body={body} expected={model} target={pad} label={tag.Bounds.center} pins={left}/{right}/{label}");
+                if(Mathf.Abs(body.x-model.x)>.5f || Mathf.Abs(body.y-model.y)>.5f ||
+                   Mathf.Abs(pad.x-Mathf.Max(52,body.x))>.5f || Mathf.Abs(pad.y-Mathf.Max(52,body.y))>.5f ||
+                   tag.Bounds.width<=0 || tag.Bounds.center.y>=hit.Body.yMin ||
+                   left!=i || right!=i || label!=i) return false;
             }
             Debug.Log("MAP_PICK roof=1 gate=1 deposits=3 edges=6 labels=3");
             return true;
