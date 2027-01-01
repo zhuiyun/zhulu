@@ -19,7 +19,7 @@ namespace Zhulu.Presentation
             public RealmJob Battle;
             public bool Seen,Placed;
         }
-        readonly Dictionary<int,MeshFilter> _neutralSites=new();
+        readonly Dictionary<int,MeshFilter> _neutralSites=new(),_battleSites=new();
         readonly Dictionary<int,LocalActor> _locals=new();
         readonly List<int> _unusedLocals=new();
         readonly List<(Vector3 Point,float Radius)> _occupiedLocal=new();
@@ -115,7 +115,16 @@ namespace Zhulu.Presentation
                     var guard=center-facing*(Perimeter(pair.Value,-facing)+1.15f*LocalScale);
                     line=(null,guard,facing);
                 }
+                // Form up before the first blow, without starting attack
+                // animations or effects while the enemy is still on the road.
+                bool forming=false;
                 if(contact || sortie){alarm=1;threat=-line.Facing;}
+                else if(alarm>.52f && _forming.TryGetValue(c.Id,out var approach))
+                {
+                    forming=true;
+                    line=(null,approach.Center,approach.Facing);
+                    threat=-line.Facing;
+                }
                 threat.y=0;
                 var resident=WorldNeutrals.Resident(c.Site);
                 for(int slot=0;slot<3 && shown<18;slot++)
@@ -133,7 +142,7 @@ namespace Zhulu.Presentation
                     bool danger=alarm>.52f && threat.sqrMagnitude>.001f;
                     bool fighting=(contact || sortie) && !civil;
                     Vector3 defend=default;
-                    if(fighting)
+                    if(fighting || forming && !civil)
                     {
                         var along=Vector3.Cross(Vector3.up,line.Facing);
                         defend=line.Center+along*((slot-(Math.Min(2,c.Garrison)-1)*.5f)*CombatSlot.FrontWidth("guard")*LocalScale);
@@ -146,7 +155,7 @@ namespace Zhulu.Presentation
                             var outward=Quaternion.Euler(0,turn*30,0)*(danger ?
                                 threat.normalized*(civil ? -1 : 1) : Quaternion.Euler(0,150+slot*55,0)*Vector3.forward);
                             var pos=center+outward*(Perimeter(pair.Value,outward)+radius*1.35f);
-                            if(fighting && k==0)pos=defend;
+                            if((fighting || forming && !civil) && k==0)pos=defend;
                             if(!Footing(ref pos,radius)) continue;
                             actor=new LocalActor { Rig=new NeutralRig(role,_root.transform,LocalScale*.56f),
                                 Outward=outward,Position=pos,Last=_watchMotion,Voice=role.ToString() };
@@ -168,7 +177,7 @@ namespace Zhulu.Presentation
                         float dot=Vector3.Dot(side,desired);
                         dir=Mathf.Abs(dot)>.18f ? side*Mathf.Sign(dot) : Vector3.zero;
                         if(civil && Vector3.Dot(desired,actor.Outward)>.3f) dir=desired;
-                        if(fighting)
+                        if(fighting || forming && !civil)
                         {
                             var delta=defend-here;delta.y=0;
                             // Approach around the building until the firing line
@@ -197,7 +206,7 @@ namespace Zhulu.Presentation
                     root.localPosition=here;
                     var facing=moved ? dir : danger ? threat.normalized : actor.Outward;
                     root.localRotation=actor.Placed ?
-                        Quaternion.RotateTowards(root.localRotation,Quaternion.LookRotation(facing),dt*720) :
+                        Quaternion.RotateTowards(root.localRotation,Quaternion.LookRotation(facing),dt*(fighting?540:360)) :
                         Quaternion.LookRotation(facing);
                     float length=actor.Rig.Duration(NeutralRig.Action);
                     var deltaToLine=defend-here;deltaToLine.y=0;

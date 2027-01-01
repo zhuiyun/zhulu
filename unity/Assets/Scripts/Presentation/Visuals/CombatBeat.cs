@@ -11,6 +11,16 @@ namespace Zhulu.Presentation
         internal float Across,Depth;
         internal bool Ready;
         internal const float FallSeconds=.64f,ReformSeconds=.62f;
+        // Approach a fixed slot from a fixed point on the route. Easing a
+        // moving endpoint instead would let it pass the slot and double back.
+        internal static float Approach(float remaining,float span)
+        {
+            if(remaining<=0)return 1;
+            if(remaining>=span)return 0;
+            float t=1-remaining/span;
+            return t+t*t*(1-t);
+        }
+
         internal static float Reform(double age)
         {
             float t=Math.Clamp(((float)age-FallSeconds)/ReformSeconds,0,1);

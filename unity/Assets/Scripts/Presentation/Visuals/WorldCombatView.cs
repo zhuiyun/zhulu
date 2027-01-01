@@ -103,6 +103,8 @@ namespace Zhulu.Presentation
         void BeginCombat()
         {
             _fronts.Clear();
+            _forming.Clear();
+            _approaching.Clear();
             ResolveFront();
             _effectVertices.Clear(); _effectColors.Clear(); _effectIndices.Clear();
         }
@@ -243,24 +245,134 @@ namespace Zhulu.Presentation
             return false;
         }
 
-        void FightLine(RealmJob job,Province site,int key,Vector3 origin,Vector3 dir,ref int used)
+        readonly Dictionary<int,(Vector3 Center,Vector3 Facing)> _forming=new();
+        readonly Dictionary<int,(Vector3 Start,Vector3 Stop,Vector3 Facing,float Span)> _approaching=new();
+        readonly WorldPawn[] _incoming=new WorldPawn[12];
+
+        static Vector3 FromEnd(float[] path,Vector3 start,Vector3 end,float remaining)
+        {
+            if(path==null || path.Length<4)return Vector3.MoveTowards(end,start,remaining);
+            for(int i=path.Length-4;i>=0;i-=2)
+            {
+                var point=new Vector3(path[i],0,-path[i+1]);
+                float length=(point-end).magnitude;
+                if(length>=remaining)return Vector3.MoveTowards(end,point,remaining);
+                remaining-=length;
+                end=point;
+            }
+            return end;
+        }
+
+        // Calculate this both before and after the simulation transfers the
+        // pawns. Use the last stretch of the leader's route, not its home city.
+        Vector3 BattleFront(Province site,WorldPawn lead,Vector3 end,ref Vector3 dir)
+        {
+            float s=LocalScale;
+            if(lead!=null)
+            {
+                end=new Vector3(lead.ToX,0,-lead.ToY);
+                var start=FromEnd(lead.Route,new Vector3(lead.FromX,0,-lead.FromY),end,15*s);
+                dir=Aim(start,end,dir);
+            }
+            var front=end+dir*((lead!=null?-2.2f:1.32f)*s);
+            if(_battleSites.TryGetValue(site.Id,out var model))
+            {
+                var center=model.transform.localPosition;
+                front=center-dir*(Perimeter(model,-dir)+1.3f*s);
+            }
+            // Pull a blocked line back toward the incoming troops. Never put
+            // the first rank inside a building just because the edge is wet.
+            var check=front;
+            for(int i=0;i<10;i++,check-=dir*(.65f*s))
+            {
+                var first=check-dir*(1.32f*s);
+                if(BattleGround(ref check) && BattleGround(ref first))return check;
+            }
+            return front;
+        }
+
+        Vector3 AttackPoint(Vector3 front,Vector3 dir,CombatSlot slot)
+        {
+            var point=front+(Vector3.Cross(Vector3.up,dir)*slot.Across-dir*slot.Depth)*LocalScale;
+            for(int k=0;k<6;k++)
+            {
+                if(BattleGround(ref point))return point;
+                point-=dir*(.65f*LocalScale);
+            }
+            return point;
+        }
+
+        static float LegLength(WorldPawn pawn) => pawn.RouteLength>0 ? pawn.RouteLength :
+            Vector2.Distance(new Vector2(pawn.FromX,pawn.FromY),new Vector2(pawn.ToX,pawn.ToY));
+
+        void FormParty(Province site)
+        {
+            int count=0;
+            // Same stable order and numbers as JoinFieldBattles and MarchKind.
+            foreach(var pawn in _realm.Pawns)
+            {
+                if(pawn.Order!=WorldPawnOrder.Attack || pawn.TargetSite!=site.Id || pawn.Soldiers<=0)continue;
+                for(int i=0;i<pawn.Soldiers && count<_incoming.Length;i++)
+                {
+                    _incoming[count]=i==0?pawn:null;
+                    _assaultLine[count++].Role=pawn.Troop??"guard";
+                }
+                if(count==_incoming.Length)break;
+            }
+            if(count==0)return;
+            var dir=Vector3.forward;
+            var front=BattleFront(site,_incoming[0],default,ref dir);
+            _forming[site.Id]=(front,dir);
+            CombatSlot.Arrange(_assaultLine,count);
+            for(int i=0;i<count;i++)
+            {
+                var p=_incoming[i];
+                if(p==null)continue;
+                var end=new Vector3(p.ToX,0,-p.ToY);
+                var stop=AttackPoint(front,dir,_assaultLine[i]);
+                stop.y=0;
+                float span=Mathf.Min(LegLength(p),(end-stop).magnitude+11*LocalScale);
+                var start=FromEnd(p.Route,new Vector3(p.FromX,0,-p.FromY),end,span);
+                _approaching[p.Id]=(start,stop,dir,span);
+            }
+        }
+
+        // Preserve the skinned instance, feet, animation crossfade, team
+        // colour and heading when a direct unit becomes a battle rank.
+        void TransferRanks(RealmJob job,int key)
+        {
+            if(job.LastExchange>0)return;
+            int rank=0;
+            for(int n=0;rank<12;n++)
+            {
+                var pawn=job.Arrival(n);
+                if(pawn==null)break;
+                if(_actors.TryGetValue(pawn.Id,out var actor) && actor.Pawn==pawn &&
+                    !_actors.ContainsKey(key+rank) && (pawn.Troop??"guard")==RealmState.MarchKind(job,rank))
+                {
+                    _actors.Remove(pawn.Id);
+                    _actors[key+rank]=actor;
+                    actor.Role=pawn.Troop??"guard";
+                    actor.Pawn=null;
+                    actor.Clock=_watchMotion-Math.Max(0,_clock-actor.Seen);
+                }
+                rank+=pawn.Soldiers;
+            }
+        }
+
+        void FightLine(RealmJob job,Province site,int key,Vector3 front,Vector3 dir,ref int used,
+            float approach=1,Vector3 start=default,Vector3 marchAcross=default,bool contact=true)
         {
             float s=LocalScale;
             var across=Vector3.Cross(Vector3.up,dir);
-            bool local=_neutralSites.TryGetValue(site.Id,out var model);
-            var front=origin+dir*(1.32f*s);
-            if(local)
-            {
-                var center=model.transform.localPosition;
-                front=center-dir*(Perimeter(model,-dir)+1.15f*s);
-            }
-            if(!BattleGround(ref front))
-            {
-                front=origin;
-                if(!BattleGround(ref front))return;
-            }
+            bool local=_neutralSites.ContainsKey(site.Id);
             bool first=!_fronts.ContainsKey(site.Id);
-            if(first)_fronts[site.Id]=(job,front,dir);
+            if(contact)
+            {
+                TransferRanks(job,key);
+                if(first)_fronts[site.Id]=(job,front,dir);
+            }
+            else if(first)_forming.TryAdd(site.Id,(front,dir));
             int defenders=Math.Min(local?2:3,site.Garrison);
             int visible=Math.Min(12,job.Number);
             for(int i=0;i<visible;i++)_assaultLine[i].Role=RealmState.MarchKind(job,i);
@@ -269,11 +381,29 @@ namespace Zhulu.Presentation
             CombatSlot.Arrange(_defenseLine,defenders);
             float nearest=float.PositiveInfinity;
             for(int i=0;i<defenders;i++)nearest=Mathf.Min(nearest,_defenseLine[i].Depth);
+            int leading=Math.Min(3,visible);
+            float cursor=0;
+            for(int i=0;i<leading;i++)cursor-=CombatSlot.Width(_assaultLine[i].Role)*.5f;
             for(int i=0;i<visible;i++)
             {
                 var slot=_assaultLine[i];
                 string role=slot.Role;
-                var point=front+(across*slot.Across-dir*slot.Depth)*s;
+                var point=AttackPoint(front,dir,slot);
+                if(!contact)
+                {
+                    // Preserve the three marching lanes. Remaining ranks
+                    // follow the leaders in from the rear before first contact.
+                    float width=CombatSlot.Width(role);
+                    var origin=i<leading ? start+marchAcross*((cursor+width*.5f)*s) :
+                        start+(across*slot.Across-dir*slot.Depth)*s;
+                    cursor+=width;
+                    var current=Vector3.Lerp(origin,point,approach);
+                    if(!BattleGround(ref current))continue;
+                    var heading=Aim(origin,point,dir);
+                    WatchActor(key+i,job.Side,current,heading,approach<.999f?"Walk":"Idle",ref used,
+                        (point-origin).magnitude*approach,-1,role,lane:i,march:job);
+                    continue;
+                }
                 if(!BattleGround(ref point))continue;
                 // A replacement from outside the visible twelve has no
                 // previous pose. Let its predecessor finish falling first.
@@ -306,6 +436,11 @@ namespace Zhulu.Presentation
                 var slot=_defenseLine[i];
                 var point=front+(across*slot.Across+dir*(slot.Depth-nearest))*s;
                 if(!BattleGround(ref point))continue;
+                if(!contact)
+                {
+                    WatchActor(key+12+i,site.Owner,point,-dir,"Idle",ref used,0,-1,slot.Role);
+                    continue;
+                }
                 if(!_actors.ContainsKey(key+12+i) && Vacating(job,i,true))continue;
                 point=CloseRank(key+12+i,job,point,out float travel);
                 var attacker=_assaultLine[CombatSlot.Nearest(_assaultLine,visible,slot.Across)];
@@ -517,6 +652,8 @@ namespace Zhulu.Presentation
             if(_combatMesh!=null)Object.Destroy(_combatMesh);
             _combatFilter=null;_combatMesh=null;
             _fronts.Clear();
+            _forming.Clear();
+            _approaching.Clear();
             _rankChanges.Clear(); _falling.Clear();
         }
     }

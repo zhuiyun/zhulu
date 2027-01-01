@@ -53,6 +53,27 @@ public static class CombatTimingProbe
             progress=next;
         }
         Check(progress==1,"still moving on next exchange");
+        foreach(int fps in new[]{24,30,60,120})
+        foreach(string role in roles)
+        foreach(float distance in new[]{.5f,8f,14f,42f,130f})
+        {
+            float depth=CombatBeat.Distance(role)*.625f;
+            float span=Math.Min(distance,depth+8);
+            float lastDistance=distance;
+            for(int f=0;f<=fps*4;f++)
+            {
+                float left=distance*(1-f/(4f*fps));
+                float t=CombatSlot.Approach(left,span);
+                float gap=left>span ? left : span+(depth-span)*t;
+                Check(gap>=Math.Min(depth,distance)-.0001f,"ran through defender");
+                Check(distance<depth || gap<=lastDistance+.0001f,"stepped back before first exchange");
+                Check(f==0 || Math.Abs(gap-lastDistance)<1.34f*Math.Max(distance,depth)/(4*fps)+.0001f,
+                    "jumped into formation");
+                lastDistance=gap;
+            }
+            Check(Math.Abs(lastDistance-depth)<.0001f,"different arrival and strike positions");
+        }
+        Console.WriteLine("PASS 120 approach sequences at 24/30/60/120 Hz incl. close starts and siege ranks");
         var spaces=new CombatSlot[12];
         for(int i=0;i<8;i++)spaces[i].Role="cavalry";
         CombatSlot.Arrange(spaces,8);

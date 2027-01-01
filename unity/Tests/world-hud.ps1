@@ -226,13 +226,31 @@ namespace Zhulu.Presentation {
         {
             var step=new ActorMotion();
             var at=new Vector2(1,2);
-            Check(step.Step(at,10,1.25f,1,0)==.25f,"initial travel");
-            Check(step.Step(at,10,1.25f,1,0)==.25f,"paused stride");
-            Check(step.Step(at,11,0,1,0)==.25f,"new route snaps foot");
-            Check(step.Step(at,11,2.5f,1,0)==.75f,"polyline distance after dropped frames");
-            Check(step.Step(at+new Vector2(.5f,0),12,.1f,1,0)==.25f,"stride at patrol turn");
+            Check(step.Step(at,10,.25f,1,0,.5f,1)==.25f,"slow initial travel");
+            Check(step.Step(at,10,1.25f,1,0,0,1)==.25f,"paused stride");
+            Check(step.Step(at,11,0,1,0,.1f,1)==.25f,"new route snaps foot");
+            Check(step.Step(at,11,2.5f,1,0,.5f,1)==.75f,"catch-up burst after dropped frames");
+            Check(step.Step(at+new Vector2(.5f,0),12,.1f,1,0,.5f,1)==.25f,"stride at patrol turn");
             step.Stop();
-            Check(step.Step(at,13,0,1,.125f)==.125f,"stationary restart");
+            Check(step.Step(at,13,0,1,.125f,0,1)==.125f,"stationary restart");
+            foreach(int fps in new[]{24,30,60,120})
+            foreach(float duration in new[]{.67f,1.07f,1.6f})
+            {
+                step.Stop();
+                float last=0,cycles=0;
+                for(int f=0;f<=5*fps;f++)
+                {
+                    float d=f*2.5f/fps;
+                    float now=step.Step(new Vector2(d,0),77,d,.38f,0,1f/fps,duration);
+                    float delta=now-last;
+                    if(delta<0)delta++;
+                    Check(delta<=1.001f/(fps*duration),"accelerated walk");
+                    cycles+=delta;
+                    last=now;
+                }
+                Check(Math.Abs(cycles-5/duration)<.001,"frame-dependent gait");
+                Check(step.Step(at,77,12.5f,.38f,0,.1f,duration)==last,"stored motion after stopping");
+            }
             Check(ActorMotion.Crowd(16,false,false) && ActorMotion.Crowd(22,false,true) &&
                 !ActorMotion.Crowd(22,false,false) && !ActorMotion.Crowd(26,false,true) &&
                 !ActorMotion.Crowd(8,true,true),"crowd hysteresis and selected actor detail");

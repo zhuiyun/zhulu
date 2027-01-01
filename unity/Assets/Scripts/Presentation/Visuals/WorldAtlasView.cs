@@ -468,6 +468,7 @@ namespace Zhulu.Presentation
             }
             UpdatePreview();
             _neutralSites.Clear();
+            _battleSites.Clear();
             _used=0; _contactCount=0;
             _buildingHits.Clear(); _enemyBuildings.Clear(); _siteHits.Clear(); _resourceHits.Clear();
             Array.Clear(_workersDrawn,0,_workersDrawn.Length);
@@ -536,6 +537,7 @@ namespace Zhulu.Presentation
                 Instance(meshId,pos,size,yaw,true);
                 _detail[c.Id]=_used>before;
                 if (_used>before) _siteHits.Add(BuildingHit(c.Id,_instances[_used-1]));
+                if(_used>before && !founding)_battleSites[c.Id]=_instances[_used-1];
                 if(_used>before && c.Owner<0 && _realm.Sandbox && !founding && _scale*LocalScale>=3)
                     _neutralSites[c.Id]=_instances[_used-1];
                 if (_scale*size>5f && c.Owner>=0 && _used<144 && !c.Capital)
@@ -1386,7 +1388,7 @@ namespace Zhulu.Presentation
             _camera=null;
             _instances.Clear();_renderers.Clear();
             foreach(var local in _locals.Values) local.Rig.Release();
-            _locals.Clear(); _neutralSites.Clear();
+            _locals.Clear(); _neutralSites.Clear(); _battleSites.Clear();
             _actors.Clear();_routes.Clear();ClearCombat();
             if(_actorMaterial!=null) Object.Destroy(_actorMaterial);
             _actorMaterial=null;

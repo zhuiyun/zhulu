@@ -197,11 +197,17 @@ $population=$r.Population
 foreach($id in $ids) {
     Check ($r.MovePawn($id,$at.X,$at.Y,$at.Id) -eq '') 'attack rejected'
 }
+$incoming=@($r.Pawns.Where({$_.Order -eq [WorldPawnOrder]::Attack}))
 $last=($r.Pawns.Where({$_.Order -eq [WorldPawnOrder]::Attack}).Arrives | Measure-Object -Maximum).Maximum
 $r.Advance($last-$r.Time)
 $r.JoinFieldBattles()
 $job=$r.Jobs.Find({param($j)$j.Kind -eq 'move' -and $j.Side -eq $r.Player})
 Check (!$r.HasLegacyFront -and $job.Number -eq 5 -and $job.FieldGroups[0] -eq -3 -and $r.Population -eq $population) 'march lost group or troops'
+Check ($job.Arrival(4) -and !$job.Arrival(5)) 'lost march identities'
+foreach($i in 0..4){
+    Check ([object]::ReferenceEquals($job.Arrival($i),$incoming[$i]) -and !$r.Pawn($incoming[$i].Id)) 'duplicate actor or wrong arrival order'
+}
+Check ((Save $r) -cnotmatch '"Arrivals"') 'visual handoff entered save data'
 $copy=Load (Save $r)
 $r.Advance(30);$copy.Advance(30)
 Check ((Save $copy) -ceq (Save $r) -and !$copy.HasLegacyFront) 'world replay diverged'

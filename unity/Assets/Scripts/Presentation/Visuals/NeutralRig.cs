@@ -155,7 +155,7 @@ namespace Zhulu.Presentation
         struct Pose { public Vector3 Position; public Quaternion Rotation; }
         Pose[] previous;
         int lastClip=-1;
-        float transition=1;
+        float transition=1,walkPhase,lastDistance;
         Vector3 previousLeft,previousRight;
 
         public void Sample(int clip,float seconds,float distance,float elapsed=-1)
@@ -183,7 +183,14 @@ namespace Zhulu.Presentation
             transition=Mathf.Min(1,transition+Mathf.Max(0,elapsed)/duration);
             float mix=Mathf.SmoothStep(0,1,transition);
             var t=asset.Clips[clip];
-            float phase=t.Stride>0 ? Mathf.Repeat(distance/(Scale*t.Stride),1) :
+            if(t.Stride>0)
+            {
+                if(elapsed<0)walkPhase=0;
+                else walkPhase=Mathf.Repeat(walkPhase+
+                    ActorMotion.Cycles(distance-lastDistance,Scale*t.Stride,elapsed,t.Duration),1);
+            }
+            lastDistance=distance;
+            float phase=t.Stride>0 ? walkPhase :
                 clip==Idle ? Mathf.Repeat(seconds/t.Duration,1) : Mathf.Clamp01(seconds/t.Duration);
             SamplePhase=phase;
             float frame=phase*t.Frames;

@@ -82,6 +82,10 @@ namespace Zhulu.Simulation
         public int Formation,AttackWounds,DefenseWounds;
         public int[] Units;
         public int[] FieldGroups;
+        // The renderer can carry the same models and approach side into the
+        // first exchange. These retired pawns never take part in simulation.
+        [NonSerialized] internal List<WorldPawn> Arrivals;
+        public WorldPawn Arrival(int index) => Arrivals!=null && (uint)index<Arrivals.Count ? Arrivals[index] : null;
         public long ContactTime;
         // Last resolved exchange, used for visual reactions only. Never replay
         // an impact on restore or change the saved army and network formats.

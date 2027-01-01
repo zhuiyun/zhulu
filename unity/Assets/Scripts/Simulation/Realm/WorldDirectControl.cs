@@ -342,6 +342,7 @@ namespace Zhulu.Simulation
                 }
                 Jobs.Add(new RealmJob{Side=Player,From=from,At=from,Next=to,To=to,Kind="move",
                     Track=new[]{lead.ToX,lead.ToY,lead.ToX,lead.ToY},
+                    Arrivals=force,
                     Formation=force.TrueForAll(q=>q.Formation==lead.Formation)?lead.Formation:0,
                     Distance=0,LegStart=Time,Due=Time+1,Number=kinds.Count,Units=kinds.ToArray(),FieldGroups=groups.ToArray()});
                 Note("抵达"+Cells[to].Name+" · "+kinds.Count+" 人");

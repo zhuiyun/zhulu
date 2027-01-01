@@ -434,9 +434,26 @@ namespace Zhulu.Presentation
             foreach (var p in _realm.Pawns)
             {
                 _realm.PawnPosition(p,_clock,out float x,out float y);
+                Vector3 direction=default;
+                if(p.Order==WorldPawnOrder.Attack && p.Soldiers>0 && (uint)p.TargetSite<_realm.Cells.Count &&
+                    _realm.Cells[p.TargetSite].Garrison>0 && _realm.Cells[p.TargetSite].Owner!=_realm.Player)
+                {
+                    if(!_forming.ContainsKey(p.TargetSite))FormParty(_realm.Cells[p.TargetSite]);
+                    if(_approaching.TryGetValue(p.Id,out var lane))
+                    {
+                        float left=LegLength(p)*(1-_realm.PawnProgress(p,_clock));
+                        float t=CombatSlot.Approach(left,lane.Span);
+                        if(t>0)
+                        {
+                            var point=Vector3.Lerp(lane.Start,lane.Stop,t);
+                            x=point.x;y=-point.z;
+                            direction=t>.96f?lane.Facing:Aim(lane.Start,lane.Stop,lane.Facing);
+                        }
+                    }
+                }
                 float ground=_art.FootHeight(x,y,0);
                 if (!OnScreen(ScreenPoint(Project(new Vector2(x,y),ground)),Mathf.Max(80,LocalScale*_scale*9f))) continue;
-                DrawActor(p,x,y,ground);
+                DrawActor(p,x,y,ground,direction);
             }
         }
 

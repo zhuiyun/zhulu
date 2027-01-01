@@ -16,13 +16,19 @@ namespace Zhulu.Presentation
         bool _walking;
 
         public void Stop() => _walking=false;
-        public float Step(Vector2 point,long leg,float distance,float stride,float offset)
+        // A miniature rig can cover several of its own strides per second on
+        // the campaign map. Preserve slow steps and cap fast ones at the
+        // original animation tempo. Never bank distance for a later frame.
+        public static float Cycles(float advance,float stride,float elapsed,float duration) =>
+            Math.Min(Math.Max(0,advance)/Math.Max(stride,.05f),Math.Max(0,elapsed)/Math.Max(.1f,duration));
+
+        public float Step(Vector2 point,long leg,float distance,float stride,float offset,float elapsed,float duration)
         {
             float advance=distance;
             if(!_walking) _phase=offset;
             else advance=leg==_leg && distance>=_distance ? distance-_distance : Vector2.Distance(point,_previous);
             _previous=point; _leg=leg; _distance=distance; _walking=true;
-            float cycles=_phase+advance/Math.Max(stride,.05f);
+            float cycles=_phase+Cycles(advance,stride,elapsed,duration);
             return _phase=cycles-(float)Math.Floor(cycles);
         }
         public static bool Crowd(float height,bool selected,bool reduced) => !selected && height<(reduced?25:18);
@@ -116,7 +122,13 @@ namespace Zhulu.Presentation
             if(pawn.Arrives>_clock && _selectedPawnIds.Contains(pawn.Id)) DrawRoute(pawn,x,y);
         }
 
-        void DrawActor(WorldPawn pawn,float x,float y,float ground)
+        static float Stature(string role,Actor actor) => role switch
+        {
+            "guard"=>1.05f, "pike"=>1.08f, "bow"=>1.03f,
+            _=>actor.Mounted?1.65f:actor.Vehicle?CombatSlot.EngineHeight(role):1f
+        };
+
+        void DrawActor(WorldPawn pawn,float x,float y,float ground,Vector3 approach)
         {
             if(!_art.ReadyAt(x,y)) return;
             if(!_actors.TryGetValue(pawn.Id,out var actor))
@@ -136,7 +148,7 @@ namespace Zhulu.Presentation
             }
             _actorsSeen.Add(pawn.Id); actor.Seen=_clock; actor.Pawn=pawn;
             var root=actor.Model.Root.transform;
-            float stature=pawn.Troop switch {"cavalry"=>1.65f,"breaker"=>CombatSlot.EngineHeight(pawn.Troop),"guard"=>1.05f,"pike"=>1.08f,"bow"=>1.03f,_=>actor.Mounted?1.65f:1f};
+            float stature=Stature(pawn.Troop,actor);
             float size=stature*1.65f*LocalScale/Mathf.Max(.1f,actor.Model.RestBounds.size.y);
             root.localScale=Vector3.one*size;
             root.localPosition=new Vector3(x,ground-actor.Model.RestBounds.min.y*size,-y);
@@ -156,12 +168,12 @@ namespace Zhulu.Presentation
                 clip=actor.Vehicle?"Move":actor.Mounted?"Gallop":running?"Run":"Walk";
                 // Distance along the polyline survives dropped frames, corners
                 // and returning to a pawn after the camera has moved away.
-                float length=pawn.RouteLength>0 ? pawn.RouteLength :
-                    Vector2.Distance(new Vector2(pawn.FromX,pawn.FromY),new Vector2(pawn.ToX,pawn.ToY));
-                float distance=length*_realm.PawnProgress(pawn,_clock);
+                float distance=LegLength(pawn)*_realm.PawnProgress(pawn,_clock);
+                if(approach.sqrMagnitude>0 && _approaching.TryGetValue(pawn.Id,out var lane))
+                    distance=LegLength(pawn)-lane.Span+Vector2.Distance(new Vector2(x,y),new Vector2(lane.Start.x,-lane.Start.z));
                 // Full cycles in model units from the planted foot's travel.
                 float stride=actor.Vehicle?3.35f:actor.Mounted?1.65f:running?1.16f:.72f;
-                phase=actor.Motion.Step(new Vector2(x,y),pawn.Started,distance,stride*size,0);
+                phase=actor.Motion.Step(new Vector2(x,y),pawn.Started,distance,stride*size,0,elapsed,actor.Model.Duration(clip));
                 _realm.PawnPosition(pawn,_clock+.08,out float nx,out float ny);
                 direction=new Vector3(nx-x,0,y-ny);
             }
@@ -197,6 +209,7 @@ namespace Zhulu.Presentation
                 if(!actor.Model.Has(clip)) clip="Idle";
                 phase=(float)((_clock-pawn.Arrives)/Mathf.Max(.1f,actor.Model.Duration(clip))%1);
             }
+            if(approach.sqrMagnitude>0)direction=approach;
             phase=Mathf.Repeat(phase+pawn.Id*.381966f,1);
             if(idle && actor.Model.Has("Rest"))
             {
@@ -222,7 +235,7 @@ namespace Zhulu.Presentation
             {
                 var facing=Quaternion.LookRotation(direction,Vector3.up);
                 root.localRotation=actor.Clip==null ? facing :
-                    Quaternion.RotateTowards(root.localRotation,facing,elapsed*720);
+                    Quaternion.RotateTowards(root.localRotation,facing,elapsed*(engaged?540:360));
             }
             actor.Pose(clip,phase,elapsed,job,stature*1.65f*LocalScale*_scale,
                 engaged || _selectedPawnIds.Contains(pawn.Id) || _pawnSelection==pawn.Id);
@@ -308,12 +321,25 @@ namespace Zhulu.Presentation
                 int key=_watchSlots.First(job);
                 float remaining=tracked ? job.Distance*(1-t) : distance*(1-advance);
                 bool contact=clash && CombatBeat.Ready(job,_clock,remaining);
-                if(contact)
+                if(clash && (contact || remaining<=5+17*LocalScale))
                 {
-                    var facing=to-pos;
-                    facing.y=0;
-                    if(facing.sqrMagnitude>.01f)dir=facing.normalized;
-                    FightLine(job,target,key,pos,dir,ref used);
+                    var lead=job.Arrival(0);
+                    var end=tracked ? new Vector3(job.Track[^2],0,-job.Track[^1]) : from+dir*distance;
+                    var lineDir=lead!=null ? Vector3.forward : Aim(end,to,Aim(from,to,dir));
+                    var front=BattleFront(target,lead,end,ref lineDir);
+                    if(contact)
+                    {
+                        FightLine(job,target,key,front,lineDir,ref used);
+                        continue;
+                    }
+                    float span=Mathf.Min(distance,5+17*LocalScale);
+                    from.y=end.y=0;
+                    var start=FromEnd(job.Track,from,end,span);
+                    var into=Aim(FromEnd(job.Track,from,end,span+.1f),
+                        FromEnd(job.Track,from,end,Mathf.Max(0,span-.1f)),lineDir);
+                    var right=tracked?Vector3.Cross(Vector3.up,into):new Vector3(-into.z,0,into.x);
+                    float deploy=CombatSlot.Approach(remaining-5,span-5);
+                    FightLine(job,target,key,front,lineDir,ref used,deploy,start,right,false);
                     continue;
                 }
                 // A march remains in motion until it reaches the engagement.
@@ -331,10 +357,6 @@ namespace Zhulu.Presentation
                     WatchActor(key+i,job.Side,pos+across*(offset*LocalScale),dir,"Walk",ref used,distance*advance,-1,kind,
                         lane:i,march:job);
                 }
-                if(clash && t>.6f && !_neutralSites.ContainsKey(target.Id))
-                    for(int i=0;i<Math.Min(3,target.Garrison);i++)
-                        WatchActor(key+12+i,target.Owner,to-dir*3+across*((i-1)*1.5f),-dir,"Idle",ref used,
-                            0,-1,Defender(target,i));
             }
             foreach(var c in _window)
             {
@@ -419,12 +441,12 @@ namespace Zhulu.Presentation
             if(actor.WatchSide!=side) { actor.Model.SetTeam(WatchColor(side)); actor.WatchSide=side; }
             var root=actor.Model.Root.transform;
             actor.Model.Root.SetActive(true);
-            float scale=(actor.Mounted?1.65f:actor.Vehicle?CombatSlot.EngineHeight(troop):1f)*1.65f*LocalScale/Mathf.Max(.1f,actor.Model.RestBounds.size.y);
+            float scale=Stature(role,actor)*1.65f*LocalScale/Mathf.Max(.1f,actor.Model.RestBounds.size.y);
             root.localScale=Vector3.one*scale;
             root.localPosition=pos-Vector3.up*(actor.Model.RestBounds.min.y*scale);
             var facing=Quaternion.LookRotation(direction,Vector3.up);
             float elapsed=(float)Math.Max(0,_watchMotion-actor.Clock);
-            root.localRotation=actor.Clip==null?facing:Quaternion.RotateTowards(root.localRotation,facing,720*elapsed);
+            root.localRotation=actor.Clip==null?facing:Quaternion.RotateTowards(root.localRotation,facing,elapsed*(engaged?540:360));
             if(engaged)clip=StrikeClip(actor,troop);
             if(clip=="Walk"&&actor.Mounted)clip="Gallop";
             if(clip=="Walk"&&actor.Vehicle)clip="Move";
@@ -433,7 +455,7 @@ namespace Zhulu.Presentation
             float stride=clip=="Walk"?.72f:clip=="Gallop"?1.65f:clip=="Move"?3.35f:0;
             float sample;
             if(!engaged && stride>0)
-                sample=actor.Motion.Step(new Vector2(pos.x,-pos.z),0,travel,stride*scale,id%11*.13f);
+                sample=actor.Motion.Step(new Vector2(pos.x,-pos.z),0,travel,stride*scale,id%11*.13f,elapsed,actor.Model.Duration(clip));
             else
             {
                 actor.Motion.Stop();
@@ -502,17 +524,29 @@ namespace Zhulu.Presentation
             _routePoints.Clear();RoutePoint(x,y);
             float spacing=Mathf.Max(.45f,pawn.RouteLength/240);
             float sx=x,sy=y;
-            if(pawn.Route?.Length>=4 && pawn.RouteLength>0)
+            bool staging=_approaching.TryGetValue(pawn.Id,out var lane);
+            if(staging && LegLength(pawn)*(1-_realm.PawnProgress(pawn,_clock))<=lane.Span)
+                RouteSegment(sx,sy,lane.Stop.x,-lane.Stop.z,spacing);
+            else if(pawn.Route?.Length>=4 && pawn.RouteLength>0)
             {
                 float done=pawn.RouteLength*_realm.PawnProgress(pawn,_clock);
+                float left=pawn.RouteLength;
                 for(int i=2;i<pawn.Route.Length;i+=2)
                 {
                     float length=Vector2.Distance(new Vector2(pawn.Route[i-2],pawn.Route[i-1]),new Vector2(pawn.Route[i],pawn.Route[i+1]));
+                    left-=length;
                     if(done>=length) {done-=length;continue;}
+                    if(staging && left<=lane.Span)
+                    {
+                        RouteSegment(sx,sy,lane.Start.x,-lane.Start.z,spacing);
+                        RouteSegment(lane.Start.x,-lane.Start.z,lane.Stop.x,-lane.Stop.z,spacing);
+                        break;
+                    }
                     done=0;float nx=pawn.Route[i],ny=pawn.Route[i+1];
                     RouteSegment(sx,sy,nx,ny,spacing);sx=nx;sy=ny;
                 }
             }
+            else if(staging)RouteSegment(sx,sy,lane.Stop.x,-lane.Stop.z,spacing);
             else RouteSegment(sx,sy,pawn.ToX,pawn.ToY,spacing);
             renderer.startWidth=renderer.endWidth=Mathf.Max(.025f,.16f*_realm.WorldUnit);
             renderer.positionCount=_routePoints.Count;
