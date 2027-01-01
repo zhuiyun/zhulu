@@ -285,3 +285,40 @@ function CollisionCase([bool]$auto) {
 CollisionCase $false
 CollisionCase $true
 Write-Host 'PASS 242 pursuit and attack-move frames, lock, hold, second volley, route continuation'
+
+
+# Cover a leg finishing between volleys and a fresh soldier joining while
+# the column is stopped, including reload at the end of the first exchange.
+function ReliefCase([long]$due) {
+    $f=[RealmState]::CreateWorld(2718,4,0,0,1,[IO.File]::ReadAllBytes("$assets/Resources/ZhuluWorld/Map4.bytes"))
+    $f.EnableDirectControl()
+    $f.Time=100
+    $from=$f.Powers[1].Capital; $seat=$f.Local.Capital
+    $tx=106-6*($due-100)
+    $j=[RealmJob]@{Side=1;Kind='move';At=$from;From=$from;Next=$seat;To=$seat;LegStart=100;Due=$due;
+        Track=[single[]](106,90,$tx,90);Distance=106-$tx;Number=12;Units=[int[]]::new(12)}
+    $f.Jobs.Add($j)
+    foreach($i in 1..10){
+        $a=[WorldPawn]@{Id=$f.NextPawnId++;Kind='Army';Order='Move';Soldiers=1;Site=$seat;Troop='guard';
+            X=100;Y=90;FromX=100;FromY=90;ToX=124;ToY=90;Started=100;Arrives=104;AttackMove=$true}
+        $f.Pawns.Add($a)
+    }
+    $f.Advance(1)
+    Check ($f.Jobs.Contains($j) -and $j.Number -eq 12 -and $j.Impact.Tick -eq 0) 'early arrival consumed the column or fired too soon'
+    $f.Advance(1)
+    Check ($j.Number -lt 12 -and $j.Impact.Tick -eq 102) 'first volley missed'
+    $before=$j.Due
+    $r=[WorldPawn]@{Id=$f.NextPawnId++;Kind='Army';Order='Move';Soldiers=1;Site=$seat;Troop='guard';
+        X=103.45;Y=84;FromX=103.45;FromY=84;ToX=103.45;ToY=108;Started=102;Arrives=106;AttackMove=$true}
+    $f.Pawns.Add($r)
+    $copy=Load (Save $f)
+    $hits=[RealmState+FieldContacts]::new()
+    $f.FindContacts($hits,102,104)
+    Check ([Math]::Abs($hits.Clock($r,104)-102.849) -lt .002) 'reinforcement ran through stationary column'
+    $f.Advance(2);$copy.Advance(2)
+    Check ($j.Due -eq $before+2 -and $r.Impact.Tick -eq 104) 'second contact extended remaining route'
+    Check ((Save $copy) -ceq (Save $f)) 'saved reinforcement diverged'
+}
+ReliefCase 106
+ReliefCase 101
+Write-Host 'PASS interception before an odd arrival, reinforcements against a stopped column and replay'

@@ -271,6 +271,7 @@ namespace Zhulu.Simulation
                     if(n>=0 && ++job.Legs<=Cells.Count)
                     {
                         job.Next=n;
+                        job.HaltedAt=0;
                         job.LegStart=Time;
                         job.Due=Time+Leg(Cells[n],a);
                         if(FieldRoute(job)){Jobs.Add(job);return;}

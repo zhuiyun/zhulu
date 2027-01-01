@@ -43,10 +43,14 @@ namespace Zhulu.Simulation
             return true;
         }
 
-        public bool InterceptTarget(WorldPawn p,RealmJob job) =>
+        static bool Pursuing(WorldPawn p) =>
             p.Order==WorldPawnOrder.Move && p.Kind==WorldPawnKind.Army && p.Soldiers>0 &&
-            (p.Objective.Kind==FieldTarget.Type.None ? p.AttackMove : p.Objective.Matches(job)) &&
-            HostileColumn(job);
+            (p.Objective.Kind==FieldTarget.Type.Column || p.Objective.Kind==FieldTarget.Type.None && p.AttackMove);
+
+        public bool InterceptTarget(WorldPawn p,RealmJob job) =>
+            Pursuing(p) && (p.Objective.Kind==FieldTarget.Type.None || p.Objective.Matches(job)) && HostileColumn(job);
+
+        float Reach(WorldPawn p) => Math.Min(6.4f,SiteRadius/8f*Math.Max(1.45f,WeaponDistance(p.Troop)));
 
         // Re-check the objective on the authoritative seat before changing
         // the old route, detaching a garrison or charging for an order.
@@ -64,12 +68,41 @@ namespace Zhulu.Simulation
             }
         }
 
-        bool Meet(WorldPawn p,RealmJob j,double start,double end,double stop,out double time)
+        // Gather the actual turns and terrain speed transitions for the two
+        // routes. All previews of a volley use the same line segments. Ending
+        // a segment at the current frame instead would move its chord every
+        // frame and could erase a contact on the inside of a bend.
+        void AddTurns(List<double> times,float[] path,float length,long depart,long arrive,
+            double start,double end)
         {
-            start=Math.Max(start,Math.Max(p.Started,j.LegStart));
+            if(arrive<=start || depart>=end || start>=end)return;
+            if(depart>start)times.Add(depart);
+            if(arrive<end){times.Add(arrive);end=arrive;}
+            if(path==null || length<=0)return;
+            var profile=ActiveTerrain?.Timing(path);
+            long duration=arrive-depart;
+            profile?.AddChanges(times,depart,duration,start,end);
+            double distance=0;
+            for(int i=2;i<path.Length-2;i+=2)
+            {
+                double dx=path[i]-path[i-2],dy=path[i+1]-path[i-1];
+                distance+=Math.Sqrt(dx*dx+dy*dy);
+                double fraction=distance/length;
+                double at=depart+duration*(profile?.TimeAt(fraction)??fraction);
+                if(at>=end)break;
+                if(at>start)times.Add(at);
+            }
+        }
+
+        bool Meet(FieldContacts contacts,WorldPawn p,RealmJob j,double start,double end,out double time)
+        {
+            double stop=contacts.Clock(j,double.PositiveInfinity);
+            long marchStart=MarchStart(j);
+            long visible=j.HaltedAt>0 && j.HaltedAt<marchStart?j.HaltedAt:marchStart;
+            start=Math.Max(start,Math.Max(p.Started,visible));
             time=start;
             if(start>end)return false;
-            float reach=Math.Min(6.4f,SiteRadius/8f*Math.Max(1.45f,WeaponDistance(p.Troop)));
+            float reach=Reach(p);
             void Delta(double t,out float x,out float y)
             {
                 PawnPosition(p,t,out float px,out float py);
@@ -79,26 +112,33 @@ namespace Zhulu.Simulation
             Delta(start,out float ax,out float ay);
             float gap=ax*ax+ay*ay;
             if(gap<=(reach+.001f)*(reach+.001f))return true;
-            // Reject distant columns before walking their local trajectory.
-            float travel=p.RouteLength>0?p.RouteLength:Math.Abs(p.ToX-p.FromX)+Math.Abs(p.ToY-p.FromY);
-            float span=reach+travel*(PawnProgress(p,end)-PawnProgress(p,start))+
-                j.Distance*(MarchProgress(j,Math.Min(stop,end))-MarchProgress(j,Math.Min(stop,start)));
-            if(gap>(span+.01f)*(span+.01f))return false;
-            for(double a=start;a<end;)
+            if(start>=end)return false;
+            var turns=contacts.Turns;
+            turns.Clear();
+            double horizon=Math.Max(start+2,end);
+            AddTurns(turns,p.Route,p.RouteLength,p.Started,p.Arrives,start,horizon);
+            AddTurns(turns,j.Track,j.Distance,marchStart,j.Due,start,Math.Min(stop,horizon));
+            if(stop>start && stop<horizon)turns.Add(stop);
+            turns.Add(horizon);
+            turns.Sort();
+            double a=start;
+            foreach(double b in turns)
             {
-                double b=Math.Min(end,a+.125);
-                if(a<stop && stop<b)b=stop;
+                if(a>=end)break;
+                if(b<=a)continue;
                 Delta(b,out float bx,out float by);
-                float dx=bx-ax,dy=by-ay,sq=dx*dx+dy*dy;
-                float closing=-(ax*dx+ay*dy);
-                float disc=closing*closing-sq*(ax*ax+ay*ay-reach*reach);
-                if(closing>0 && sq>0 && disc>=0)
+                double dx=bx-ax,dy=by-ay,sq=dx*dx+dy*dy;
+                double closing=-(ax*dx+ay*dy);
+                double outside=(double)ax*ax+(double)ay*ay-(double)reach*reach;
+                if(outside<=0){time=a;return true;}
+                double disc=closing*closing-sq*outside;
+                if(closing>0 && disc>=0)
                 {
-                    double u=(closing-Math.Sqrt(disc))/sq;
-                    if(u<=1.0001)
+                    double u=outside/(closing+Math.Sqrt(disc));
+                    if(u<=1.000001)
                     {
-                        time=a+(b-a)*Math.Clamp(u,0,1);
-                        return true;
+                        time=a+(b-a)*Math.Min(1,u);
+                        return time<=end;
                     }
                 }
                 ax=bx;ay=by;a=b;
@@ -106,11 +146,28 @@ namespace Zhulu.Simulation
             return false;
         }
 
+        // Share the initial route samples across all pairs in a preview.
+        // Even a route with many turns cannot leave a circle containing its
+        // entire remaining travel over this interval.
+        internal readonly struct Sweep
+        {
+            readonly float x,y,radius;
+            internal Sweep(float x,float y,float radius){this.x=x;this.y=y;this.radius=radius;}
+            internal bool Overlaps(Sweep other)
+            {
+                float dx=x-other.x,dy=y-other.y,r=radius+other.radius+.01f;
+                return dx*dx+dy*dy<=r*r;
+            }
+        }
+
         // A preview must never modify a route. Keep separate scratch storage
         // for the presentation and simulation calls.
         public sealed class FieldContacts
         {
-            internal readonly Dictionary<WorldPawn,(RealmJob Job,double At)> Units=new();
+            internal readonly List<double> Turns=new(12);
+            internal readonly List<(WorldPawn Pawn,Sweep Area)> Soldiers=new();
+            internal readonly List<(RealmJob Job,Sweep Area)> Routes=new();
+            internal readonly Dictionary<WorldPawn,(RealmJob Job,double At,Sweep Area)> Units=new();
             internal readonly Dictionary<RealmJob,double> Columns=new();
             public double Clock(WorldPawn p,double now) => Units.TryGetValue(p,out var pair)?Math.Min(now,pair.At):now;
             public double Clock(RealmJob j,double now) => Columns.TryGetValue(j,out var at)?Math.Min(now,at):now;
@@ -121,36 +178,64 @@ namespace Zhulu.Simulation
         {
             contacts.Units.Clear();
             contacts.Columns.Clear();
+            contacts.Soldiers.Clear();
+            contacts.Routes.Clear();
             if(!DirectControl || AllAI)return;
-            // Resolve the first soldier to meet each column first. A
-            // following soldier must approach the halted target, regardless
-            // of the order in which the player selected the soldiers.
             foreach(var p in Pawns)
             {
-                if(p.Order!=WorldPawnOrder.Move || (!p.AttackMove && p.ChaseSide<0))continue;
-                RealmJob target=null;
-                double earliest=double.PositiveInfinity;
-                foreach(var j in Jobs)
-                {
-                    if(j.Side==Player || j.Track==null || j.Track.Length<4 || !InterceptTarget(p,j))continue;
-                    if(!Meet(p,j,start,end,end,out double when) || when>=earliest)continue;
-                    target=j;earliest=when;
-                }
-                if(target==null)continue;
-                contacts.Units[p]=(target,earliest);
-                contacts.Columns[target]=contacts.Clock(target,earliest);
+                if(!Pursuing(p) || p.Started>end)continue;
+                PawnPosition(p,start,out float x,out float y);
+                float length=p.Route?.Length>=4 && p.RouteLength>0
+                    ? p.RouteLength : Math.Abs(p.ToX-p.FromX)+Math.Abs(p.ToY-p.FromY);
+                float radius=Reach(p)+length*(PawnProgress(p,end)-PawnProgress(p,start));
+                contacts.Soldiers.Add((p,new Sweep(x,y,radius)));
             }
-            if(contacts.Columns.Count==0)return;
-            foreach(var p in Pawns)
+            if(contacts.Soldiers.Count==0)return;
+            foreach(var j in Jobs)
             {
-                if(p.Order!=WorldPawnOrder.Move || (!p.AttackMove && p.ChaseSide<0))continue;
-                contacts.Units.Remove(p);
-                foreach(var pair in contacts.Columns)
+                if(j.Track==null || j.Track.Length<4 || !HostileColumn(j))continue;
+                FieldPosition(j,start,out float x,out float y);
+                float radius=j.Distance*(MarchProgress(j,end)-MarchProgress(j,start));
+                contacts.Routes.Add((j,new Sweep(x,y,radius)));
+            }
+            if(contacts.Routes.Count==0)return;
+            void Consider((WorldPawn Pawn,Sweep Area) unit,(RealmJob Job,Sweep Area) route)
+            {
+                if(!unit.Area.Overlaps(route.Area))return;
+                var p=unit.Pawn;
+                var j=route.Job;
+                if(p.Objective.Kind!=FieldTarget.Type.None && !p.Objective.Matches(j))return;
+                if(Meet(contacts,p,j,start,end,out double when) &&
+                   (!contacts.Units.TryGetValue(p,out var prior) || when<prior.At))
+                    contacts.Units[p]=(j,when,route.Area);
+            }
+            foreach(var unit in contacts.Soldiers)
+                foreach(var route in contacts.Routes)Consider(unit,route);
+
+            // Resolve only the earliest outstanding stop. A column which has
+            // halted can intercept another soldier before that soldier meets a
+            // different column, or leave the second soldier's lane entirely.
+            // Never freeze a column on a prediction that has been superseded.
+            while(true)
+            {
+                RealmJob halted=null;
+                Sweep area=default;
+                double at=double.PositiveInfinity;
+                foreach(var pair in contacts.Units.Values)
+                    if(pair.At<at && !contacts.Columns.ContainsKey(pair.Job))
+                    { halted=pair.Job;at=pair.At;area=pair.Area; }
+                if(halted==null)return;
+                contacts.Columns.Add(halted,at);
+                foreach(var unit in contacts.Soldiers)
                 {
-                    if(!InterceptTarget(p,pair.Key) ||
-                       !Meet(p,pair.Key,start,end,pair.Value,out double when))continue;
-                    if(!contacts.Units.TryGetValue(p,out var prior) || when<prior.At)
-                        contacts.Units[p]=(pair.Key,when);
+                    var p=unit.Pawn;
+                    if(contacts.Units.TryGetValue(p,out var hit) && hit.At<=at)continue;
+                    if(hit.Job==halted)
+                    {
+                        contacts.Units.Remove(p);
+                        foreach(var route in contacts.Routes)Consider(unit,route);
+                    }
+                    else Consider(unit,(halted,area));
                 }
             }
         }
@@ -174,17 +259,40 @@ namespace Zhulu.Simulation
             return tail;
         }
 
+        // A column may finish its leg on the odd second between volleys.
+        // If intercepted, stop it before Finish consumes that leg. Damage
+        // is still resolved only on the next regular combat tick.
+        bool HoldArrivingColumns()
+        {
+            if(AllAI)return false;
+            foreach(var column in Jobs)
+            {
+                if(column.Due>Time || column.Track==null || !HostileColumn(column))continue;
+                _meetings??=new FieldContacts();
+                FindContacts(_meetings,Time-1,Time);
+                foreach(var j in _meetings.Columns.Keys)
+                    if(j.Due<=Time)
+                    {
+                        HoldContacts(_meetings);
+                        return true;
+                    }
+                break;
+            }
+            return false;
+        }
+
         void HoldContacts(FieldContacts contacts)
         {
+            long resume=Time-Time%2+2;
             foreach(var pair in contacts.Units)
             {
                 var p=pair.Key;
-                var (j,at)=pair.Value;
+                var (j,at,_)=pair.Value;
                 p.Objective=FieldTarget.Column(j.Side,j.From,j.To);
                 PawnPosition(p,at,out p.FromX,out p.FromY);
                 p.Route=RemainingPath(p.Route,p.RouteLength*PawnProgress(p,at),p.FromX,p.FromY);
                 if(p.Route?.Length>=4)p.RouteLength=PathDistance(p.Route);
-                p.Started=Time+2;
+                p.Started=resume;
                 p.Arrives=p.Started+Math.Max(1,(long)Math.Ceiling(p.Arrives-at));
             }
             foreach(var pair in contacts.Columns)
@@ -194,8 +302,11 @@ namespace Zhulu.Simulation
                 FieldPosition(j,at,out float x,out float y);
                 j.Track=RemainingPath(j.Track,j.Distance*MarchProgress(j,at),x,y);
                 j.Distance=PathDistance(j.Track);
-                j.LegStart=Time+2;
-                j.Due=j.LegStart+Math.Max(1,(long)Math.Ceiling(j.Due-at));
+                // A second soldier joining a stationary fight consumes
+                // none of the column's remaining travel time.
+                j.Due=resume+Math.Max(1,(long)Math.Ceiling(j.Due-Math.Max(at,j.LegStart)));
+                j.HaltedAt=Time;
+                j.LegStart=resume;
             }
         }
     }

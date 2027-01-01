@@ -380,7 +380,7 @@ namespace Zhulu.Simulation
         {
             if (!DirectControl) return false;
             bool changed = false;
-            if (Time % 2 == 0) changed |= UpdateFieldIntercepts();
+            changed |= Time % 2 == 0 ? UpdateFieldIntercepts() : HoldArrivingColumns();
             foreach (var p in Pawns)
             {
                 PawnPosition(p, Time, out p.X, out p.Y);

@@ -77,6 +77,9 @@ namespace Zhulu.Simulation
         public int Side, From, To, Number, At, Next, Legs;
         public long Due;
         public long LegStart;
+        // A stopped column can still be intercepted by reinforcements before
+        // its next scheduled step. Persist this interval across saves.
+        public long HaltedAt;
         public int Facility,Unit;
         public int Engaged,InitialForce,InitialDefense;
         public int Formation,AttackWounds,DefenseWounds;
@@ -381,11 +384,14 @@ namespace Zhulu.Simulation
             public long Tick;
         }
         [NonSerialized] public readonly List<WorldClash> Clashes = new List<WorldClash>();
+        long MarchStart(RealmJob job) =>
+            job.Kind=="aid" && job.Track==null ? job.Due-AidDuration(Cells[job.From],Cells[job.To]) :
+                LivingWorld || job.LegStart>0 ? job.LegStart : job.Due-Leg(Cells[job.Next],job.Side);
+
         public float MarchProgress(RealmJob job,double clock)
         {
             if(job.ContactTime>0)return 1;
-            long start=job.Kind=="aid" && job.Track==null ? job.Due-AidDuration(Cells[job.From],Cells[job.To]) :
-                LivingWorld||job.LegStart>0 ? job.LegStart : job.Due-Leg(Cells[job.Next],job.Side);
+            long start=MarchStart(job);
             float time=(float)Math.Clamp((clock-start)/Math.Max(1,job.Due-start),0,1);
             return ActiveTerrain?.Progress(job.Track,time)??time;
         }
