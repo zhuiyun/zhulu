@@ -57,11 +57,17 @@ namespace Zhulu.Presentation
             float sun=Mathf.Sin((hour-6)*Mathf.PI/12);
             float night=1-Mathf.SmoothStep(0,1,Mathf.InverseLerp(-.3f,.32f,sun));
             Rect frame=new Rect(Vector2.zero,size);
-            Paint(frame,new Color(.06f,.11f,.32f,night*.54f));
-            Paint(frame,new Color(1,.49f,.1f,.16f*Mathf.Clamp01(1-Mathf.Abs(sun)*3)));
+            // The night, sunset and cloud tints composite in sequence. At
+            // ground level the view crosses less haze than the whole atlas.
+            // Keep the lighting readable on armour and pavement at dusk.
+            float close=Overview?0:Mathf.SmoothStep(0,1,Mathf.InverseLerp(9,32,_scale*LocalScale));
+            Paint(frame,new Color(.06f,.11f,.32f,night*(.54f-.18f*close)));
+            Paint(frame,new Color(1,.49f,.1f,(.16f-.09f*close)*Mathf.Clamp01(1-Mathf.Abs(sun)*3)));
             int current=_realm.WeatherAt((long)now),last=_realm.WeatherAt(Math.Max(0,(long)now-240));
             float t=Mathf.SmoothStep(0,1,(float)(now%240)/12f);
-            Paint(frame,Color.Lerp(Clouds[last],Clouds[current],t));
+            var clouds=Color.Lerp(Clouds[last],Clouds[current],t);
+            clouds.a*=1-.35f*close;
+            Paint(frame,clouds);
             if(!Overview&&night>.02f&&_scale>2)
             {
                 int lanterns=0;

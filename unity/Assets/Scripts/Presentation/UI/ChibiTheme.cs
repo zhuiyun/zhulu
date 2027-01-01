@@ -8,7 +8,7 @@ namespace Zhulu.Presentation
         None=-1, Flag, Play, Save, Network, Watch, Book, Gear, Close,
         Map, Home, Hammer, Pause, Swords, Shield, Retreat, Split,
         Formation, Orders, Party, Compass, Time, Grain, Coin, People,
-        Lock, Check, Sun, Moon, Radar, Clear, Select, Fold, Flower=36, Army
+        Lock, Check, Sun, Moon, Radar, Clear, Select, Fold, Flower=36, Army, Route, Patrol
     }
 
     // Menu controls and the repaint-only battle HUD share a face and a content offset.

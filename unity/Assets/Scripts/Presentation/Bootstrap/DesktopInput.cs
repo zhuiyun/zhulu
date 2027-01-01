@@ -117,14 +117,14 @@ namespace Zhulu.Presentation
                         EmpireClose();PickWorldGroup(slot);break;
                     case KeyCode.R:
                         if(_realm.WatchWorld || _realm.Pawn(_worldPawn)?.Kind!=Zhulu.Simulation.WorldPawnKind.Army)return false;
-                        KiteRetreatSelected();break;
+                        DismissArmyOptions();KiteRetreatSelected();break;
                     case KeyCode.V:
                         if(_realm.WatchWorld || _worldSelectedPawns.Count<2 ||
                            _realm.Pawn(_worldPawn)?.Kind!=Zhulu.Simulation.WorldPawnKind.Army)return false;
-                        PickWorldHalf();break;
+                        DismissArmyOptions();PickWorldHalf();break;
                     case KeyCode.G:
                         if(_realm.WatchWorld || _realm.Pawn(_worldPawn)?.Kind!=Zhulu.Simulation.WorldPawnKind.Army)return false;
-                        _membersOpen=false;_inlineFormations=!_inlineFormations;break;
+                        DismissArmyOptions();_membersOpen=false;_inlineFormations=!_inlineFormations;break;
                     case KeyCode.Space:
                         if(RemoteViewer || IsNetworked && !_link.Server)return false;
                         Paused=!Paused;CancelAtlasInput();break;

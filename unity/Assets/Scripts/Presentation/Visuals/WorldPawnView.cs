@@ -12,7 +12,7 @@ namespace Zhulu.Presentation
             public int Id;
             public Rect Bounds;
             public Rect Body;
-            public Vector2 Foot;
+            public Vector2 Foot,World;
             // The projected box has up to six edges. Its vertical edges are
             // bounded by Body. The other two pairs clip off empty corners
             // when either the camera or the building has turned.
@@ -81,11 +81,33 @@ namespace Zhulu.Presentation
             if (!go.activeSelf) go.SetActive(true);
         }
 
-        readonly List<Hit> _pawnHits=new List<Hit>();
+        // IMGUI prepares a camera pass while displaying the preceding texture.
+        // Keep picking, command lines and selection rings on the same frame as
+        // the soldier, including the first frame after recruitment or a turn.
+        sealed class UnitFrame
+        {
+            internal readonly List<Hit> Pawns=new();
+            internal readonly List<Hit> Marchers=new();
+            internal readonly List<RealmJob> Orders=new();
+            internal readonly Dictionary<int,Vector2> Units=new();
+            internal readonly Dictionary<RealmJob,Vector2> Columns=new();
+            internal void Add(Hit hit)
+            {
+                Pawns.Add(hit);
+                Units[hit.Id]=hit.World;
+            }
+            internal void Clear()
+            {
+                Pawns.Clear();Marchers.Clear();Orders.Clear();
+                Units.Clear();Columns.Clear();
+            }
+        }
+        UnitFrame _visibleUnits=new(),_nextUnits=new();
+        List<Hit> _pawnHits=>_visibleUnits.Pawns;
+        List<Hit> _marchHits=>_visibleUnits.Marchers;
+        List<RealmJob> _marchOrders=>_visibleUnits.Orders;
         readonly List<Hit> _buildingHits=new List<Hit>();
         readonly List<(Hit Model,int Owner)> _enemyBuildings=new List<(Hit,int)>();
-        readonly List<Hit> _marchHits=new();
-        readonly List<RealmJob> _marchOrders=new();
         readonly List<Hit> _siteHits=new List<Hit>();
         readonly List<Hit> _resourceHits=new List<Hit>();
         double _clock, _paintClock=-1;
@@ -145,7 +167,8 @@ namespace Zhulu.Presentation
             var pad=AtlasBearing.Units(new Vector2(4,4),_scale);
             var rect=Rect.MinMaxRect(min.x-pad.x,min.y-pad.y,max.x+pad.x,max.y+pad.y);
             var size=Vector2.Max(rect.size,AtlasBearing.Units(new Vector2(52,52),_scale));
-            var hit=new Hit {Id=id,Body=rect,Bounds=new Rect(rect.center-size*.5f,size),Foot=Project(new Vector2(at.x,-at.z),at.y)};
+            var position=new Vector2(at.x,-at.z);
+            var hit=new Hit {Id=id,Body=rect,Bounds=new Rect(rect.center-size*.5f,size),World=position,Foot=Project(position,at.y)};
             hit.ProjectEdges(x,y,z,4);
             return hit;
         }
@@ -273,8 +296,7 @@ namespace Zhulu.Presentation
                 var j=_realm.Jobs[i];
                 if(j.Side==_realm.Player || (j.Kind!="move" && j.Kind!="aid") || j.Number<=0 ||
                     !MarchVisible(j) || _marchOrders.Contains(j)) continue;
-                _realm.FieldPosition(j,_clock,out float mx,out float my);
-                var foot=WatchFoot(new Vector2(mx,my),out _);
+                var foot=WatchFoot(DisplayedMarch(j),out _);
                 float d=AtlasBearing.Pixels(foot-point,_scale).sqrMagnitude;
                 if(d<bestD){ bestD=d; best=i; }
             }
@@ -433,17 +455,14 @@ namespace Zhulu.Presentation
 
         public Vector2 DisplayedPawn(WorldPawn p)
         {
-            if(_actorsSeen.Contains(p.Id) && _actors.TryGetValue(p.Id,out var actor) && actor.Pawn==p)
-            {
-                var at=actor.Model.Root.transform.localPosition;
-                return new Vector2(at.x,-at.z);
-            }
+            if(_visibleUnits.Units.TryGetValue(p.Id,out var at))return at;
             _realm.PawnPosition(p,_crossings.Clock(p,_clock),out float x,out float y);
             return new Vector2(x,y);
         }
 
         public Vector2 DisplayedMarch(RealmJob job)
         {
+            if(_visibleUnits.Columns.TryGetValue(job,out var at))return at;
             _realm.FieldPosition(job,_crossings.Clock(job,_clock),out float x,out float y);
             return new Vector2(x,y);
         }

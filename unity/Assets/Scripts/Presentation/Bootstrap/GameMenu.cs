@@ -136,6 +136,7 @@ namespace Zhulu.Presentation
                !_economyDetail && _layerInfo.width<=0){ToggleWorldOverview();return true;}
             if(_layerMenu || _economyDetail || _radarOpen){_layerMenu=_economyDetail=_radarOpen=false;return true;}
             if(_groups){CloseGroupPicker();return true;}
+            if(ArmyOptions){DismissArmyOptions();return true;}
             if(_formation || _inlineFormations){_formation=_inlineFormations=false;return true;}
             if(_membersOpen && _worldPawn>=0 && !_ordersOpen){_membersOpen=false;_memberPage=0;return true;}
             if(_worldBuildOpen){OpenWorldBuild();return true;}

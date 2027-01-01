@@ -300,7 +300,7 @@ namespace Zhulu.Presentation
             new[]{"地图","单指平移或框选","双指平移、缩放、旋转，点正北回正","选中","双击单位","选择附近同类，点主城回城","行动","点击目标","点空地移动，点敌方据点进攻"},
 #endif
             new[]{"内政","居民自动采收","点顶部资源查看收支与分工","清障","直接点树石或清障","点底部「清障」批量整平建城区","建造","底部「建造」选择建筑","点地图选址，拖动箭头调整朝向"},
-            new[]{"军营","点兵牌直接训练","点 ×1 选人数，点不入队分配新兵","军令","点地行军，点敌进攻","攻移会自动迎敌，点停步可打断","编队","点头像展开单兵","点队号选队，点指令栏右上角取消选中"},
+            new[]{"军营","点兵牌直接训练","点 ×1 选人数，点不入队分配新兵","军令","点地行军，点敌进攻","军令可画路、巡逻或回营，点停步中止","编队","点头像展开单兵","点队号选队，点指令栏右上角取消选中"},
             new[]{"时间","主动暂停","暂停时可布令，离线可补算","存档","游戏菜单","手动存档、自动存档和每日结算","观战","全境观战","独立观看，不覆盖玩家进度"},
             new[]{"新局","农商固定各半","停止外采可回城上岗，先看岗位缺口","粮道","点外郡看断供风险","两人守城，通路且粮饷足时四分钟安定","战备","点资源条打开账本","战备预留只管自动训练，手动仍可救急"}
         };
@@ -989,7 +989,7 @@ namespace Zhulu.Presentation
             var lead=_realm.Pawn(_worldPawn);
             int role=Array.IndexOf(RealmState.Units,WorldTroop(lead));
             UnitPortrait(new Rect(title.x+4,title.y+(held?5:3),36,36),role);
-            bool guide=TutorialEnabled && !_hintDismissed && _hintStage==0;
+            bool guide=TutorialEnabled && !_hintDismissed && _hintStage==0 && !ArmyOptions && !_attackMoveMode;
             float width=title.width-65;
             ResourceText(new Rect(title.x+44,title.y+(guide?0:2),width,guide?23:38),status,16,PineText,true);
             if(guide)ResourceText(new Rect(title.x+44,title.y+21,width,20),"点地移动 · 点敌进攻",13,ChibiTheme.Muted,true);
@@ -1032,8 +1032,11 @@ namespace Zhulu.Presentation
                 for(int i=0;i<RealmState.Units.Length;i++)
                     if(RealmState.Soldier(i) && _typeCount[i]>0)types++;
             }
-            // Mixed formations keep the type filters within one tap.
-            if(_inlineFormations)
+            if(ArmyOptions)
+            {
+                if(DrawArmyOptions(r,n))return;
+            }
+            else if(_inlineFormations)
             {
                 var bar=new Rect(r.x,r.y-86,r.width,80);
                 BlockHud(bar);
@@ -1143,9 +1146,13 @@ namespace Zhulu.Presentation
                 anyCombat?"进攻中":p.AttackMove?"攻移中":anyMoving?"行军中":"待命";
             int unit=Array.IndexOf(RealmState.Units,WorldTroop(p));
             string name=types>=2?"混编":RealmState.Soldier(unit)?RealmState.UnitLabels[unit]:"士兵";
-            if(SelectionHeader(r,$"{name} {n} · {role}{formTag}",true))return;
-            bool Order(int col,string name,UiMark mark,bool selected=false) =>
-                UnitAction(r,col,6,name,mark,selected);
+            if(SelectionHeader(r,$"{name} {n} · {role}{formTag}",true)){DismissArmyOptions();return;}
+            bool Order(int col,string name,UiMark mark,bool selected=false)
+            {
+                if(!UnitAction(r,col,6,name,mark,selected))return false;
+                if(col!=5)DismissArmyOptions();
+                return true;
+            }
             if(Order(0,"攻移",UiMark.Swords,_attackMoveMode))
             {
                 _attackMoveMode=!_attackMoveMode;
@@ -1177,12 +1184,7 @@ namespace Zhulu.Presentation
                 _membersOpen=false;_inlineFormations=!_inlineFormations;
                 _notice="";
             }
-            if(Order(5,"军令",UiMark.Orders))
-            {
-                _membersOpen=_inlineFormations=false;
-                _ordersOpen=true;
-                _storePage=0;_worldAction=WorldAction.Orders;
-            }
+            if(Order(5,"军令",UiMark.Orders,ArmyOptions))ToggleArmyOptions();
         }
         void SitePage()
         {

@@ -111,7 +111,6 @@ namespace Zhulu.Presentation
         {
             _actorsSeen.Clear(); _routeCount=0; BeginCombat();
             _realm.FindContacts(_crossings,_realm.Time-_realm.Time%2,_clock);
-            _marchHits.Clear(); _marchOrders.Clear();
         }
 
         readonly HashSet<string> _missingActors=new HashSet<string>();
@@ -121,7 +120,7 @@ namespace Zhulu.Presentation
             int start=_used;
             Instance(mesh,new Vector3(x,ground,-y),LocalScale*(mesh=="Guard"?1.5f:2f));
             if(_used==start) return;
-            _pawnHits.Add(ModelHit(pawn.Id,_instances[_used-1]));
+            _nextUnits.Add(ModelHit(pawn.Id,_instances[_used-1]));
             if(pawn.Arrives>_clock && _selectedPawnIds.Contains(pawn.Id)) DrawRoute(pawn,x,y);
         }
 
@@ -252,7 +251,7 @@ namespace Zhulu.Presentation
             actor.Clock=_clock;
             Contact(actor.Model.RestBounds,root);
             actor.Ground(size);
-            _pawnHits.Add(ModelHit(pawn.Id,actor.Model.RestBounds,root));
+            _nextUnits.Add(ModelHit(pawn.Id,actor.Model.RestBounds,root));
             if(moving && _selectedPawnIds.Contains(pawn.Id)) DrawRoute(pawn,x,y);
         }
 
@@ -323,6 +322,8 @@ namespace Zhulu.Presentation
                     across=Vector3.Cross(Vector3.up,dir);
                     pos=new Vector3(px,0,-py);distance=job.Distance;advance=t;
                 }
+                if(_realm.DirectControl && job.Side!=_realm.Player)
+                    _nextUnits.Columns[job]=new Vector2(pos.x,-pos.z);
                 int key=_watchSlots.First(job);
                 float remaining=tracked ? job.Distance*(1-t) : distance*(1-advance);
                 bool contact=clash && CombatBeat.Ready(job,_clock,remaining);
@@ -480,8 +481,8 @@ namespace Zhulu.Presentation
             actor.Ground(scale);
             if(march!=null && _realm.DirectControl && march.Side!=_realm.Player)
             {
-                _marchHits.Add(ModelHit(_marchOrders.Count,actor.Model.RestBounds,root));
-                _marchOrders.Add(march);
+                _nextUnits.Marchers.Add(ModelHit(_nextUnits.Orders.Count,actor.Model.RestBounds,root));
+                _nextUnits.Orders.Add(march);
             }
         }
 

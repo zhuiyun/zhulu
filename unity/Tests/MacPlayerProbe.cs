@@ -25,6 +25,17 @@ namespace Zhulu.Presentation
             return false;
         }
 
+        internal bool MacUnitsPresented(System.Collections.Generic.List<int> ids)
+        {
+            foreach(int id in ids)
+            {
+                if(!_visibleUnits.Units.ContainsKey(id) || !PawnVisible(id))return false;
+                var pawn=_realm.Pawn(id);
+                if(pawn==null || DisplayedPawn(pawn)!=_pawnHits.Find(h=>h.Id==id).World)return false;
+            }
+            return ids.Count>0;
+        }
+
         internal bool MacCloseReady => _instances.Exists(s=>s.gameObject.activeSelf &&
             s.sharedMesh?.name=="base" && s.sharedMesh.GetIndexCount(0)==20512*3);
 
@@ -532,6 +543,13 @@ namespace Zhulu.Presentation
             FilterArmy(RealmState.FarmerUnit,false);
             MacAssert(_worldSelectedPawns.Count>0,"army selection");
             yield return new WaitForEndOfFrame();
+            for(int i=0;i<20 && !_worldView.MacUnitsPresented(_worldSelectedPawns);i++)
+            {
+                _skipResumeDelta=true;
+                yield return new WaitForEndOfFrame();
+            }
+            MacAssert(_worldSelectedPawns.Count>=7 && _worldView.MacUnitsPresented(_worldSelectedPawns),"missing visible recruits");
+            Debug.Log($"MAC_PRESENTED selected={_worldSelectedPawns.Count} positions=ok");
             MacAssert(!_membersOpen && _overlayBlock==DockArea,"compact unit status");
             MacCapture(dir,"army");
             _membersOpen=true;
@@ -544,13 +562,25 @@ namespace Zhulu.Presentation
             MacCapture(dir,"formation");
             MacPress(KeyCode.Escape);
             MacAssert(_worldSelectedPawns.Count>=5 && !_inlineFormations,"close formation");
-            _ordersOpen=true;
-            _worldAction=WorldAction.Orders;
+            ToggleArmyOptions();
             yield return new WaitForEndOfFrame();
+            MacAssert(ArmyOptions && !_ordersOpen && !AtlasAccepts(_worldViewport,
+                new Vector2(DockArea.center.x,DockArea.y-30)),"maneuver controls leaked to map");
             MacCapture(dir,"orders");
             MacPress(KeyCode.Escape);
+            MacAssert(!ArmyOptions && _worldSelectedPawns.Count>=7,"return from orders");
+            BeginArmyRoute(true);
+            yield return new WaitForEndOfFrame();
+            MacCapture(dir,"patrol");
             MacPress(KeyCode.Escape);
-            MacAssert(!_ordersOpen && _worldSelectedPawns.Count>=5,"return from orders");
+            MacAssert(!DrawingArmyRoute && _worldSelectedPawns.Count>=7,"return from patrol");
+            PreviewWorldShift(new Vector2(_realm.Local.HomeX,_realm.Local.HomeY+11.75f),true);
+            _notice="";
+            yield return new WaitForEndOfFrame();
+            MacCapture(dir,"recall");
+            MacPress(KeyCode.Escape);
+            MacAssert(!ArmyOptions && _worldTargets==null && _worldSelectedPawns.Count>=7,"return from recall");
+            Debug.Log("MAC_PATH menu=ok patrol=ok recall=ok selection=kept");
             MacAssert(_worldSelectedPawns.TrueForAll(id=>RealmState.Soldier(
                 Array.IndexOf(RealmState.Units,WorldTroop(_realm.Pawn(id))))),"restored soldier portraits");
             _groups=true;

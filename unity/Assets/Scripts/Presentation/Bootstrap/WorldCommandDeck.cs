@@ -7,7 +7,7 @@ namespace Zhulu.Presentation
 {
     public sealed partial class RealmBootstrap
     {
-        private enum WorldAction { Normal, Merge, Orders, Store, Split, Recruit, Shift, ConfirmShift, Rally, Rejoin }
+        private enum WorldAction { Normal, Merge, Orders, Maneuver, Store, Split, Recruit, Shift, ConfirmShift, Rally, Rejoin }
         private WorldAction _worldAction;
         private readonly int[] _worldCounts=new int[RealmState.MaxCommandGroups+1], _worldHighlights=new int[RealmState.MaxCommandGroups+1];
         private readonly int[] _worldAway=new int[RealmState.MaxCommandGroups+1];
@@ -62,6 +62,27 @@ namespace Zhulu.Presentation
             _peekScale>0 || (WorldCardsVisible && (WorldOrderToggle.Contains(point) || (_ordersOpen && (WorldCommandArea.Contains(point) ||
             _worldAction==WorldAction.Store || _worldAction==WorldAction.Split ||
             _worldAction==WorldAction.Recruit || _worldAction==WorldAction.Rally))));
+
+        bool DrawingArmyRoute => _mapTool==MapTool.Path || _mapTool==MapTool.Patrol;
+        bool ArmyOptions => !_ordersOpen && (_worldAction==WorldAction.Maneuver || DrawingArmyRoute ||
+            _worldAction==WorldAction.Rally || _worldAction==WorldAction.Shift || _worldAction==WorldAction.ConfirmShift);
+
+        void DismissArmyOptions()
+        {
+            if(!ArmyOptions)return;
+            if(DrawingArmyRoute)DropGesture();
+            if(_worldAction!=WorldAction.Normal)CloseWorldOrders();
+            _notice="";
+        }
+
+        void ToggleArmyOptions()
+        {
+            if(ArmyOptions){DismissArmyOptions();return;}
+            _membersOpen=_inlineFormations=_attackMoveMode=false;
+            DropGesture();
+            _worldAction=WorldAction.Maneuver;
+            _notice="";
+        }
 
         private void CloseWorldOrders()
         {
@@ -645,12 +666,16 @@ namespace Zhulu.Presentation
                     PreviewWorldShift(new Vector2(f.HomeX,f.HomeY+(_realm.HasCampaignPlots?11.75f:_realm.SiteRadius)),true);
                     return;
                 }
-                _mapTool=sector==0?MapTool.Box:sector==4?MapTool.Patrol:sector==1?MapTool.Path:MapTool.Rope;
-                _notice=sector==0?"拖动框选军队":sector==4?"绘制往返巡逻路线":sector==1?"拖动绘制路线":"圈选军队";
+                if(sector==1 || sector==4)BeginArmyRoute(sector==4);
+                else
+                {
+                    _mapTool=sector==0?MapTool.Box:MapTool.Rope;
+                    _notice=sector==0?"拖动框选军队":"圈选军队";
+                }
                 return;
             }
             if(_stroke.Count<2){DropGesture();return;}
-            if(_mapTool==MapTool.Path||_mapTool==MapTool.Patrol){
+            if(DrawingArmyRoute){
                 var marks=new List<Vector2>();
                 int stride=Math.Max(1,(_stroke.Count+6)/7);
                 for(int i=stride;i<_stroke.Count-1;i+=stride)marks.Add(_stroke[i]);
@@ -697,6 +722,67 @@ namespace Zhulu.Presentation
             if(!JewelButton(r.x,r.y,r.width,r.height,$"翻页 {page+1}/{pages}"))return false;
             page=(page+1)%pages;
             return true;
+        }
+
+        void BeginArmyRoute(bool patrol)
+        {
+            _attackMoveMode=false;
+            _mapTool=patrol?MapTool.Patrol:MapTool.Path;
+            _notice="";
+        }
+
+        void DrawShiftTargets(Rect panel,Rect dock)
+        {
+            if(_worldTargets==null || Event.current.type!=EventType.Repaint)return;
+            foreach(var target in _worldTargets)
+            {
+                var p=_worldViewport.center+AtlasBearing.Pixels(_worldView.PreviewFoot(target)-_atlasCenter,_cellSize);
+                if(p.x<7 || p.x>W-7 || p.y<76 || p.y>H-8 || panel.Contains(p) || dock.Contains(p))continue;
+                ChibiTheme.Fill(new Rect(p.x-6,p.y-6,12,12),ChibiTheme.Ink,6);
+                ChibiTheme.Fill(new Rect(p.x-4,p.y-4,8,8),ChibiTheme.Gold,4);
+            }
+        }
+
+        // Keep movement and route commands next to the selected troops.
+        // The separate group manager owns storage, merging and recruitment.
+        bool DrawArmyOptions(Rect dock,int count)
+        {
+            var row=new Rect(dock.x,dock.y-74,dock.width,68);
+            BlockHud(row);
+            ChibiTheme.Toolbar(row);
+            if(_worldAction==WorldAction.Maneuver)
+            {
+                int cols=count>1?5:3;
+                float w=(row.width-12)/cols;
+                bool Key(int col,string text,UiMark icon) =>
+                    ActionItem(new Rect(row.x+6+col*w,row.y+5,w,58),text,icon,false,true);
+                if(Key(0,"画路",UiMark.Route)){DismissArmyOptions();BeginArmyRoute(false);return true;}
+                if(Key(1,"巡逻",UiMark.Patrol)){DismissArmyOptions();BeginArmyRoute(true);return true;}
+                if(count>1)
+                {
+                    if(Key(2,"平移",UiMark.Map)){_worldAction=WorldAction.Shift;return true;}
+                    if(Key(3,"定位",UiMark.Compass)){DismissArmyOptions();FocusWorldLeader();return true;}
+                }
+                if(Key(cols-1,"回营",UiMark.Home))
+                {
+                    var f=_realm.Local;
+                    PreviewWorldShift(new Vector2(f.HomeX,f.HomeY+(_realm.HasCampaignPlots?11.75f:_realm.SiteRadius)),true);
+                    if(_worldTargets!=null)_notice="";
+                    return true;
+                }
+                return false;
+            }
+            bool home=_worldAction==WorldAction.Rally;
+            bool confirm=!DrawingArmyRoute && _worldTargets!=null;
+            if(!home && confirm)DrawShiftTargets(row,dock);
+            string prompt=DrawingArmyRoute ? (_mapTool==MapTool.Patrol?"拖动画出往返巡逻路线":"拖动画出行军路线") :
+                home?$"{count} 人回主城集结" : confirm?"保持队形 · 点地可调整":"保持队形 · 点地图定阵心";
+            float controls=confirm?166:88;
+            Label(new Rect(row.x+7,row.y+6,row.width-controls-11,56),prompt,15,ChibiTheme.Ink,TextAnchor.MiddleCenter);
+            if(JewelButton(row.xMax-controls,row.y+9,76,50,"取消")){DismissArmyOptions();return true;}
+            if(confirm && JewelButton(row.xMax-82,row.y+9,76,50,home?"回营":"移动",true))
+            {MarchWorldArmy();return true;}
+            return false;
         }
 
         private void DrawWorldOrders()
@@ -762,14 +848,7 @@ namespace Zhulu.Presentation
             if(_worldAction==WorldAction.Shift || _worldAction==WorldAction.ConfirmShift || _worldAction==WorldAction.Rally)
             {
                 bool home=_worldAction==WorldAction.Rally;
-                if(_worldTargets!=null && !home && Event.current.type==EventType.Repaint)
-                    foreach(var target in _worldTargets)
-                    {
-                        var p=_worldViewport.center+AtlasBearing.Pixels(_worldView.PreviewFoot(target)-_atlasCenter,_cellSize);
-                        if(p.x<7 || p.x>W-7 || p.y<76 || p.y>H-8 || r.Contains(p) || toggle.Contains(p)) continue;
-                        ChibiTheme.Fill(new Rect(p.x-6,p.y-6,12,12),ChibiTheme.Ink,6);
-                        ChibiTheme.Fill(new Rect(p.x-4,p.y-4,8,8),ChibiTheme.Gold,4);
-                    }
+                if(!home)DrawShiftTargets(r,toggle);
                 Prompt(home?$"召回 {n} 人 · 主城外集结":$"平移 {n} 人 · 点地面指定阵心，保持相对站位");
                 if(Key(5,home?"回营":"移动",true,_worldTargets==null)) MarchWorldArmy();
                 if(Key(7,"返回")) CloseWorldOrders();

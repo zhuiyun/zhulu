@@ -182,6 +182,7 @@ namespace Zhulu.Presentation
         private void OnRendered(ScriptableRenderContext context, Camera camera)
         {
             if (camera != _camera) return;
+            (_visibleUnits,_nextUnits)=(_nextUnits,_visibleUnits);
             _drawn = _requested;
             _drawnBearing=_requestedBearing;
 #if UNITY_STANDALONE_OSX
@@ -566,7 +567,7 @@ namespace Zhulu.Presentation
             }
             _used=_staticModels;
             _contactCount=_staticContacts;
-            _pawnHits.Clear();
+            _nextUnits.Clear();
             BeginActors();
             if (_art.Detailed && !Overview)
             {

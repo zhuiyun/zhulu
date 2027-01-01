@@ -48,7 +48,7 @@ namespace UnityEngine {
         public Color32(byte r,byte g,byte b,byte a) {}
         public static implicit operator int(Color32 c)=>0;
     }
-    public enum UiMark { Clear,Party,Hammer,Home,Compass,Close,Shield,Grain,Coin,Retreat,Select,People,Army,Fold }
+    public enum UiMark { Clear,Party,Hammer,Home,Compass,Close,Shield,Grain,Coin,Retreat,Select,People,Army,Fold,Route,Patrol,Map }
     public static class ChibiTheme {
         public const int Pine=3,SeaGlass=4,Rule=5,Mint=6,Muted=7;
         public static bool closeNext;
@@ -1167,6 +1167,33 @@ namespace Zhulu.Presentation {
             Check(_worldSelectedPawns.Count==troops.Count,"guard filter missed a restored city soldier");
             var total=_worldSelectedPawns.Count;
             Check(total>1 && !_membersOpen,"uniform army should start with a compact tray");
+            // The same direct commands are reachable from both hands. Opening
+            // the tray, picking a route type or cancelling a preview is free.
+            foreach(bool hand in new[]{false,true})
+            {
+                LeftHanded=hand;
+                foreach(string tool in new[]{"画路","巡逻","平移","回营","定位"})
+                {
+                    _hudBlocks.Clear();
+                    ToggleArmyOptions();
+                    var row=DockArea;
+                    click=tool;
+                    Check(DrawArmyOptions(row,total) && click==null && !_ordersOpen && !_groups,"missing direct "+tool);
+                    Check(!AtlasAccepts(_worldViewport,new Vector2(row.center.x,row.y-31)),"army command leaked");
+                    if(tool=="画路" || tool=="巡逻")
+                        Check(_mapTool==(tool=="画路"?MapTool.Path:MapTool.Patrol),"wrong route mode");
+                    if(tool=="回营")Check(_worldTargets?.Length==total && _worldAction==WorldAction.Rally,"no rally preview");
+                    if(tool=="平移")Check(_worldAction==WorldAction.Shift && _worldTargets==null,"premature move");
+                    if(tool!="定位")
+                    {
+                        click="取消";
+                        Check(DrawArmyOptions(row,total)&&click==null,"unreachable cancel "+tool);
+                    }
+                    Check(!ArmyOptions && _worldTargets==null && _worldSelectedPawns.Count==total &&
+                        _worldSelectedPawns.TrueForAll(id=>_realm.Pawn(id).Order==WorldPawnOrder.Idle),"order on cancel "+tool);
+                }
+            }
+            Console.WriteLine("PASS route, patrol, shift, focus, recall, map blocking and cancellation from either hand");
             ChibiTheme.closeNext=true;
             Check(PartyHeading(DockArea,"盾卫") && _membersOpen && total==_worldSelectedPawns.Count,
                 "unit heading must expand portraits without issuing orders");

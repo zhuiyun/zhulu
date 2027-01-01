@@ -220,4 +220,16 @@
     <path d="M40 20L53 25Q51 40 40 48Q29 40 27 25Z" fill="url(#silk)" stroke="none"/>
     <path d="M40 28L46 33L40 39L34 33Z" fill="#d6513e" stroke="none"/>
   </g>
+  <!-- The trail ends at a pennant. The two patrol arrows form a loop. -->
+  <g transform="translate(384 256)" stroke="#693e31" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M13 49C20 38 42 52 40 37C39 29 11 37 14 24Q16 18 29 19" fill="none" stroke-width="5" stroke-dasharray="2 8"/>
+    <circle cx="12" cy="50" r="6.5" fill="url(#sky)"/>
+    <path d="M32 7V28M33 8Q42 2 53 10L59 9L54 17L58 24Q47 19 42 22L33 23Z" fill="url(#clay)"/>
+    <circle cx="32" cy="6" r="3.5" fill="url(#corn)" stroke-width="1.8"/>
+  </g>
+  <g transform="translate(448 256)" stroke="#623e34" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M6 32C5 10 30 0 46 14L51 8L55 27L35 25L40 20C30 11 15 19 16 32Z" fill="url(#clay)"/>
+    <path d="M58 32C59 54 34 64 18 50L13 56L9 37L29 39L24 44C34 53 49 45 48 32Z" fill="url(#sky)"/>
+    <circle cx="32" cy="32" r="4.5" fill="url(#corn)" stroke-width="2.6"/>
+  </g>
 </svg>
