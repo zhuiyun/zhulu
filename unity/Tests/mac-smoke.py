@@ -54,13 +54,13 @@ def validate(folder, mode, log):
     check(frames["overview"] != frames["city"], f"window did not resize: {frames}")
 
 
-def launch(exe, arch, output, mode):
+def launch(exe, output, mode):
     folder = output / mode
     folder.mkdir(parents=True, exist_ok=True)
     log_file = folder / "player.log"
     flags = ["-batchmode", "-nographics"] if mode == "headless" else [
         "-force-metal", "-screen-fullscreen", "0", "-screen-width", "1280", "-screen-height", "720"]
-    args = ["arch", "-" + arch, exe, *flags, "-zhuluMacProbe", "-logFile", log_file]
+    args = ["arch", "-arm64", exe, *flags, "-zhuluMacProbe", "-logFile", log_file]
     with (folder / "console.log").open("wb") as console:
         try:
             result = subprocess.run(args, env=dict(os.environ, ZHULU_MAC_PROBE_DIR=str(folder)),
@@ -77,22 +77,21 @@ def launch(exe, arch, output, mode):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("app", type=Path)
-    parser.add_argument("arch", choices=("x86_64", "arm64"))
     parser.add_argument("output", type=Path)
     args = parser.parse_args()
     native = os.uname().machine
-    check(native == args.arch, f"unexpected runner architecture {native}")
+    check(native == "arm64", f"unexpected runner architecture {native}")
     contents = args.app.resolve() / "Contents"
     with (contents / "Info.plist").open("rb") as plist:
         exe = contents / "MacOS" / plistlib.load(plist)["CFBundleExecutable"]
     output = args.output.resolve()
-    launch(exe, native, output, "headless")
+    launch(exe, output, "headless")
     metal = has_metal()
     status = f"MAC_GPU arch={native} metal={metal}"
     print(status)
     (output / "gpu.txt").write_text(status + "\n", encoding="utf-8")
     if metal:
-        launch(exe, native, output, "metal")
+        launch(exe, output, "metal")
     else:
         print("::notice::No Metal device on this runner. Only native player startup, assets and simulation verified.")
 

@@ -1,15 +1,17 @@
 #!/usr/bin/env python3
-"""Assemble and verify the local-only universal Mac test build on macOS."""
+"""Assemble and verify the Apple silicon Mac test build on macOS."""
 from pathlib import Path
 import argparse
 import hashlib
 import os
 import plistlib
+import shutil
+import tempfile
 import subprocess
 import sys
 
 BUNDLE_ID = "com.zhuiyun.zhulu"
-SLICES = {"x86_64", "arm64"}
+SLICES = {"arm64"}
 # Both endian orders of 32/64-bit Mach-O and fat headers.
 MAGIC = {bytes.fromhex(s) for s in (
     "feedface", "feedfacf", "cafebabe", "cafebabf",
@@ -56,7 +58,21 @@ def code_objects(app):
 def check_slices(exe):
     slices = set(output("lipo", "-archs", exe).split())
     require(slices == SLICES, f"{exe} has unexpected slices {slices}")
-    print(f"MAC_SLICES {exe.name} arm64 x86_64")
+    print(f"MAC_SLICES {exe.name} arm64")
+
+
+def prepare_library(item):
+    # A plug-in can still be shipped as a fat library in an ARM64 player.
+    # Remove extra slices before signing, preserving executable permissions.
+    slices = set(output("lipo", "-archs", item).split())
+    require("arm64" in slices, f"no ARM64 code in {item}")
+    if slices != SLICES:
+        with tempfile.TemporaryDirectory(dir=item.parent) as work:
+            target = Path(work) / item.name
+            subprocess.run(["lipo", item, "-thin", "arm64", "-output", target], check=True)
+            check_slices(target)
+            shutil.copymode(item, target)
+            target.replace(item)
 
 
 def verify(app):
@@ -65,8 +81,7 @@ def verify(app):
     require(info.get("NSLocalNetworkUsageDescription"), "missing local network explanation")
     require(os.access(exe, os.X_OK), "Mac executable bit is missing")
     check_slices(exe)
-    # A universal launcher can still fail on one CPU if a plug-in, Mono
-    # helper or the engine itself only contains the other slice.
+    # Validate the engine, helpers and plug-ins as well as the launcher.
     for item in code_objects(app):
         if item.is_file() and item != exe:
             check_slices(item)
@@ -90,10 +105,12 @@ def package(app):
     for item in code_objects(app):
         if item == exe:
             continue
+        if item.is_file():
+            prepare_library(item)
         subprocess.run(["codesign", "--force", "--sign", "-", "--timestamp=none", item], check=True)
     subprocess.run(["codesign", "--force", "--sign", "-", "--timestamp=none", app], check=True)
     verify(app)
-    archive = app.parent / "Zhulu-macOS-universal.zip"
+    archive = app.parent / "Zhulu-macOS-arm64.zip"
     subprocess.run(["ditto", "-c", "-k", "--sequesterRsrc", "--keepParent", app, archive], check=True)
     digest = hashlib.sha256()
     with archive.open("rb") as data:

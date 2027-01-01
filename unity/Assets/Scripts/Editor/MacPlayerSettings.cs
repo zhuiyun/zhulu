@@ -7,8 +7,8 @@ using UnityEngine.Rendering;
 
 namespace Zhulu.Editor
 {
-    // One player with native slices for Intel and Apple silicon. Keep the
-    // standalone backend and texture choices out of the Android build.
+    // The Android editor image does not include the macOS platform extension.
+    // Select the native Mac target at build time, including Linux cross-builds.
     public sealed class MacPlayerSettings : IPreprocessBuildWithReport
     {
         public int callbackOrder => 0;
@@ -24,7 +24,9 @@ namespace Zhulu.Editor
             var platform=NamedBuildTarget.Standalone;
             PlayerSettings.SetApplicationIdentifier(platform,"com.zhuiyun.zhulu");
             PlayerSettings.SetScriptingBackend(platform,ScriptingImplementation.Mono2x);
-            PlayerSettings.SetArchitecture(platform,2); // Universal
+#if UNITY_STANDALONE_OSX
+            UnityEditor.OSXStandalone.UserBuildSettings.architecture=OSArchitecture.ARM64;
+#endif
             PlayerSettings.SetUseDefaultGraphicsAPIs(BuildTarget.StandaloneOSX,false);
             PlayerSettings.SetGraphicsAPIs(BuildTarget.StandaloneOSX,new[]{GraphicsDeviceType.Metal});
             PlayerSettings.defaultIsNativeResolution=false;
@@ -42,10 +44,16 @@ namespace Zhulu.Editor
         static void Validate()
         {
             var platform=NamedBuildTarget.Standalone;
-            if(PlayerSettings.GetArchitecture(platform)!=2 ||
-                PlayerSettings.GetScriptingBackend(platform)!=ScriptingImplementation.Mono2x ||
+#if UNITY_STANDALONE_OSX
+            if(UnityEditor.OSXStandalone.UserBuildSettings.architecture!=OSArchitecture.ARM64)
+                throw new InvalidOperationException("逐鹿的 macOS 应用仅支持 Apple 芯片，请使用 ARM64 构建");
+#else
+            if(EditorUserBuildSettings.activeBuildTarget!=BuildTarget.StandaloneOSX)
+                throw new InvalidOperationException("请先切换至 macOS 构建目标");
+#endif
+            if(PlayerSettings.GetScriptingBackend(platform)!=ScriptingImplementation.Mono2x ||
                 !PlayerSettings.resizableWindow || !PlayerSettings.macRetinaSupport)
-                throw new InvalidOperationException("请先用逐鹿菜单生成 macOS 通用版场景和窗口配置");
+                throw new InvalidOperationException("请先用逐鹿菜单生成 macOS 场景和窗口配置");
         }
     }
 }

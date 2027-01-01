@@ -6,7 +6,7 @@ $entry = Get-Content -LiteralPath (Join-Path $dir 'Editor/ZhuluArtSetupMenu.cs')
 $startup = Get-Content -LiteralPath (Join-Path $dir 'Presentation/Bootstrap/MobileLandscape.cs') -Raw
 $legacy = Join-Path $PSScriptRoot '../../android/AndroidManifest.xml'
 $standalone=Get-Content -LiteralPath (Join-Path $dir 'Editor/MacPlayerSettings.cs') -Raw
-foreach ($required in 'SetArchitecture(platform,2)','GraphicsDeviceType.Metal','ScriptingImplementation.Mono2x',
+foreach ($required in 'UserBuildSettings.architecture=OSArchitecture.ARM64','UserBuildSettings.architecture!=OSArchitecture.ARM64','GraphicsDeviceType.Metal','ScriptingImplementation.Mono2x',
                        'macRetinaSupport=true','resizableWindow=true','fullScreenMode=FullScreenMode.Windowed',
                        'PlayerSettings.runInBackground=true','BuildTarget.StandaloneOSX') {
     if (!$standalone.Contains($required)) { throw "Mac player setting missing: $required" }
