@@ -40,7 +40,7 @@ namespace Zhulu.Presentation
 
         bool DesktopCameraReady => _page==Page.World && _realm!=null && _worldView!=null &&
             !_desktopAway && !_manualOutcome && !_retireConfirm && !_planning &&
-            !_groups && !_formation && !_worldBuildOpen && !_ordersOpen && !_wheel &&
+            !ManagementSheet && !_groups && !_formation && !_worldBuildOpen && !_ordersOpen && !_wheel &&
             !_economyDetail && !_layerMenu && _worldAction==WorldAction.Normal &&
             _peekScale<=0 && !_grabbed && !_rightDrag && !_dragRotate && !_dragPreview;
 
@@ -58,40 +58,6 @@ namespace Zhulu.Presentation
             ClampAtlas();
         }
 
-        bool DesktopBack()
-        {
-            if(_page==Page.Pause)
-            {
-                if(_retireConfirm){_retireConfirm=false;return true;}
-                _page=_resume;
-                if(!IsNetworked)Paused=false;
-                _notice="";
-                return true;
-            }
-            if(_page==Page.Sound || _page==Page.Help || _page==Page.Slots)
-            {
-                if(_page==Page.Sound && _audioPage!=0)_audioPage=0;
-                else if(_page==Page.Help && _guideTab==Lessons.Length)_guideTab=0;
-                else if(_page==Page.Slots && _overwrite!=-1)_overwrite=-1;
-                else ReturnPage();
-                return true;
-            }
-            if(_page!=Page.World || _realm==null || _manualOutcome)return false;
-            bool drawing=_grabbed || _rightDrag || _wheel || _mapTool!=MapTool.Pan;
-            CancelAtlasInput();
-            if(drawing)return true;
-            if(_planning){LeavePlan();return true;}
-            if(_groups || _formation || _inlineFormations){_groups=_formation=_inlineFormations=_quickSelect=_subsetOnly=false;return true;}
-            if(_ordersOpen || _worldAction!=WorldAction.Normal){CollapseWorldOrders();return true;}
-            if(_layerMenu || _economyDetail || _radarOpen){_layerMenu=_economyDetail=_radarOpen=false;return true;}
-            if(_realm.WatchWorld && _watchClean){_watchClean=false;return true;}
-            if(_worldBuildOpen || _placingCapital || _worldSiteSelected || _worldBuilding>=0 ||
-                _worldPawn>=0 || _rallyFacilities!=null){EmpireClose();return true;}
-            if(AtWorldOverview){ToggleWorldOverview();return true;}
-            ShowMenu();
-            return true;
-        }
-
         // IMGUI can repeat KeyDown while a key is held. Only camera movement
         // is continuous. Keep text entry, Command shortcuts and modals exclusive.
         bool DesktopInput(Event e,bool waiting)
@@ -106,10 +72,17 @@ namespace Zhulu.Presentation
             if(_desktopHeld.Contains(key)){e.Use();return true;}
             if(key==KeyCode.Escape)
             {
-                if(!DesktopBack())return false;
+                if(!MenuBack())return false;
             }
             else
             {
+                if(key==KeyCode.B && _page==Page.World && _worldBuildOpen && !Paused)
+                {
+                    OpenWorldBuild();
+                    _desktopHeld.Add(key);
+                    e.Use();
+                    return true;
+                }
                 if(!DesktopCameraReady || (Paused && key!=KeyCode.Space))return false;
                 var anchor=_worldFrame.center-_worldViewport.center;
                 switch(key)
@@ -134,12 +107,14 @@ namespace Zhulu.Presentation
                         if(_realm.WatchWorld || StrategicView || _placingCapital)return false;
                         OpenWorldBuild();break;
                     case KeyCode.Alpha1: case KeyCode.Alpha2: case KeyCode.Alpha3:
-                    case KeyCode.Alpha4: case KeyCode.Alpha5:
+                    case KeyCode.Alpha4: case KeyCode.Alpha5: case KeyCode.Alpha6:
+                    case KeyCode.Alpha7: case KeyCode.Alpha8: case KeyCode.Alpha9: case KeyCode.Alpha0:
                         if(_realm.WatchWorld || !_realm.Local.Founded)return false;
-                        int slot=1+(int)(key-KeyCode.Alpha1);
+                        if(_placingCapital || _rallyFacilities!=null || StrategicView)return false;
+                        int slot=key==KeyCode.Alpha0?10:1+(int)(key-KeyCode.Alpha1);
                         ReadWorldCards();
                         if(_worldCounts[slot]<=0)return false;
-                        PickWorldGroup(slot);break;
+                        ClearWorldSelection();PickWorldGroup(slot);break;
                     case KeyCode.R:
                         if(_realm.WatchWorld || _worldSelectedPawns.Count==0)return false;
                         KiteRetreatSelected();break;

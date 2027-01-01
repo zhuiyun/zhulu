@@ -11,7 +11,7 @@ namespace Zhulu.Presentation
         private WorldAction _worldAction;
         private readonly int[] _worldCounts=new int[RealmState.MaxCommandGroups+1], _worldHighlights=new int[RealmState.MaxCommandGroups+1];
         private readonly int[] _worldAway=new int[RealmState.MaxCommandGroups+1];
-        private int _orderGroupPage;
+        private int _orderGroupPage,_storePage,_rejoinPage;
         private readonly HashSet<int> _worldHalf=new HashSet<int>();
         private readonly HashSet<int> _worldMemberSet=new HashSet<int>();
         private int _worldStoreSlot;
@@ -72,6 +72,7 @@ namespace Zhulu.Presentation
             _peekScale=0;
             _peekSince=-1;
             _homeInterrupted=false;
+            _orderGroupPage=_storePage=_rejoinPage=0;
             _lastWorldCount=_lastWorldNext=-1;
         }
 
@@ -659,6 +660,21 @@ namespace Zhulu.Presentation
             DropGesture();
         }
 
+        // The pager has its own hit area next to the collapse button. A full
+        // row of three groups must never occupy the way to the next page.
+        bool TurnGroupPage(ref int page,int count)
+        {
+            int pages=Math.Max(1,(count+2)/3);
+            page=Mathf.Clamp(page,0,pages-1);
+            if(pages<=1)return false;
+            var toggle=WorldOrderToggle;
+            var r=new Rect(LeftHanded?toggle.xMax+8:toggle.x-136,toggle.y,128,toggle.height);
+            BlockHud(r);
+            if(!JewelButton(r.x,r.y,r.width,r.height,$"翻页 {page+1}/{pages}"))return false;
+            page=(page+1)%pages;
+            return true;
+        }
+
         private void DrawWorldOrders()
         {
             if(!WorldCardsVisible || _peekScale>0) return;
@@ -741,9 +757,11 @@ namespace Zhulu.Presentation
             {
                 var awayList=new List<int>();
                 for(int slot=1;slot<=RealmState.MaxCommandGroups;slot++) if(_worldAway[slot]>0) awayList.Add(slot);
-                for(int idx=0;idx<Math.Min(3,awayList.Count);idx++)
+                if(TurnGroupPage(ref _rejoinPage,awayList.Count))return;
+                int first=_rejoinPage*3;
+                for(int idx=0;idx<3 && first+idx<awayList.Count;idx++)
                 {
-                    int slot=awayList[idx];
+                    int slot=awayList[first+idx];
                     if(Key(idx,slot+"队 · "+_worldAway[slot]))
                     {
                         _realm.RejoinWorldGroup(slot);
@@ -757,7 +775,8 @@ namespace Zhulu.Presentation
             }
             if(_worldAction==WorldAction.Orders)
             {
-                int baseSlot=_orderGroupPage*3;
+                if(TurnGroupPage(ref _storePage,RealmState.MaxCommandGroups))return;
+                int baseSlot=_storePage*3;
                 for(int idx=0;idx<3;idx++)
                 {
                     int slot=baseSlot+idx+1;
@@ -768,7 +787,7 @@ namespace Zhulu.Presentation
                 if(Key(3,"快速分队")) PreviewWorldSplit();
                 bool away=false;
                 for(int s=1;s<=RealmState.MaxCommandGroups;s++) if(_worldAway[s]>0){away=true;break;}
-                if(Key(4,away?"归队":"招募")) _worldAction=away?WorldAction.Rejoin:WorldAction.Recruit;
+                if(Key(4,away?"归队":"招募")){_rejoinPage=0;_worldAction=away?WorldAction.Rejoin:WorldAction.Recruit;}
                 if(Key(5,"驻守",disabled:n==0))
                 {
                     foreach(int id in _worldSelectedPawns) _realm.StopPawn(id);
@@ -783,8 +802,7 @@ namespace Zhulu.Presentation
             var activeGroups=new List<int>();
             for(int slot=1;slot<=RealmState.MaxCommandGroups;slot++)
                 if(_worldCounts[slot]>0 || _worldAway[slot]>0) activeGroups.Add(slot);
-            int gPages=Math.Max(1,(activeGroups.Count+2)/3);
-            _orderGroupPage=Mathf.Clamp(_orderGroupPage,0,gPages-1);
+            if(TurnGroupPage(ref _orderGroupPage,activeGroups.Count))return;
             int gStart=_orderGroupPage*3;
             for(int idx=0;idx<3;idx++)
             {
@@ -792,8 +810,6 @@ namespace Zhulu.Presentation
                 {
                     if(idx==0 && activeGroups.Count==0 && !merge && Key(0,"新建 1 队",disabled:n==0))
                     { _worldStoreSlot=1; _worldAction=WorldAction.Store; }
-                    else if(idx==2 && gPages>1 && Key(2,$"翻页 {_orderGroupPage+1}/{gPages}"))
-                    { _orderGroupPage=(_orderGroupPage+1)%gPages; }
                     continue;
                 }
                 int slot=activeGroups[gStart+idx];
@@ -802,7 +818,13 @@ namespace Zhulu.Presentation
                 int away=_worldAway[slot];
                 string group=away>0?$"{slot}队 {count}·派{away}":$"{slot}队 · {count}";
                 if(!Key(idx,group,active,count==0&&away==0&&(n==0||merge),active)) continue;
-                if(count==0 && away>0) _worldAction=WorldAction.Rejoin;
+                if(count==0 && away>0)
+                {
+                    int prior=0;
+                    for(int i=1;i<slot;i++)if(_worldAway[i]>0)prior++;
+                    _rejoinPage=prior/3;
+                    _worldAction=WorldAction.Rejoin;
+                }
                 else PickWorldGroup(slot);
             }
             if(Key(3,merge?"完成":"合选",merge)) _worldAction=merge?WorldAction.Normal:WorldAction.Merge;
@@ -837,7 +859,7 @@ namespace Zhulu.Presentation
                     PreviewWorldShift(new Vector2(f.HomeX,f.HomeY+(_realm.HasCampaignPlots?11.75f:_realm.SiteRadius)),true);
                 }
             }
-            if(Key(7,"军令",true)) _worldAction=WorldAction.Orders;
+            if(Key(7,"军令",true)){ _storePage=0;_worldAction=WorldAction.Orders; }
         }
     }
 }

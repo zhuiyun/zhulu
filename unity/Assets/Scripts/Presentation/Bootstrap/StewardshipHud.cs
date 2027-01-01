@@ -145,13 +145,9 @@ namespace Zhulu.Presentation
             if(!district || _levySite!=site.Id || site.Borough==0)_levySite=-1;
             if(!district || _confirmDistrict!=site.Id || Time.unscaledTime>_confirmUntil)_confirmDistrict=-1;
             bool confirming=_confirmDistrict>=0;
-            float w=Mathf.Min(W-24,780),h=district?190:152;
-            var r=new Rect(LeftHanded?12:W-w-12,H-h-10,w,h);
-            BlockHud(r);
-            if(Event.current.type==EventType.Repaint)_overlayBlock=r;
-            ChibiTheme.Fill(r,new Color32(94,58,35,252),17);
-            ChibiTheme.Fill(Inset(r,2),new Color32(226,182,106,248),16);
-            ChibiTheme.Fill(Inset(r,5),new Color32(250,236,202,255),13);
+            var r=SideDrawer(district?698:602,district?190:site.Capital?118:149);
+            float w=r.width;
+            DrawDrawer(r);
             float x=r.x+16,top=r.y+9;
             string faction=own?"我方":site.Owner<0?"中立":_realm.Powers[site.Owner].Name;
             ResourceText(new Rect(x,top,w-312,34),$"{site.Name}  ·  {faction}   守军 {site.Garrison}"+(own?$"   民心 {site.Loyalty}":""),19,Brown,true);

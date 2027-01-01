@@ -9,7 +9,7 @@ function Members($file,$names) {
         if(($node -is [MethodDeclarationSyntax] -or $node -is [PropertyDeclarationSyntax]) -and $names -contains $node.Identifier.ValueText) { $node.ToString() }
     }
 }
-$controls=Members 'Bootstrap/WorldHud' @('WorldNote','DrawMarchPlan','ShowNorth','NorthButton','DrawWorldContext','WorldContext','WorldBuildPanel','AtlasAccepts','DoubleWorldTap','SelectWorldPawn','ClearWorldSelection','KiteRetreatSelected')
+$controls=Members 'Bootstrap/WorldHud' @('WorldNote','DrawMarchPlan','ShowNorth','NorthButton','DrawWorldContext','WorldContext','WorldBuildPanel','ManagementSheet','AtlasAccepts','DoubleWorldTap','SelectWorldPawn','ClearWorldSelection','KiteRetreatSelected')
 $controls+=Members 'Bootstrap/WorldHud' @('OverviewHeader','LayerButton','OverviewHint')
 $controls+=Members 'Bootstrap/WorldHud' @('WatchMarchPoint','WatchNextConflict')
 $controls+=Members 'Bootstrap/EmpirePages' @('DockArea')
@@ -63,7 +63,7 @@ namespace UnityEngine {
     public static class GUIUtility { public static int hotControl; }
     public enum KeyCode { None, W, A, S, D, UpArrow, DownArrow, LeftArrow, RightArrow, Q, E, N,
         Plus, Equals, KeypadPlus, Minus, KeypadMinus, M, H, Home, B, R, V, G,
-        Alpha1, Alpha2, Alpha3, Alpha4, Alpha5, Space, Escape }
+        Alpha0, Alpha1, Alpha2, Alpha3, Alpha4, Alpha5, Alpha6, Alpha7, Alpha8, Alpha9, Space, Escape }
     public static class QualitySettings { public static int vSyncCount=1; }
     public static class Application { public static int targetFrameRate=60; }
     public enum EventType { KeyUp, KeyDown, Ignore, MouseDown, MouseDrag, MouseUp, ScrollWheel, Repaint, Used }
@@ -119,7 +119,9 @@ namespace Zhulu.Presentation {
     using UnityEngine;
     public class WorldHudProbe {
         RealmState _realm,_viewingRealm;
-        enum DetailStep { Summary, Facing }
+        enum DetailStep { Summary, Facing, Domains, Upgrade, Dismantle }
+        bool _manualOutcome,_queueOpen;
+        int _panelId=-99;
         DetailStep _detailStep;
         int _buildFacing,_facingPreview;
         bool _watchClean,_buildRotating,_dragRotate;
@@ -240,7 +242,7 @@ namespace Zhulu.Presentation {
         void SelectWorldPosition(Vector2 p) { lastTap=p; _orders++; }
         void InspectLand(int i) {
 #if UNITY_STANDALONE_OSX
-            if(i==_realm.Local.Capital)return;
+            if(i==_realm.Local.Capital){_land=i;return;}
 #endif
             throw new Exception("world tap leaked to old map");}
         int _worldPawn=-1,_worldWorker=-1,_worldBuilding=-1,_lastWorldTap=-1,_lastWorldTapClass=-1;
@@ -290,9 +292,9 @@ namespace Zhulu.Presentation {
 #if UNITY_STANDALONE_OSX
         bool _choosingTarget;
         object Catalog;
-        enum Page { World, Home, Pause, Sound, Help, Slots }
+        enum Page { World, Home, Pause, Sound, Help, Slots, WorldSetup, Setup, Network }
         Page _page=Page.World,_resume;
-        bool _manualOutcome,_retireConfirm,_economyDetail,_layerMenu,_radarOpen,_watchDirector;
+        bool _exitPrompt,_retireConfirm,_economyDetail,_layerMenu,_radarOpen,_watchDirector;
         bool RemoteViewer,IsSpectating,WaitingForRecoveryChoice,_skipResumeDelta;
         bool InRealm=>_realm!=null;
         int _audioPage,_guideTab,_overwrite=-1;
@@ -300,10 +302,13 @@ namespace Zhulu.Presentation {
         class Link {public bool Server;}
         Link _link=new Link();
         void AutoSave(bool asyncDisk)=>AutoSave();
-        void EmpireClose()=>ClearWorldSelection();
+        bool _needHouse,_training,_batchMode;
+        int _confirmDistrict=-1,_levySite=-1;
+        void ResetBatch()=>_batchMode=false;
+        void Leave()=>_page=Page.Home;
         void ReturnPage()=>_page=Page.Home;
         void ShowMenu(){_resume=_page;_page=Page.Pause;}
-        void OpenWorldBuild()=>_worldBuildOpen=true;
+
         /* desktop */
         void CheckDesktop(byte[] map,byte[] overview)
         {
@@ -390,7 +395,22 @@ namespace Zhulu.Presentation {
             PressKey(KeyCode.H);
             Check(!AtWorldOverview && Math.Abs(_cellSize-16)<.001f,"H lost command zoom");
             PressKey(KeyCode.B);Check(_worldBuildOpen,"B build");
-            _worldBuildOpen=false;
+            PressKey(KeyCode.B);Check(!_worldBuildOpen,"B should close its own picker");
+            OpenCapitalUpgrade();
+            Check(_worldSiteSelected && _panelId==-1 && _detailStep==DetailStep.Upgrade,"upgrade shortcut lost the capital");
+            PressKey(KeyCode.Escape);
+            Check(_detailStep==DetailStep.Summary && _worldSiteSelected,"Escape lost the parent card");
+            _training=_queueOpen=_batchMode=true;
+            Check(!Key(KeyCode.M) && !Key(KeyCode.B) && !AtlasAccepts(_worldViewport,pt),"queue leaked input");
+            PressKey(KeyCode.Escape);Check(!_batchMode&&_queueOpen,"batch back");
+            PressKey(KeyCode.Escape);Check(!_queueOpen&&_training,"queue back");
+            PressKey(KeyCode.Escape);Check(!_training&&_worldSiteSelected,"recruitment back");
+            PressKey(KeyCode.Escape);Check(!_worldSiteSelected && _page==Page.World,"building back");
+            _groups=_quickSelect=true;
+            PressKey(KeyCode.Escape);Check(_groups&&!_quickSelect,"picker back");
+            PressKey(KeyCode.Escape);Check(!_groups,"groups back");
+            _groups=_quickSelect=_subsetOnly=true;
+            PressKey(KeyCode.Escape);Check(!_groups&&!_subsetOnly,"subset back");
             PressKey(KeyCode.Escape);Check(_page==Page.Pause,"Escape menu");
             PressKey(KeyCode.Escape);Check(_page==Page.World,"Escape resume");
             Console.WriteLine("PASS macOS camera, keys, modifiers, box, clicks, LAN authority, focus and overview");
@@ -939,6 +959,24 @@ namespace Zhulu.Presentation {
             AttackWorldSite(neutral.Id);
             Check(idle.Order==WorldPawnOrder.Attack && idle.TargetSite==neutral.Id,"neutral tap did not target site");
             ClearWorldSelection();
+            ClearWorldSelection();
+            Check(army.Count>=4,"pager needs a full first row");
+            foreach(var a in army){ a.CommandGroup=0;a.Detached=false; }
+            for(int i=0;i<4;i++)army[i].CommandGroup=i<3?i+1:10;
+            Press("编队");
+            Press("翻页 1/2");Press("10队 · 1");
+            Check(_worldPawn==army[3].Id,"fourth active group unreachable");
+            Press("军令");Press("翻页 1/4");Press("翻页 2/4");Press("翻页 3/4");
+            Press("存入 10 队");Check(_worldStoreSlot==10,"cannot save tenth group");Press("返回");
+            foreach(var a in army)if(a.CommandGroup!=0)a.Detached=true;
+            Press("军令");Press("归队");Press("翻页 1/2");Press("10队 · 1");
+            Check(!army[3].Detached&&army[0].Detached,"rejoin pager lost target");
+            ClearWorldSelection();
+#if UNITY_STANDALONE_OSX
+            _page=Page.World;
+            Check(DesktopInput(new Event{type=EventType.KeyDown,keyCode=KeyCode.Alpha0},false)
+                && _worldPawn==army[3].Id,"number 0 must select group 10");
+#endif
             _realm.Empire=false;
         }
         void CheckOpening()
@@ -1140,6 +1178,7 @@ namespace Zhulu.Presentation {
 #endif
             t.CheckCloseProjection();
             t.CheckWorldGroups();
+            t._hudBlocks.Clear(); // Repaint clears the deck before the next session.
             t.CheckTacticalPause(map);
             t._orders=0;
             for(uint seed=0;seed<12;seed++) {
@@ -1155,6 +1194,10 @@ namespace Zhulu.Presentation {
 '@
 if ($Mac) {
     $controls+=Members 'Bootstrap/WorldMenu' @('WorldHome')
+    $controls+=Members 'Bootstrap/GameMenu' @('MenuBack')
+    $controls+=Members 'Bootstrap/EmpireHud' @('CloseQueue','EmpireClose')
+    $controls+=Members 'Bootstrap/EmpirePages' @('CloseGroupPicker')
+    $controls+=Members 'Bootstrap/WorldHud' @('OpenWorldBuild','OpenCapitalUpgrade')
     $pages=[CSharpSyntaxTree]::ParseText([IO.File]::ReadAllText("$scripts/Presentation/Bootstrap/EmpirePages.cs"))
     $controls+=@($pages.GetRoot().DescendantNodes() | Where-Object {
         $_ -is [FieldDeclarationSyntax] -and $_.Declaration.Variables[0].Identifier.ValueText -eq 'Lessons'
@@ -1179,4 +1222,4 @@ if (!$result.Success) { $result.Diagnostics|Where-Object Severity -eq 'Error'|Fo
 [Zhulu.Presentation.WorldHudProbe]::Run([IO.File]::ReadAllBytes("$scripts/../Resources/ZhuluWorld/Map4.bytes"),
     [IO.File]::ReadAllBytes("$scripts/../Resources/ZhuluWorld/Stream/Overview4.bytes"),
     [IO.File]::ReadAllBytes("$scripts/../Resources/ZhuluWorld/CampaignPlots.bytes"))
-Write-Host 'PASS 48 dock layouts, 360 zoom levels, 72 close rotations, tactical pause, simultaneous dispatch, subset, wheel, lasso, 3 group cards, merge/half, peek, regroup, rally controls, march, recruitment, picking, HUD input, 72 opening and placement views, 600 new/legacy drag destinations, fitted overview header, pointer, touch, delayed tap/pan, rally hold, pinch, 72 bearings, elevated pivot, rotated blueprint, safe full map and march bounds'
+Write-Host 'PASS 48 dock layouts, 360 zoom levels, 72 close rotations, tactical pause, simultaneous dispatch, subset, wheel, lasso, 10 group slots, full-page navigation, merge/half, peek, regroup, rally controls, march, recruitment, picking, HUD input, 72 opening and placement views, 600 new/legacy drag destinations, fitted overview header, pointer, touch, delayed tap/pan, rally hold, pinch, 72 bearings, elevated pivot, rotated blueprint, safe full map and march bounds'

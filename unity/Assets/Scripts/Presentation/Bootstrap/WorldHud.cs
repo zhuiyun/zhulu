@@ -46,9 +46,13 @@ namespace Zhulu.Presentation
         private Rect NorthButton => OverviewHeader ? new Rect(139,15,72,42) : new Rect(W-84,76,72,42);
         private Rect OverviewHint => new Rect(Mathf.Min(W/2-180,W-297-12-360),12,360,46);
 
+        bool ManagementSheet=>!Paused && !_realm.WatchWorld && !_worldBuildOpen && !StrategicView &&
+            _panelId==_worldBuilding && (_worldBuilding>=0 || (_worldSiteSelected && _land==_realm.Local.Capital)) &&
+            (_queueOpen || _detailStep==DetailStep.Domains);
+
         private bool AtlasAccepts(Rect viewport,Vector2 point)
         {
-            if (!viewport.Contains(point)||_overlayBlock.Contains(point)||_layerBar.Contains(point)||_layerInfo.Contains(point)) return false;
+            if (_manualOutcome || !viewport.Contains(point)||_overlayBlock.Contains(point)||_layerBar.Contains(point)||_layerInfo.Contains(point)) return false;
             for(int i=0;i<_hudBlocks.Count;i++) if(_hudBlocks[i].Contains(point)) return false;
             if (!_realm.Sandbox) return true;
             if (ShowNorth && !_atlasPinch && NorthButton.Contains(point)) return false;
@@ -60,7 +64,7 @@ namespace Zhulu.Presentation
             if (point.x<0 || point.x>=W || point.y<70 || point.y>=H) return false;
 
             if(_planning)return true;
-            if (_groups || _formation || _worldBuildOpen || WorldControlsBlock(point)) return false;
+            if (_groups || _formation || _worldBuildOpen || ManagementSheet || WorldControlsBlock(point)) return false;
             if(_realm.Empire) return true;
             if (StrategicView) return true;
             return !((_worldBuilding>=0 || _worldSiteSelected || _placingCapital) && WorldContext.Contains(point));
@@ -141,6 +145,7 @@ namespace Zhulu.Presentation
             CollapseWorldOrders();
             _groups=_wallChain=false;
             _worldBuildOpen=!_worldBuildOpen;
+            _radarOpen=_layerMenu=_economyDetail=false;
             _placingCapital=false;
             CancelAtlasInput();
         }
@@ -307,20 +312,19 @@ namespace Zhulu.Presentation
         private void DrawQuickGroupStrip()
         {
             if(_placingCapital || _worldBuildOpen || _panelId>=-1 || _ordersOpen || _planning || AtWorldOverview || _worldSiteSelected) return;
-            bool leftDock=LeftHanded;
-            // Place the quick control-group strip on the OPPOSITE side of the command dock when units are selected
-            // so left-thumb selects/switches groups while right-thumb taps 1-tap micro commands!
-            bool onLeft=_worldSelectedPawns.Count>0 ? !leftDock : leftDock;
-            float baseY=H-48;
+            // Keep selection on the opposite side even before a unit is
+            // selected: the collapsed groups button already owns the dock.
+            bool onLeft=!LeftHanded;
+            float baseY=H-54;
             float cursor=onLeft ? 14 : W-14;
             void Step(float w, out float x)
             {
                 if(onLeft){ x=cursor; cursor+=w+4; }
                 else { cursor-=w; x=cursor; cursor-=4; }
             }
-            Step(54, out float boxX);
-            BlockHud(new Rect(boxX,baseY,54,34));
-            if(JewelButton(boxX,baseY,54,34,"框选",selected:_mapTool==MapTool.Box))
+            Step(60, out float boxX);
+            BlockHud(new Rect(boxX,baseY,60,40));
+            if(JewelButton(boxX,baseY,60,40,"框选",selected:_mapTool==MapTool.Box))
             {
                 _mapTool=_mapTool==MapTool.Box?MapTool.Pan:MapTool.Box;
                 _notice=_mapTool==MapTool.Box?"框选模式 · 拖动拉框选中士兵":"已退出框选模式";
@@ -329,12 +333,11 @@ namespace Zhulu.Presentation
             foreach(var p in _realm.Pawns) if(p.Kind==WorldPawnKind.Army && _realm.PawnSoldiers(p)>0) totalArmy++;
             if(totalArmy>0)
             {
-                Step(54, out float allX);
-                BlockHud(new Rect(allX,baseY,54,34));
-                if(JewelButton(allX,baseY,54,34,"全军"))
+                Step(60, out float allX);
+                BlockHud(new Rect(allX,baseY,60,40));
+                if(JewelButton(allX,baseY,60,40,"全军"))
                 {
-                    ChooseIdleArmy();
-                    if(_worldSelectedPawns.Count==0) FilterArmy(RealmState.FarmerUnit,false);
+                    FilterArmy(RealmState.FarmerUnit,false);
                 }
             }
             int shown=0;
@@ -352,12 +355,12 @@ namespace Zhulu.Presentation
                     else if(p.Order==WorldPawnOrder.Move) moving=true;
                 }
                 if(count==0) continue;
-                float bw=60;
+                float bw=68;
                 if(onLeft ? cursor+bw>limit : cursor-bw<limit) break;
                 Step(bw, out float bx);
                 bool active=lead!=null && _worldSelectedPawns.Contains(lead.Id);
-                BlockHud(new Rect(bx,baseY,bw,34));
-                if(JewelButton(bx,baseY,bw,34,$"{g}队·{count}",active:fighting && !active,selected:active))
+                BlockHud(new Rect(bx,baseY,bw,40));
+                if(JewelButton(bx,baseY,bw,40,$"{g}队·{count}",active:fighting && !active,selected:active))
                 {
                     bool jump=DoubleWorldTap(g,2);
                     ClearWorldSelection();
@@ -623,7 +626,7 @@ namespace Zhulu.Presentation
             var dock=DockArea;
             width=Mathf.Min(width,W-dock.width-40);
             float x=LeftHanded ? dock.xMax+12 : dock.x-12-width;
-            float bottom=_placingCapital || _worldSelectedPawns.Count>0 ? 16 : 62;
+            float bottom=_placingCapital?16:62;
             return new Rect(x,H-bottom-46,width,46);
         }
 
@@ -699,11 +702,19 @@ namespace Zhulu.Presentation
             if(JewelButton(bx,H-106,82,38,"清障")) ChooseWorldBlueprint("clear");
         }
 
+        void OpenCapitalUpgrade()
+        {
+            EmpireClose();
+            InspectLand(_realm.Local.Capital);
+            _worldSiteSelected=true;
+            _panelId=-1;
+            _detailStep=DetailStep.Upgrade;
+        }
         private void DrawQuickAlerts()
         {
             if(_placingCapital || _worldBuildOpen || _panelId>=-1 || _ordersOpen || _planning) return;
             float y=ShowNorth?124:68, x=W-148;
-            if(_realm.AlertUntil>_realm.Time && _realm.AlertUntil!=_dismissedAlert)
+            if(_alertsEnabled && _realm.AlertUntil>_realm.Time && _realm.AlertUntil!=_dismissedAlert)
             {
                 BlockHud(new Rect(x,y,138,36));
                 if(JewelButton(x,y,138,36,"敌军来袭 · 定位",true)) LocateThreat();
@@ -758,7 +769,7 @@ namespace Zhulu.Presentation
                     BlockHud(new Rect(W-148,y,138,32));
                     if(JewelButton(W-148,y,138,32,$"首夺 · {bestTarget.Name}",true))
                     {
-                        _land=bestTarget.Id;_worldSiteSelected=true;
+                        ClearWorldSelection();_land=bestTarget.Id;_worldSiteSelected=true;
                         FocusWorldPoint(WorldPoint(bestTarget));
                     }
                     y+=38;
@@ -770,7 +781,7 @@ namespace Zhulu.Presentation
                 BlockHud(new Rect(W-124,y,114,30));
                 if(JewelButton(W-124,y,114,30,"主城可升级"))
                 {
-                    _panelId=-1;_detailStep=DetailStep.Upgrade;
+                    OpenCapitalUpgrade();
                 }
             }
         }
@@ -780,7 +791,7 @@ namespace Zhulu.Presentation
             if(!TutorialEnabled || _hintDismissed || _panelId>=-1 || _worldBuildOpen || _ordersOpen || _economyDetail || _radarOpen) return;
             if(_worldSiteSelected || _wheel || _planning || _peekScale>0 || StrategicView) return;
             string hint=null;
-            if(_hintStage==0 && _worldSelectedPawns.Count>0)
+            if(_hintStage==0 && _worldSelectedPawns.Count>0 && _realm.Pawn(_worldPawn)?.Kind==WorldPawnKind.Army)
 #if UNITY_STANDALONE_OSX
                 hint="点空地行军，点敌进攻。双击选同类，Shift 拖动切换框选和平移";
 #else
@@ -906,10 +917,18 @@ namespace Zhulu.Presentation
             DrawCommandLines();
             DrawHealthBars();
             if(Event.current.type==EventType.Repaint){ _overlayBlock=default; _hudBlocks.Clear(); }
+            if(_manualOutcome || (!_realm.WatchWorld && !_realm.EndSeen && (!_realm.Local.Active || _realm.WonEmpire)))
+            { WorldOutcome();return; }
             if(!_realm.WatchWorld && !Paused && (_groups||_formation))
             {
                 if(_groups)GroupsPage();
                 else DrawFormations();
+                return;
+            }
+            if(ManagementSheet)
+            {
+                var building=_realm.Buildings.Find(b=>b.Id==_worldBuilding);
+                if(_queueOpen)EmpireQueue();else BuildingPage(building,0);
                 return;
             }
             TerritoryControls();
@@ -919,7 +938,7 @@ namespace Zhulu.Presentation
                 TurnAtlas(-MapBearing.Degrees,_worldFrame.center-view.center);
                 ClampAtlas();
             }
-            if(_manualOutcome){WorldOutcome();return;}
+
             if(_realm.WatchWorld)
             {
                 if(_watchDirector && !Paused && Time.unscaledTime>=_directorNextAt)
@@ -937,7 +956,7 @@ namespace Zhulu.Presentation
                 }
                 WatchPanel();return;
             }
-            if(!_realm.EndSeen&&(!_realm.Local.Active||_realm.WonEmpire)){WorldOutcome();return;}
+
             if(Paused&&!IsNetworked)
             {
                 if(_planning){DrawMarchPlan();return;}
@@ -960,13 +979,16 @@ namespace Zhulu.Presentation
             }
             UpdateBuildAndWorldEvents();
             // Do not leave a clickable treasury behind the construction or detail panel.
-            if(_worldBuildOpen || _placingCapital || _worldBuilding>=0 || _worldSiteSelected || _panelId>=-1)
-                _economyDetail=false;
+            if(_worldBuildOpen || _placingCapital || _worldBuilding>=0 || _worldSiteSelected)
+                _economyDetail=_radarOpen=false;
             EmpireBar();
-            DrawMiniRadar();
-            DrawQuickAlerts();
-            DrawQuickGroupStrip();
-            DrawThumbShortcuts();
+            if(_worldBuilding<0 && !_worldSiteSelected && !_worldBuildOpen && !_placingCapital)
+            {
+                DrawMiniRadar();
+                DrawQuickAlerts();
+                DrawQuickGroupStrip();
+                DrawThumbShortcuts();
+            }
             DrawSiteIntelCard();
             DrawContextualHint();
             float x=W-240;
@@ -978,7 +1000,7 @@ namespace Zhulu.Presentation
             if (WorldIconButton(x,6,"主城",home:true))
             {
                 _economyDetail=_radarOpen=_layerMenu=false;
-                ClearWorldSelection(); WorldHome();
+                EmpireClose(); WorldHome();
                 if(_realm.Local.Founded) _worldSiteSelected=false;
                 else
                 {
@@ -1021,7 +1043,7 @@ namespace Zhulu.Presentation
                 }
                 if(_placingCapital){ DrawPlacement();return; }
                 if(_worldSiteSelected&&_land>=0){SitePage();return;}
-                if(_alertsEnabled&&_realm.AlertUntil>_realm.Time&&_realm.AlertUntil>_dismissedAlert&&!_ordersOpen&&!_groups)
+                if(_worldPawn<0 && _alertsEnabled&&_realm.AlertUntil>_realm.Time&&_realm.AlertUntil>_dismissedAlert&&!_ordersOpen&&!_groups)
                 {
                     int answer=Dock("箭塔预警 · 敌军接近 "+_realm.AlertCount+" 人","忽略","定位敌军");
                     if(answer==0)_dismissedAlert=_realm.AlertUntil;
@@ -1029,7 +1051,6 @@ namespace Zhulu.Presentation
                     return;
                 }
                 var pawn=_realm.Pawn(_worldPawn);
-                if(pawn?.Kind==WorldPawnKind.Farmer){FarmerPanel(pawn);return;}
                 if(pawn!=null && !_ordersOpen && !_gatherPick && !_wallChain && !_inlineFormations)
                 {
                     var cancel=CancelSelectionArea;
@@ -1037,6 +1058,7 @@ namespace Zhulu.Presentation
                     if(JewelButton(cancel.x,cancel.y,cancel.width,cancel.height,"取消选中"))
                     { ClearWorldSelection();return; }
                 }
+                if(pawn?.Kind==WorldPawnKind.Farmer){FarmerPanel(pawn);return;}
                 if(pawn?.Kind==WorldPawnKind.Army){PartyPanel(pawn);return;}
                 if(WorldCardsVisible&&!_ordersOpen)
                 {

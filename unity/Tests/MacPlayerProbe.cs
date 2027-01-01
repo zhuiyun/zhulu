@@ -248,6 +248,11 @@ namespace Zhulu.Presentation
             OpenCampaignSetup();
             _seedField="2718";
             _worldName="云";
+            if(!Application.isBatchMode)
+            {
+                yield return new WaitForEndOfFrame();
+                MacCapture(dir,"setup");
+            }
             BeginCampaign();
             MacAssert(_page==Page.World && !IsNetworked && _realm!=null && _realm.DirectControl &&
                 _realm.WorldIndex==RealmState.CampaignWorld && _realm.Width==2400 && _realm.WorldHeight==1600 &&
@@ -268,6 +273,30 @@ namespace Zhulu.Presentation
             int house=-1,camp=-1;
             foreach(string shot in new[]{"city","keep-close","orbit","overview","north","return","district","district-orbit"})
             {
+                if(shot=="keep-close")
+                {
+                    MacPress(KeyCode.B);
+                    yield return new WaitForEndOfFrame();
+                    MacAssert(_worldBuildOpen && _overlayBlock==BuildDrawer && _empireAtlas &&
+                        !AtlasAccepts(_worldViewport,BuildDrawer.center),"build drawer");
+                    MacCapture(dir,"build");
+                    MacPress(KeyCode.B);
+                    OpenCapitalUpgrade();
+                    yield return new WaitForEndOfFrame();
+                    MacAssert(_detailStep==DetailStep.Upgrade && _overlayBlock==DetailCard,"upgrade action");
+                    MacCapture(dir,"upgrade");
+                    MacPress(KeyCode.Escape);
+                    yield return new WaitForEndOfFrame();
+                    MacAssert(_worldSiteSelected && _detailStep==DetailStep.Summary &&
+                        !AtlasAccepts(_worldViewport,DetailCard.center) &&
+                        AtlasAccepts(_worldViewport,new Vector2(W*.5f,H*.40f)),"capital footprint");
+                    MacCapture(dir,"capital");
+                    _training=true;
+                    yield return new WaitForEndOfFrame();
+                    MacCapture(dir,"farmers");
+                    MacPress(KeyCode.Escape);
+                    MacPress(KeyCode.Escape);
+                }
                 if(shot=="keep-close")
                 {
                     MacPress(KeyCode.H);
@@ -349,6 +378,76 @@ namespace Zhulu.Presentation
                 MacCapture(dir,shot);
                 if(shot=="city" || shot=="district")_worldView.CheckMacCity(shot);
             }
+
+            // Repeat in the resized window with live facilities and queue. No
+            // substitute artwork or mock orders are used for these frames.
+            _worldBuilding=camp;
+            _worldSelectedBuildings.Add(camp);
+            yield return new WaitForEndOfFrame();
+            MacAssert(_panelId==camp && _overlayBlock==TrainDrawer(6,false),"training drawer");
+            MacCapture(dir,"recruit");
+            var result=_realm.TrainTogether(_worldSelectedBuildings,camp,0,2);
+            MacAssert(result=="","training "+result);
+            _skipResumeDelta=true;
+            yield return new WaitForEndOfFrame();
+            MacAssert(_overlayBlock==TrainDrawer(6,true),"training status");
+            MacCapture(dir,"recruit-active");
+            _queueOpen=true;
+            _skipResumeDelta=true;
+            yield return new WaitForEndOfFrame();
+            MacAssert(ManagementSheet && !AtlasAccepts(_worldViewport,_worldFrame.center),"queue modality");
+            MacCapture(dir,"queue");
+            MacPress(KeyCode.Escape);
+            MacAssert(!_queueOpen && _worldBuilding==camp,"return to training");
+            MacPress(KeyCode.Escape);
+            LeftHanded=true;
+            _worldBuilding=house;
+            _worldSelectedBuildings.Add(house);
+            yield return new WaitForEndOfFrame();
+            MacAssert(_overlayBlock==DetailCard && DetailCard.xMax<W/2,"left-hand building card");
+            MacCapture(dir,"house-left");
+            MacPress(KeyCode.Escape);
+            LeftHanded=false;
+            _realm.Advance(20);
+            FilterArmy(RealmState.FarmerUnit,false);
+            MacAssert(_worldSelectedPawns.Count>0,"army selection");
+            yield return new WaitForEndOfFrame();
+            MacCapture(dir,"army");
+            MacPress(KeyCode.G);
+            yield return new WaitForEndOfFrame();
+            MacCapture(dir,"formation");
+            MacPress(KeyCode.Escape);
+            MacPress(KeyCode.Escape);
+            _groups=true;
+            yield return new WaitForEndOfFrame();
+            MacCapture(dir,"groups");
+            MacPress(KeyCode.Escape);
+            ShowMenu();
+            yield return new WaitForEndOfFrame();
+            MacCapture(dir,"pause");
+            OpenSub(Page.Sound);
+            yield return new WaitForEndOfFrame();
+            MacCapture(dir,"settings");
+            MacPress(KeyCode.Escape);
+            OpenSub(Page.Help);
+            yield return new WaitForEndOfFrame();
+            MacCapture(dir,"help");
+            MacPress(KeyCode.Escape);
+            OpenShelf(true);
+            yield return new WaitForEndOfFrame();
+            MacCapture(dir,"slots");
+            MacPress(KeyCode.Escape);
+            _retireConfirm=true;
+            yield return new WaitForEndOfFrame();
+            MacCapture(dir,"retire");
+            MacPress(KeyCode.Escape);
+            MacPress(KeyCode.Escape);
+            MacAssert(_page==Page.World && !Paused && !_manualOutcome,"return to game");
+            _manualOutcome=true;
+            yield return new WaitForEndOfFrame();
+            MacCapture(dir,"report");
+            Debug.Log("MAC_UI compact=ok queue=ok back=ok hands=both");
+
         }
     }
 }

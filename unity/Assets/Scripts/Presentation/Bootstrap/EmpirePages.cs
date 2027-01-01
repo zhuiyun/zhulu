@@ -41,9 +41,11 @@ namespace Zhulu.Presentation
         {
             if(_exitPrompt)
             {
-                if(EmpireHeader("退出游戏")||EB(196,293,285,64,"返回")) _exitPrompt=false;
-                JadeText(90,159,820,80,"确定退出逐鹿？",30);
-                if(EB(518,293,285,64,"退出游戏",true)) Application.Quit();
+                var r=new Rect(W/2-174,H/2-70,348,140);
+                ChibiTheme.ResourcePlate(r);
+                HomeCaption(new Rect(r.x,r.y+14,r.width,46),"确定退出逐鹿？",23);
+                if(JewelButton(r.x+16,r.y+75,152,48,"返回",true)) _exitPrompt=false;
+                if(JewelButton(r.x+180,r.y+75,152,48,"退出游戏",warm:true)) Application.Quit();
                 return;
             }
             const float width=314;
@@ -103,15 +105,16 @@ namespace Zhulu.Presentation
         void KingdomPause()
         {
             bool watch=_realm.WatchWorld;
-            float w=Mathf.Min(480,W-36),x=(W-w)/2;
+            const float w=368;
+            float x=(W-w)/2;
             if(_retireConfirm)
             {
-                float cy=H/2-120;
-                ChibiTheme.ResourcePlate(new Rect(x-10,cy-10,w+20,248));
-                Label(new Rect(x,cy+2,w,48),"结算当前战局",25,ChibiTheme.Porcelain,TextAnchor.MiddleCenter,true,true);
-                Label(new Rect(x+14,cy+58,w-28,84),"将自动保存进度并展示本局战绩结算。\n结算后可自由返回首页、继续征战、旁观或退出应用。",18,ChibiTheme.Porcelain,TextAnchor.MiddleCenter,true,true);
-                if(JewelButton(x,cy+160,(w-10)/2,56,"取消")) _retireConfirm=false;
-                if(JewelButton(x+(w+10)/2,cy+160,(w-10)/2,56,"查看结算",true))
+                float cy=H/2-87;
+                ChibiTheme.ResourcePlate(new Rect(x-12,cy-10,w+24,194));
+                HomeCaption(new Rect(x,cy+2,w,39),"结算当前战局",22);
+                HomeCaption(new Rect(x,cy+43,w,63),"进度会自动保存。查看战绩后，\n仍可继续征战或旁观。",17);
+                if(JewelButton(x,cy+117,(w-10)/2,46,"取消")) _retireConfirm=false;
+                if(JewelButton(x+(w+10)/2,cy+117,(w-10)/2,46,"查看结算",true))
                 {
                     AutoSave();
                     _retireConfirm=false;
@@ -122,17 +125,19 @@ namespace Zhulu.Presentation
                 }
                 return;
             }
-            float y=H/2-(watch?72:176);
-            ChibiTheme.ResourcePlate(new Rect(x-10,y-10,w+20,watch?164:372));
-            Label(new Rect(x,y,w,52),watch?"万里山河 · 全境观战":IsNetworked?"局域网对局仍在进行":"战局已暂停",25,ChibiTheme.Porcelain,TextAnchor.MiddleCenter,true,true);
-            bool Key(int col,int row,string label,bool hot=false)=>JewelButton(x+col*(w+10)/2,y+62+row*70,(w-10)/2,56,label,hot);
+            int rows=IsNetworked?2:watch?1:4;
+            float header=IsNetworked?84:52;
+            float height=header+rows*52+10, y=(H-height)/2;
+            ChibiTheme.ResourcePlate(new Rect(x-12,y,w+24,height));
+            HomeCaption(new Rect(x,y+6,w,42),IsNetworked?"局域网对局仍在进行":watch?"万里山河 · 全境观战":"战局已暂停",22);
+            bool Key(int col,int row,string label,bool hot=false)=>JewelButton(x+col*(w+8)/2,y+header+row*52,(w-8)/2,46,label,hot);
             if(IsNetworked)
             {
-                HomeCaption(new Rect(x,y+56,w,54),Broadcasting?"观战码 "+_watchPin+" · 观众 "+_watchLink.Count:"万里山河 · 局域网",20);
-                if(Key(0,1,"结算并离房")){_manualOutcome=true;_page=Page.World;return;}
-                if(Key(1,1,"返回地图",true))_page=Page.World;
-                if(Key(0,2,"游戏设置"))OpenSub(Page.Sound);
-                if(Key(1,2,"操作帮助"))OpenSub(Page.Help);
+                HomeCaption(new Rect(x,y+43,w,32),Broadcasting?"观战码 "+_watchPin+" · 观众 "+_watchLink.Count:"万里山河 · 局域网",20);
+                if(Key(0,0,"结算并离房")){_manualOutcome=true;_page=Page.World;return;}
+                if(Key(1,0,"返回地图",true))_page=Page.World;
+                if(Key(0,1,"游戏设置"))OpenSub(Page.Sound);
+                if(Key(1,1,"操作帮助"))OpenSub(Page.Help);
                 return;
             }
             if(watch)
@@ -141,13 +146,13 @@ namespace Zhulu.Presentation
                 if(Key(1,0,"继续观战",true)){_page=Page.World;Paused=false;}
                 return;
             }
-            if(Key(0,0,"保存战局")) OpenShelf(true);
-            if(Key(1,0,"读取存档")) OpenShelf(false);
-            if(Key(0,1,"游戏设置")) OpenSub(Page.Sound);
-            if(Key(1,1,"操作帮助")) OpenSub(Page.Help);
-            if(Key(0,2,"保存并暂离")&&AutoSave()){Leave();return;}
-            if(Key(1,2,"继续游戏",true)){_page=_resume;Paused=false;_notice="";}
-            if(Key(0,3,"旁观当前世界"))
+            if(Key(0,1,"保存战局")) OpenShelf(true);
+            if(Key(1,1,"读取存档")) OpenShelf(false);
+            if(Key(0,2,"游戏设置")) OpenSub(Page.Sound);
+            if(Key(1,2,"操作帮助")) OpenSub(Page.Help);
+            if(Key(0,3,"保存并暂离")&&AutoSave()){Leave();return;}
+            if(Key(1,0,"继续游戏",true)){_page=_resume;Paused=false;_notice="";}
+            if(Key(0,0,"旁观当前世界"))
             {
                 ClearWorldSelection(); CancelAtlasInput(); _realm.WatchWorld=true;
                 _page=Page.World; Paused=false; _realm.Clashes.Clear();
@@ -159,9 +164,9 @@ namespace Zhulu.Presentation
         void EmpireShelf()
         {
             bool save=_savePage&&_previous==Page.Pause;
-            float width=Mathf.Min(W-40,906), left=(W-width)*.5f;
-            float row=Mathf.Min(59,(H-120)/SlotCount);
-            float y=(H-78-row*SlotCount)*.5f;
+            float width=Mathf.Min(W-40,690), left=(W-width)*.5f;
+            float row=Mathf.Min(50,(H-119)/SlotCount);
+            float y=(H-60-row*SlotCount)*.5f;
             ChibiTheme.ResourcePlate(new Rect(left-10,y-12,width+20,84+row*SlotCount));
             if(JewelButton(left,y,108,48,"返回")){ReturnPage();return;}
             if(!save)
@@ -177,10 +182,10 @@ namespace Zhulu.Presentation
             {
                 float top=y+62+i*row;
                 bool used=!string.IsNullOrEmpty(_titles[i]);
-                ChibiTheme.Info(new Rect(left,top,width-155,row-4));
-                Label(new Rect(left+16,top,width-180,row-4),$"{i+1:00}    "+(used?_titles[i]:"空存档"),
-                    used&&_titles[i].Length>27?15:18,Ink,TextAnchor.MiddleLeft,true,true);
-                if(!JewelButton(left+width-145,top,145,row-4,save?(used?(_overwrite==i?"确认覆盖":"覆盖"):"保存"):"读取",!save||_overwrite==i,!save&&!used)) continue;
+                ChibiTheme.Info(new Rect(left,top,width-118,row-5));
+                ResourceText(new Rect(left+13,top,width-144,row-5),$"{i+1:00}    "+(used?_titles[i]:"空存档"),
+                    used&&_titles[i].Length>27?15:17,Ink,true);
+                if(!JewelButton(left+width-110,top,110,row-5,save?(used?(_overwrite==i?"确认覆盖":"覆盖"):"保存"):"读取",!save||_overwrite==i,!save&&!used)) continue;
                 if(!save) { LoadSlot(_readKeys[i]);return; }
                 if(used&&_overwrite!=i) { _overwrite=i;return; }
                 if(WriteSlot(SlotKey(i))) _notice="已保存至 "+(i+1)+" 号位";
@@ -281,23 +286,39 @@ namespace Zhulu.Presentation
         int _facingPreview;
         long _dismissedAlert;
 
+        Rect DetailCard=>SideDrawer(428,230);
+
+        bool DetailHeader(string title,bool back=false)
+        {
+            var r=DetailCard;
+            DrawDrawer(r);
+            ResourceText(new Rect(r.x+17,r.y+9,r.width-108,40),title,20,Brown,true);
+            ChibiTheme.Fill(new Rect(r.x+15,r.y+53,r.width-30,1),new Color32(211,157,82,215),0);
+            return JewelButton(r.xMax-84,r.y+10,72,38,back?"返回":"收起");
+        }
         void Hero(int icon,string name,string heading,string a,string av,string b,string bv,string c,string cv)
         {
-            var card=ER(88,115,342,294);
-            PaperCard(card,false);
-            EmpirePicture(ER(116,125,286,219),icon);
-            ET(89,347,340,51,name,24);
-            JadeText(450,110,461,53,heading,23);
-            Rule(164,461,447);
-            void Stat(int y,string key,string value)
+            var r=DetailCard;
+            EmpirePicture(new Rect(r.x+21,r.y+58,88,84),icon);
+            ResourceText(new Rect(r.x+10,r.y+142,110,25),name,15,Brown);
+            float x=r.x+130;
+            ResourceText(new Rect(x,r.y+56,r.width-145,31),heading,17,PineText,true);
+            void Stat(int i,string key,string value)
             {
-                ET(452,y,217,49,key,19);
-                JadeText(665,y,246,49,value,value.Length>10?16:20);
+                float y=r.y+87+i*27;
+                ResourceText(new Rect(x,y,97,26),key,15,Brown,true);
+                ResourceText(new Rect(x+99,y,r.width-243,26),value,15,PineText,true);
             }
-            Stat(172,a,av); Stat(224,b,bv); Stat(276,c,cv);
+            Stat(0,a,av); Stat(1,b,bv); Stat(2,c,cv);
         }
-        bool First(string label,bool locked=false) => EB(461,343,216,58,label,false,locked);
-        bool Second(string label,bool locked=false) => EB(689,343,217,58,label,true,locked);
+        bool DetailAction(int index,int count,string label,bool active=false,bool locked=false)
+        {
+            var r=DetailCard;
+            float step=(r.width-18)/count;
+            return JewelButton(r.x+12+step*index,r.yMax-56,step-6,44,label,active,locked);
+        }
+        bool First(string label,bool locked=false) => DetailAction(0,2,label,false,locked);
+        bool Second(string label,bool locked=false) => DetailAction(1,2,label,true,locked);
 
         void FocusFacility(int id)
         {
@@ -311,11 +332,13 @@ namespace Zhulu.Presentation
         {
             int capacity=_realm.Capacity(_realm.Player);
             int total=_realm.Population+_realm.Reserved(_realm.Player);
-            if(EmpireHeader("人口不足")) { _needHouse=false;return; }
+            if(DetailHeader("人口不足",true)) { _needHouse=false;return; }
             int uPop=RealmState.UnitPopulation(unit);
             Hero(1,"民居","还缺 "+Math.Max(0,total+_trainCount*uPop-capacity)+" 个空位",
                 "含排队人口",total+" / "+capacity,"本次训练",RealmState.UnitLabels[unit]+" × "+_trainCount+"（占 "+(_trainCount*uPop)+" 口）","新建民居","增加 12 人");
-            if(First("减少数量")) { _trainCount=Math.Max(1,Math.Min(_trainCount,Math.Max(1,(capacity-total)/uPop)));_needHouse=false; }
+            int fit=Math.Max(0,(capacity-total)/uPop);
+            if(First(fit>0?"改为 "+Math.Min(fit,_trainCount)+" 人":"返回招募"))
+            { if(fit>0)_trainCount=Math.Min(fit,_trainCount);_needHouse=false; }
             if(Second("建造民居")) ChooseWorldBlueprint("house");
         }
 
@@ -355,7 +378,7 @@ namespace Zhulu.Presentation
                     PaperCard(row,false);
                     string kindTag=c.Id==_realm.Local.Capital?"主城":c.Borough>0?c.Borough+"级分城":"据点";
                     Label(new Rect(row.x+16,row.y,row.width-150,row.height),$"{c.Name}  ·  {kindTag}    驻军 {c.Garrison}    民心 {c.Loyalty}",Mathf.RoundToInt(18*FitEmpire),Brown,TextAnchor.MiddleLeft,true,true);
-                    if(JewelButton(row.xMax-122,row.y+5,110,row.height-10,_realm.Stewardship&&!c.Capital?"管理":"定位",true))
+                    if(JewelButton(row.xMax-122,row.y,110,row.height,_realm.Stewardship&&!c.Capital?"管理":"定位",true))
                     { OpenDomain(c); return; }
                 }
                 if(owned.Count==0) ET(120,210,760,44,"暂无已占城池");
@@ -367,7 +390,7 @@ namespace Zhulu.Presentation
             }
             if(_detailStep==DetailStep.Upgrade)
             {
-                if(EmpireHeader("主城升级")) { _detailStep=DetailStep.Summary;return; }
+                if(DetailHeader("主城升级",true)) { _detailStep=DetailStep.Summary;return; }
                 int cost=RealmState.UpgradePrice(tier);
                 Hero(0,tier+" 级  →  "+(tier+1)+" 级",tier==1?"解锁骑兵、工坊与城防":tier==2?"解锁投石车":"人口上限 +20 · 日税 +40",
                     "基础人口上限",RealmState.BaseCapacity(tier)+"  →  "+RealmState.BaseCapacity(tier+1),"每日税收",40*tier+"  →  "+40*(tier+1),"升级消耗",cost+" 铜钱");
@@ -382,7 +405,7 @@ namespace Zhulu.Presentation
             }
             if(_detailStep==DetailStep.Alert)
             {
-                if(EmpireHeader("警戒箭塔预警")){ _detailStep=DetailStep.Summary;return; }
+                if(DetailHeader("警戒箭塔预警",true)){ _detailStep=DetailStep.Summary;return; }
                 int count=_realm.IncomingAt(b,16);
                 Hero(k,title,"敌军进入外圈时提醒","预警半径","16 格","敌军数量",count+" 人","当前提醒",b.Silent?"关闭":"开启");
                 if(First(b.Silent?"开启提醒":"关闭提醒")){b.Silent=!b.Silent;_realm.ReportOrder("silent",b.Id,b.Silent?1:0);AutoSave();}
@@ -393,19 +416,19 @@ namespace Zhulu.Presentation
             if(_detailStep==DetailStep.Dismantle)
             {
                 int refund=k==11?0:RealmState.Price(b.Kind)/2;
-                if(EmpireHeader("拆除"+title)||First("保留")) {_detailStep=DetailStep.Summary;return;}
+                if(DetailHeader("拆除"+title,true)||First("保留")) {_detailStep=DetailStep.Summary;return;}
                 Hero(k,title,"确认拆除这处"+title+"？","耐久",hp,"返还铜钱",refund+" 铜钱","重建费用",RealmState.Price(b.Kind)+" 铜钱");
                 if(Second("确认拆除")){if(refund>0)_realm.Local.Coins+=refund;_realm.Buildings.Remove(b);_realm.ReportOrder("remove",b.Id,0);Soundscape.Fx("collapse",.65f,0,"build");EmpireClose();AutoSave();}
                 return;
             }
-            if(EmpireHeader(title+"管理")){EmpireClose();return;}
+            if(DetailHeader(title+"管理")){EmpireClose();return;}
             if(k==0)
             {
                 Hero(0,_realm.Local.Name+" · "+tier+" 级","城镇概况","人口",_realm.Population+" / "+_realm.Capacity(_realm.Player),
                     "每日税收","铜钱 +"+40*tier,"已建民居",_realm.Buildings.FindAll(t=>t.Ready&&t.Kind=="house").Count+" 座");
-                if(EB(66,354,224,57,"招募农民"))_training=true;
-                if(EB(304,354,224,57,"疆域总览")){_domainPage=0;_detailStep=DetailStep.Domains;}
-                if(EB(542,354,392,57,tier>=_realm.MaxTownTier?"主城已满级":"升级主城",true,tier>=_realm.MaxTownTier))_detailStep=DetailStep.Upgrade;
+                if(DetailAction(0,3,"招募农民"))_training=true;
+                if(DetailAction(1,3,"疆域总览")){_domainPage=0;_detailStep=DetailStep.Domains;}
+                if(DetailAction(2,3,tier>=_realm.MaxTownTier?"主城已满级":"升级主城",true,tier>=_realm.MaxTownTier))_detailStep=DetailStep.Upgrade;
                 return;
             }
             if(k<=3)
@@ -422,9 +445,9 @@ namespace Zhulu.Presentation
                 }
                 else Hero(k,title,k==1?"安置居民":farm?"粮食生产":"市集贸易",k==1?"人口上限":"每分钟产出",k==1?"+12 人":farm?"+30 粮食":"+15 铜钱",
                     k==1?"现有人口":"当前库存",k==1?_realm.Population+" / "+_realm.Capacity(_realm.Player):farm?_realm.Local.Food+" 粮食":_realm.Local.Coins+" 铜钱","再建一座",RealmState.Prices[k]+" 铜钱");
-                if(EB(66,354,224,57,"定位")) FocusFacility(b.Id);
-                if(EB(304,354,224,57,"拆除")) _detailStep=DetailStep.Dismantle;
-                if(EB(542,354,392,57,"增建"+title,true)) ChooseWorldBlueprint(b.Kind);
+                if(DetailAction(0,3,"定位")) FocusFacility(b.Id);
+                if(DetailAction(1,3,"拆除")) _detailStep=DetailStep.Dismantle;
+                if(DetailAction(2,3,"增建"+title,true)) ChooseWorldBlueprint(b.Kind);
                 return;
             }
             if(k==6)
@@ -681,21 +704,22 @@ namespace Zhulu.Presentation
                 return;
             }
             int key=Dock("内政居民 · 自动值守","选空闲","清障","采集");
-            if(key==0)
-            {
-                _worldSelectedPawns.Clear();
-                foreach(var f in _realm.Pawns)if(f.Kind==WorldPawnKind.Farmer&&f.Order==WorldPawnOrder.Idle)_worldSelectedPawns.Add(f.Id);
-            }
-            if(key==1)_notice="近景可直接点树石清障，或点右下角「清障」批量开垦";
+            if(key==0)SelectIdleFarmers();
+            if(key==1)ChooseWorldBlueprint("clear");
             if(key==2)_gatherPick=true;
         }
 
         int _typePage,_groupPage;
+        void CloseGroupPicker()
+        {
+            if(!_quickSelect || _subsetOnly)_groups=false;
+            _quickSelect=_subsetOnly=false;
+        }
         void GroupsPage()
         {
             if(_quickSelect){
                 if(EmpireHeader(_subsetOnly?"筛选当前部队":"快速调度")){
-                    _quickSelect=_subsetOnly=false;return;
+                    CloseGroupPicker();return;
                 }
                 CountArmy(_subsetOnly);
                 if(EB(715,31,168,47,"兵种 "+(_typePage+1)+" / 2"))_typePage=(_typePage+1)%2;
@@ -731,7 +755,7 @@ namespace Zhulu.Presentation
                 }
                 return;
             }
-            if(EmpireHeader("部队编组（最多 10 队）")){_groups=false;return;}
+            if(EmpireHeader("部队编组")){_groups=false;return;}
             ReadWorldCards();
             var activeSlots=new System.Collections.Generic.List<int>();
             int totalInGroups=0;
@@ -764,7 +788,7 @@ namespace Zhulu.Presentation
                         if(count>0) summary+=RealmState.UnitLabels[u]+" "+count+"  ";
                     }
                     bool canAdd=_worldSelectedPawns.Count>0;
-                    JadeText(374,y,canAdd?236:330,50,summary==""?"外派 "+_worldAway[i]+" 人":summary,summary.Length>16?13:16);
+                    ResourceText(ER(374,y,canAdd?236:330,50),summary==""?"外派 "+_worldAway[i]+" 人":summary,15,PineText);
                     Rule(y+54);
                     bool replenishing=_realm.Replenishing(i);
                     if(canAdd && EB(616,y+2,92,46,"加入",true))
@@ -785,12 +809,12 @@ namespace Zhulu.Presentation
                 }
                 if(pages>1)
                 {
-                    if(EB(76,304,140,42,"上一页")) _groupPage=(_groupPage+pages-1)%pages;
-                    ET(226,304,160,42,$"第 {_groupPage+1} / {pages} 页",17);
-                    if(EB(396,304,140,42,"下一页")) _groupPage=(_groupPage+1)%pages;
+                    if(EB(72,30,112,50,"上页")) _groupPage=(_groupPage+pages-1)%pages;
+                    ET(189,30,104,50,$"{_groupPage+1} / {pages}",18);
+                    if(EB(752,30,122,50,"下页")) _groupPage=(_groupPage+1)%pages;
                 }
             }
-            if(EB(706,361,206,52,"快速调度",true)){_quickSelect=true;_subsetOnly=false;}
+            if(EB(706,361,206,52,"快速调度",true)){_quickSelect=true;_subsetOnly=false;_typePage=0;}
             if(EB(76,361,199,52,"新建编队")){ BeginNewGroup();return; }
             if(EB(286,361,199,52,"合并选择"))
             {
@@ -990,7 +1014,7 @@ namespace Zhulu.Presentation
             {
                 _inlineFormations=false;
                 _ordersOpen=true;
-                _worldAction=WorldAction.Orders;
+                _storePage=0;_worldAction=WorldAction.Orders;
             }
         }
         void SitePage()
@@ -999,7 +1023,7 @@ namespace Zhulu.Presentation
             var site=_realm.Cells[_land];
             bool own=site.Owner==_realm.Player;
             if(_realm.Stewardship){DrawDistrict(site,own);return;}
-            if(EmpireHeader(own?"我方据点":site.Owner<0?"中立据点":"敌方据点")) {EmpireClose();return;}
+            if(DetailHeader(own?"我方据点":site.Owner<0?"中立据点":"敌方据点")) {EmpireClose();return;}
             Hero(site.Capital?0:8,site.Name,"守军 "+site.Garrison+" 人","占领收益",RealmState.EmpireIncome(site.Site),
                 "所属势力",site.Owner<0?"中立":_realm.Powers[site.Owner].Name,"据点等级",site.Level+" 级");
             if(First("查看位置")){EmpireClose();FocusWorldPoint(WorldPoint(site));}
@@ -1011,6 +1035,12 @@ namespace Zhulu.Presentation
         }
 
         void WorldOutcome()
+        {
+            _reportSheet=true;
+            try { DrawWorldReport(); }
+            finally { _reportSheet=false; }
+        }
+        void DrawWorldReport()
         {
             bool watchMode=_realm.WatchWorld||RemoteViewer;
             bool won=!watchMode&&_realm.WonEmpire&&_realm.Local.Active;

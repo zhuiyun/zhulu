@@ -956,13 +956,17 @@ namespace Zhulu.Presentation
             OpenWorldBuild();
             yield return new WaitForEndOfFrame();
             CaptureMapFrame("build-grid");
-            if(!_worldBuildOpen || !_empirePanel || !_empireAtlas || AtlasAccepts(_worldViewport,_worldViewport.center))
+            if(!_worldBuildOpen || !_empireAtlas || _overlayBlock!=BuildDrawer ||
+                BuildDrawer.width*BuildDrawer.height>W*H*.20f || AtlasAccepts(_worldViewport,_worldViewport.center))
             { Debug.LogError("MAP_FAIL construction UI"); yield break; }
             OpenWorldBuild();
             InspectLand(_realm.Local.Capital);
             _worldSiteSelected=true;
             yield return new WaitForEndOfFrame();
             CaptureMapFrame("capital-menu");
+            if(_overlayBlock!=DetailCard || AtlasAccepts(_worldViewport,DetailCard.center) ||
+                !AtlasAccepts(_worldViewport,new Vector2(W*.5f,H*.40f)))
+            { Debug.LogError("MAP_FAIL capital card hit area"); yield break; }
             EmpireClose();
             ShowMenu();
             yield return new WaitForEndOfFrame();

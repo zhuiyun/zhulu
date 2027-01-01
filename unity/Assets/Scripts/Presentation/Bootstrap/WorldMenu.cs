@@ -390,6 +390,10 @@ namespace Zhulu.Presentation
                 else SendWorldParty(raw);
                 return;
             }
+            // A short tap on empty terrain dismisses management. Never
+            // convert that same tap into a tree-clearing or gathering order.
+            if((_worldBuilding>=0 || _worldSiteSelected) && pawn==null && building<0 && site<0)
+            { EmpireClose();return; }
             if (resource>=0)
             {
                 if(pawn?.Kind==WorldPawnKind.Farmer) { GatherResource(resource); return; }

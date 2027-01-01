@@ -103,6 +103,56 @@ namespace Zhulu.Presentation
             return GUI.TextField(r,value,max,_field);
         }
 
+        bool MenuBack()
+        {
+            if(_page==Page.Home){_exitPrompt=!_exitPrompt;return true;}
+            if(_page==Page.WorldSetup){_page=Page.Home;_notice="";return true;}
+            if(_page==Page.Setup){_page=Page.Network;_notice="";return true;}
+            if(_page==Page.Network){Leave();return true;}
+            if(_page==Page.Pause)
+            {
+                if(_retireConfirm){_retireConfirm=false;return true;}
+                _page=_resume;
+                if(!IsNetworked)Paused=false;
+                _notice="";
+                return true;
+            }
+            if(_page==Page.Sound || _page==Page.Help || _page==Page.Slots)
+            {
+                if(_page==Page.Sound && _audioPage!=0)_audioPage=_audioPage==3?1:0;
+                else if(_page==Page.Help && _guideTab==Lessons.Length)_guideTab=0;
+                else if(_page==Page.Slots && _overwrite!=-1)_overwrite=-1;
+                else ReturnPage();
+                return true;
+            }
+            if(_page!=Page.World || _realm==null || _manualOutcome)return false;
+            bool drawing=_grabbed || _rightDrag || _wheel || _mapTool!=MapTool.Pan;
+            CancelAtlasInput();
+            if(drawing)return true;
+            if(_planning){LeavePlan();return true;}
+            if(_groups){CloseGroupPicker();return true;}
+            if(_formation || _inlineFormations){_formation=_inlineFormations=false;return true;}
+            if(_worldBuildOpen){OpenWorldBuild();return true;}
+            if(ManagementSheet && _queueOpen){CloseQueue();return true;}
+            if(_needHouse && _panelId==_worldBuilding){_needHouse=false;return true;}
+            if(_training && _panelId==_worldBuilding){_training=false;return true;}
+            if(_detailStep!=DetailStep.Summary && _panelId==_worldBuilding)
+            { _detailStep=DetailStep.Summary;return true; }
+            if(_confirmDistrict>=0 || _levySite>=0){_confirmDistrict=_levySite=-1;return true;}
+            if(_gatherPick || _attackMoveMode || _pendingSite>=0)
+            { _gatherPick=_attackMoveMode=false;_pendingSite=-1;_notice="";return true; }
+            if(_wallChain || _buildRotating){_wallChain=_buildRotating=false;return true;}
+            if(_worldAction!=WorldAction.Normal){CloseWorldOrders();return true;}
+            if(_ordersOpen){CollapseWorldOrders();return true;}
+            if(_layerMenu || _economyDetail || _radarOpen){_layerMenu=_economyDetail=_radarOpen=false;return true;}
+            if(_realm.WatchWorld && _watchClean){_watchClean=false;return true;}
+            if(_placingCapital || _worldSiteSelected || _worldBuilding>=0 ||
+                _worldPawn>=0 || _rallyFacilities!=null){EmpireClose();return true;}
+            if(AtWorldOverview){ToggleWorldOverview();return true;}
+            ShowMenu();
+            return true;
+        }
+
         private void OnGUI()
         {
             if(_store==null) return;
@@ -147,6 +197,11 @@ namespace Zhulu.Presentation
                 if(DrawRecovery()) return;
 #if UNITY_STANDALONE_OSX
                 if(DesktopInput(Event.current,waiting))return;
+#elif UNITY_ANDROID
+                var e=Event.current;
+                if(e.type==EventType.KeyDown && e.keyCode==KeyCode.Escape && !waiting &&
+                   GUIUtility.hotControl==0 && MenuBack())
+                { e.Use();return; }
 #endif
                 switch(_page)
                 {
@@ -184,14 +239,26 @@ namespace Zhulu.Presentation
             float left=_page==Page.Home ? 350 : 20;
             float width=Mathf.Min(W-left-20,Mathf.Max(180,_notice.Length*16+34));
             float x=Mathf.Max(left,(W-width)/2);
-            float y=_page==Page.World && !_worldBuildOpen ? 76 : H-38;
+            float y=_page==Page.World ? 76 : H-38;
+            if(_page==Page.World)
+            {
+                float margin=Mathf.Min(W*.25f,212);
+                width=Mathf.Min(width,W-2*margin);
+                x=(W-width)/2;
+                if(_groups || _formation || ManagementSheet)y=H-40;
+            }
             if(_page==Page.World && _economyDetail)y=Mathf.Min(H-38,TreasuryCard.yMax+8);
             else if(_page==Page.World && _layerMenu)y=_layerBar.yMax+6;
             var note=new Rect(x,y,width,32);
 
             // Preserve the start of a long storage error, even if its path must be clipped.
             bool longText=_notice.Length*15>width-24;
-            HomeCaption(note,_notice,longText ? 13 : 15);
+            if(_page==Page.World)
+            {
+                ChibiTheme.Fill(note,new Color32(65,38,20,220),13);
+                ResourceText(Inset(note,5),_notice,longText?14:15,ChibiTheme.Porcelain);
+            }
+            else HomeCaption(note,_notice,longText ? 13 : 15);
         }
 
         private void HomeCaption(Rect r,string text,int size)
