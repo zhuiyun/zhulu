@@ -3,6 +3,22 @@ using System.Collections.Generic;
 
 namespace Zhulu.Simulation
 {
+    // Save the order on the same snapshot as its route. A missing target
+    // (older saves, or a plain ground tap) always decodes to None, even when
+    // Unity deserializes fields without invoking a constructor.
+    [Serializable]
+    public struct FieldTarget
+    {
+        public enum Type { None, Column, Structure }
+        public Type Kind;
+        public int Side,From,To;
+        public static FieldTarget Column(int side,int from,int to) =>
+            new FieldTarget{Kind=Type.Column,Side=side,From=from,To=to};
+        public static FieldTarget Structure(int side,int building) =>
+            new FieldTarget{Kind=Type.Structure,Side=side,To=building};
+        public bool Matches(RealmJob j) => Kind==Type.Column && j.Side==Side && j.From==From && j.To==To;
+    }
+
     public sealed partial class RealmState
     {
         // In units of the displayed soldier scale. Stand farther back for
@@ -16,11 +32,37 @@ namespace Zhulu.Simulation
         // The combat clock resolves volleys at two-second intervals. A fast
         // pair can swap sides between ticks. Both the view and the simulation
         // use the first contact on their actual routes, including corners.
-        public static bool InterceptTarget(WorldPawn p,RealmJob job) =>
+        bool HostileColumn(RealmJob j) =>
+            j.Number>0 && j.ContactTime==0 && (j.Kind=="move" || j.Kind=="aid") && FieldEnemy(j.Side);
+        bool FieldEnemy(int side)
+        {
+            if(side==Player || (uint)side>=Powers.Count || !Powers[side].Active)return false;
+            // Called per moving pair in the renderer. Avoid allocating a
+            // capturing predicate on every pass through the pact list.
+            foreach(var pact in Pacts)if(pact.Between(side,Player) && pact.Peace>Time)return false;
+            return true;
+        }
+
+        public bool InterceptTarget(WorldPawn p,RealmJob job) =>
             p.Order==WorldPawnOrder.Move && p.Kind==WorldPawnKind.Army && p.Soldiers>0 &&
-            job.Number>0 && job.ContactTime==0 && (job.Kind=="move" || job.Kind=="aid") &&
-            (p.ChaseSide<0 ? p.AttackMove : p.ChaseSide==job.Side &&
-                p.ChaseFrom==job.From && p.ChaseTo==job.To);
+            (p.Objective.Kind==FieldTarget.Type.None ? p.AttackMove : p.Objective.Matches(job)) &&
+            HostileColumn(job);
+
+        // Re-check the objective on the authoritative seat before changing
+        // the old route, detaching a garrison or charging for an order.
+        bool ValidObjective(FieldTarget target)
+        {
+            if(!FieldEnemy(target.Side))return false;
+            switch(target.Kind)
+            {
+                case FieldTarget.Type.Column:
+                    return Jobs.Exists(j=>target.Matches(j) && HostileColumn(j));
+                case FieldTarget.Type.Structure:
+                    return Powers[target.Side].Town?.Exists(b=>b.Id==target.To && b.Ready && b.Health>0 &&
+                        b.Kind!="base" && !IsClearing(b.Kind))==true;
+                default:return false;
+            }
+        }
 
         bool Meet(WorldPawn p,RealmJob j,double start,double end,double stop,out double time)
         {
@@ -138,7 +180,7 @@ namespace Zhulu.Simulation
             {
                 var p=pair.Key;
                 var (j,at)=pair.Value;
-                p.ChaseSide=j.Side;p.ChaseFrom=j.From;p.ChaseTo=j.To;
+                p.Objective=FieldTarget.Column(j.Side,j.From,j.To);
                 PawnPosition(p,at,out p.FromX,out p.FromY);
                 p.Route=RemainingPath(p.Route,p.RouteLength*PawnProgress(p,at),p.FromX,p.FromY);
                 if(p.Route?.Length>=4)p.RouteLength=PathDistance(p.Route);

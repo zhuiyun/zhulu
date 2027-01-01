@@ -76,7 +76,7 @@ namespace Zhulu.Presentation
 
         private void ClearWorldSelection()
         {
-            _memberPage=0;
+            _memberPage=0;_membersOpen=false;
             CollapseWorldOrders();
             _formation=_inlineFormations=_gatherPick=_groups=_wallChain=_attackMoveMode=_buildRotating=false;
             _rallyFacilities=null;_quickSelect=_subsetOnly=false;_formationKind=0;_pendingSite=-1;
@@ -104,7 +104,7 @@ namespace Zhulu.Presentation
                 _lastWorldTap=-1;
                 return;
             }
-            _memberPage=0;
+            _memberPage=0;_membersOpen=false;
             _worldSelectedPawns.Clear(); _worldSelectedBuildings.Clear();
             _realm.PawnPosition(p,_realm.Time,out float cx,out float cy);
             foreach (var q in _realm.Pawns)
@@ -312,31 +312,33 @@ namespace Zhulu.Presentation
             // Keep selection on the opposite side even before a unit is
             // selected: the collapsed groups button already owns the dock.
             bool onLeft=!LeftHanded;
-            float baseY=H-54;
+            float baseY=H-56;
+            int totalArmy=0;
+            foreach(var p in _realm.Pawns)if(p.Kind==WorldPawnKind.Army && _realm.PawnSoldiers(p)>0)totalArmy++;
+            float panelWidth=totalArmy>0?164:84;
+            var tray=new Rect(onLeft?10:W-10-panelWidth,baseY-3,panelWidth,48);
+            BlockHud(tray);
+            ChibiTheme.Toolbar(tray);
+            if(totalArmy>0)ChibiTheme.Fill(new Rect(tray.center.x,baseY+9,1,24),ChibiTheme.Rule,0);
             float cursor=onLeft ? 14 : W-14;
             void Step(float w, out float x)
             {
                 if(onLeft){ x=cursor; cursor+=w+4; }
                 else { cursor-=w; x=cursor; cursor-=4; }
             }
-            Step(60, out float boxX);
-            BlockHud(new Rect(boxX,baseY,60,40));
-            if(JewelButton(boxX,baseY,60,40,"框选",selected:_mapTool==MapTool.Box))
+            Step(76,out float boxX);
+            if(ActionItem(new Rect(boxX,baseY,76,42),"框选",UiMark.Select,_mapTool==MapTool.Box))
             {
                 _mapTool=_mapTool==MapTool.Box?MapTool.Pan:MapTool.Box;
                 _notice=_mapTool==MapTool.Box?"框选模式 · 拖动拉框选中士兵":"已退出框选模式";
             }
-            int totalArmy=0;
-            foreach(var p in _realm.Pawns) if(p.Kind==WorldPawnKind.Army && _realm.PawnSoldiers(p)>0) totalArmy++;
             if(totalArmy>0)
             {
-                Step(60, out float allX);
-                BlockHud(new Rect(allX,baseY,60,40));
-                if(JewelButton(allX,baseY,60,40,"全军"))
-                {
+                Step(76,out float allX);
+                if(ActionItem(new Rect(allX,baseY,76,42),"全军",UiMark.Army))
                     FilterArmy(RealmState.FarmerUnit,false);
-                }
             }
+            cursor+=onLeft?4:-4;
             int shown=0;
             float limit=onLeft ? (_worldSelectedPawns.Count>0 ? W-DockArea.width-24 : W-254) : (_worldSelectedPawns.Count>0 ? DockArea.width+24 : 254);
             for(int g=1;g<=RealmState.MaxCommandGroups && shown<5;g++)
@@ -346,13 +348,13 @@ namespace Zhulu.Presentation
                 WorldPawn lead=null;
                 foreach(var p in _realm.Pawns)
                 {
-                    if(p.Kind!=WorldPawnKind.Army || p.CommandGroup!=g || p.Detached) continue;
+                    if(p.Kind!=WorldPawnKind.Army || p.CommandGroup!=g || p.Detached || _realm.PawnSoldiers(p)<=0) continue;
                     count++; lead??=p;
                     if(p.Order==WorldPawnOrder.Attack || p.ChaseSide>=0 || p.TargetBuilding>=0) fighting=true;
                     else if(p.Order==WorldPawnOrder.Move) moving=true;
                 }
                 if(count==0) continue;
-                float bw=68;
+                float bw=65;
                 if(onLeft ? cursor+bw>limit : cursor-bw<limit) break;
                 Step(bw, out float bx);
                 bool active=lead!=null && _worldSelectedPawns.Contains(lead.Id);
@@ -362,14 +364,13 @@ namespace Zhulu.Presentation
                     bool jump=DoubleWorldTap(g,2);
                     ClearWorldSelection();
                     foreach(var p in _realm.Pawns)
-                        if(p.Kind==WorldPawnKind.Army && p.CommandGroup==g && !p.Detached) _worldSelectedPawns.Add(p.Id);
+                        if(p.Kind==WorldPawnKind.Army && p.CommandGroup==g && !p.Detached && _realm.PawnSoldiers(p)>0) _worldSelectedPawns.Add(p.Id);
                     if(lead!=null)
                     {
                         _worldPawn=lead.Id;
                         if(jump)
                         {
-                            _realm.PawnPosition(lead,_realm.Time,out float lx,out float ly);
-                            FocusWorldPoint(_worldView.PreviewFoot(new Vector2(lx,ly)));
+                            FocusWorldPoint(_worldView.PreviewFoot(_worldView.DisplayedPawn(lead)));
                         }
                         WorldAck("select");
                     }
@@ -480,7 +481,8 @@ namespace Zhulu.Presentation
                 {
                     var p=_realm.Pawn(id);
                     if(p==null || p.Kind!=WorldPawnKind.Army) continue;
-                    _realm.PawnPosition(p,_realm.Time,out float px,out float py);
+                    var location=_worldView.DisplayedPawn(p);
+                    float px=location.x,py=location.y;
                     if(p.Troop=="bow"){ bowSum+=new Vector2(px,py); bowN++; }
                     else if(p.Troop=="breaker"){ brkSum+=new Vector2(px,py); brkN++; }
                     else if(p.Troop=="medic"){ medSum+=new Vector2(px,py); medN++; }
@@ -503,24 +505,8 @@ namespace Zhulu.Presentation
                 float fw=Mathf.Clamp01(ratio)*w;
                 if(fw>0.5f) ChibiTheme.Fill(new Rect(x,y,fw,h),fill,1.5f);
             }
-            // 1. Player soldiers (selected, in combat/chasing, or zoomed close)
-            bool showAllPawns=_cellSize>=9.5f;
-            if(_realm.Pawns!=null)
-            {
-                int drawn=0;
-                foreach(var p in _realm.Pawns)
-                {
-                    if(p.Kind!=WorldPawnKind.Army || p.Soldiers<=0) continue;
-                    bool sel=_worldSelectedPawns.Contains(p.Id);
-                    if(!sel && !showAllPawns && p.ChaseSide<0 && p.Order!=WorldPawnOrder.Attack) continue;
-                    if(++drawn>60) break;
-                    _realm.PawnPosition(p,_realm.Time,out float px,out float py);
-                    var sp=_worldViewport.center+AtlasBearing.Pixels(_worldView.PreviewFoot(new Vector2(px,py))-_atlasCenter,_cellSize);
-                    int maxHp=RealmRules.Catalog.TryGetValue(WorldTroop(p),out var spec)?spec.MaxHp:100;
-                    float bw=Mathf.Clamp(16f+maxHp*0.045f,18f,30f);
-                    Bar(new Vector2(sp.x,sp.y-18f),bw,4f,1f,sel?new Color32(94,244,162,245):new Color32(72,210,136,215));
-                }
-            }
+            // Each soldier is either present or lost. There is no continuous
+            // health value. The actual model and its selection ring suffice.
             // 2. Player buildings (damaged or selected)
             if(_realm.Buildings!=null)
             {
@@ -560,14 +546,9 @@ namespace Zhulu.Presentation
                     Bar(new Vector2(sp.x,sp.y-24f),34f,5f,b.Health/100f,new Color32(242,84,72,245));
                 }
             }
-            // 4. Visible enemy marching armies
-            foreach(var j in _realm.Jobs)
-            {
-                if(j.Side==_realm.Player || (j.Kind!="move" && j.Kind!="aid") || j.Number<=0) continue;
-                _realm.FieldPosition(j,_realm.Time,out float mx,out float my);
-                var sp=_worldViewport.center+AtlasBearing.Pixels(_worldView.PreviewFoot(new Vector2(mx,my))-_atlasCenter,_cellSize);
-                Bar(new Vector2(sp.x,sp.y-22f),32f,5f,Math.Min(1f,j.Number/15f),new Color32(242,84,72,240));
-            }
+            // Only label a visible enemy column, once, above its rendered
+            // front. A count is meaningful even if the column has >15 units.
+            _worldView.DrawMarchCounts();
         }
 
         private void DrawCommandLines()
@@ -578,7 +559,7 @@ namespace Zhulu.Presentation
                 var p=_realm.Pawn(_worldSelectedPawns[i]);
                 if(p==null || p.Kind!=WorldPawnKind.Army) continue;
                 if(p.Order!=WorldPawnOrder.Move && p.Order!=WorldPawnOrder.Attack && p.TargetBuilding<0) continue;
-                _realm.PawnPosition(p,_realm.Time,out float sx,out float sy);
+                var from=_worldView.DisplayedPawn(p);
                 float tx=p.ToX, ty=p.ToY;
                 bool chasing=false;
                 if(p.TargetPower>=0 && p.TargetPower<_realm.Powers.Count && p.TargetBuilding>=0)
@@ -589,12 +570,15 @@ namespace Zhulu.Presentation
                 else if(p.ChaseSide>=0)
                 {
                     var job=_realm.Jobs.Find(j=>j.Side==p.ChaseSide&&j.From==p.ChaseFrom&&j.To==p.ChaseTo&&(j.Kind=="move"||j.Kind=="aid")&&j.Number>0);
-                    if(job!=null){ _realm.FieldPosition(job,_realm.Time,out tx,out ty); chasing=true; }
+                    if(job!=null){ var contact=_worldView.DisplayedMarch(job);tx=contact.x;ty=contact.y;chasing=true; }
                 }
-                var a=_worldViewport.center+AtlasBearing.Pixels(_worldView.PreviewFoot(new Vector2(sx,sy))-_atlasCenter,_cellSize);
+                var a=_worldViewport.center+AtlasBearing.Pixels(_worldView.PreviewFoot(from)-_atlasCenter,_cellSize);
                 var b=_worldViewport.center+AtlasBearing.Pixels(_worldView.PreviewFoot(new Vector2(tx,ty))-_atlasCenter,_cellSize);
                 Color32 col=(p.Order==WorldPawnOrder.Attack||chasing)?new Color32(226,64,48,230):p.AttackMove?new Color32(246,162,56,225):new Color32(78,214,162,215);
-                for(int k=1;k<=7;k++)
+                // The close-up already draws the walkable route on the
+                // ground. Never overlay a second straight path through a
+                // building, an enemy formation or an obstacle.
+                for(int k=1;!_worldView.HasGroundRoute && k<=7;k++)
                 {
                     var pt=Vector2.Lerp(a,b,k/7f);
                     if(pt.x<6||pt.x>W-6||pt.y<64||pt.y>H-8) continue;
@@ -778,7 +762,7 @@ namespace Zhulu.Presentation
             }
             // Keep threat and supply actions in combat. The optional objective
             // and upgrade would cover the cancel or formation row on short screens.
-            if(_worldSelectedPawns.Count!=0)return;
+            if(_worldSelectedPawns.Count!=0 || y>(ShowNorth?124:68))return;
             // Opening 3-minute objective: highlight nearest unlooted neutral site to encourage early skirmish.
             if(_realm.Time<180 && _realm.Local.Founded)
             {
@@ -794,20 +778,26 @@ namespace Zhulu.Presentation
                 }
                 if(ownedCount<=1 && bestTarget!=null)
                 {
-                    BlockHud(new Rect(W-148,y,138,32));
-                    if(JewelButton(W-148,y,138,32,$"首夺 · {bestTarget.Name}",true))
+                    // This optional goal is not an incoming attack. Keep the
+                    // warning colour for actual threats and shortages.
+                    var goal=new Rect(W-158,y,148,40);
+                    BlockHud(goal);
+                    ChibiTheme.Toolbar(goal);
+                    if(ActionItem(goal,"首夺 "+bestTarget.Name,UiMark.Flag))
                     {
                         ClearWorldSelection();_land=bestTarget.Id;_worldSiteSelected=true;
                         FocusWorldPoint(WorldPoint(bestTarget));
                     }
-                    y+=38;
+                    return;
                 }
             }
             int tier=_realm.Local.Tier;
             if(_realm.Time>=60 && _realm.Local.Founded && tier<_realm.MaxTownTier && _realm.Local.Coins>=RealmState.UpgradePrice(tier))
             {
-                BlockHud(new Rect(W-124,y,114,30));
-                if(JewelButton(W-124,y,114,30,"主城可升级"))
+                var upgrade=new Rect(W-137,y,127,40);
+                BlockHud(upgrade);
+                ChibiTheme.Toolbar(upgrade);
+                if(ActionItem(upgrade,"主城升级",UiMark.Home))
                 {
                     OpenCapitalUpgrade();
                 }
@@ -819,13 +809,8 @@ namespace Zhulu.Presentation
             if(!TutorialEnabled || _hintDismissed || _panelId>=-1 || _worldBuildOpen || _ordersOpen || _economyDetail || _radarOpen) return;
             if(_worldSiteSelected || _wheel || _planning || _peekScale>0 || StrategicView) return;
             string hint=null;
-            if(_hintStage==0 && _worldSelectedPawns.Count>0 && _realm.Pawn(_worldPawn)?.Kind==WorldPawnKind.Army)
-#if UNITY_STANDALONE_OSX
-                hint=_dragBox?"点地行军，点敌进攻。按住 Shift 拖动平移":"点地行军，点敌进攻。按住 Shift 拖动框选";
-#else
-                hint="点地行军，点敌进攻。双击选同类，长按开轮盘";
-#endif
-            else if(_hintStage==1 && _placingCapital)
+            // Unit guidance is inside the command tray, clear of the troops.
+            if(_hintStage<=1 && _placingCapital)
                 hint="点「旋转」或拖动金色箭头调朝向。军营建好后可插旗集结";
             else if(_hintStage==2 && (_realm.Stewardship?CurrentBooks().BalanceFood:_realm.EstimateDailyGrainNet(_realm.Player))<0)
                 hint="粮食入不敷出。可增建农田、恢复粮道或调回远征军";
@@ -836,7 +821,7 @@ namespace Zhulu.Presentation
             ResourceText(new Rect(bar.x+12,bar.y,bar.width-100,bar.height),hint,15,ChibiTheme.Porcelain,true);
             if(JewelButton(bar.xMax-80,bar.y+4,72,38,"知道了") || ChibiTheme.Tap(bar,true,out _))
             {
-                _hintStage++;
+                _hintStage=_placingCapital?2:_hintStage+1;
                 if(_hintStage>2) _hintDismissed=true;
                 CancelAtlasInput();
             }

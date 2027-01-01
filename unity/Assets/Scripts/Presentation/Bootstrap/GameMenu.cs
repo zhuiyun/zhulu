@@ -137,9 +137,11 @@ namespace Zhulu.Presentation
             if(_layerMenu || _economyDetail || _radarOpen){_layerMenu=_economyDetail=_radarOpen=false;return true;}
             if(_groups){CloseGroupPicker();return true;}
             if(_formation || _inlineFormations){_formation=_inlineFormations=false;return true;}
+            if(_membersOpen && _worldPawn>=0 && !_ordersOpen){_membersOpen=false;_memberPage=0;return true;}
             if(_worldBuildOpen){OpenWorldBuild();return true;}
             if(ManagementSheet && _queueOpen){CloseQueue();return true;}
             if(_needHouse && _panelId==_worldBuilding){_needHouse=false;return true;}
+            if(_trainPicker!=TrainPicker.None){_trainPicker=TrainPicker.None;return true;}
             if(_training && _panelId==_worldBuilding){_training=false;return true;}
             if(_detailStep!=DetailStep.Summary && _panelId==_worldBuilding)
             { _detailStep=DetailStep.Summary;return true; }

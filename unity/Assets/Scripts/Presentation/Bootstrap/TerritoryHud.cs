@@ -42,7 +42,7 @@ namespace Zhulu.Presentation
             }
             bool allowFog=!_realm.WatchWorld&&!_realm.LinkedWorld;
             var button=LayerButton;
-            if(JewelButton(button.x,button.y,button.width,button.height,MapTitles[(int)v.Layer]+(v.Fog?" · 有雾":" · 全明"),selected:_layerMenu))
+            if(JewelButton(button.x,button.y,button.width,button.height,(v.Fog?"迷雾":"图层")+" · "+MapTitles[(int)v.Layer],selected:_layerMenu))
             { _layerMenu=!_layerMenu; if(_layerMenu){_radarOpen=false;_economyDetail=false;} CancelAtlasInput(); }
             _layerBar=button;
             if(_layerMenu)

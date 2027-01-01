@@ -160,7 +160,7 @@ namespace Zhulu.Presentation
             {
                 foreach(var march in _realm.Jobs)
                 {
-                    if(march.Side==_realm.Player || !RealmState.InterceptTarget(pawn,march) || !MarchVisible(march))continue;
+                    if(march.Side==_realm.Player || !_realm.InterceptTarget(pawn,march) || !MarchVisible(march))continue;
                     _realm.FieldPosition(march,_crossings.Clock(march,_clock),out float tx,out float ty);
                     if((tx-x)*(tx-x)+(ty-y)*(ty-y)>42.25f)continue;
                     target=new Vector3(tx,0,-ty);

@@ -513,8 +513,7 @@ namespace Zhulu.Presentation
 
         private void AttackMoveWorldParty(Vector2 point)
         {
-            SendWorldParty(point);
-            foreach(int id in _acceptedOrders) _realm.SetPawnAttackMove(id,true);
+            SendWorldParty(point,attackMove:true);
             if(_acceptedOrders.Count>0)
             {
                 PlayChargeAudio();
@@ -529,8 +528,7 @@ namespace Zhulu.Presentation
             var j=_realm.Jobs[jobIndex];
             _realm.FieldPosition(j,_realm.Time,out float ex,out float ey);
             var target=new Vector2(ex,ey);
-            SendWorldParty(target);
-            foreach(int id in _acceptedOrders) _realm.SetPawnChase(id,j.Side,j.From,j.To);
+            SendWorldParty(target,objective:FieldTarget.Column(j.Side,j.From,j.To));
             if(_acceptedOrders.Count>0)
             {
                 PlayChargeAudio();
@@ -557,8 +555,7 @@ namespace Zhulu.Presentation
                 float stand=Mathf.Max(1.8f,RealmState.UnitSiegeRange(p.Troop)+RealmState.BuildingRadius(b.Kind)-0.7f);
                 float ang=dist>0.1f?Mathf.Atan2(dy,dx):(i*0.9f);
                 var goal=new Vector2(b.X+Mathf.Cos(ang)*stand,b.Y+Mathf.Sin(ang)*stand);
-                if(!MoveWorldPawn(id,goal,-1)) continue;
-                _realm.SetPawnTargetBuilding(id,powerIdx,buildingId);
+                if(!MoveWorldPawn(id,goal,objective:FieldTarget.Structure(powerIdx,buildingId)))continue;
                 _acceptedOrders.Add(id);
             }
             if(_acceptedOrders.Count>0)
@@ -579,14 +576,14 @@ namespace Zhulu.Presentation
                     (_acceptedOrders.Count<_worldSelectedPawns.Count?" · 部分士兵未出发":"");
         }
 
-        private void SendWorldParty(Vector2 point,int site=-1)
+        private void SendWorldParty(Vector2 point,int site=-1,bool attackMove=false,FieldTarget objective=default)
         {
             _acceptedOrders.Clear();
             int count=_worldSelectedPawns.Count;
             for(int i=0;i<count;i++)
             {
                 int id=_worldSelectedPawns[i];
-                if(!MoveWorldPawn(id,site<0?WorldMoveTarget(point,i,count):point,site))continue;
+                if(!MoveWorldPawn(id,site<0?WorldMoveTarget(point,i,count):point,site,attackMove,objective))continue;
                 _acceptedOrders.Add(id);
                 var soldier=_realm.Pawn(id);
                 if(soldier?.Kind==WorldPawnKind.Army && soldier.Formation!=_formationKind && count>1){
@@ -594,18 +591,21 @@ namespace Zhulu.Presentation
                     _realm.ReportOrder("formation",id,_formationKind);
                 }
             }
+            // A charge has its own ripple and voice. Do not acknowledge it
+            // once as an ordinary walk and again as a combat order.
+            if(attackMove || objective.Kind!=FieldTarget.Type.None)return;
             if(_acceptedOrders.Count>0) _worldView?.PushRipple(point,site<0?new Color32(78,224,168,255):new Color32(238,94,76,255));
             WorldAck(site<0?"move":"attack",_acceptedOrders);
         }
 
-        private bool MoveWorldPawn(int id,Vector2 target,int site=-1)
+        private bool MoveWorldPawn(int id,Vector2 target,int site=-1,bool attackMove=false,FieldTarget objective=default)
         {
             var p=_realm.Pawn(id);
             if (p==null) return false;
             _realm.CapitalApproach(ref target.x,ref target.y);
             var route=_worldView?.Route(p,target);
             if (route==null) { _notice="此处没有可通行路线，请避开水面、陡坡和建筑"; return false; }
-            string error=_realm.MovePawn(id,target.x,target.y,site,route);
+            string error=_realm.MarchPawn(id,target.x,target.y,site,route,attackMove,objective);
             if(error=="") MarkWorldAssignment(p);
             _notice=error==""?"已下达移动命令":error;
             return error=="";

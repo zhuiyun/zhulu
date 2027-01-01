@@ -124,7 +124,7 @@ namespace Zhulu.Presentation
                         PickWorldHalf();break;
                     case KeyCode.G:
                         if(_realm.WatchWorld || _realm.Pawn(_worldPawn)?.Kind!=Zhulu.Simulation.WorldPawnKind.Army)return false;
-                        _inlineFormations=!_inlineFormations;break;
+                        _membersOpen=false;_inlineFormations=!_inlineFormations;break;
                     case KeyCode.Space:
                         if(RemoteViewer || IsNetworked && !_link.Server)return false;
                         Paused=!Paused;CancelAtlasInput();break;

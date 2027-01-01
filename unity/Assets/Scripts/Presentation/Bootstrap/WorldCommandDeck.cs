@@ -33,6 +33,7 @@ namespace Zhulu.Presentation
         private bool _ordersOpen;
         const float SelectionRowHeight=46;
         int _memberPage;
+        bool _membersOpen;
         int FirstMember(int count)
         {
             _memberPage=Mathf.Clamp(_memberPage,0,Math.Max(0,(count-1)/6));
@@ -171,6 +172,8 @@ namespace Zhulu.Presentation
             if(_realm==null||_realm.WatchWorld)return;
             recipients??=_worldSelectedPawns;
             if(recipients.Count==0){MenuCue("reject");return;}
+            if(_hintStage==0 && (evt=="move" || evt=="attack") && _realm.Pawn(_worldPawn)?.Kind==WorldPawnKind.Army)
+                _hintStage=1;
             bool pick=evt=="select";
             MenuCue(pick?(recipients.Count>1?"group":"select"):"order");
             Array.Clear(_replyCounts,0,_replyCounts.Length);
@@ -192,7 +195,7 @@ namespace Zhulu.Presentation
 
         private void SyncWorldLeader()
         {
-            _memberPage=0;
+            _memberPage=0;_membersOpen=false;
             _worldPawn=_worldSelectedPawns.Count>0?_worldSelectedPawns[0]:-1;
             var p=_realm.Pawn(_worldPawn);
             _worldWorker=p?.Kind==WorldPawnKind.Farmer?p.Worker:-1;
@@ -202,9 +205,8 @@ namespace Zhulu.Presentation
         {
             var p=_realm.Pawn(_worldPawn);
             if(p==null || _worldView==null) return;
-            _realm.PawnPosition(p,_realm.Time,out float x,out float y);
             _cellSize=Mathf.Max(_cellSize,Mathf.Min(_worldFrame.width,_worldFrame.height)/48f);
-            WorldFocus=_worldView.PreviewFoot(new Vector2(x,y));
+            WorldFocus=_worldView.PreviewFoot(_worldView.DisplayedPawn(p));
             ClampAtlas();
         }
 
@@ -542,7 +544,7 @@ namespace Zhulu.Presentation
             _worldSelectedPawns.AddRange(chosen);
             SyncWorldLeader();
             WorldAck("select");
-            _notice="已选 "+chosen.Count+" 人";
+            _notice="";
         }
         void SelectIdleFarmers()
         {
@@ -677,7 +679,7 @@ namespace Zhulu.Presentation
                     if(InsideTrace(screen))ids.Add(p.Id);
                 }
                 if(ids.Count>0){ClearWorldSelection();_worldSelectedPawns.AddRange(ids);SyncWorldLeader();WorldAck("select");}
-                _notice=ids.Count==0?"未圈中军队":"已选 "+ids.Count+" 人";
+                _notice=ids.Count==0?"未圈中军队":"";
             }
             DropGesture();
         }

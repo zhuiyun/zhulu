@@ -12,7 +12,7 @@ function Members($file,$names) {
 $controls=Members 'Bootstrap/WorldHud' @('WorldNote','DrawMarchPlan','ShowNorth','NorthButton','DrawWorldContext','WorldContext','WorldBuildPanel','ManagementSheet','AtlasAccepts','DoubleWorldTap','SelectWorldPawn','ClearWorldSelection','KiteRetreatSelected')
 $controls+=Members 'Bootstrap/WorldHud' @('OverviewHeader','LayerButton','OverviewHint')
 $controls+=Members 'Bootstrap/WorldHud' @('WatchMarchPoint','WatchNextConflict')
-$controls+=Members 'Bootstrap/EmpirePages' @('DockArea','DetailCard','GroupPanel','SelectionHeader','UnitAction','ScoutPanel','FarmerPanel','EndSelectedHarvests')
+$controls+=Members 'Bootstrap/EmpirePages' @('DockArea','DetailCard','GroupPanel','SelectionHeader','PartyHeading','UnitAction','ScoutPanel','FarmerPanel','EndSelectedHarvests')
 $controls+=Members 'Bootstrap/WorldHud' @('OpenWorldBuild','DrawQuickGroupStrip','DrawThumbShortcuts','ActivityBar')
 $controls+=Members 'Bootstrap/EmpireHud' @('SideDrawer','BuildDrawer','TrainDrawer','CancelOrderButton')
 $deck=[CSharpSyntaxTree]::ParseText([IO.File]::ReadAllText("$scripts/Presentation/Bootstrap/WorldCommandDeck.cs"))
@@ -48,9 +48,9 @@ namespace UnityEngine {
         public Color32(byte r,byte g,byte b,byte a) {}
         public static implicit operator int(Color32 c)=>0;
     }
-    public enum UiMark { Clear,Party,Hammer,Home,Compass,Close,Shield,Grain,Coin,Retreat,Select,People }
+    public enum UiMark { Clear,Party,Hammer,Home,Compass,Close,Shield,Grain,Coin,Retreat,Select,People,Army,Fold }
     public static class ChibiTheme {
-        public const int Pine=3,SeaGlass=4,Rule=5;
+        public const int Pine=3,SeaGlass=4,Rule=5,Mint=6,Muted=7;
         public static bool closeNext;
         public static bool Tap(Rect r,bool enabled,out bool down)
         {
@@ -134,6 +134,8 @@ namespace Zhulu.Presentation {
     using UnityEngine;
     public class WorldHudProbe {
         RealmState _realm,_viewingRealm;
+        enum TrainPicker { None, Quantity, Group }
+        TrainPicker _trainPicker;
         enum DetailStep { Summary, Facing, Domains, Upgrade, Dismantle }
         bool _manualOutcome,_queueOpen,_radarOpen,_layerMenu,_economyDetail;
         int _panelId=-99;
@@ -207,6 +209,7 @@ namespace Zhulu.Presentation {
             }
             public float BlockedX=float.NaN;
             public bool TraversableGround(float x,float y)=>x!=BlockedX;
+            public Vector2 DisplayedPawn(WorldPawn p)=>new Vector2(p.X,p.Y);
             public float[] Route(WorldPawn p,Vector2 v)=>v.x<0?null:new[]{p.X,p.Y,v.x,v.y};
             public bool InSight(int id)=>id!=hidden;
             public int hidden=-1;
@@ -299,6 +302,9 @@ namespace Zhulu.Presentation {
         string click;
         readonly List<Rect> _probeButtons=new List<Rect>();
         const int Brown=3,PineText=4;
+        int _hintStage;
+        bool TutorialEnabled=true,_hintDismissed=false;
+        void UnitPortrait(Rect r,int unit){Check(RealmState.Soldier(unit),"unknown unit portrait");}
         void ResourceText(Rect r,string value,int size,int color,bool left=false) {}
         void TreasuryResult(string error,string text)=>_notice=error==""?text:error;
         bool _checkingDrawers;
@@ -463,6 +469,10 @@ namespace Zhulu.Presentation {
             Check(GUIUtility.hotControl==0 && release.type==EventType.Used && _pressedOrder==null,
                 "completed order retained IMGUI ownership");
             PressKey(KeyCode.Escape);Check(!_queueOpen&&_training,"queue back");
+            _trainPicker=TrainPicker.Quantity;
+            PressKey(KeyCode.Escape);Check(_trainPicker==TrainPicker.None && _training,"quantity back");
+            _trainPicker=TrainPicker.Group;
+            PressKey(KeyCode.Escape);Check(_trainPicker==TrainPicker.None && _training,"group picker back");
             PressKey(KeyCode.Escape);Check(!_training&&_worldSiteSelected,"recruitment back");
             PressKey(KeyCode.Escape);Check(!_worldSiteSelected && _page==Page.World,"building back");
             _groups=_quickSelect=true;
@@ -1155,6 +1165,13 @@ namespace Zhulu.Presentation {
             Check(_typeCount[0]==troops.Count && WorldTroop(troops[0])=="guard","restored guard missing in roster");
             FilterArmy(0,false);
             Check(_worldSelectedPawns.Count==troops.Count,"guard filter missed a restored city soldier");
+            var total=_worldSelectedPawns.Count;
+            Check(total>1 && !_membersOpen,"uniform army should start with a compact tray");
+            ChibiTheme.closeNext=true;
+            Check(PartyHeading(DockArea,"盾卫") && _membersOpen && total==_worldSelectedPawns.Count,
+                "unit heading must expand portraits without issuing orders");
+            ChibiTheme.closeNext=true;
+            Check(PartyHeading(DockArea,"盾卫") && !_membersOpen,"portrait toggle did not close");
             _memberPage=1;
             Check(FirstMember(7)==6 && FirstMember(6)==0 && FirstMember(1)==0,"portrait page out of range");
             _memberPage=2;

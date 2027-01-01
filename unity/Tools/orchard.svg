@@ -213,4 +213,11 @@
     </g>
     <path d="M151 32Q158 30 163 35Q166 29 174 27M179 22Q184 20 189 24Q191 19 196 18M326 31Q331 32 335 36Q338 32 343 32" fill="none" stroke="#a58c6b" stroke-width="1.5"/>
   </g>
+  <!-- Two unit shields for select all. -->
+  <g transform="translate(320 256)" stroke="#6b4135" stroke-width="3.4" stroke-linejoin="round">
+    <path d="M23 7Q34 13 42 14Q43 42 23 53Q3 42 4 14Q13 13 23 7Z" fill="url(#corn)"/>
+    <path d="M40 11Q51 17 60 18Q60 47 40 57Q20 46 20 18Q30 17 40 11Z" fill="url(#clay)"/>
+    <path d="M40 20L53 25Q51 40 40 48Q29 40 27 25Z" fill="url(#silk)" stroke="none"/>
+    <path d="M40 28L46 33L40 39L34 33Z" fill="#d6513e" stroke="none"/>
+  </g>
 </svg>

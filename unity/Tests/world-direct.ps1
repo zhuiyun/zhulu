@@ -264,8 +264,18 @@ function CollisionCase([bool]$auto) {
         $field.FieldPosition($j,$t,[ref]$ex,[ref]$ey)
         Check ([Math]::Abs($px-$holdX) -lt .002 -and [Math]::Abs($ex-$holdEnemy) -lt .002) 'sliding during exchange'
     }
+    # Save during the hold. Route tails, lock and second exchange must
+    # survive a restore without serializing transient frame samples.
+    $restored=Load (Save $field)
+    $mirror=$restored.Pawn($p.Id)
+    if($null -ne $mirror){
+        Check ($mirror.ChaseSide -eq 1 -and $mirror.ChaseFrom -eq $from -and $mirror.ChaseTo -eq $seat) 'lost pursuit on restore'
+        Check ($mirror.AttackMove -eq $auto) 'lost attack-move intent on restore'
+    }
     $before=$j.Number
     $field.Advance(2)
+    $restored.Advance(2)
+    Check ((Save $restored) -ceq (Save $field)) 'field replay diverged after contact'
     Check ($j.Number -lt $before -and $j.Impact.Tick -eq 104) "exchange stopped early: $before -> $($j.Number), tick $($j.Impact.Tick)"
     foreach($rank in $field.Pawns.Where({$_.Kind -eq 'Army'})){ $field.StopPawn($rank.Id) | Out-Null }
     $field.Advance(3)

@@ -429,6 +429,39 @@ namespace Zhulu.Presentation
             }
         }
 
+        public bool HasGroundRoute => _routeCount>0;
+
+        public Vector2 DisplayedPawn(WorldPawn p)
+        {
+            if(_actorsSeen.Contains(p.Id) && _actors.TryGetValue(p.Id,out var actor) && actor.Pawn==p)
+            {
+                var at=actor.Model.Root.transform.localPosition;
+                return new Vector2(at.x,-at.z);
+            }
+            _realm.PawnPosition(p,_crossings.Clock(p,_clock),out float x,out float y);
+            return new Vector2(x,y);
+        }
+
+        public Vector2 DisplayedMarch(RealmJob job)
+        {
+            _realm.FieldPosition(job,_crossings.Clock(job,_clock),out float x,out float y);
+            return new Vector2(x,y);
+        }
+
+        public void DrawMarchCounts()
+        {
+            for(int i=0;i<_marchOrders.Count;i++)
+            {
+                var job=_marchOrders[i];
+                if(job.Number<=0 || job.Side==_realm.Player || !MarchVisible(job) || _marchOrders.IndexOf(job)!=i)continue;
+                var box=_marchHits[i].Body;
+                for(int j=i+1;j<_marchOrders.Count;j++)
+                    if(_marchOrders[j]==job && _marchHits[j].Body.yMin<box.yMin)box=_marchHits[j].Body;
+                var at=ScreenPoint(new Vector2(box.center.x,box.yMin))-Vector2.up*12;
+                if(OnScreen(at,0))Label(at,job.Number+" 人",new Color32(255,210,186,255));
+            }
+        }
+
         void DirectModels()
         {
             foreach (var p in _realm.Pawns)

@@ -151,6 +151,7 @@ namespace Zhulu.Presentation
                 _actorMaterial=new Material(catalog.HanModelMaterial){name="全境角色"};
                 // Only the independent strategic camera bypasses the tactical fog cutoff.
                 _actorMaterial.SetFloat("_FogStrength",0);
+                _actorMaterial.SetFloat("_UnitFill",1);
             }
             _detail = new bool[realm.Cells.Count];
             try

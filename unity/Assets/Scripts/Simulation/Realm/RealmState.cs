@@ -170,6 +170,8 @@ namespace Zhulu.Simulation
         public sealed class AtlasOrder
         {
             public string Op,Kind;
+            public bool AttackMove;
+            public FieldTarget Objective;
             public int Id,A,B;
             public long Serial;
             public float X,Y;
@@ -226,7 +228,7 @@ namespace Zhulu.Simulation
                             FieldPoint(a,out var tx,out var ty);
                             if(Math.Abs(tx-order.X)>18||Math.Abs(ty-order.Y)>18)return "请在目标附近交战";
                         }
-                        return MovePawn(id,order.X,order.Y,a,order.Route);
+                        return MarchPawn(id,order.X,order.Y,a,order.Route,order.AttackMove,order.Objective);
                     case "stop":return StopPawn(id);
                     case "gather":return AssignWorker(id,a,order.Route);
                     case "clear":return SendFarmerToClear(id,a,order.Route);

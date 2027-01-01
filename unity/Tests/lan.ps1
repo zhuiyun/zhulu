@@ -172,6 +172,34 @@ try {
     # Isolate replication from third-party attacks by selecting a nearby neutral.
     $dest=$remote.Cells.Where({$_.Owner -lt 0 -and !$_.Capital -and $_.Site -ne [WorldSite]::Clearing}) |
         Sort-Object { [Math]::Pow($_.X-$remote.Local.HomeX,2)+[Math]::Pow($_.Y-$remote.Local.HomeY,2) } | Select-Object -First 1
+    # The UI must send one atomic command. A later target flag used to
+    # remain on the guest after the server accepted only an ordinary march.
+    $subject=$guard.Id
+    $batch=[System.Collections.Generic.List[RealmState+AtlasOrder]]::new()
+    $remote.Forward=[Action[RealmState+AtlasOrder]]{param($packet) $batch.Add($packet)}
+    $empty=[FieldTarget]::new()
+    Assert-Lan ($remote.MarchPawn($subject,$dest.X,$dest.Y,-1,$null,$true,$empty) -eq '') 'guest attack-move route'
+    Assert-Lan ($batch.Count -eq 1 -and $batch[0].AttackMove) 'lost or split guest attack-move'
+    Assert-Lan ((Issue-Campaign $batch[0]) -eq '') 'host attack-move'
+    Assert-Lan ((Sync-Campaign).Pawn($subject).AttackMove) 'attack-move erased by snapshot'
+    $from=$atlas.Local.Capital
+    $column=[RealmJob]@{Side=0;From=$from;At=$from;Next=$dest.Id;To=$dest.Id;Kind='move';LegStart=$atlas.Time;
+        Due=$atlas.Time+12;Number=2;Units=[int[]](0,0);Track=[single[]](($dest.X+6),$dest.Y,$dest.X,$dest.Y);Distance=6}
+    $atlas.Jobs.Add($column)
+    $remote=Sync-Campaign
+    $remote.Forward=[Action[RealmState+AtlasOrder]]{param($packet) $batch.Add($packet)}
+    $lock=[FieldTarget]::Column(0,$from,$dest.Id)
+    Assert-Lan ($remote.MarchPawn($subject,$dest.X,$dest.Y,-1,$null,$false,$lock) -eq '') 'guest pursuit route'
+    Assert-Lan ($batch.Count -eq 2 -and $batch[1].Objective.Matches($column)) 'guest pursuit lost column'
+    Assert-Lan ((Issue-Campaign $batch[1]) -eq '') 'host pursuit'
+    $synced=(Sync-Campaign).Pawn($subject)
+    Assert-Lan (!$synced.AttackMove -and $synced.ChaseSide -eq 0 -and $synced.Objective.Matches($column)) 'guest lock lost on snapshot'
+    $atlas.Jobs.Remove($column) | Out-Null
+    Assert-Lan ((Issue-Campaign $batch[1]) -ne '') 'accepted a stale target'
+    Assert-Lan ((Issue-Campaign @{Op='move';Id=$subject;A=-1;X=$dest.X;Y=$dest.Y;Objective=[FieldTarget]::Structure(1,0)}) -ne '') 'targeted own building'
+    Assert-Lan ((Issue-Campaign @{Op='move';Id=$subject;A=$dest.Id;X=$dest.X;Y=$dest.Y;AttackMove=$true}) -ne '') 'accepted conflicting order'
+    Assert-Lan ((Sync-Campaign).Pawn($subject).Objective.Matches($column)) 'rejected order replaced prior route'
+    Write-Host 'PASS TCP atomic guest attack-move and pursuit, snapshot, stale, friendly and conflicting goals'
     $atlas.Cells[$dest.Id].Garrison=1
     foreach($army in $remote.Pawns.Where({$_.Kind -eq [WorldPawnKind]::Army})[0..2]){
         Assert-Lan ((Issue-Campaign @{Op='move';Id=$army.Id;A=$dest.Id;X=$dest.X;Y=$dest.Y}) -eq '') 'guest march'

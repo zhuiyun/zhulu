@@ -37,7 +37,12 @@ namespace Zhulu.Simulation
         public bool Patrol, AttackMove;
         public float[] Route;
         public float RouteLength;
-        [NonSerialized] public int ChaseSide = -1, ChaseFrom = -1, ChaseTo = -1, TargetPower = -1, TargetBuilding = -1;
+        public FieldTarget Objective;
+        public int ChaseSide => Objective.Kind==FieldTarget.Type.Column ? Objective.Side : -1;
+        public int ChaseFrom => ChaseSide>=0 ? Objective.From : -1;
+        public int ChaseTo => ChaseSide>=0 ? Objective.To : -1;
+        public int TargetPower => Objective.Kind==FieldTarget.Type.Structure ? Objective.Side : -1;
+        public int TargetBuilding => TargetPower>=0 ? Objective.To : -1;
     }
 
     public sealed partial class RealmState
@@ -159,7 +164,7 @@ namespace Zhulu.Simulation
         {
             PawnPosition(p, Time, out p.X, out p.Y);
             p.Impact=default;
-            p.Patrol=false; p.AttackMove=false; p.ChaseSide=p.ChaseFrom=p.ChaseTo=-1; p.TargetPower=p.TargetBuilding=-1;
+            p.Patrol=false; p.AttackMove=false; p.Objective=default;
             p.Route=null; p.RouteLength=0;
             p.FromX = p.ToX = p.X; p.FromY = p.ToY = p.Y;
             p.Started = p.Arrives = Time; p.Order = WorldPawnOrder.Idle; p.TargetSite = -1;
@@ -176,8 +181,7 @@ namespace Zhulu.Simulation
             var p = Pawn(id);
             if (p == null || p.Kind != WorldPawnKind.Army) return;
             p.Impact=default;
-            p.ChaseSide = side; p.ChaseFrom = from; p.ChaseTo = to;
-            p.TargetPower = p.TargetBuilding = -1;
+            p.Objective=FieldTarget.Column(side,from,to);
             p.AttackMove = false;
         }
 
@@ -186,8 +190,7 @@ namespace Zhulu.Simulation
             var p = Pawn(id);
             if (p == null || p.Kind != WorldPawnKind.Army) return;
             p.Impact=default;
-            p.TargetPower = power; p.TargetBuilding = buildingId;
-            p.ChaseSide = p.ChaseFrom = p.ChaseTo = -1;
+            p.Objective=FieldTarget.Structure(power,buildingId);
             p.AttackMove = false;
         }
 
@@ -195,7 +198,7 @@ namespace Zhulu.Simulation
         {
             PawnPosition(p, Time, out p.X, out p.Y);
             p.Impact=default;
-            p.Patrol=false; p.AttackMove=false; p.ChaseSide=p.ChaseFrom=p.ChaseTo=-1; p.TargetPower=p.TargetBuilding=-1;
+            p.Patrol=false; p.AttackMove=false; p.Objective=default;
             p.Route=null; p.RouteLength=0;
             CapitalApproach(ref x,ref y);
             p.FromX = p.X; p.FromY = p.Y; p.ToX = x; p.ToY = y;
@@ -226,12 +229,21 @@ namespace Zhulu.Simulation
                 * WorldUnit * (Width == CampaignWidth ? 1.5 : 1.0);
         }
 
-        public string MovePawn(int id, float x, float y, int target = -1, float[] route=null)
+        public string MovePawn(int id, float x, float y, int target = -1, float[] route=null) =>
+            MarchPawn(id,x,y,target,route,false,default);
+
+        public string MarchPawn(int id,float x,float y,int target,float[] route,bool attackMove,FieldTarget objective)
         {
             var p = Pawn(id);
             if (!DirectControl || p == null) return "请先点选己方单位";
             if (Paused) return "请先继续游戏";
             if (!Finite(x) || !Finite(y) || x < 0 || x >= Width || y < 0 || y >= WorldHeight) return "请点地图内的地面";
+            if(attackMove || objective.Kind!=FieldTarget.Type.None)
+            {
+                if(target!=-1 || p.Kind!=WorldPawnKind.Army)return "仅可指挥己方军队作战";
+                if(objective.Kind!=FieldTarget.Type.None && (attackMove || !ValidObjective(objective)))
+                    return "交战目标已变化，请重新选择";
+            }
             // Validate before taking a guard out of the garrison or cancelling
             // a worker's task. Hosts and direct commands use the same terrain.
             CapitalApproach(ref x,ref y);
@@ -268,8 +280,11 @@ namespace Zhulu.Simulation
                 }
             }
             bool attack = p.Kind == WorldPawnKind.Army && target >= 0 && Cells[target].Owner != Player;
-            Forward?.Invoke(new AtlasOrder{Op="move",Id=id,A=target,X=x,Y=y,Route=route});
+            Forward?.Invoke(new AtlasOrder{Op="move",Id=id,A=target,X=x,Y=y,Route=route,
+                AttackMove=attackMove,Objective=objective});
             SendPawn(p, x, y, attack ? WorldPawnOrder.Attack : WorldPawnOrder.Move, target);
+            p.AttackMove=attackMove;
+            p.Objective=objective;
             if(route?.Length>0)ApplyWorldRoute(p,route,length);
             Observe();
             return "";
@@ -413,7 +428,7 @@ namespace Zhulu.Simulation
                 }
                 p.Order = WorldPawnOrder.Idle;
                 p.AttackMove = false;
-                p.ChaseSide = p.ChaseFrom = p.ChaseTo = -1;
+                if(p.ChaseSide>=0)p.Objective=default;
                 changed = true;
             }
             if (changed) SeparateIdlePawns();
@@ -445,7 +460,7 @@ namespace Zhulu.Simulation
                     }
                     if (bestJob != null)
                     {
-                        p.ChaseSide = bestJob.Side; p.ChaseFrom = bestJob.From; p.ChaseTo = bestJob.To;
+                        p.Objective=FieldTarget.Column(bestJob.Side,bestJob.From,bestJob.To);
                     }
                     else
                     {
@@ -478,7 +493,9 @@ namespace Zhulu.Simulation
                     var target = Jobs.Find(j => InterceptTarget(p,j));
                     if (target == null)
                     {
-                        p.ChaseSide = p.ChaseFrom = p.ChaseTo = -1;
+                        if(p.AttackMove)p.Objective=default;
+                        else StopPawnMotion(p);
+                        changed=true;
                         continue;
                     }
                     FieldPosition(target, Time, out float ex, out float ey);
@@ -489,10 +506,10 @@ namespace Zhulu.Simulation
                         if (leg != null && ValidateWorldRoute(leg, px, py, ex, ey, out float dist) == "")
                         {
                             bool am = p.AttackMove;
-                            int cs = p.ChaseSide, cf = p.ChaseFrom, ct = p.ChaseTo;
+                            var objective=p.Objective;
                             SendPawn(p, ex, ey, WorldPawnOrder.Move);
                             ApplyWorldRoute(p, leg, dist);
-                            p.AttackMove = am; p.ChaseSide = cs; p.ChaseFrom = cf; p.ChaseTo = ct;
+                            p.AttackMove=am; p.Objective=objective;
                             changed = true;
                         }
                     }
@@ -539,7 +556,7 @@ namespace Zhulu.Simulation
                     foreach (var p in engagers)
                     {
                         if (p.ChaseSide!=job.Side || p.ChaseFrom!=job.From || p.ChaseTo!=job.To)continue;
-                        if(p.AttackMove)p.ChaseSide=p.ChaseFrom=p.ChaseTo=-1;
+                        if(p.AttackMove)p.Objective=default;
                         else
                         {
                             // A pursuit ends here. Do not march on toward
@@ -641,7 +658,7 @@ namespace Zhulu.Simulation
                     for (int pi = 0; pi < Powers.Count; pi++)
                     {
                         var pw = Powers[pi];
-                        if (pi == Player || !pw.Active || pw.Town == null) continue;
+                        if (!FieldEnemy(pi) || pw.Town == null) continue;
                         foreach (var tb in pw.Town)
                         {
                             if (!tb.Ready || tb.Health <= 0 || tb.Kind == "base" || IsClearing(tb.Kind)) continue;
@@ -649,20 +666,20 @@ namespace Zhulu.Simulation
                             if (d < bestD) { bestD = d; bp = pi; bb = tb.Id; }
                         }
                     }
-                    if (bp >= 0) { p.TargetPower = bp; p.TargetBuilding = bb; }
+                    if (bp >= 0)p.Objective=FieldTarget.Structure(bp,bb);
                 }
                 if (p.TargetPower < 0 || p.TargetPower >= Powers.Count || p.TargetBuilding < 0) continue;
                 var foe = Powers[p.TargetPower];
-                var b = foe.Active && foe.Town != null ? foe.Town.Find(q => q.Id == p.TargetBuilding && q.Ready && q.Health > 0) : null;
-                if (b == null) { p.TargetPower = p.TargetBuilding = -1; continue; }
+                var b=FieldEnemy(p.TargetPower)?foe.Town?.Find(q=>q.Id==p.TargetBuilding && q.Ready && q.Health>0 && q.Kind!="base" && !IsClearing(q.Kind)):null;
+                if (b == null) { p.Objective=default; continue; }
                 float reach = UnitSiegeRange(p.Troop) + BuildingRadius(b.Kind);
                 float dx = b.X - px, dy = b.Y - py;
                 if (dx * dx + dy * dy > reach * reach) continue;
                 if (p.Order == WorldPawnOrder.Move)
                 {
-                    int tp = p.TargetPower, tb = p.TargetBuilding;
+                    var objective=p.Objective;
                     StopPawnMotion(p);
-                    p.TargetPower = tp; p.TargetBuilding = tb;
+                    p.Objective=objective;
                 }
                 int dmg = Math.Max(1, siegeDmg * BuildingDamageTakenPct(b.Kind) / 100);
                 b.Health = Math.Max(0, b.Health - dmg);
@@ -678,7 +695,7 @@ namespace Zhulu.Simulation
                     else if (b.Kind == "market") { Local.Coins += 25; Note($"洗劫 {foe.Name} 市集 · 缴获 25 铜钱"); }
                     else Note($"摧毁 {foe.Name} 的{WorldBuildName(b.Kind)}");
                     int doneP = p.TargetPower, doneB = b.Id;
-                    foreach (var q in Pawns) if (q.TargetPower == doneP && q.TargetBuilding == doneB) q.TargetPower = q.TargetBuilding = -1;
+                    foreach (var q in Pawns) if (q.TargetPower == doneP && q.TargetBuilding == doneB) q.Objective=default;
                 }
             }
             // 5. AI raiding / besieging player buildings along enemy march paths

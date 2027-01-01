@@ -45,8 +45,8 @@ def validate(folder, mode, log):
         check(frame.stat().st_size > 15000, f"empty encounter frame {index}")
     frames = {}
     for name in ("home", "resume", "worker", "scout", "orders", "district", "district-orbit", "approach", "formed", "strike", "exchange", "city", "keep-close", "stone-arch", "timber", "ridge", "peak", "snow", "meadow", "orbit", "overview", "north", "return",
-                 "setup", "build", "upgrade", "capital", "farmers", "recruit", "recruit-active", "queue", "house-left",
-                 "build-defense", "ledger", "groups-new", "army-groups", "army", "formation", "groups", "pause", "settings", "help", "slots", "retire", "report"):
+                 "setup", "build", "upgrade", "capital", "farmers", "recruit", "quantity", "rally-group", "recruit-active", "queue", "house-left",
+                 "build-defense", "ledger", "groups-new", "army-groups", "army", "members", "formation", "groups", "pause", "settings", "help", "slots", "retire", "report"):
         check(f"MAC_FRAME {name} " in log, f"no frame marker for {name}")
         border = re.search(rf"MAC_BORDER {name} clear=(\d+)/(\d+)", log)
         check(border is not None, f"no edge samples for {name}")
