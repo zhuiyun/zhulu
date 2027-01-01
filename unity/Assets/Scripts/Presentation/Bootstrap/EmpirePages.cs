@@ -718,45 +718,95 @@ namespace Zhulu.Presentation
             else _notice="选中农民均未外采";
         }
 
+        // Selecting any unit keeps the status, locate/group action and close
+        // target on one line. Nothing floats over the terrain above this tray.
+        bool SelectionHeader(Rect r,string status,bool troops=false)
+        {
+            BlockHud(r);
+            if(Event.current.type==EventType.Repaint)_overlayBlock=r;
+            ChibiTheme.Toolbar(r);
+            ResourceText(new Rect(r.x+15,r.y+3,r.width-160,38),status,16,PineText,true);
+            var action=new Rect(r.xMax-144,r.y+2,88,40);
+            if(ActionItem(action,troops?"编队":"定位",troops?UiMark.Party:UiMark.Compass))
+            {
+                if(troops){_inlineFormations=false;_groups=true;}
+                else FocusWorldLeader();
+                return true;
+            }
+            var close=new Rect(r.xMax-52,r.y+2,48,40);
+            bool clear=ChibiTheme.Tap(close,true,out var held);
+            ChibiTheme.Fill(new Rect(close.x,close.y+9,1,22),ChibiTheme.Rule,0);
+            ChibiTheme.Mark(new Rect(close.x+10,close.y+(held?9:7),26,26),UiMark.Close);
+            if(clear){MenuCue("close");ClearWorldSelection();return true;}
+            ChibiTheme.Fill(new Rect(r.x+9,r.y+44,r.width-18,1),ChibiTheme.Rule,0);
+            return false;
+        }
+
+        bool UnitAction(Rect r,int col,int count,string name,UiMark mark,bool selected=false)
+        {
+            float w=(r.width-12)/count;
+            return ActionItem(new Rect(r.x+6+w*col,r.y+50,w,58),name,mark,selected,true);
+        }
+
+        void ScoutPanel(WorldPawn p)
+        {
+            var r=DockArea;
+            bool moving=p.Order==WorldPawnOrder.Move;
+            if(SelectionHeader(r,moving?"斥候 · 探索中":"斥候 · 待命"))return;
+            float width=moving?164:236;
+            ResourceText(new Rect(r.x+6,r.y+50,width,54),"点地图前往探索",15,Brown);
+            if(moving && ActionItem(new Rect(r.x+170,r.y+50,92,56),"停步",UiMark.Shield))
+            {
+                _notice=_realm.StopPawn(p.Id);
+                if(string.IsNullOrEmpty(_notice))_notice="斥候已停步";
+                return;
+            }
+            if(ActionItem(new Rect(r.x+width+6+(moving?92:0),r.y+50,r.width-width-12-(moving?92:0),56),"回城",UiMark.Home))
+                SendWorldParty(new Vector2(_realm.Local.HomeX,_realm.Local.HomeY+(_realm.HasCampaignPlots?11.75f:_realm.SiteRadius)));
+        }
+
         void FarmerPanel(WorldPawn p)
         {
             int count=_worldSelectedPawns.Count;
-            if(_gatherPick)
+            var r=DockArea;
+            string status="农民 · 自动值守";
+            if(_gatherPick)status="选择采集资源";
+            else if(count>1)status="农民 · 已选 "+count+" 人";
+            else if(p.Order==WorldPawnOrder.Gather)status=_realm.WorkerResource(p.Worker)==0?"农民 · 采粮中":"农民 · 收钱中";
+            else if(p.Order!=WorldPawnOrder.Idle)
             {
-                int action=Dock("采集 · 也可直接点击地图资源","返回","粮食","铜钱");
-                if(action>=0)_gatherPick=false;
-                if(action>0)GatherResource(action==1?0:_realm.GatherLeft(1)>0?1:2);
-                return;
-            }
-            if(count>1)
-            {
-                int n=Dock("双击同类 · 已选 "+count+" 名农民","单选","范围清障","采集",
-                    extra:_realm.Stewardship?"停止外采":null);
-                if(n==0){_worldSelectedPawns.Clear();_worldSelectedPawns.Add(p.Id);}
-                if(n==1)ChooseWorldBlueprint("clear");
-                if(n==2)_gatherPick=true;
-                if(n==3)EndSelectedHarvests();
-                return;
-            }
-            if(p.Order!=WorldPawnOrder.Idle)
-            {
-                string title=p.Order==WorldPawnOrder.Gather?(_realm.WorkerResource(p.Worker)==0?"采集粮食":"采集铜钱"):"农民 · 前往目标";
+                status="农民 · 前往目标";
                 var work=_realm.Buildings.Find(b=>b.Worker==p.Id&&b.ClearDue>0);
                 if(work?.Objects!=null&&work.Objects.Count>0)
                 {
                     float size=_realm.ObjectSize(work.Objects[0]);
-                    title=(size==0?"清理杂草":size>0?"清理树木":"清理散石")+" · "+(work.ClearDue-_realm.Time)+" 秒";
+                    status=(size==0?"清理杂草":size>0?"清理树木":"清理散石")+" · "+Math.Max(0,work.ClearDue-_realm.Time)+" 秒";
                 }
-                int k=Dock(title,"改派","定位",_realm.Stewardship&&p.Order==WorldPawnOrder.Gather?"停止外采":null);
-                if(k==0)_gatherPick=true;
-                if(k==1)FocusWorldPoint(_worldView.PreviewFoot(new Vector2(p.ToX,p.ToY)));
-                if(k==2)EndSelectedHarvests();
+            }
+            if(SelectionHeader(r,status))return;
+            int slots=_gatherPick?3:5;
+            if(UnitAction(r,0,slots,"采粮",UiMark.Grain))
+            { _gatherPick=false;GatherResource(0);return; }
+            if(UnitAction(r,1,slots,"收钱",UiMark.Coin))
+            { _gatherPick=false;GatherResource(_realm.GatherLeft(1)>0?1:2);return; }
+            if(_gatherPick)
+            {
+                if(UnitAction(r,2,slots,"返回",UiMark.Retreat))_gatherPick=false;
                 return;
             }
-            int key=Dock("内政居民 · 自动值守","选空闲","清障","采集");
-            if(key==0)SelectIdleFarmers();
-            if(key==1)ChooseWorldBlueprint("clear");
-            if(key==2)_gatherPick=true;
+            if(UnitAction(r,2,slots,"清障",UiMark.Clear)){ChooseWorldBlueprint("clear");return;}
+            bool harvesting=_realm.Stewardship && _worldSelectedPawns.Exists(id=>_realm.Pawn(id)?.Order==WorldPawnOrder.Gather);
+            if(harvesting)
+            {
+                if(UnitAction(r,3,slots,"停采",UiMark.Shield)){EndSelectedHarvests();return;}
+            }
+            else if(UnitAction(r,3,slots,"建造",UiMark.Hammer)){OpenWorldBuild();return;}
+            if(count>1)
+            {
+                if(UnitAction(r,4,slots,"单选",UiMark.Select))
+                { _worldSelectedPawns.Clear();_worldSelectedPawns.Add(p.Id);SyncWorldLeader(); }
+            }
+            else if(UnitAction(r,4,slots,"选空闲",UiMark.People))SelectIdleFarmers();
         }
 
         int _typePage,_groupPage;
@@ -1056,27 +1106,12 @@ namespace Zhulu.Presentation
 
             // The portrait strip, status and orders share a single footprint.
             // Direct terrain taps still move, enemy taps still attack.
-            BlockHud(r);
-            if(Event.current.type==EventType.Repaint)_overlayBlock=r;
-            ChibiTheme.Toolbar(r);
             string formTag=_formationKind>0 && _formationKind<=FormationNames.Length ? " · "+FormationNames[_formationKind-1] : "";
             string role=p.Troop=="medic"?"军医随队":p.Troop=="breaker"?"投石攻城":
                 _attackMoveMode?"攻移模式":anyCombat?"激战中":anyMoving?"行军中":"待命";
-            ResourceText(new Rect(r.x+15,r.y+3,r.width-160,38),$"{n} 人 · {role}{formTag}",16,PineText,true);
-            if(ActionItem(new Rect(r.xMax-144,r.y+2,88,40),"编队",UiMark.Party))
-            { _inlineFormations=false;_groups=true;return; }
-            var close=new Rect(r.xMax-52,r.y+2,48,40);
-            bool clear=ChibiTheme.Tap(close,true,out var held);
-            ChibiTheme.Fill(new Rect(close.x,close.y+9,1,22),ChibiTheme.Rule,0);
-            ChibiTheme.Mark(new Rect(close.x+10,close.y+(held?9:7),26,26),UiMark.Close);
-            if(clear){MenuCue("close");ClearWorldSelection();return;}
-            ChibiTheme.Fill(new Rect(r.x+9,r.y+44,r.width-18,1),ChibiTheme.Rule,0);
-            float bw=(r.width-12)/6;
-            bool Order(int col,string name,UiMark mark,bool selected=false)
-            {
-                var cell=new Rect(r.x+6+bw*col,r.y+50,bw,58);
-                return ActionItem(cell,name,mark,selected,true);
-            }
+            if(SelectionHeader(r,$"{n} 人 · {role}{formTag}",true))return;
+            bool Order(int col,string name,UiMark mark,bool selected=false) =>
+                UnitAction(r,col,6,name,mark,selected);
             if(Order(0,"攻移",UiMark.Swords,_attackMoveMode))
             {
                 _attackMoveMode=!_attackMoveMode;

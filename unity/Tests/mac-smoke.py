@@ -36,6 +36,7 @@ def validate(folder, mode, log):
     check("graphics=Metal" in log, "unexpected graphics backend")
     check("MAC_CLOSE base faces=20512 " in log, "missing detailed palace mesh")
     check("MAC_UI compact=ok queue=ok back=ok hands=both" in log, "incomplete interface checks")
+    check("MAC_TRAYS worker=left scout=right orders=ok continue=ok" in log, "incomplete command and resume checks")
     for shot in ("city", "district-orbit", "army"):
         check(f"MAC_DEPOSITS {shot} labels=3 glyphs=6 " in log, f"missing resource names in {shot}")
     check("MAC_MOTION fps=24 frames=192 rigs=4 " in log, "no continuous combat measurement")
@@ -43,14 +44,14 @@ def validate(folder, mode, log):
         frame = folder / f"motion-{index:03d}.jpg"
         check(frame.stat().st_size > 15000, f"empty encounter frame {index}")
     frames = {}
-    for name in ("home", "approach", "formed", "strike", "exchange", "city", "keep-close", "stone-arch", "timber", "ridge", "peak", "snow", "meadow", "orbit", "overview", "north", "return",
+    for name in ("home", "resume", "worker", "scout", "orders", "district", "district-orbit", "approach", "formed", "strike", "exchange", "city", "keep-close", "stone-arch", "timber", "ridge", "peak", "snow", "meadow", "orbit", "overview", "north", "return",
                  "setup", "build", "upgrade", "capital", "farmers", "recruit", "recruit-active", "queue", "house-left",
                  "build-defense", "ledger", "groups-new", "army-groups", "army", "formation", "groups", "pause", "settings", "help", "slots", "retire", "report"):
         check(f"MAC_FRAME {name} " in log, f"no frame marker for {name}")
         border = re.search(rf"MAC_BORDER {name} clear=(\d+)/(\d+)", log)
         check(border is not None, f"no edge samples for {name}")
         count, total = map(int, border.groups())
-        check(name == "home" or count * 100 < total, f"exposed camera background in {name}")
+        check(name in ("home", "resume") or count * 100 < total, f"exposed camera background in {name}")
         png = (folder / (name + ".png")).read_bytes()
         check(png[:8] == b"\x89PNG\r\n\x1a\n" and len(png) > 15000, f"invalid screen capture {name}")
         frames[name] = struct.unpack(">II", png[16:24])

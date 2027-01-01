@@ -433,7 +433,7 @@ namespace Zhulu.Presentation
         {
             foreach (var p in _realm.Pawns)
             {
-                _realm.PawnPosition(p,_clock,out float x,out float y);
+                _realm.PawnPosition(p,_crossings.Clock(p,_clock),out float x,out float y);
                 Vector3 direction=default;
                 if(p.Order==WorldPawnOrder.Attack && p.Soldiers>0 && (uint)p.TargetSite<_realm.Cells.Count &&
                     _realm.Cells[p.TargetSite].Garrison>0 && _realm.Cells[p.TargetSite].Owner!=_realm.Player)

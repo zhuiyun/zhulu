@@ -1079,13 +1079,14 @@ namespace Zhulu.Presentation
                 if(_placingCapital){ DrawPlacement();return; }
                 if(_worldSiteSelected&&_land>=0){SitePage();return;}
                 var pawn=_realm.Pawn(_worldPawn);
-                if(pawn!=null && (pawn.Kind!=WorldPawnKind.Army || _pendingSite>=0) && !_ordersOpen && !_gatherPick && !_wallChain && !_inlineFormations)
+                if(pawn?.Kind==WorldPawnKind.Army && _pendingSite>=0 && !_ordersOpen && !_inlineFormations)
                 {
                     var cancel=CancelSelectionArea;
                     BlockHud(cancel);
                     if(JewelButton(cancel.x,cancel.y,cancel.width,cancel.height,"取消选中"))
                     { ClearWorldSelection();return; }
                 }
+                if(pawn?.Kind==WorldPawnKind.Scout){ScoutPanel(pawn);return;}
                 if(pawn?.Kind==WorldPawnKind.Farmer){FarmerPanel(pawn);return;}
                 if(pawn?.Kind==WorldPawnKind.Army){PartyPanel(pawn);return;}
                 if(_ordersOpen)DrawWorldOrders();

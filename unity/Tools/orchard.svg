@@ -121,7 +121,15 @@
       <circle cx="32" cy="13" r="8" fill="url(#clay)"/><circle cx="12" cy="32" r="7"/><circle cx="52" cy="32" r="7"/>
       <circle cx="32" cy="33" r="6"/><circle cx="21" cy="51" r="7"/><circle cx="43" cy="51" r="7"/>
     </g>
-    <use xlink:href="#scroll" x="64" y="128"/>
+    <!-- A bamboo tally with a red cord, distinct from the archive scroll. -->
+    <g transform="translate(64 128) rotate(12 32 32)">
+      <path d="M15 16L26 6Q32 2 38 6L49 16V48Q49 53 44 53H20Q15 53 15 48Z" fill="url(#corn)"/>
+      <path d="M22 19L32 11L42 19V45H22Z" fill="url(#silk)" stroke="#bc7146" stroke-width="2"/>
+      <path d="M24 28L32 21L40 28M28 31H36L32 37V40" fill="none" stroke="#9d442b" stroke-width="3"/>
+      <path d="M15 46H49" stroke="#d34f38" stroke-width="5"/>
+      <path d="M42 47Q47 53 40 59M46 47Q55 52 52 57" stroke="#bf4935" stroke-width="4" fill="none"/>
+      <circle cx="44" cy="46" r="4" fill="url(#jade)" stroke-width="2"/>
+    </g>
     <g transform="translate(128 128)">
       <path d="M4 47Q4 29 17 29Q30 29 30 48Z M34 48Q34 29 47 29Q60 29 60 47Z" fill="url(#sky)"/>
       <circle cx="16" cy="25" r="9" fill="url(#corn)"/><circle cx="48" cy="25" r="9" fill="url(#corn)"/>

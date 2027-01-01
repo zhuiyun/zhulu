@@ -133,7 +133,7 @@ namespace Zhulu.Presentation
             if(pawn.Kind!=WorldPawnKind.Army || pawn.Soldiers<=0)return false;
             var hit=pawn.Impact;
             long due=_realm.Time-_realm.Time%2+2;
-            if(hit.Active(_clock) && _clock-hit.Tick<.48)
+            if(hit.Active(_clock) && (_clock-hit.Tick<.48 || pawn.Started>_clock && pawn.ChaseSide>=0))
             {
                 target=new Vector3(hit.X,0,-hit.Y);
                 beat=new CombatBeat(hit,pawn.Troop,_clock,0);
@@ -160,11 +160,8 @@ namespace Zhulu.Presentation
             {
                 foreach(var march in _realm.Jobs)
                 {
-                    if(march.Side==_realm.Player || march.Number<=0 || (march.Kind!="move" && march.Kind!="aid") ||
-                       !MarchVisible(march))continue;
-                    if(pawn.ChaseSide>=0 && (pawn.ChaseSide!=march.Side || pawn.ChaseFrom!=march.From ||
-                        pawn.ChaseTo!=march.To))continue;
-                    _realm.FieldPosition(march,_clock,out float tx,out float ty);
+                    if(march.Side==_realm.Player || !RealmState.InterceptTarget(pawn,march) || !MarchVisible(march))continue;
+                    _realm.FieldPosition(march,_crossings.Clock(march,_clock),out float tx,out float ty);
                     if((tx-x)*(tx-x)+(ty-y)*(ty-y)>42.25f)continue;
                     target=new Vector3(tx,0,-ty);
                     beat=new CombatBeat(new FieldImpact(due,tx,ty,0,false),pawn.Troop,_clock,0);
@@ -305,25 +302,42 @@ namespace Zhulu.Presentation
         static float LegLength(WorldPawn pawn) => pawn.RouteLength>0 ? pawn.RouteLength :
             Vector2.Distance(new Vector2(pawn.FromX,pawn.FromY),new Vector2(pawn.ToX,pawn.ToY));
 
+        static string SoldierRole(WorldPawn p) => string.IsNullOrEmpty(p.Troop)?"guard":p.Troop;
+
         void FormParty(Province site)
         {
             int count=0;
-            // Same stable order and numbers as JoinFieldBattles and MarchKind.
+            float rear=0;
+            var dir=Vector3.forward;
+            Vector3 front=default;
+            // The first twelve must match the visible engagement exactly.
+            // Stage larger forces in batches behind them so no reserve pawn
+            // follows its original route through the defenders.
             foreach(var pawn in _realm.Pawns)
             {
                 if(pawn.Order!=WorldPawnOrder.Attack || pawn.TargetSite!=site.Id || pawn.Soldiers<=0)continue;
-                for(int i=0;i<pawn.Soldiers && count<_incoming.Length;i++)
+                if(count==0 && rear==0)
+                {
+                    front=BattleFront(site,pawn,default,ref dir);
+                    _forming[site.Id]=(front,dir);
+                }
+                for(int i=0;i<pawn.Soldiers;i++)
                 {
                     _incoming[count]=i==0?pawn:null;
-                    _assaultLine[count++].Role=pawn.Troop??"guard";
+                    _assaultLine[count++].Role=SoldierRole(pawn);
+                    if(count==_incoming.Length)
+                    {
+                        rear=StageRanks(front,dir,count,rear);
+                        count=0;
+                    }
                 }
-                if(count==_incoming.Length)break;
             }
-            if(count==0)return;
-            var dir=Vector3.forward;
-            var front=BattleFront(site,_incoming[0],default,ref dir);
-            _forming[site.Id]=(front,dir);
-            CombatSlot.Arrange(_assaultLine,count);
+            if(count>0)StageRanks(front,dir,count,rear);
+        }
+
+        float StageRanks(Vector3 front,Vector3 dir,int count,float rear)
+        {
+            float next=CombatSlot.Arrange(_assaultLine,count,rear);
             for(int i=0;i<count;i++)
             {
                 var p=_incoming[i];
@@ -334,7 +348,9 @@ namespace Zhulu.Presentation
                 float span=Mathf.Min(LegLength(p),(end-stop).magnitude+11*LocalScale);
                 var start=FromEnd(p.Route,new Vector3(p.FromX,0,-p.FromY),end,span);
                 _approaching[p.Id]=(start,stop,dir,span);
+                _incoming[i]=null;
             }
+            return next;
         }
 
         // Preserve the skinned instance, feet, animation crossfade, team
@@ -348,11 +364,11 @@ namespace Zhulu.Presentation
                 var pawn=job.Arrival(n);
                 if(pawn==null)break;
                 if(_actors.TryGetValue(pawn.Id,out var actor) && actor.Pawn==pawn &&
-                    !_actors.ContainsKey(key+rank) && (pawn.Troop??"guard")==RealmState.MarchKind(job,rank))
+                    !_actors.ContainsKey(key+rank) && SoldierRole(pawn)==RealmState.MarchKind(job,rank))
                 {
                     _actors.Remove(pawn.Id);
                     _actors[key+rank]=actor;
-                    actor.Role=pawn.Troop??"guard";
+                    actor.Role=SoldierRole(pawn);
                     actor.Pawn=null;
                     actor.Clock=_watchMotion-Math.Max(0,_clock-actor.Seen);
                 }

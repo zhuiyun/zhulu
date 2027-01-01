@@ -46,9 +46,8 @@ namespace Zhulu.Presentation
         };
         static int Band(string role) => role=="breaker"?2:CombatBeat.Support(role)?1:0;
 
-        internal static void Arrange(CombatSlot[] slots,int count)
+        internal static float Arrange(CombatSlot[] slots,int count,float behind=0)
         {
-            float behind=0;
             for(int band=0;band<=2;band++)
             {
                 int first=0;
@@ -82,6 +81,7 @@ namespace Zhulu.Presentation
                     behind=next;
                 }
             }
+            return behind;
         }
 
         internal static int Nearest(CombatSlot[] slots,int count,float offset)
@@ -115,11 +115,7 @@ namespace Zhulu.Presentation
 
         // Target distances in units of the same scale used to draw the models.
         // Siege wheels and raised lances need more space.
-        public static float Distance(string role) => role switch
-        {
-            "breaker"=>9.4f, "cavalry"=>2.62f, "pike"=>1.72f,
-            "bow"=>5.35f, "medic"=>3.85f, _=>1.32f
-        };
+        public static float Distance(string role) => RealmState.WeaponDistance(role);
         public static bool Ready(RealmJob job,double clock,float remaining) =>
             job.ContactTime>0 || (job.Due-clock<=1.4 && remaining<=5);
         public CombatBeat(RealmJob job,string role,double clock,int lane,bool defending=false)

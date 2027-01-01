@@ -211,3 +211,67 @@ Check ((Save $r) -cnotmatch '"Arrivals"') 'visual handoff entered save data'
 $copy=Load (Save $r)
 $r.Advance(30);$copy.Advance(30)
 Check ((Save $copy) -ceq (Save $r) -and !$copy.HasLegacyFront) 'world replay diverged'
+
+# These two fast legs would be eighteen units apart, on the wrong sides,
+# by the next volley. The lock must ignore another column of the same side.
+function CollisionCase([bool]$auto) {
+    $field=[RealmState]::CreateWorld(2718,4,0,0,1,[IO.File]::ReadAllBytes("$assets/Resources/ZhuluWorld/Map4.bytes"))
+    $field.EnableDirectControl()
+    $field.Time=100
+    $seat=$field.Local.Capital
+    $from=$field.Powers[1].Capital
+    $p=[WorldPawn]@{Id=$field.NextPawnId++;Kind='Army';Order='Move';Soldiers=1;Site=$seat;Troop='guard';
+        X=100;Y=90;FromX=100;FromY=90;ToX=136;ToY=102;Started=100;Arrives=108;
+        Route=[single[]](100,90,136,90,136,102);RouteLength=48}
+    $field.Pawns.Add($p)
+    $j=[RealmJob]@{Side=1;Kind='move';At=$from;From=$from;Next=$seat;To=$seat;LegStart=100;Due=106;
+        Track=[single[]](114,90,72,90,72,108);Distance=60;Number=5;Units=[int[]](0,0,0,0,0)}
+    $field.Jobs.Add($j)
+    if($auto){$field.SetPawnAttackMove($p.Id,$true)}
+    else {
+        $field.SetPawnChase($p.Id,1,$from,$seat)
+        $bystander=[RealmJob]@{Side=1;Kind='move';At=$from;From=$from;Next=3;To=3;LegStart=100;Due=108;
+            Track=[single[]](112,90,48,90);Distance=64;Number=5;Units=[int[]](0,0,0,0,0)}
+        $field.Jobs.Add($bystander)
+    }
+    # Other ranks share the same charge and take real casualties.
+    foreach($dy in @(.35,-.35,.7,-.7)){
+        $yy=90+$dy
+        $rank=[WorldPawn]@{Id=$field.NextPawnId++;Kind='Army';Order='Move';Soldiers=1;Site=$seat;Troop='guard';
+            X=100;Y=$yy;FromX=100;FromY=$yy;ToX=148;ToY=$yy;Started=100;Arrives=108}
+        $field.Pawns.Add($rank)
+        if($auto){$field.SetPawnAttackMove($rank.Id,$true)}
+        else{$field.SetPawnChase($rank.Id,1,$from,$seat)}
+    }
+    $hits=[RealmState+FieldContacts]::new()
+    [single]$px=[single]$py=[single]$ex=[single]$ey=0
+    $last=14
+    foreach($f in 0..120){
+        $time=100+$f/60
+        $field.FindContacts($hits,100,$time)
+        $field.PawnPosition($p,$hits.Clock($p,$time),[ref]$px,[ref]$py)
+        $field.FieldPosition($j,$hits.Clock($j,$time),[ref]$ex,[ref]$ey)
+        Check ($ex-$px -gt 0.8 -and $ex-$px -le $last+.001 -and $py -eq 90 -and $ey -eq 90) "overrun or retreat on frame $f"
+        $last=$ex-$px
+    }
+    $holdX=$px; $holdEnemy=$ex
+    $field.Advance(2)
+    Check ($j.Number -lt 5 -and $j.Number -gt 0 -and $j.Impact.Tick -eq 102) 'missed field volley'
+    Check ($auto -or ($bystander.Number -eq 5 -and $bystander.Impact.Tick -eq 0)) 'struck the wrong column'
+    Check ($j.Track[-4] -eq 72 -and $j.Track[-3] -eq 90 -and $p.Route[-4] -eq 136 -and $p.Route[-3] -eq 90) 'lost turn during contact'
+    foreach($t in 102,102.25,103,103.9,104) {
+        $field.PawnPosition($p,$t,[ref]$px,[ref]$py)
+        $field.FieldPosition($j,$t,[ref]$ex,[ref]$ey)
+        Check ([Math]::Abs($px-$holdX) -lt .002 -and [Math]::Abs($ex-$holdEnemy) -lt .002) 'sliding during exchange'
+    }
+    $before=$j.Number
+    $field.Advance(2)
+    Check ($j.Number -lt $before -and $j.Impact.Tick -eq 104) "exchange stopped early: $before -> $($j.Number), tick $($j.Impact.Tick)"
+    foreach($rank in $field.Pawns.Where({$_.Kind -eq 'Army'})){ $field.StopPawn($rank.Id) | Out-Null }
+    $field.Advance(3)
+    $field.FieldPosition($j,$field.Time,[ref]$ex,[ref]$ey)
+    Check ($ex -lt $holdEnemy -and $p.Order -eq 'Idle') 'column did not resume after player stop'
+}
+CollisionCase $false
+CollisionCase $true
+Write-Host 'PASS 242 pursuit and attack-move frames, lock, hold, second volley, route continuation'

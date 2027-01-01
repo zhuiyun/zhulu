@@ -114,6 +114,17 @@ public static class CombatTimingProbe
         CombatSlot.Arrange(spaces,12);
         Check(CombatSlot.Width("guard")==1.65f && spaces[1].Across-spaces[0].Across>2,"shield line or march width");
         for(int i=0;i<12;i++)Check(spaces[i].Ready==(i<3),"back rank swinging");
+        float rear=CombatSlot.Arrange(spaces,12);
+        for(int batch=0;batch<4;batch++)
+        {
+            for(int i=0;i<12;i++)spaces[i].Role=roles[(i+batch)%roles.Length];
+            int count=batch==3?1:12;
+            float next=CombatSlot.Arrange(spaces,count,rear);
+            for(int i=0;i<count;i++)
+                Check(spaces[i].Depth-CombatSlot.HalfLength(spaces[i].Role)>=rear-.001f,"reserve passed a deployed rank");
+            Check(next>rear,"missing reserve row");
+            rear=next;
+        }
         int cases=0;
         foreach(string role in roles)
         for(int lane=0;lane<4;lane++)

@@ -105,9 +105,12 @@ namespace Zhulu.Presentation
         readonly List<Vector3> _routePoints=new List<Vector3>(256);
         int _routeCount;
 
+        readonly RealmState.FieldContacts _crossings=new();
+
         void BeginActors()
         {
             _actorsSeen.Clear(); _routeCount=0; BeginCombat();
+            _realm.FindContacts(_crossings,_realm.Time-_realm.Time%2,_clock);
             _marchHits.Clear(); _marchOrders.Clear();
         }
 
@@ -148,12 +151,12 @@ namespace Zhulu.Presentation
             }
             _actorsSeen.Add(pawn.Id); actor.Seen=_clock; actor.Pawn=pawn;
             var root=actor.Model.Root.transform;
-            float stature=Stature(pawn.Troop,actor);
+            float stature=Stature(pawn.Kind==WorldPawnKind.Army?SoldierRole(pawn):pawn.Troop,actor);
             float size=stature*1.65f*LocalScale/Mathf.Max(.1f,actor.Model.RestBounds.size.y);
             root.localScale=Vector3.one*size;
             root.localPosition=new Vector3(x,ground-actor.Model.RestBounds.min.y*size,-y);
             actor.Model.Root.SetActive(true);
-            bool moving=pawn.Arrives>_clock && pawn.Started<=_clock;
+            bool moving=pawn.Arrives>_clock && pawn.Started<=_clock && _crossings.Clock(pawn,_clock)>=_clock;
             float elapsed=(float)Math.Max(0,_clock-actor.Clock);
             var direction=Vector3.zero;
             float phase;
@@ -207,7 +210,7 @@ namespace Zhulu.Presentation
                     }
                 }
                 if(!actor.Model.Has(clip)) clip="Idle";
-                phase=(float)((_clock-pawn.Arrives)/Mathf.Max(.1f,actor.Model.Duration(clip))%1);
+                phase=Mathf.Repeat((float)((_clock-pawn.Arrives)/Mathf.Max(.1f,actor.Model.Duration(clip))%1),1);
             }
             if(approach.sqrMagnitude>0)direction=approach;
             phase=Mathf.Repeat(phase+pawn.Id*.381966f,1);
@@ -301,8 +304,10 @@ namespace Zhulu.Presentation
                 if(!tracked && step.sqrMagnitude<.01f) continue;
                 var dir=step.sqrMagnitude<.01f ? Vector3.forward : step.normalized;
                 var across=new Vector3(-dir.z,0,dir.x);
-                float t=_realm.MarchProgress(job,_clock);
-                bool clash=job.Kind=="move" && job.Next==job.To && job.Side!=target.Owner && target.Garrison>0;
+                double marchClock=_crossings.Clock(job,_clock);
+                float t=_realm.MarchProgress(job,marchClock);
+                bool halted=marchClock<_clock || _clock<job.LegStart;
+                bool clash=!halted && job.Kind=="move" && job.Next==job.To && job.Side!=target.Owner && target.Garrison>0;
                 float stop=6;
                 if(clash && _neutralSites.TryGetValue(target.Id,out var site))
                     stop=Perimeter(site,-dir)+4.6f*LocalScale;
@@ -311,8 +316,8 @@ namespace Zhulu.Presentation
                 var pos=from+dir*(distance*advance);
                 if(tracked)
                 {
-                    _realm.FieldPosition(job,_clock,out float px,out float py);
-                    _realm.FieldPosition(job,_clock+.1,out float qx,out float qy);
+                    _realm.FieldPosition(job,marchClock,out float px,out float py);
+                    _realm.FieldPosition(job,Math.Max(marchClock,job.LegStart)+.1,out float qx,out float qy);
                     var along=new Vector3(qx-px,0,py-qy);
                     if(along.sqrMagnitude>.000001f)dir=along.normalized;
                     across=Vector3.Cross(Vector3.up,dir);
@@ -354,7 +359,7 @@ namespace Zhulu.Presentation
                     float space=CombatSlot.Width(kind);
                     float offset=cursor+space*.5f;
                     cursor+=space;
-                    WatchActor(key+i,job.Side,pos+across*(offset*LocalScale),dir,"Walk",ref used,distance*advance,-1,kind,
+                    WatchActor(key+i,job.Side,pos+across*(offset*LocalScale),dir,halted?"Idle":"Walk",ref used,distance*advance,-1,kind,
                         lane:i,march:job);
                 }
             }

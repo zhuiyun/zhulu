@@ -370,6 +370,9 @@ namespace Zhulu.Simulation
             {
                 PawnPosition(p, Time, out p.X, out p.Y);
                 if (p.Arrives > Time || p.Order == WorldPawnOrder.Idle || p.Order == WorldPawnOrder.Gather || p.Order == WorldPawnOrder.Attack || p.Order == WorldPawnOrder.Build) continue;
+                // Keep a chase that arrives between volleys alive until the
+                // next exchange, otherwise an odd-second arrival drops its lock.
+                if(Time%2!=0 && p.Order==WorldPawnOrder.Move && (p.ChaseSide>=0 || p.AttackMove))continue;
                 if(p.Patrol&&p.Kind==WorldPawnKind.Army&&p.Order==WorldPawnOrder.Move&&p.Route!=null&&p.RouteLength>.01f)
                 {
                     var reverse=new List<float>{p.X,p.Y};
@@ -420,11 +423,14 @@ namespace Zhulu.Simulation
         private bool UpdateFieldIntercepts()
         {
             if (!DirectControl || Paused || AllAI) return false;
-            bool changed = false;
+            _meetings??=new FieldContacts();
+            FindContacts(_meetings,Time-2,Time);
+            HoldContacts(_meetings);
+            bool changed=_meetings.Units.Count>0;
             foreach (var p in Pawns)
             {
                 if (p.Kind != WorldPawnKind.Army || p.Soldiers <= 0 || p.Order != WorldPawnOrder.Move) continue;
-                if (!p.AttackMove && p.ChaseSide < 0) continue;
+                if ((!p.AttackMove && p.ChaseSide < 0) || _meetings.Units.ContainsKey(p)) continue;
                 PawnPosition(p, Time, out float px, out float py);
                 if (p.ChaseSide < 0 && p.AttackMove)
                 {
@@ -432,7 +438,7 @@ namespace Zhulu.Simulation
                     float bestD = 196f;
                     foreach (var j in Jobs)
                     {
-                        if (j.Side == Player || (j.Kind != "move" && j.Kind != "aid") || j.Number <= 0) continue;
+                        if (j.Side == Player || !InterceptTarget(p,j)) continue;
                         FieldPosition(j, Time, out float ex, out float ey);
                         float d = (ex - px) * (ex - px) + (ey - py) * (ey - py);
                         if (d < bestD) { bestD = d; bestJob = j; }
@@ -469,7 +475,7 @@ namespace Zhulu.Simulation
                 }
                 if (p.ChaseSide >= 0)
                 {
-                    var target = Jobs.Find(j => j.Side == p.ChaseSide && j.From == p.ChaseFrom && j.To == p.ChaseTo && (j.Kind == "move" || j.Kind == "aid") && j.Number > 0);
+                    var target = Jobs.Find(j => InterceptTarget(p,j));
                     if (target == null)
                     {
                         p.ChaseSide = p.ChaseFrom = p.ChaseTo = -1;
@@ -501,7 +507,8 @@ namespace Zhulu.Simulation
                 foreach (var p in Pawns)
                 {
                     if (p.Kind != WorldPawnKind.Army || p.Soldiers <= 0) continue;
-                    if (p.ChaseSide != job.Side && !p.AttackMove) continue;
+                    if (!InterceptTarget(p,job) || p.Impact.Tick==Time ||
+                        _meetings.Units.TryGetValue(p,out var pinned) && pinned.Job!=job) continue;
                     PawnPosition(p, Time, out float px, out float py);
                     if ((ex - px) * (ex - px) + (ey - py) * (ey - py) <= 42.25f) engagers.Add(p);
                 }
@@ -531,8 +538,16 @@ namespace Zhulu.Simulation
                     Note($"野外歼灭 {Powers[job.Side].Name} 部队");
                     foreach (var p in engagers)
                     {
-                        if (p.ChaseSide == job.Side && p.ChaseFrom == job.From && p.ChaseTo == job.To)
-                            p.ChaseSide = p.ChaseFrom = p.ChaseTo = -1;
+                        if (p.ChaseSide!=job.Side || p.ChaseFrom!=job.From || p.ChaseTo!=job.To)continue;
+                        if(p.AttackMove)p.ChaseSide=p.ChaseFrom=p.ChaseTo=-1;
+                        else
+                        {
+                            // A pursuit ends here. Do not march on toward
+                            // the enemy's former position after the kill.
+                            var last=p.Impact;
+                            StopPawnMotion(p);
+                            p.Impact=last;
+                        }
                     }
                 }
                 int drop = Math.Min(engagers.Count, ourLoss);

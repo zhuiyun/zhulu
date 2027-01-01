@@ -272,7 +272,7 @@ namespace Zhulu.Presentation
                 }
                 if(name=="city" || name=="district-orbit" || name=="army")
                     _worldView.CheckMacDeposits(data,image.width,image.height,name);
-                if(name!="home")MacAssert(uncovered<data.Length/100,"exposed background "+name);
+                if(name!="home" && name!="resume")MacAssert(uncovered<data.Length/100,"exposed background "+name);
                 MacAssert(samples>0 && bright>samples/2 && high-low>24 && magenta<samples/100+1,"frame "+name);
             }
             finally { Destroy(image); }
@@ -496,7 +496,28 @@ namespace Zhulu.Presentation
             MacAssert(_overlayBlock==DetailCard && DetailCard.xMax<W/2,"left-hand building card");
             MacCapture(dir,"house-left");
             MacPress(KeyCode.Escape);
+            // Open the context trays using the same selection path as a tap.
+            // Escape from the build catalogue must restore the worker.
+            var worker=_realm.Pawns.Find(p=>p.Kind==WorldPawnKind.Farmer);
+            SelectWorldPawn(worker.Id);
+            yield return new WaitForEndOfFrame();
+            MacAssert(_worldPawn==worker.Id && _overlayBlock==DockArea &&
+                !AtlasAccepts(_worldViewport,DockArea.center),"farmer commands");
+            MacCapture(dir,"worker");
+            OpenWorldBuild();
+            yield return new WaitForEndOfFrame();
+            MacPress(KeyCode.Escape);
+            MacAssert(!_worldBuildOpen && _worldPawn==worker.Id,"return to worker");
+            MacPress(KeyCode.Escape);
             LeftHanded=false;
+            var scout=_realm.Pawns.Find(p=>p.Kind==WorldPawnKind.Scout);
+            SelectWorldPawn(scout.Id);
+            yield return new WaitForEndOfFrame();
+            MacAssert(_worldPawn==scout.Id && _overlayBlock==DockArea &&
+                !AtlasAccepts(_worldViewport,DockArea.center),"scout commands");
+            MacCapture(dir,"scout");
+            MacPress(KeyCode.Escape);
+            MacAssert(_worldPawn<0 && _worldSelectedPawns.Count==0,"dismiss scout");
             _realm.Advance(20);
             FilterArmy(RealmState.FarmerUnit,false);
             MacAssert(_worldSelectedPawns.Count>0,"army selection");
@@ -507,6 +528,13 @@ namespace Zhulu.Presentation
             MacCapture(dir,"formation");
             MacPress(KeyCode.Escape);
             MacAssert(_worldSelectedPawns.Count>=5 && !_inlineFormations,"close formation");
+            _ordersOpen=true;
+            _worldAction=WorldAction.Orders;
+            yield return new WaitForEndOfFrame();
+            MacCapture(dir,"orders");
+            MacPress(KeyCode.Escape);
+            MacPress(KeyCode.Escape);
+            MacAssert(!_ordersOpen && _worldSelectedPawns.Count>=5,"return from orders");
             MacAssert(_worldSelectedPawns.TrueForAll(id=>RealmState.Soldier(
                 Array.IndexOf(RealmState.Units,WorldTroop(_realm.Pawn(id))))),"restored soldier portraits");
             _groups=true;
@@ -653,6 +681,14 @@ namespace Zhulu.Presentation
             Debug.Log($"MAC_MOTION fps={fps} frames={8*fps} rigs={rigs.Length} gap={minGap:F4} step={maxStep:F4} handoff={handoff:F4}");
             MacAssert(minGap>0 && maxStep<.34f && handoff>=0 && handoff<.08f,"overshoot or snap");
 
+            Leave();
+            yield return new WaitForEndOfFrame();
+            MacAssert(_page==Page.Home && !string.IsNullOrEmpty(_homeSave),"resume entry");
+            MacCapture(dir,"resume");
+            ContinueCampaign();
+            MacAssert(_page==Page.World && _realm!=null && _realm.ValidWorld() &&
+                _realm.DirectControl && _realm.Local.Name==original.Local.Name,"resume recent save");
+            Debug.Log("MAC_TRAYS worker=left scout=right orders=ok continue=ok");
         }
     }
 }

@@ -12,13 +12,13 @@ function Members($file,$names) {
 $controls=Members 'Bootstrap/WorldHud' @('WorldNote','DrawMarchPlan','ShowNorth','NorthButton','DrawWorldContext','WorldContext','WorldBuildPanel','ManagementSheet','AtlasAccepts','DoubleWorldTap','SelectWorldPawn','ClearWorldSelection','KiteRetreatSelected')
 $controls+=Members 'Bootstrap/WorldHud' @('OverviewHeader','LayerButton','OverviewHint')
 $controls+=Members 'Bootstrap/WorldHud' @('WatchMarchPoint','WatchNextConflict')
-$controls+=Members 'Bootstrap/EmpirePages' @('DockArea','DetailCard','GroupPanel')
+$controls+=Members 'Bootstrap/EmpirePages' @('DockArea','DetailCard','GroupPanel','SelectionHeader','UnitAction','ScoutPanel','FarmerPanel','EndSelectedHarvests')
 $controls+=Members 'Bootstrap/WorldHud' @('OpenWorldBuild','DrawQuickGroupStrip','DrawThumbShortcuts','ActivityBar')
 $controls+=Members 'Bootstrap/EmpireHud' @('SideDrawer','BuildDrawer','TrainDrawer','CancelOrderButton')
 $deck=[CSharpSyntaxTree]::ParseText([IO.File]::ReadAllText("$scripts/Presentation/Bootstrap/WorldCommandDeck.cs"))
 $deckClass=$deck.GetRoot().DescendantNodes() | Where-Object { $_ -is [ClassDeclarationSyntax] -and $_.Identifier.ValueText -eq 'RealmBootstrap' }
 $controls+=@($deckClass.Members|ForEach-Object { $_.ToString() })
-$controls+=Members 'Bootstrap/WorldMenu' @('MapBearing','WorldFit','FrameHome','WorldFocus','FitWorld','ResizeAtlas','AtWorldOverview','StrategicView','ToggleWorldOverview','FocusWorldPoint','FocusCapital','RememberWorldView','WorldPoint','GatherPoint','FormationOffset','WorldMoveTarget','MoveWorldPawn','AttackWorldSite','SendWorldParty')
+$controls+=Members 'Bootstrap/WorldMenu' @('MapBearing','WorldFit','FrameHome','WorldFocus','FitWorld','ResizeAtlas','AtWorldOverview','StrategicView','ToggleWorldOverview','FocusWorldPoint','FocusCapital','RememberWorldView','WorldPoint','GatherPoint','FormationOffset','WorldMoveTarget','MoveWorldPawn','AttackWorldSite','SendWorldParty','GatherResource')
 $controls+=Members 'Bootstrap/RealmMenu' @('ClampAtlas','SetPreviewCell','ZoomAtlas','TurnAtlas','TwistAtlas','SelectAtlasPosition','BeginAtlasDrag','ContinueAtlasDrag','CancelAtlasInput','AtlasTouch','AtlasInput')
 $atlasTree=[CSharpSyntaxTree]::ParseText([IO.File]::ReadAllText("$scripts/Presentation/Visuals/WorldAtlasView.cs"))
 $bearing=($atlasTree.GetRoot().DescendantNodes() | Where-Object { $_ -is [StructDeclarationSyntax] -and $_.Identifier.ValueText -eq 'AtlasBearing' }).ToString()
@@ -48,9 +48,17 @@ namespace UnityEngine {
         public Color32(byte r,byte g,byte b,byte a) {}
         public static implicit operator int(Color32 c)=>0;
     }
-    public enum UiMark { Clear,Party,Hammer,Home }
+    public enum UiMark { Clear,Party,Hammer,Home,Compass,Close,Shield,Grain,Coin,Retreat,Select,People }
     public static class ChibiTheme {
-        public const int Pine=3,SeaGlass=4;
+        public const int Pine=3,SeaGlass=4,Rule=5;
+        public static bool closeNext;
+        public static bool Tap(Rect r,bool enabled,out bool down)
+        {
+            down=false;
+            if(!enabled || !closeNext)return false;
+            closeNext=false;return true;
+        }
+        public static void Mark(Rect r,UiMark mark){}
         public static void Shadow(Rect r,float radius){}
         public static void Toolbar(Rect r){}
         public static void Panel(Rect r){}
@@ -290,6 +298,9 @@ namespace Zhulu.Presentation {
         bool LeftHanded,IsNetworked;
         string click;
         readonly List<Rect> _probeButtons=new List<Rect>();
+        const int Brown=3,PineText=4;
+        void ResourceText(Rect r,string value,int size,int color,bool left=false) {}
+        void TreasuryResult(string error,string text)=>_notice=error==""?text:error;
         bool _checkingDrawers;
         float cardX;
         int _land=0,contextButtons,_autoSaves;
@@ -1220,7 +1231,52 @@ namespace Zhulu.Presentation {
                 }
             }
         }
+        void CheckCivilianTray(byte[] map,bool left)
+        {
+            _realm=RealmState.CreateWorld(0,RealmState.CampaignWorld,0,0,1,map);
+            _realm.EnableDirectControl();
+            _worldViewport=new Rect(0,0,W,H);
+            LeftHanded=left;
+            _checkingDrawers=true;
+            Event.current=new Event{type=EventType.Repaint};
+            var worker=_realm.Pawns.Find(p=>p.Kind==WorldPawnKind.Farmer);
+            var scout=_realm.Pawns.Find(p=>p.Kind==WorldPawnKind.Scout);
+            SelectWorldPawn(worker.Id);
+            void Act(string name)
+            {
+                click=name;
+                _probeButtons.Clear();
+                if(_worldPawn==worker.Id)FarmerPanel(worker);else ScoutPanel(scout);
+                Check(click==null,"missing contextual action "+name);
+                foreach(var button in _probeButtons)
+                    Check(DockArea.Contains(button.center) && !AtlasAccepts(_worldViewport,button.center),
+                        "civilian command escaped the dock");
+            }
+            Act("建造");
+            Check(_worldBuildOpen && _worldPawn==worker.Id,"build swallowed worker selection");
+            OpenWorldBuild();
+            Act("采粮");
+            Check(!_gatherPick && worker.Order==WorldPawnOrder.Gather && _realm.WorkerResource(worker.Worker)==0,
+                "one tap grain order "+_notice);
+            Act("收钱");
+            Check(!_gatherPick && worker.Order==WorldPawnOrder.Gather && _realm.WorkerResource(worker.Worker)>0,
+                "one tap money order "+_notice);
+            ChibiTheme.closeNext=true;
+            Act(null);
+            Check(_worldPawn<0 && worker.Order==WorldPawnOrder.Gather,"dismissal cancelled gathering");
+            SelectWorldPawn(scout.Id);
+            Act("定位");
+            Act("回城");
+            Check(scout.Order==WorldPawnOrder.Move,"scout has no way home "+_notice);
+            Act("停步");
+            Check(scout.Order==WorldPawnOrder.Idle && _worldPawn==scout.Id,"stop should retain the scout");
+            ChibiTheme.closeNext=true;
+            Act(null);
+            Check(_worldSelectedPawns.Count==0,"scout not dismissed");
+        }
         public static void Run(byte[] map,byte[] overview,byte[] plots) {
+            foreach(bool left in new[]{false,true})new WorldHudProbe().CheckCivilianTray(map,left);
+            Console.WriteLine("PASS both hands, one-tap harvesting, build return, scout recall, stop and dismiss");
             CheckActorMotion();
             new WorldHudProbe().CheckMarchCamera(map,plots,overview);
             var t=new WorldHudProbe();
