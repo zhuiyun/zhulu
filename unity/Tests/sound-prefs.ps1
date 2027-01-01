@@ -98,7 +98,15 @@ namespace Zhulu.Presentation
             Check(ui.rects.Count==16,"gain control count");
             ui.rects.Clear();ui._audioPage=2;ui.DrawSoundPage();
             Check(ui.rects.Count==14,"flag control count");
-            ui.rects.Clear();ui._audioPage=3;ui.DrawSoundPage();
+            foreach(int parent in new[]{0,1})
+            {
+                ui._audioPage=parent;
+                ui.OpenVoiceSamples();
+                Check(ui._audioPage==3,"voice entry");
+                ui.BackSoundPage();
+                Check(ui._audioPage==parent,"voice back lost parent");
+            }
+            ui.rects.Clear();ui.OpenVoiceSamples();ui.DrawSoundPage();
             Check(ui.rects.Count==17,"speaker count");
         }
     }

@@ -31,12 +31,23 @@ namespace Zhulu.Presentation
         private readonly List<Rect> _hudBlocks=new List<Rect>();
         private void BlockHud(Rect r){ if(Event.current.type==EventType.Repaint) _hudBlocks.Add(r); }
         private bool _ordersOpen;
+        const float SelectionRowHeight=46;
+        int _memberPage;
+        int FirstMember(int count)
+        {
+            _memberPage=Mathf.Clamp(_memberPage,0,Math.Max(0,(count-1)/6));
+            return 6*_memberPage;
+        }
+
+        // Unity can materialize a missing string as "" on restore. Match the
+        // actor model for both forms of the original, untyped city guard.
+        static string WorldTroop(WorldPawn p)=>string.IsNullOrEmpty(p.Troop)?"guard":p.Troop;
         private Rect CancelSelectionArea
         {
             get
             {
                 var dock=DockArea;
-                float row=_worldSelectedPawns.Count>1 ? 34 : 0;
+                float row=_worldSelectedPawns.Count>1 ? SelectionRowHeight : 0;
                 return new Rect(LeftHanded?dock.x:dock.xMax-120,dock.y-52-row,120,46);
             }
         }
@@ -170,7 +181,7 @@ namespace Zhulu.Presentation
             {
                 if(!_replySelection.Contains(p.Id))continue;
                 int slot=p.Kind==WorldPawnKind.Farmer?RealmState.FarmerUnit:
-                    p.Kind==WorldPawnKind.Army?Array.IndexOf(RealmState.Units,p.Troop??"guard"):-1;
+                    p.Kind==WorldPawnKind.Army?Array.IndexOf(RealmState.Units,WorldTroop(p)):-1;
                 if(slot<0)continue;
                 int count=++_replyCounts[slot];
                 if(count==1)_replyIds[slot]=p.Id;
@@ -181,6 +192,7 @@ namespace Zhulu.Presentation
 
         private void SyncWorldLeader()
         {
+            _memberPage=0;
             _worldPawn=_worldSelectedPawns.Count>0?_worldSelectedPawns[0]:-1;
             var p=_realm.Pawn(_worldPawn);
             _worldWorker=p?.Kind==WorldPawnKind.Farmer?p.Worker:-1;
@@ -404,6 +416,7 @@ namespace Zhulu.Presentation
 
         enum MapTool { Pan, Box, Rope, Path, Patrol }
         MapTool _mapTool;
+        bool _touchDragBox;
         bool _wheel;
         double _pressAt;
         Vector2 _tip;
@@ -412,13 +425,13 @@ namespace Zhulu.Presentation
         {
             _wheel=false;_mapTool=MapTool.Pan;_stroke.Clear();_pressAt=double.PositiveInfinity;
         }
-        bool CanTrace()=>!_planning&&_realm.Sandbox&&_realm.Empire&&!_realm.WatchWorld&&!StrategicView&&
+        bool CanTrace()=>!_planning&&!_economyDetail&&_realm.Sandbox&&_realm.Empire&&!_realm.WatchWorld&&!StrategicView&&
             !_groups&&!_formation&&!_inlineFormations&&!_gatherPick&&!_placingCapital&&!_worldBuildOpen&&_worldBuilding<0&&!_worldSiteSelected&&_worldView!=null&&
             _rallyFacilities==null&&!_ordersOpen&&_worldAction==WorldAction.Normal;
         bool CanCampRallyHold()
         {
             if(_planning || !_realm.Sandbox || !_realm.Empire || _realm.WatchWorld || StrategicView || _worldView==null) return false;
-            if(_placingCapital || _worldBuildOpen || _ordersOpen || _worldBuilding<0) return false;
+            if(_placingCapital || _worldBuildOpen || _ordersOpen || _economyDetail || _worldBuilding<0) return false;
             var b=_realm.Buildings.Find(q=>q.Id==_worldBuilding && q.Ready);
             return b!=null && (b.Kind=="camp" || b.Kind=="clinic" || b.Kind=="workshop");
         }
@@ -462,9 +475,19 @@ namespace Zhulu.Presentation
             if(_mapTool==MapTool.Pan&&!_wheel){
                 // A finger can reach its first pan sample after the hold threshold.
                 // Mouse drags have no stationary events while the button is down.
-                if(_atlasFinger>=0 && (point-_pointerStart).sqrMagnitude>16f*16f)return false;
-                if(Time.realtimeSinceStartupAsDouble-_pressAt<.38)return false;
-                _wheel=true;
+                if(_atlasFinger>=0 && (point-_pointerStart).sqrMagnitude>14f*14f)
+                {
+                    // A tap, a release-only sample, a held wheel or a second
+                    // finger must never arm the optional drag selection.
+                    if(!_touchDragBox)return false;
+                    _mapTool=MapTool.Box;
+                    _stroke.Add(_pointerStart);
+                }
+                else
+                {
+                    if(Time.realtimeSinceStartupAsDouble-_pressAt<.38)return false;
+                    _wheel=true;
+                }
             }
             if(!_wheel&&_stroke.Count>0&&_stroke.Count<160&&(point-_stroke[_stroke.Count-1]).sqrMagnitude>=100)
                 _stroke.Add(point);
@@ -503,7 +526,7 @@ namespace Zhulu.Presentation
             if(subset)foreach(int id in _worldSelectedPawns)_scope.Add(id);
             foreach(var p in _realm.Pawns){
                 if(p.Kind!=WorldPawnKind.Army||_realm.PawnSoldiers(p)<=0||(subset&&!_scope.Contains(p.Id)))continue;
-                int u=Array.IndexOf(RealmState.Units,p.Troop??"guard");
+                int u=Array.IndexOf(RealmState.Units,WorldTroop(p));
                 if(RealmState.Soldier(u))_typeCount[u]++;
                 _typeCount[RealmState.FarmerUnit]++;
                 if(choose==RealmState.FarmerUnit||choose==u)result?.Add(p.Id);

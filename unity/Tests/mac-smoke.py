@@ -39,7 +39,7 @@ def validate(folder, mode, log):
     frames = {}
     for name in ("home", "city", "keep-close", "stone-arch", "timber", "ridge", "peak", "snow", "meadow", "orbit", "overview", "north", "return",
                  "setup", "build", "upgrade", "capital", "farmers", "recruit", "recruit-active", "queue", "house-left",
-                 "army", "formation", "groups", "pause", "settings", "help", "slots", "retire", "report"):
+                 "build-defense", "ledger", "groups-new", "army-groups", "army", "formation", "groups", "pause", "settings", "help", "slots", "retire", "report"):
         check(f"MAC_FRAME {name} " in log, f"no frame marker for {name}")
         border = re.search(rf"MAC_BORDER {name} clear=(\d+)/(\d+)", log)
         check(border is not None, f"no edge samples for {name}")

@@ -74,6 +74,7 @@ namespace Zhulu.Presentation
             _moving=false;
             _dragPreview=false;
             _dragRotate=false;
+            if(_economyDetail || _worldBuildOpen)return;
             if (_realm.Sandbox && !StrategicView && _worldView!=null &&
                 (_placingCapital || _detailStep==DetailStep.Facing) && _worldView.HitRotationHandle(p))
             {
@@ -178,6 +179,18 @@ namespace Zhulu.Presentation
 
         private void SelectAtlasPosition(Rect viewport, Vector2 p)
         {
+            if(_realm.Sandbox && _economyDetail)
+            {
+                _economyDetail=false;
+                CancelAtlasInput();
+                return;
+            }
+            if(_realm.Sandbox && _worldBuildOpen)
+            {
+                OpenWorldBuild();
+                MenuCue("close");
+                return;
+            }
             Vector2 cell = _atlasCenter + (_realm.Sandbox ? AtlasBearing.Units(p-viewport.center,_cellSize) : (p-viewport.center)/_cellSize);
             if (_realm.Sandbox)
             {
@@ -267,8 +280,8 @@ namespace Zhulu.Presentation
             _rightDrag = _grabbed = false;
             Vector2 p = At(0);
             ObserveAtlasTouch(phase.ToString(),id,count,p);
-            if (phase == WorldPhase.Began && !AtlasAccepts(viewport,p)) _atlasUiGesture = true;
-            if (count >= 2 && (!AtlasAccepts(viewport,p) || !AtlasAccepts(viewport,At(1)))) _atlasUiGesture = true;
+            if (phase == WorldPhase.Began && !AtlasAccepts(viewport,p,true)) _atlasUiGesture = true;
+            if (count >= 2 && (!AtlasAccepts(viewport,p,true) || !AtlasAccepts(viewport,At(1),true))) _atlasUiGesture = true;
             if(count>=2||phase==WorldPhase.Canceled||_atlasUiGesture)DropGesture();
             if (_atlasUiGesture) return true;
             if (count >= 2 || _atlasPinch)
@@ -279,7 +292,7 @@ namespace Zhulu.Presentation
                 Vector2 b = At(1);
                 float distance = Vector2.Distance(p, b);
                 var mid = (p + b) * .5f;
-                if (!AtlasAccepts(viewport,p) || !AtlasAccepts(viewport,b) || distance < 14)
+                if (!AtlasAccepts(viewport,p,true) || !AtlasAccepts(viewport,b,true) || distance < 14)
                 {
                     _atlasDistance = 0;
                     return true;
@@ -294,7 +307,7 @@ namespace Zhulu.Presentation
                 _atlasMid = mid;
                 _atlasDistance = distance;
             }
-            else if (phase == WorldPhase.Began && AtlasAccepts(viewport,p))
+            else if (phase == WorldPhase.Began && AtlasAccepts(viewport,p,true))
             {
                 BeginAtlasDrag(viewport,p);
                 _atlasFinger = id;
@@ -306,7 +319,7 @@ namespace Zhulu.Presentation
                 if (phase==WorldPhase.Ended)
                 {
                     FinishTrace(viewport);
-                    if (!_moving && !_dragPreview && !_dragRotate && AtlasAccepts(viewport,p))
+                    if (!_moving && !_dragPreview && !_dragRotate && AtlasAccepts(viewport,p,true))
                         SelectAtlasPosition(viewport,_realm.Sandbox && !_placingCapital ? _pointerStart : p);
                     _dragPreview=false;
                     _dragRotate=false;
@@ -325,7 +338,7 @@ namespace Zhulu.Presentation
             if (ev.isMouse && GUIUtility.hotControl != 0) return;
             if (AtlasTouch(viewport))
             {
-                if (ev.isMouse && AtlasAccepts(viewport,ev.mousePosition)) ev.Use();
+                if (ev.isMouse && AtlasAccepts(viewport,ev.mousePosition,true)) ev.Use();
                 return;
             }
             Vector2 p = ev.mousePosition;
@@ -338,7 +351,7 @@ namespace Zhulu.Presentation
 #endif
             if (_realm.Sandbox && rotate && ev.isMouse)
             {
-                if(ev.type==EventType.MouseDown && AtlasAccepts(viewport,p))
+                if(ev.type==EventType.MouseDown && AtlasAccepts(viewport,p,true))
                 {
                     _rightDrag=true;
                     _pointerStart=p;
@@ -357,7 +370,7 @@ namespace Zhulu.Presentation
                     return;
                 }
             }
-            if (ev.type == EventType.ScrollWheel && AtlasAccepts(viewport,p))
+            if (ev.type == EventType.ScrollWheel && AtlasAccepts(viewport,p,true))
             {
 #if UNITY_STANDALONE_OSX
                 DesktopScroll(ev,p-viewport.center);
@@ -376,7 +389,7 @@ namespace Zhulu.Presentation
                 }
                 ev.Use();
             }
-            if (ev.type == EventType.MouseDown && ev.button == 0 && AtlasAccepts(viewport,p))
+            if (ev.type == EventType.MouseDown && ev.button == 0 && AtlasAccepts(viewport,p,true))
             {
                 BeginAtlasDrag(viewport,p);
                 _grabbed = true;
@@ -400,7 +413,7 @@ namespace Zhulu.Presentation
                 bool grabbedPreview=_dragPreview || _dragRotate;
                 _dragPreview=false;
                 _dragRotate=false;
-                if (!_moving && !grabbedPreview && AtlasAccepts(viewport,p))
+                if (!_moving && !grabbedPreview && AtlasAccepts(viewport,p,true))
                 {
                     SelectAtlasPosition(viewport, p);
                 }

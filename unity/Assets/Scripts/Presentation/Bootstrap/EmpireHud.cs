@@ -57,7 +57,7 @@ namespace Zhulu.Presentation
         // Only dense sheets (rosters, settings, reports) use the 1000 x 470 canvas.
         // Ordinary building actions use a local card and leave the map interactive.
         bool _reportSheet;
-        float FitEmpire=>Mathf.Min((W-32)/1000,(H-32)/470,
+        float FitEmpire=>Mathf.Min(Mathf.Min((W-32)/1000,(H-32)/470),
             _page==Page.World && _reportSheet
                 ? .92f : Mathf.Clamp(Mathf.Min(W/1220,H/640),.78f,.84f));
         Rect ER(float x,float y,float w,float h)
@@ -167,6 +167,7 @@ namespace Zhulu.Presentation
                 float lift=ChibiTheme.Jewel(tile,held,_economyDetail?1:0);
                 if(toggle)
                 {
+                    CancelAtlasInput();
                     _ledgerOpen=false;
                     _economyDetail=!_economyDetail;
                     if(_economyDetail){ _radarOpen=false; _layerMenu=false; if(_worldView!=null) _worldView.Highlight=-1; }
@@ -259,18 +260,11 @@ namespace Zhulu.Presentation
         static readonly string[] BuildTabNames={"民生","军事","城防"};
         static readonly int[][] BuildTabs={ new[]{0,1,2,3}, new[]{4,5,6,-1}, new[]{7,8,9,10,11} };
         static readonly string[] SiteTags={"核心","+12人","产粮","产钱","练兵","攻城","疗伤","防御","通道","箭塔","挡骑","伏击"};
-        Rect BuildDrawer=>SideDrawer(_buildTab==2?560:492,151);
+        Rect BuildDrawer=>SideDrawer(540,151);
         void EmpireGrid()
         {
             var drawer=BuildDrawer;
             DrawDrawer(drawer);
-            // A tap outside closes the picker without also choosing a map target.
-            var e=Event.current;
-            if(e.type==EventType.MouseDown && e.button==0 && e.mousePosition.y>=70 &&
-               !drawer.Contains(e.mousePosition) && GUIUtility.hotControl==0)
-            {
-                e.Use(); OpenWorldBuild(); MenuCue("close"); return;
-            }
             float tx=drawer.x+10, ty=drawer.y+9;
             for(int t=0;t<BuildTabNames.Length;t++)
                 if(JewelButton(tx+t*89,ty,82,38,BuildTabNames[t],selected:_buildTab==t))
@@ -294,16 +288,26 @@ namespace Zhulu.Presentation
                     if(goClear){ MenuCue("open"); ChooseWorldBlueprint("clear"); return; }
                     continue;
                 }
-                bool lockIt=i==0?_realm.Local.Founded:!_realm.Local.Founded||i>=5&&_realm.Local.Tier<2;
+                bool manage=i==0&&_realm.Local.Founded;
+                bool lockIt=i!=0&&(!_realm.Local.Founded||i>=5&&_realm.Local.Tier<2);
                 bool afford=i==0 || _realm.Local.Coins>=RealmState.Prices[i];
                 bool go=ChibiTheme.Tap(r,!lockIt,out bool down);
                 PaperCard(r,down);
                 EmpirePicture(new Rect(r.x+6,r.y+2+(down?2:0),r.width-12,41),i);
                 ResourceText(new Rect(r.x+4,r.y+43,r.width-8,21),RealmState.SiteLabels[i],15,Brown);
-                string sub=i==0?(lockIt?"已建成":"免费"):lockIt?(_realm.Local.Founded?"主城二级":"先建主城"):RealmState.Prices[i]+"钱 · "+SiteTags[i];
+                string sub=i==0?(manage?"管理主城":"免费"):lockIt?(_realm.Local.Founded?"主城二级":"先建主城"):RealmState.Prices[i]+"钱 · "+SiteTags[i];
                 ResourceText(new Rect(r.x+3,r.y+64,r.width-6,20),sub,14,
                     lockIt||!afford ? new Color32(166,55,35,255) : PineText);
                 if(!go)continue;
+                if(manage)
+                {
+                    EmpireClose();
+                    WorldHome();
+                    InspectLand(_realm.Local.Capital);
+                    _worldSiteSelected=true;
+                    MenuCue("open");
+                    return;
+                }
                 if(!afford){ MenuCue("reject");_notice="还差 "+(RealmState.Prices[i]-_realm.Local.Coins)+" 铜钱";return; }
                 MenuCue("open"); ChooseWorldBlueprint(RealmState.Sites[i]); return;
             }
@@ -313,6 +317,7 @@ namespace Zhulu.Presentation
             _confirmDistrict=_levySite=-1;
             ResetBatch();
             _panelId=-99;_queueOpen=_training=_needHouse=_wallChain=false;_detailStep=DetailStep.Summary;
+            _pressedOrder=null;
             ClearWorldSelection();CancelAtlasInput();
         }
         void EmpireResult(string error,string msg)
@@ -361,15 +366,23 @@ namespace Zhulu.Presentation
                 rx-=width+5;
                 return JewelButton(rx+5,hy,width,38,label,selected:selected);
             }
-            if(Tool(66,"收起")){ EmpireClose(); return; }
+            if(Tool(66,_training?"返回":"收起"))
+            {
+                if(_training)_training=false;
+                else EmpireClose();
+                return;
+            }
             if(Tool(84,jobs>0?$"队列 {jobs}":"队列")){ _queueOffset=0;_queueOpen=true; return; }
             if(k!=0 && source!=null)
             {
                 if(Tool(72,source.RepeatUnitPlusOne>0?"停连训":"连训",source.RepeatUnitPlusOne>0))
                 {
+                    if(source.RepeatUnitPlusOne==0 && _realm.Local.Tier<RealmState.Unlock[_unitChoice])
+                    { _notice="请先选择已解锁的兵种";return; }
                     int repeat=source.RepeatUnitPlusOne>0?0:_unitChoice+1;
                     foreach(var b in _realm.Buildings)
                         if(b.Kind==source.Kind&&(b==source||_worldSelectedBuildings.Contains(b.Id))){ b.RepeatUnitPlusOne=repeat;_realm.ReportOrder("repeat",b.Id,repeat); }
+                    _notice=repeat==0?"已停止连训":"连训 · "+RealmState.UnitLabels[repeat-1];
                     AutoSave();
                 }
                 if(Tool(72,source.RallyGroup==0?"不入队":$"入{source.RallyGroup}队",source.RallyGroup>0))
@@ -392,6 +405,7 @@ namespace Zhulu.Presentation
             }
             if(Tool(58,"×"+_trainCount,_trainCount>1))_trainCount=_trainCount==1?5:1;
             ResourceText(new Rect(drawer.x+13,hy,rx-drawer.x-15,38),heading,17,PineText,true);
+            Rect cancelOrder=default;
             if(next!=null)
             {
                 var strip=new Rect(drawer.x+10,drawer.y+51,drawer.width-20,40);
@@ -399,7 +413,7 @@ namespace Zhulu.Presentation
                 long rem=Math.Max(0,next.Next-_realm.Time);
                 string status=$"{RealmState.UnitLabels[next.Unit]} ×{next.Count}   下一名 {rem} 秒";
                 ResourceText(new Rect(strip.x+8,strip.y,strip.width-108,40),status,15,Brown,true);
-                if(CancelOrderButton(next,new Rect(strip.xMax-90,strip.y+1,88,38)))return;
+                cancelOrder=new Rect(strip.xMax-90,strip.y+1,88,38);
             }
             bool horizontal=total<=2;
             float gap=6,cw=(drawer.width-20-(total-1)*gap)/total,ch=horizontal?68:106;
@@ -453,16 +467,34 @@ namespace Zhulu.Presentation
                 else { MenuCue("reject"); _notice=err; }
                 return;
             }
+            // Draw this optional control last. Finishing a job under a held
+            // finger must not change the IMGUI control IDs of the unit cards.
+            if(next!=null)CancelOrderButton(next,cancelOrder);
         }
         // A completed order can be replaced under a held pointer. Bind a
         // cancellation to the order pressed, never to its current row number.
         Production _pressedOrder;
+        int _pressedOrderControl;
+        void ValidateOrderPress(Event e)
+        {
+            if(_pressedOrder==null)return;
+            if(_pressedOrderControl==0 || GUIUtility.hotControl!=_pressedOrderControl)
+            { _pressedOrder=null;return; }
+            if(_page==Page.World && _realm?.Orders?.Contains(_pressedOrder)==true)return;
+            // The old row can vanish entirely. Release its IMGUI ownership
+            // before a new button inherits the same control ID.
+            GUIUtility.hotControl=0;
+            _pressedOrder=null;
+            if(e.type==EventType.MouseUp || e.type==EventType.MouseDrag)e.Use();
+        }
+
         bool CancelOrderButton(Production order,Rect r)
         {
             var e=Event.current;
-            if(e.type==EventType.MouseDown && e.button==0 && r.Contains(e.mousePosition))
-                _pressedOrder=order;
-            if(!JewelButton(r.x,r.y,r.width,r.height,"撤销"))return false;
+            bool press=e.type==EventType.MouseDown && e.button==0 && r.Contains(e.mousePosition) && GUIUtility.hotControl==0;
+            bool cancel=JewelButton(r.x,r.y,r.width,r.height,"撤销");
+            if(press){ _pressedOrder=order;_pressedOrderControl=GUIUtility.hotControl; }
+            if(!cancel)return false;
             if(_pressedOrder==order && _realm.CancelSelected(new[]{order})>0)
             {
                 _notice="已撤销 "+RealmState.UnitLabels[order.Unit]+" ×"+order.Count+"，未完成部分已退还";

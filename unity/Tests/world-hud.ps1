@@ -12,7 +12,9 @@ function Members($file,$names) {
 $controls=Members 'Bootstrap/WorldHud' @('WorldNote','DrawMarchPlan','ShowNorth','NorthButton','DrawWorldContext','WorldContext','WorldBuildPanel','ManagementSheet','AtlasAccepts','DoubleWorldTap','SelectWorldPawn','ClearWorldSelection','KiteRetreatSelected')
 $controls+=Members 'Bootstrap/WorldHud' @('OverviewHeader','LayerButton','OverviewHint')
 $controls+=Members 'Bootstrap/WorldHud' @('WatchMarchPoint','WatchNextConflict')
-$controls+=Members 'Bootstrap/EmpirePages' @('DockArea')
+$controls+=Members 'Bootstrap/EmpirePages' @('DockArea','DetailCard','GroupPanel')
+$controls+=Members 'Bootstrap/WorldHud' @('OpenWorldBuild','DrawQuickGroupStrip')
+$controls+=Members 'Bootstrap/EmpireHud' @('SideDrawer','BuildDrawer','TrainDrawer','CancelOrderButton')
 $deck=[CSharpSyntaxTree]::ParseText([IO.File]::ReadAllText("$scripts/Presentation/Bootstrap/WorldCommandDeck.cs"))
 $deckClass=$deck.GetRoot().DescendantNodes() | Where-Object { $_ -is [ClassDeclarationSyntax] -and $_.Identifier.ValueText -eq 'RealmBootstrap' }
 $controls+=@($deckClass.Members|ForEach-Object { $_.ToString() })
@@ -120,8 +122,10 @@ namespace Zhulu.Presentation {
     public class WorldHudProbe {
         RealmState _realm,_viewingRealm;
         enum DetailStep { Summary, Facing, Domains, Upgrade, Dismantle }
-        bool _manualOutcome,_queueOpen;
+        bool _manualOutcome,_queueOpen,_radarOpen,_layerMenu,_economyDetail;
         int _panelId=-99;
+        Production _pressedOrder;
+        int _pressedOrderControl;
         DetailStep _detailStep;
         int _buildFacing,_facingPreview;
         bool _watchClean,_buildRotating,_dragRotate;
@@ -129,6 +133,7 @@ namespace Zhulu.Presentation {
             public WorldAtlasView() {}
             public WorldAtlasView(RealmState realm,object catalog) { _realm=realm; }
             public const float OverviewScale=1.25f;
+            public int Highlight=-1;
             public AtlasBearing Bearing;
             public RealmState _realm;
             public float elevation;
@@ -261,6 +266,8 @@ namespace Zhulu.Presentation {
         }
         bool LeftHanded,IsNetworked;
         string click;
+        readonly List<Rect> _probeButtons=new List<Rect>();
+        bool _checkingDrawers;
         float cardX;
         int _land=0,contextButtons,_autoSaves;
         bool Paused {get=>_realm.Paused;set=>_realm.Pause(value);}
@@ -269,7 +276,8 @@ namespace Zhulu.Presentation {
         void ChooseWorldBlueprint(string kind) {}
         bool JewelButton(float x,float y,float w,float h,string label,bool active=false,bool disabled=false,bool warm=false,bool selected=false,int icon=-1)
         {
-            Check(x>=0 && x+w<=W && y>=(_planning?0:70) && y+h<=H && h>=48 && w>=48,"unsafe deck target");
+            Check(x>=0 && x+w<=W && y>=(_planning?0:70) && y+h<=H && h>=(_checkingDrawers?38:48) && w>=48,"unsafe deck target");
+            if(_checkingDrawers)_probeButtons.Add(new Rect(x,y,w,h));
             if(_worldBuilding>=0) {
                 Check(label=="招募 +2","unexpected building control");
                 contextButtons++;
@@ -292,9 +300,9 @@ namespace Zhulu.Presentation {
 #if UNITY_STANDALONE_OSX
         bool _choosingTarget;
         object Catalog;
-        enum Page { World, Home, Pause, Sound, Help, Slots, WorldSetup, Setup, Network }
+        enum Page { World, Home, Pause, Sound, Help, Slots, WorldSetup, Setup, Network, Watch }
         Page _page=Page.World,_resume;
-        bool _exitPrompt,_retireConfirm,_economyDetail,_layerMenu,_radarOpen,_watchDirector;
+        bool _exitPrompt,_retireConfirm,_watchDirector;
         bool RemoteViewer,IsSpectating,WaitingForRecoveryChoice,_skipResumeDelta;
         bool InRealm=>_realm!=null;
         int _audioPage,_guideTab,_overwrite=-1;
@@ -307,6 +315,7 @@ namespace Zhulu.Presentation {
         void ResetBatch()=>_batchMode=false;
         void Leave()=>_page=Page.Home;
         void ReturnPage()=>_page=Page.Home;
+        void BackSoundPage()=>_audioPage=0;
         void ShowMenu(){_resume=_page;_page=Page.Pause;}
 
         /* desktop */
@@ -394,6 +403,12 @@ namespace Zhulu.Presentation {
             Check(AtWorldOverview,"M overview");
             PressKey(KeyCode.H);
             Check(!AtWorldOverview && Math.Abs(_cellSize-16)<.001f,"H lost command zoom");
+            _worldPawn=_realm.Pawns.Find(p=>p.Kind==WorldPawnKind.Farmer).Id;
+            _worldSelectedPawns.Add(_worldPawn);
+            foreach(var worker in _realm.Pawns)
+                if(worker.Id!=_worldPawn && worker.Kind==WorldPawnKind.Farmer)_worldSelectedPawns.Add(worker.Id);
+            Check(!Key(KeyCode.G)&&!Key(KeyCode.R)&&!Key(KeyCode.V)&&!_inlineFormations,"farmer took a military shortcut");
+            ClearWorldSelection();
             PressKey(KeyCode.B);Check(_worldBuildOpen,"B build");
             PressKey(KeyCode.B);Check(!_worldBuildOpen,"B should close its own picker");
             OpenCapitalUpgrade();
@@ -403,6 +418,11 @@ namespace Zhulu.Presentation {
             _training=_queueOpen=_batchMode=true;
             Check(!Key(KeyCode.M) && !Key(KeyCode.B) && !AtlasAccepts(_worldViewport,pt),"queue leaked input");
             PressKey(KeyCode.Escape);Check(!_batchMode&&_queueOpen,"batch back");
+            _pressedOrder=new Production();GUIUtility.hotControl=_pressedOrderControl=27;
+            var release=new Event{type=EventType.MouseUp};
+            ValidateOrderPress(release);
+            Check(GUIUtility.hotControl==0 && release.type==EventType.Used && _pressedOrder==null,
+                "completed order retained IMGUI ownership");
             PressKey(KeyCode.Escape);Check(!_queueOpen&&_training,"queue back");
             PressKey(KeyCode.Escape);Check(!_training&&_worldSiteSelected,"recruitment back");
             PressKey(KeyCode.Escape);Check(!_worldSiteSelected && _page==Page.World,"building back");
@@ -413,6 +433,9 @@ namespace Zhulu.Presentation {
             PressKey(KeyCode.Escape);Check(!_groups&&!_subsetOnly,"subset back");
             PressKey(KeyCode.Escape);Check(_page==Page.Pause,"Escape menu");
             PressKey(KeyCode.Escape);Check(_page==Page.World,"Escape resume");
+            Paused=true;ShowMenu();PressKey(KeyCode.Escape);
+            Check(Paused && _page==Page.World,"Escape restarted a paused battle");
+            Paused=false;
             Console.WriteLine("PASS macOS camera, keys, modifiers, box, clicks, LAN authority, focus and overview");
         }
 #endif
@@ -545,6 +568,27 @@ namespace Zhulu.Presentation {
                 Mouse(EventType.Repaint,start);
             }
             Check(_orders==0,"strategic tap issued an order");
+            OpenWorldBuild();
+            Check(!AtlasAccepts(_worldViewport,start)&&AtlasAccepts(_worldViewport,start,true) &&
+                !AtlasAccepts(_worldViewport,BuildDrawer.center,true),"picker should own taps but allow camera motion");
+            var pan=new Vector2(108,-20);
+            Mouse(EventType.MouseDown,start);
+            Mouse(EventType.MouseDrag,start+pan);Mouse(EventType.MouseUp,start+pan);
+            Check(_worldBuildOpen && _orders==0 && (WorldFocus-(first-pan/8)).sqrMagnitude<.001f,"build pan");
+            Finger(WorldPhase.Began,start+pan);
+            Finger(WorldPhase.Moved,start);Finger(WorldPhase.Ended,start);Release();
+            Check(_worldBuildOpen && _orders==0 && (WorldFocus-first).sqrMagnitude<.001f,"build touch pan");
+            Finger(WorldPhase.Began,start);Finger(WorldPhase.Ended,start);Release();
+            Check(!_worldBuildOpen && _orders==0,"dismissing build picker issued an order");
+            OpenWorldBuild();
+            Mouse(EventType.MouseDown,start);Mouse(EventType.MouseUp,start);
+            Check(!_worldBuildOpen && _orders==0,"click through build picker");
+            _economyDetail=_placingCapital=true;_buildFacing=75;
+            var originalPlot=_candidate;
+            Finger(WorldPhase.Began,start);Finger(WorldPhase.Ended,start);Release();
+            Check(!_economyDetail && _placingCapital && _buildFacing==75 && _orders==0 &&
+                (_candidate-originalPlot).sqrMagnitude==0,"closing ledger changed placement");
+            _placingCapital=false;_buildFacing=0;
             GUIUtility.hotControl=51;
             Finger(WorldPhase.Began,new Vector2(W-25,23));
             Mouse(EventType.MouseDrag,start);
@@ -586,6 +630,27 @@ namespace Zhulu.Presentation {
             // A low frame rate can put the release of an immediate system tap
             // in the next repaint, long after both events reached Android.
             var slowStart=WorldFocus;
+            _touchDragBox=true;
+            int beforeBox=_orders;
+            Finger(WorldPhase.Began,start);
+            Finger(WorldPhase.Moved,start+delta);
+            Check(_mapTool==MapTool.Box && _moving && (WorldFocus-slowStart).sqrMagnitude<.001f,"opt-in box panned");
+            Finger(WorldPhase.Ended,start+delta); Release();
+            Check(_orders==beforeBox && !_wheel && _mapTool==MapTool.Pan && (WorldFocus-slowStart).sqrMagnitude<.001f,
+                "touch box leaked an order or moved camera");
+            Finger(WorldPhase.Began,start);
+            Finger(WorldPhase.Moved,start+delta);
+            Finger(WorldPhase.Moved,start+delta,start-span);
+            Finger(WorldPhase.Ended,start+delta); Release();
+            Check(_orders==beforeBox && _mapTool==MapTool.Pan && _stroke.Count==0,"second finger did not cancel box");
+            Finger(WorldPhase.Began,start);
+            Finger(WorldPhase.Moved,start+delta);
+            Finger(WorldPhase.Canceled,start+delta); Release();
+            Check(_orders==beforeBox && _mapTool==MapTool.Pan && _stroke.Count==0,"cancellation left a box");
+            Finger(WorldPhase.Began,start);
+            Finger(WorldPhase.Ended,start+new Vector2(3,5)); Release();
+            Check(_orders==beforeBox+1 && !_wheel && _mapTool==MapTool.Pan,"box preference swallowed a tap");
+            _touchDragBox=false;
             foreach(double delay in new[]{.02,.39,.75,2.4})
             {
                 int beforeTap=_orders;
@@ -1002,6 +1067,72 @@ namespace Zhulu.Presentation {
                       !AtlasAccepts(_worldViewport,new Vector2(100,H+8)),"unsafe edge accepted a command");
             }
         }
+        void CheckQuickControls(byte[] map)
+        {
+            _realm=RealmState.CreateWorld(0,RealmState.CampaignWorld,0,0,1,map);
+            _realm.EnableDirectControl();
+            var capital=_realm.Cells[_realm.Local.Capital];
+            Check(_realm.PlaceWorldBuilding("base",capital.X,capital.Y)=="","quick controls need a capital");
+            _realm.Advance(30);
+            _realm.EnableEmpire();
+            _checkingDrawers=true;
+            var troops=_realm.Pawns.FindAll(p=>p.Kind==WorldPawnKind.Army);
+            Check(troops.Count>0,"quick controls need an army");
+            for(int i=0;i<troops.Count;i++)troops[i].CommandGroup=i%5+1;
+            Event.current=new Event{type=EventType.Repaint};
+            bool Overlap(Rect a,Rect b)=>a.x<b.xMax && b.x<a.xMax && a.y<b.y+b.height && b.y<a.y+a.height;
+            foreach(float width in new[]{920f,1024f,1280f,1610f})
+            foreach(bool left in new[]{false,true})
+            foreach(bool selected in new[]{false,true})
+            {
+                ClearWorldSelection();
+                W=width;H=490;LeftHanded=left;_worldViewport=new Rect(0,0,W,H);
+                _cellSize=16;_hudBlocks.Clear();_probeButtons.Clear();
+                if(selected){_worldSelectedPawns.Add(troops[0].Id);SyncWorldLeader();}
+                DrawQuickGroupStrip();
+                Check(_probeButtons.Count>2,"missing quick strip");
+                foreach(var r in _probeButtons)
+                {
+                    Check(!Overlap(r,selected?DockArea:WorldOrderToggle)&&!Overlap(r,WorldNote(500)),
+                        "quick actions overlap group toggle, orders or tutorial");
+                    Check(!AtlasAccepts(_worldViewport,r.center),"quick action tap reached map");
+                }
+            }
+            // The JSON round trip turns null troop names into empty strings.
+            troops[0].Troop="";
+            foreach(var t in troops.GetRange(1,troops.Count-1))t.Troop=null;
+            CountArmy(false);
+            Check(_typeCount[0]==troops.Count && WorldTroop(troops[0])=="guard","restored guard missing in roster");
+            FilterArmy(0,false);
+            Check(_worldSelectedPawns.Count==troops.Count,"guard filter missed a restored city soldier");
+            _memberPage=1;
+            Check(FirstMember(7)==6 && FirstMember(6)==0 && FirstMember(1)==0,"portrait page out of range");
+            _memberPage=2;
+            ClearWorldSelection();
+            Check(FirstMember(17)==0,"new selection retained the previous portrait page");
+            troops[0].Order=WorldPawnOrder.Move;
+            click="全军";DrawQuickGroupStrip();
+            Check(click==null && _worldSelectedPawns.Contains(troops[0].Id) &&
+                _worldSelectedPawns.Count==troops.Count && troops[0].Order==WorldPawnOrder.Move,"all-army shortcut omitted moving units or issued orders");
+
+            // The job at the same coordinates may finish between down and up.
+            var button=new Rect(80,280,88,38);
+            var original=new Production {Side=_realm.Player,Unit=0,Count=1};
+            var replacement=new Production {Side=_realm.Player,Unit=0,Count=1};
+            _realm.Orders.Add(original);
+            void CancelEvent(Production job,EventType type)
+            {
+                Event.current=new Event{type=type,mousePosition=button.center};
+                click=type==EventType.MouseUp?"撤销":null;
+                CancelOrderButton(job,button);
+            }
+            CancelEvent(original,EventType.MouseDown);
+            _realm.Orders.Remove(original);_realm.Orders.Add(replacement);
+            CancelEvent(replacement,EventType.MouseUp);
+            Check(_realm.Orders.Contains(replacement)&&_autoSaves==0,"replacement job cancelled");
+            CancelEvent(replacement,EventType.MouseDown);CancelEvent(replacement,EventType.MouseUp);
+            Check(!_realm.Orders.Contains(replacement)&&_autoSaves==1,"matching job could not be cancelled");
+        }
         void CheckWorldNotes()
         {
             Event.current=new Event{type=EventType.Repaint};
@@ -1017,7 +1148,22 @@ namespace Zhulu.Presentation {
                 _worldPawn=count==0?-1:0;
                 var dock=DockArea;
                 var cancel=CancelSelectionArea;
-                Check(cancel.y+cancel.height<=dock.y-(count>1?34:0)-6,"cancel covered unit filters");
+                Check(GroupPanel(0).height==174 && GroupPanel(4).height==336 &&
+                    GroupPanel(1).height<GroupPanel(2).height && GroupPanel(4).width<=W-24 &&
+                    GroupPanel(4).y>=72 && GroupPanel(0).width*GroupPanel(0).height<W*H*.22f,
+                    "group sheet did not adapt to actual rows");
+                foreach(var panel in new[]{DetailCard,BuildDrawer,TrainDrawer(1,false),TrainDrawer(2,true),TrainDrawer(6,true)})
+                {
+                    Check(panel.y>=70 && panel.y+panel.height<=H-10 && panel.x>=12 && panel.xMax<=W-12 &&
+                        panel.width*panel.height<W*H*.33f && (panel.center.x<W/2)==left,"unsafe mirrored popup");
+                    if(panel==DetailCard)Check(panel.width*panel.height<W*H*.22f && !panel.Contains(new Vector2(W/2,H/2)),"management obscures map centre");
+                }
+                foreach(int units in new[]{1,2,6})
+                {
+                    Rect busy=TrainDrawer(units,true),idle=TrainDrawer(units,false);
+                    Check(idle.x==busy.x && idle.width==busy.width && idle.y+idle.height==busy.y+busy.height,"training targets moved on completion");
+                }
+                Check(cancel.y+cancel.height<=dock.y-(count>1?46:0)-6,"cancel covered unit filters");
                 foreach(float widthNote in new[]{440f,500f})
                 {
                     var bar=WorldNote(widthNote);
@@ -1042,6 +1188,7 @@ namespace Zhulu.Presentation {
             t._worldView.Load(overview);
             t._realm=RealmState.CreateWorld(0,RealmState.CampaignWorld,0,0,1,map); t._realm.EnableDirectControl();
             new WorldHudProbe{_realm=t._realm}.CheckWorldNotes();
+            new WorldHudProbe().CheckQuickControls(map);
             t._realm.WatchWorld=true;
             Check(t.AtlasAccepts(t._worldViewport,new Vector2(400,25)) &&
                 !t.AtlasAccepts(t._worldViewport,new Vector2(1030,25)),"spectator touch targets");
@@ -1195,9 +1342,9 @@ namespace Zhulu.Presentation {
 if ($Mac) {
     $controls+=Members 'Bootstrap/WorldMenu' @('WorldHome')
     $controls+=Members 'Bootstrap/GameMenu' @('MenuBack')
-    $controls+=Members 'Bootstrap/EmpireHud' @('CloseQueue','EmpireClose')
+    $controls+=Members 'Bootstrap/EmpireHud' @('CloseQueue','EmpireClose','ValidateOrderPress')
     $controls+=Members 'Bootstrap/EmpirePages' @('CloseGroupPicker')
-    $controls+=Members 'Bootstrap/WorldHud' @('OpenWorldBuild','OpenCapitalUpgrade')
+    $controls+=Members 'Bootstrap/WorldHud' @('OpenCapitalUpgrade')
     $pages=[CSharpSyntaxTree]::ParseText([IO.File]::ReadAllText("$scripts/Presentation/Bootstrap/EmpirePages.cs"))
     $controls+=@($pages.GetRoot().DescendantNodes() | Where-Object {
         $_ -is [FieldDeclarationSyntax] -and $_.Declaration.Variables[0].Identifier.ValueText -eq 'Lessons'
@@ -1222,4 +1369,4 @@ if (!$result.Success) { $result.Diagnostics|Where-Object Severity -eq 'Error'|Fo
 [Zhulu.Presentation.WorldHudProbe]::Run([IO.File]::ReadAllBytes("$scripts/../Resources/ZhuluWorld/Map4.bytes"),
     [IO.File]::ReadAllBytes("$scripts/../Resources/ZhuluWorld/Stream/Overview4.bytes"),
     [IO.File]::ReadAllBytes("$scripts/../Resources/ZhuluWorld/CampaignPlots.bytes"))
-Write-Host 'PASS 48 dock layouts, 360 zoom levels, 72 close rotations, tactical pause, simultaneous dispatch, subset, wheel, lasso, 10 group slots, full-page navigation, merge/half, peek, regroup, rally controls, march, recruitment, picking, HUD input, 72 opening and placement views, 600 new/legacy drag destinations, fitted overview header, pointer, touch, delayed tap/pan, rally hold, pinch, 72 bearings, elevated pivot, rotated blueprint, safe full map and march bounds'
+Write-Host 'PASS 48 dock layouts, 16 quick strips, build camera gestures, order identity, 360 zoom levels, 72 close rotations, tactical pause, simultaneous dispatch, subset, wheel, lasso, 10 group slots, full-page navigation, merge/half, peek, regroup, rally controls, march, recruitment, picking, HUD input, 72 opening and placement views, 600 new/legacy drag destinations, fitted overview header, pointer, touch, delayed tap/pan, rally hold, pinch, 72 bearings, elevated pivot, rotated blueprint, safe full map and march bounds'

@@ -5,7 +5,18 @@ namespace Zhulu.Presentation
 {
     public sealed partial class RealmBootstrap
     {
-        int _audioPage, _sampleRole=-1;
+        int _audioPage, _sampleRole=-1, _sampleParent;
+        void OpenVoiceSamples()
+        {
+            _sampleParent=_audioPage;
+            _audioPage=3;_notice="";
+        }
+        void BackSoundPage()
+        {
+            _audioPage=_audioPage==3?_sampleParent:0;
+            _notice="";
+            SoundPrefs.Flush();
+        }
         readonly int[] _samples=new int[13];
         static readonly string[] ChannelLabels={
             "总音量","背景音乐","环境声音","天气声音","建造声音","劳动声音",
@@ -51,25 +62,25 @@ namespace Zhulu.Presentation
         {
             if(_audioPage==3)
             {
-                if(EmpireHeader("角色试听 · 再点轮换声线")){_audioPage=1;_notice="";return;}
+                if(EmpireHeader("角色试听 · 再点轮换声线")){BackSoundPage();return;}
                 for(int i=0;i<_samples.Length;i++)
                 {
                     string name=i<7?RealmState.UnitLabels[i]:WorldNeutrals.Title(SampleNeutral(i));
                     if(EB(85+168*(i%5),104+63*(i/5),158,54,name,i==_sampleRole))VoiceSample(i);
                 }
-                if(EB(88,371,183,48,"返回音量")){_audioPage=1;_notice="";}
+                if(EB(88,371,183,48,_sampleParent==0?"返回设置":"返回音量"))BackSoundPage();
                 if(EB(282,371,183,48,"农民闲聊"))PreviewLine("farmer","idle");
                 if(EB(476,371,183,48,"军医闲聊"))PreviewLine("medic","idle");
                 if(EB(670,371,183,48,"军报试听"))PreviewLine("announcer","coin");
                 return;
             }
             bool mix=_audioPage==1;
-            if(EmpireHeader(mix?"声音 · 音量":"声音 · 选项")){ _audioPage=0;_notice="";SoundPrefs.Flush();return; }
+            if(EmpireHeader(mix?"声音 · 音量":"声音 · 选项")){BackSoundPage();return;}
             if(mix)
             {
                 for(int i=0;i<ChannelLabels.Length;i++)
                     SettingsVolume(SoundPrefs.Channels[i],ChannelLabels[i],68+438*(i/6),96+44*(i%6),426,44);
-                if(EB(530,316,368,44,"角色试听")){_audioPage=3;_notice="";}
+                if(EB(530,316,368,44,"角色试听"))OpenVoiceSamples();
             }
             else
             {
@@ -86,7 +97,7 @@ namespace Zhulu.Presentation
                 }
                 JadeText(374,310,524,45,"诙谐配音用于农民、军医和军报，关闭后恢复原声",17);
             }
-            if(EB(90,371,190,48,"返回设置")){_audioPage=0;_notice="";}
+            if(EB(90,371,190,48,"返回设置"))BackSoundPage();
             if(EB(297,371,190,48,mix?"声音选项":"音量调节")){_audioPage=mix?2:1;_notice="";}
             if(EB(504,371,190,48,"恢复默认")){SoundPrefs.Reset();_notice="";}
             if(EB(711,371,190,48,"完成",true))ReturnPage();

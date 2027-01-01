@@ -78,29 +78,38 @@ namespace Zhulu.Presentation
         }
         void KingdomSetup()
         {
-            float w=Mathf.Clamp(W*.38f,358,470),x=W-w-26,y=(H-354)*.5f;
+            float w=Mathf.Clamp(W*.35f,342,392),x=W-w-28,y=(H-308)*.5f;
             float left=x-40;
             HomeCaption(new Rect(12,H*.38f,left,70),"万里山河",46);
             HomeCaption(new Rect(12,H*.38f+72,left,42),
                 $"{RealmState.CampaignWidth} × {RealmState.CampaignHeight}  ·  {RealmState.Starts[RealmState.CampaignWorld]} 家势力  ·  上限 {RealmState.Limits[RealmState.CampaignWorld]} 家",17);
             if(JewelButton(20,16,112,48,"返回")){_page=Page.Home;_notice="";return;}
-            ChibiTheme.ResourcePlate(new Rect(x-14,y-14,w+28,382));
-            void Tip(float top,string value,int size=20)=>Label(new Rect(x,y+top,w,44),value,size,ChibiTheme.Porcelain,TextAnchor.MiddleCenter,true,true);
-            Tip(0,_watchOpening?"全境观战":"开疆立国",28);
+            ChibiTheme.ResourcePlate(new Rect(x-13,y-12,w+26,332));
+            HomeCaption(new Rect(x,y,w,38),_watchOpening?"全境观战":"开疆立国",24);
+            void FieldName(float top,string text) =>
+                Label(new Rect(x,y+top,70,46),text,17,ChibiTheme.Porcelain,TextAnchor.MiddleCenter,true,true);
             if(_watchOpening)
             {
-                if(JewelButton(x,y+54,w,46,"局域网观战")){_page=Page.Watch;return;}
+                if(JewelButton(x,y+43,w,46,"局域网观战")){_page=Page.Watch;return;}
             }
-            else _worldName=Field(x,y+54,w,_worldName,16);
-            _seedField=Field(x,y+114,w-143,_seedField,10);
-            if(JewelButton(x+w-135,y+114,135,46,"重抽种子"))RerollWorld();
+            else
+            {
+                FieldName(43,"势力名");
+                _worldName=Field(x+73,y+43,w-73,_worldName,16);
+            }
+            FieldName(98,"种子");
+            _seedField=Field(x+73,y+98,w-174,_seedField,10);
+            if(JewelButton(x+w-94,y+98,94,46,"重抽"))RerollWorld();
             string[] titles={"轻松","标准","困难"};
-            float third=(w-16)/3;
+            float third=(w-14)/3;
             for(int i=0;i<3;i++)
-                if(JewelButton(x+i*(third+8),y+175,third,46,titles[i],selected:_difficulty==i))_difficulty=i;
-            Tip(231,_watchOpening?"全势力自主发展 · 不覆盖存档":"初始粮食 1,200    铜钱 860",18);
-            if(JewelButton(x,y+287,w,61,_watchOpening?"进入观战":"开始游戏",true))
-            { BeginCampaign(); }
+                if(JewelButton(x+i*(third+7),y+156,third,44,titles[i],selected:_difficulty==i))_difficulty=i;
+            string error=_watchOpening?"":RealmState.NameProblem(_worldName);
+            if(error=="" && !uint.TryParse(_seedField,out _))error="请填写 0 到 4294967295 之间的数字种子";
+            string status=_watchOpening?"全势力自主发展 · 不覆盖存档":"初始粮食 1,200    铜钱 860";
+            ResourceText(new Rect(x+4,y+205,w-8,39),error==""?status:error,16,
+                error==""?ChibiTheme.Porcelain:new Color32(255,198,114,255));
+            if(JewelButton(x,y+250,w,54,_watchOpening?"进入观战":"开始游戏",true,error!=""))BeginCampaign();
         }
         void KingdomPause()
         {
@@ -116,7 +125,7 @@ namespace Zhulu.Presentation
                 if(JewelButton(x,cy+117,(w-10)/2,46,"取消")) _retireConfirm=false;
                 if(JewelButton(x+(w+10)/2,cy+117,(w-10)/2,46,"查看结算",true))
                 {
-                    AutoSave();
+                    if(!AutoSave())return;
                     _retireConfirm=false;
                     _manualOutcome=true;
                     _page=Page.World;
@@ -228,11 +237,11 @@ namespace Zhulu.Presentation
             if(EB(504,295,422,49,_dragBox?"拖动框选 · Shift 拖动平移":"拖动平移 · Shift 拖动框选",selected:_dragBox))
             { _dragBox=!_dragBox;PlayerPrefs.SetInt("zl.desktop.dragBox",_dragBox?1:0);PlayerPrefs.Save(); }
 #else
-            if(EB(504,295,422,49,DragToMarch?"地图单指拖动 · 行军":"地图单指拖动 · 框选",selected:DragToMarch))
-            { DragToMarch=!DragToMarch; PlayerPrefs.SetInt("zl.dragMarch",DragToMarch?1:0);PlayerPrefs.Save(); }
+            if(EB(504,295,422,49,_touchDragBox?"单指框选 · 双指平移":"单指平移 · 点框选后拖动",selected:_touchDragBox))
+                ToggleTouchSelection();
 #endif
             if(EB(109,369,250,48,"声音设置")){_audioPage=1;_notice="";}
-            if(EB(374,369,250,48,"角色试听")){_audioPage=3;_notice="";}
+            if(EB(374,369,250,48,"角色试听"))OpenVoiceSamples();
             if(EB(639,369,250,48,"完成",true)) ReturnPage();
         }
         void MenuSheet(string name)
@@ -244,12 +253,12 @@ namespace Zhulu.Presentation
 
         static readonly string[][] Lessons={
 #if UNITY_STANDALONE_OSX
-            new[]{"移动","WASD 或方向键","滚轮缩放，右键或按住 Option 拖动旋转","选择","单击、双击同类","Shift 拖动切换平移和框选，B 建造","视角","H 主城，M 全图","Q / E 转向，N 正北，空格暂停，Esc 返回"},
+            new[]{"移动","WASD 或方向键","滚轮缩放，右键或按住 Option 拖动旋转","选择","单击、双击同类","Shift 切换框选和平移，数字 1～0 选队","视角","H 主城，M 全图","Q / E 转向，N 正北，B 建造，Esc 返回"},
 #else
-            new[]{"地图","单指拖动","双指缩放、旋转，点正北回正","选中","双击单位","选择附近同类，点主城回城","行动","点击目标","点空地移动，点敌方据点进攻"},
+            new[]{"地图","单指平移或框选","双指平移、缩放、旋转，点正北回正","选中","双击单位","选择附近同类，点主城回城","行动","点击目标","点空地移动，点敌方据点进攻"},
 #endif
-            new[]{"内政","居民自动采收","点顶部资源条查看收支与分工","清障","直接点树石或清障","点右下清障圈批量整平建城区","建造","选建筑拖动旋转","0°～359°自由朝向，确认即施工"},
-            new[]{"军营","训练四类士兵","盾卫、长枪兵、弓手、骑兵","支援","工坊与医馆","制造投石车，招募军医","编队","点队号合选或归队","点敌城确认进攻，在原地交战"},
+            new[]{"内政","居民自动采收","点顶部资源条查看收支与分工","清障","直接点树石或清障","点「清障」批量整平建城区","建造","拖图选址，点建筑","拖动箭头旋转，确认后施工"},
+            new[]{"军营","点兵牌直接训练","点 ×1 切换批量，队列可撤销","支援","工坊与医馆","制造投石车，招募军医","编队","点队号合选或归队","选兵后点敌方据点即可进攻"},
             new[]{"时间","主动暂停","暂停时可布令，离线可补算","存档","游戏菜单","手动存档、自动存档和每日结算","观战","全境观战","独立观看，不覆盖玩家进度"},
             new[]{"新局","农商固定各半","停止外采可回城上岗，先看岗位缺口","粮道","点外郡看断供风险","两人守城，通路且粮饷足时四分钟安定","战备","点资源条打开账本","战备预留只管自动训练，手动仍可救急"}
         };
@@ -273,7 +282,7 @@ namespace Zhulu.Presentation
                 int y=109+i*65;
                 JadeText(99,y,135,60,t[i*3],24);
                 ET(239,y,248,60,t[i*3+1],20);
-                ET(491,y,411,60,t[i*3+2],19);Rule(y+60);
+                ResourceText(ER(491,y,411,60),t[i*3+2],16,Brown);Rule(y+60);
             }
             string[] tabs={"基础操作","采集建造","部队战斗","战局","粮道与战备","鸣谢"};
             for(int j=0;j<tabs.Length;j++) if(EB(68+j*145,316,138,45,tabs[j],selected:_guideTab==j)) _guideTab=j;
@@ -311,11 +320,11 @@ namespace Zhulu.Presentation
             }
             Stat(0,a,av); Stat(1,b,bv); Stat(2,c,cv);
         }
-        bool DetailAction(int index,int count,string label,bool active=false,bool locked=false)
+        bool DetailAction(int index,int count,string label,bool active=false,bool locked=false,bool warm=false)
         {
             var r=DetailCard;
             float step=(r.width-18)/count;
-            return JewelButton(r.x+12+step*index,r.yMax-56,step-6,44,label,active,locked);
+            return JewelButton(r.x+12+step*index,r.yMax-56,step-6,44,label,active,locked,warm);
         }
         bool First(string label,bool locked=false) => DetailAction(0,2,label,false,locked);
         bool Second(string label,bool locked=false) => DetailAction(1,2,label,true,locked);
@@ -416,9 +425,9 @@ namespace Zhulu.Presentation
             if(_detailStep==DetailStep.Dismantle)
             {
                 int refund=k==11?0:RealmState.Price(b.Kind)/2;
-                if(DetailHeader("拆除"+title,true)||First("保留")) {_detailStep=DetailStep.Summary;return;}
+                if(DetailHeader("拆除"+title,true)||DetailAction(0,3,"保留")) {_detailStep=DetailStep.Summary;return;}
                 Hero(k,title,"确认拆除这处"+title+"？","耐久",hp,"返还铜钱",refund+" 铜钱","重建费用",RealmState.Price(b.Kind)+" 铜钱");
-                if(Second("确认拆除")){if(refund>0)_realm.Local.Coins+=refund;_realm.Buildings.Remove(b);_realm.ReportOrder("remove",b.Id,0);Soundscape.Fx("collapse",.65f,0,"build");EmpireClose();AutoSave();}
+                if(DetailAction(2,3,"确认拆除",warm:true)){if(refund>0)_realm.Local.Coins+=refund;_realm.Buildings.Remove(b);_realm.ReportOrder("remove",b.Id,0);Soundscape.Fx("collapse",.65f,0,"build");EmpireClose();AutoSave();}
                 return;
             }
             if(DetailHeader(title+"管理")){EmpireClose();return;}
@@ -715,6 +724,12 @@ namespace Zhulu.Presentation
             if(!_quickSelect || _subsetOnly)_groups=false;
             _quickSelect=_subsetOnly=false;
         }
+        Rect GroupPanel(int rows)
+        {
+            float width=rows==0?556:676;
+            float height=120+Math.Max(1,Math.Min(4,rows))*54;
+            return new Rect((W-width)/2,(H-height)/2,width,height);
+        }
         void GroupsPage()
         {
             if(_quickSelect){
@@ -755,7 +770,6 @@ namespace Zhulu.Presentation
                 }
                 return;
             }
-            if(EmpireHeader("部队编组")){_groups=false;return;}
             ReadWorldCards();
             var activeSlots=new System.Collections.Generic.List<int>();
             int totalInGroups=0;
@@ -766,62 +780,80 @@ namespace Zhulu.Presentation
             }
             int pages=Math.Max(1,(activeSlots.Count+3)/4);
             _groupPage=Mathf.Clamp(_groupPage,0,pages-1);
-            if(activeSlots.Count==0)
+            int start=_groupPage*4,rows=Math.Min(4,activeSlots.Count-start);
+            var panel=GroupPanel(rows);
+            DrawDrawer(panel);
+            if(Event.current.type==EventType.Repaint)_overlayBlock=WorldBuildPanel;
+            float x=panel.x+14,y=panel.y+10,w=panel.width-28;
+            ResourceText(new Rect(x,y,280,40),$"部队编组 · {activeSlots.Count} / {RealmState.MaxCommandGroups}",20,Brown,true);
+            if(pages>1)
             {
-                ET(100,195,800,56,"暂无已编入士兵的队伍 · 点下方「新建编队」自动创建新队",20);
+                if(JewelButton(x+w-319,y,76,40,"上页",disabled:_groupPage==0)){_groupPage--;return;}
+                ResourceText(new Rect(x+w-241,y,66,40),$"{_groupPage+1} / {pages}",16,Brown);
+                if(JewelButton(x+w-173,y,76,40,"下页",disabled:_groupPage+1>=pages)){_groupPage++;return;}
             }
-            else
+            if(JewelButton(x+w-84,y,84,40,"收起")){CloseGroupPicker();return;}
+            bool canAdd=_worldSelectedPawns.Count>0;
+            if(rows==0)
             {
-                int start=_groupPage*4, end=Math.Min(activeSlots.Count,start+4);
-                for(int idx=start;idx<end;idx++)
+                string guide=canAdd?$"已选 {_worldSelectedPawns.Count} 人 · 点「新建编队」创建第一队":
+                    "暂无编队 · 点「新建编队」选取空闲士兵";
+                ResourceText(new Rect(x,y+45,w,54),guide,17,PineText);
+            }
+            for(int row=0;row<rows;row++)
+            {
+                int i=activeSlots[start+row];
+                float top=y+48+row*54;
+                PaperCard(new Rect(x,top,w,50),false);
+                ResourceText(new Rect(x+8,top,50,50),i+" 队",17,PineText);
+                string count=$"在队 {_worldCounts[i]} 人"+(_worldAway[i]>0?$" · 派出 {_worldAway[i]}":"");
+                ResourceText(new Rect(x+65,top,132,50),count,15,Brown,true);
+                string summary="";
+                int types=0;
+                Array.Clear(_typeCount,0,_typeCount.Length);
+                foreach(var p in _realm.Pawns)
                 {
-                    int i=activeSlots[idx];
-                    int y=104+(idx-start)*60;
-                    JadeText(77,y,110,50,i+" 队",22);
-                    ET(192,y,176,50,"在队 "+_worldCounts[i]+" 人",18);
-                    string summary="";
-                    for(int u=0;u<RealmState.Units.Length;u++)
-                    {
-                        int count=0;
-                        foreach(var p in _realm.Pawns)
-                            if(p.CommandGroup==i&&!p.Detached&&p.Kind==WorldPawnKind.Army&&(p.Troop??"guard")==RealmState.Units[u]) count++;
-                        if(count>0) summary+=RealmState.UnitLabels[u]+" "+count+"  ";
-                    }
-                    bool canAdd=_worldSelectedPawns.Count>0;
-                    ResourceText(ER(374,y,canAdd?236:330,50),summary==""?"外派 "+_worldAway[i]+" 人":summary,15,PineText);
-                    Rule(y+54);
-                    bool replenishing=_realm.Replenishing(i);
-                    if(canAdd && EB(616,y+2,92,46,"加入",true))
-                    {
-                        string err=_realm.SaveWorldGroup(i,_worldSelectedPawns,true);
-                        _notice=err==""?$"已将 {_worldSelectedPawns.Count} 人加入 {i} 队":err;
-                        if(err==""){ AutoSave(); _groups=false; }
-                        return;
-                    }
-                    if(EB(715,y+2,106,46,replenishing?"停补":"补兵",replenishing,!replenishing&&_worldCounts[i]==0)){_realm.ToggleMuster(i);_realm.ReportOrder("muster",i,_realm.Replenishing(i)?1:0);AutoSave();}
-                    if(EB(827,y+2,92,46,"选中",false,_worldCounts[i]==0))
-                    {
-                        PickWorldGroup(i);
-                        FocusWorldLeader();
-                        _groups=false;
-                        return;
-                    }
+                    if(p.CommandGroup!=i || p.Detached || _realm.PawnSoldiers(p)==0)continue;
+                    int u=Array.IndexOf(RealmState.Units,WorldTroop(p));
+                    if(RealmState.Soldier(u) && ++_typeCount[u]==1)types++;
                 }
-                if(pages>1)
+                int drawn=0,limit=canAdd?2:3;
+                for(int u=0;u<_typeCount.Length;u++)
                 {
-                    if(EB(72,30,112,50,"上页")) _groupPage=(_groupPage+pages-1)%pages;
-                    ET(189,30,104,50,$"{_groupPage+1} / {pages}",18);
-                    if(EB(752,30,122,50,"下页")) _groupPage=(_groupPage+1)%pages;
+                    if(_typeCount[u]==0)continue;
+                    if(drawn++>=limit){summary+="等"+types+"种";break;}
+                    summary+=RealmState.UnitLabels[u]+" "+_typeCount[u]+"  ";
+                }
+                ResourceText(new Rect(x+202,top,w-(canAdd?452:372),50),summary,15,PineText,true);
+                bool replenishing=_realm.Replenishing(i);
+                if(canAdd && JewelButton(x+w-243,top+5,74,40,"加入",true))
+                {
+                    string err=_realm.SaveWorldGroup(i,_worldSelectedPawns,true);
+                    _notice=err==""?$"已将 {_worldSelectedPawns.Count} 人加入 {i} 队":err;
+                    if(err==""){ AutoSave(); _groups=false; }
+                    return;
+                }
+                if(JewelButton(x+w-163,top+5,74,40,replenishing?"停补":"补兵",replenishing,!replenishing&&_worldCounts[i]==0))
+                { _realm.ToggleMuster(i);_realm.ReportOrder("muster",i,_realm.Replenishing(i)?1:0);AutoSave();return; }
+                if(JewelButton(x+w-83,top+5,74,40,"选中",false,_worldCounts[i]==0))
+                {
+                    PickWorldGroup(i);
+                    FocusWorldLeader();
+                    _groups=false;
+                    return;
                 }
             }
-            if(EB(706,361,206,52,"快速调度",true)){_quickSelect=true;_subsetOnly=false;_typePage=0;}
-            if(EB(76,361,199,52,"新建编队")){ BeginNewGroup();return; }
-            if(EB(286,361,199,52,"合并选择"))
+            float bottom=panel.yMax-56,step=(w+8)/(rows>0?4:3);
+            bool Action(int col,string label,bool hot=false,bool locked=false)=>
+                JewelButton(x+step*col,bottom,step-8,44,label,hot,locked);
+            if(Action(0,"新建编队",rows==0)){ BeginNewGroup();return; }
+            if(rows>0 && Action(1,"合并选择",false,totalInGroups==0))
             {
-                if(totalInGroups==0){_notice="暂无在队士兵，请先新建编队";return;}
-                _groups=false;_ordersOpen=true;_worldAction=WorldAction.Merge;
+                _groups=false;_ordersOpen=true;_worldAction=WorldAction.Merge;return;
             }
-            if(EB(496,361,199,52,"编队指令",true)){ _groups=false;_ordersOpen=true;_worldAction=WorldAction.Normal; }
+            if(Action(rows>0?2:1,"编队指令"))
+            { _groups=false;_ordersOpen=true;_worldAction=WorldAction.Normal;return; }
+            if(Action(rows>0?3:2,"快速调度",rows>0)){_quickSelect=true;_subsetOnly=false;_typePage=0;}
         }
 
         static readonly string[] FormationNames={"方阵","纵阵","横阵","锋矢","雁行","圆阵","散兵","双列"};
@@ -915,16 +947,24 @@ namespace Zhulu.Presentation
                 for(int u=0;u<RealmState.Units.Length;u++) if(RealmState.Soldier(u)&&_typeCount[u]>0) types++;
                 if(types>=2)
                 {
-                    int shown=Math.Min(types,6);
-                    float pw=Mathf.Min(82,(r.width-12)/shown-4);
-                    float sx=r.center.x-(shown*(pw+4)-4)*.5f;
+                    int shown=types>6?5:types;
+                    int slots=types>6?6:types;
+                    float pw=Mathf.Min(88,(r.width+4)/slots-4);
+                    float sx=r.center.x-(slots*(pw+4)-4)*.5f;
+                    if(types>6)
+                    {
+                        var more=new Rect(sx+5*(pw+4),r.y-SelectionRowHeight,pw,40);
+                        BlockHud(more);
+                        if(JewelButton(more.x,more.y,more.width,more.height,"更多"))
+                        { _typePage=0;_groups=_quickSelect=_subsetOnly=true;return; }
+                    }
                     int idx=0;
                     for(int u=0;u<RealmState.Units.Length && idx<shown;u++)
                     {
                         if(!RealmState.Soldier(u)||_typeCount[u]<=0) continue;
                         string lbl=RealmState.UnitLabels[u];
                         if(lbl.Length>2) lbl=lbl.Substring(0,2);
-                        var pr=new Rect(sx+idx*(pw+4),r.y-34,pw,28);
+                        var pr=new Rect(sx+idx*(pw+4),r.y-SelectionRowHeight,pw,40);
                         BlockHud(pr);
                         if(JewelButton(pr.x,pr.y,pr.width,pr.height,$"{lbl}×{_typeCount[u]}"))
                         { FilterArmy(u,true); return; }
@@ -933,24 +973,33 @@ namespace Zhulu.Presentation
                 }
                 else
                 {
-                    // Single troop type: clickable individual soldier mini-portraits for 1-tap pull-back micro
-                    int shown=Math.Min(n,6);
-                    float cw=38f, gap=5f;
+                    int start=FirstMember(n),shown=Math.Min(n-start,6);
+                    const float cw=45,gap=4;
                     float sx=LeftHanded ? r.xMax-(shown*(cw+gap)-gap) : r.x;
+                    float y=r.y-SelectionRowHeight;
+                    if(n>6)
+                    {
+                        int pages=(n+5)/6;
+                        var pager=new Rect(LeftHanded?r.x:r.xMax-74,y,74,40);
+                        BlockHud(pager);
+                        if(JewelButton(pager.x,pager.y,74,40,$"{_memberPage+1}/{pages} →"))
+                        { _memberPage=(_memberPage+1)%pages;return; }
+                    }
                     for(int i=0;i<shown;i++)
                     {
-                        int pid=_worldSelectedPawns[i];
+                        int pid=_worldSelectedPawns[start+i];
                         var sp=_realm.Pawn(pid);
                         if(sp==null) continue;
-                        var pr=new Rect(sx+i*(cw+gap),r.y-34,cw,30);
+                        var pr=new Rect(sx+i*(cw+gap),y,cw,40);
                         BlockHud(pr);
                         bool tap=ChibiTheme.Tap(pr,true,out bool down);
-                        ChibiTheme.Fill(pr,new Color32(94,58,35,245),7);
-                        ChibiTheme.Fill(new Rect(pr.x+1.5f,pr.y+1.5f,pr.width-3,pr.height-3),down?new Color32(226,182,106,255):new Color32(248,236,204,248),6);
-                        int uIdx=Array.IndexOf(RealmState.Units,sp.Troop??"guard");
-                        if(uIdx>=0) UnitPortrait(new Rect(pr.x+6,pr.y+2,26,21),uIdx);
-                        ChibiTheme.Fill(new Rect(pr.x+4,pr.yMax-5.5f,pr.width-8,3.5f),new Color32(42,32,24,200),1.5f);
-                        ChibiTheme.Fill(new Rect(pr.x+4,pr.yMax-5.5f,pr.width-8,3.5f),new Color32(78,224,146,245),1.5f);
+                        PaperCard(pr,down);
+                        int uIdx=Array.IndexOf(RealmState.Units,WorldTroop(sp));
+                        UnitPortrait(new Rect(pr.x+4,pr.y+2+(down?1:0),36,35),uIdx);
+                        bool fighting=sp.Order==WorldPawnOrder.Attack || sp.ChaseSide>=0 || sp.TargetBuilding>=0;
+                        Color32 state=fighting?new Color32(215,65,47,255):sp.Order==WorldPawnOrder.Move?
+                            new Color32(66,144,223,255):new Color32(45,178,124,255);
+                        ChibiTheme.Fill(new Rect(pr.xMax-11,pr.y+4,7,7),state,3.5f);
                         if(tap)
                         {
                             _worldSelectedPawns.Clear();
@@ -980,7 +1029,7 @@ namespace Zhulu.Presentation
             float bw=(r.width-24)/3f, bh=36f, y1=r.y+32, y2=r.y+72;
             float Col(int c)=>r.x+8+c*(bw+4);
 
-            // Row 1: 攻移 (Attack-Move) · 驻守 (Hold) · 拉扯 (Kite/Retreat)
+            // Primary movement orders.
             if(JewelButton(Col(0),y1,bw,bh,_attackMoveMode?"攻移·开":"攻移",selected:_attackMoveMode))
             {
                 _attackMoveMode=!_attackMoveMode;
@@ -994,7 +1043,7 @@ namespace Zhulu.Presentation
                 WorldAck("rally",_worldSelectedPawns);
                 _notice="所选部队已原地驻守";
             }
-            if(JewelButton(Col(2),y1,bw,bh,"拉扯",active:anyCombat))
+            if(JewelButton(Col(2),y1,bw,bh,"后撤",active:anyCombat))
             {
                 KiteRetreatSelected();
             }
@@ -1126,15 +1175,15 @@ namespace Zhulu.Presentation
                 mySites>=10||(myRank==1&&mySites>=5)?"S · 雄霸一方":
                 mySites>=5||myTroops>=80?"A · 割据诸侯":
                 mySites>=2||myTroops>=25?"B · 厉兵秣马":"C · 初立基业";
-            JadeText(194,108,236,36,heroName,22);
-            ET(194,144,236,30,clock,15);
-            JadeText(194,176,236,34,grade,19);
+            ResourceText(ER(194,108,236,36),heroName,20,PineText);
+            ResourceText(ER(194,144,236,30),clock,15,Brown);
+            ResourceText(ER(194,176,236,34),grade,17,PineText);
             Rule(220,74,348);
 
             void RowStat(int ry,string k,string v)
             {
-                ET(74,ry,104,32,k,16);
-                JadeText(180,ry,246,32,v,v.Length>15?14:16);
+                ResourceText(ER(70,ry,86,32),k,15,Brown);
+                ResourceText(ER(161,ry,267,32),v,15,PineText);
             }
             if(watchMode)
             {
@@ -1147,7 +1196,7 @@ namespace Zhulu.Presentation
             {
                 RowStat(230,"疆域版图",$"{mySites}/{_realm.Cells.Count} 处 · {_realm.Local.Tier}级主城 · {myBoroughs}分城");
                 RowStat(264,"军事实力",$"现役 {myTroops} 兵 · 累计征募 {recruited}");
-                RowStat(298,"国库民生",$"粮 {_realm.Local.Food} · 钱 {_realm.Local.Coins} · 人口 {_realm.Population}/{_realm.Capacity(myIdx)}");
+                RowStat(298,"国库民生",$"粮{_realm.Local.Food}  钱{_realm.Local.Coins}  人口{_realm.Population}/{_realm.Capacity(myIdx)}");
                 RowStat(332,privateReport?"国力评定":"天下格局",privateReport?$"国力 {Score(myIdx)} / 100 · 迷雾中":
                     $"第 {myRank} 名 · 存续 {alive}/{board.Count} 家");
             }
@@ -1177,8 +1226,8 @@ namespace Zhulu.Presentation
                 string tag=isMe?"（我方）":"";
                 string stat=!pw.Active?"已覆灭":accounts!=null?$"国力 {Score(pid)}  ·  安定 {accounts[pid]?.Stable??0}":
                     $"据点 {sites[pid]}  ·  兵力 {troops[pid]}";
-                ET(476,ry,226,34,$"第 {RankAt(rankIdx)} 名  {pw.Name}{tag}",16);
-                JadeText(704,ry,222,34,stat,15);
+                ResourceText(ER(476,ry,226,34),$"第 {RankAt(rankIdx)} 名  {pw.Name}{tag}",15,Brown);
+                ResourceText(ER(704,ry,222,34),stat,15,PineText);
             }
 
             if(IsNetworked)

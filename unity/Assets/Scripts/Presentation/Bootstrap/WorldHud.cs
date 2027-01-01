@@ -50,7 +50,7 @@ namespace Zhulu.Presentation
             _panelId==_worldBuilding && (_worldBuilding>=0 || (_worldSiteSelected && _land==_realm.Local.Capital)) &&
             (_queueOpen || _detailStep==DetailStep.Domains);
 
-        private bool AtlasAccepts(Rect viewport,Vector2 point)
+        private bool AtlasAccepts(Rect viewport,Vector2 point,bool navigate=false)
         {
             if (_manualOutcome || !viewport.Contains(point)||_overlayBlock.Contains(point)||_layerBar.Contains(point)||_layerInfo.Contains(point)) return false;
             for(int i=0;i<_hudBlocks.Count;i++) if(_hudBlocks[i].Contains(point)) return false;
@@ -64,7 +64,11 @@ namespace Zhulu.Presentation
             if (point.x<0 || point.x>=W || point.y<70 || point.y>=H) return false;
 
             if(_planning)return true;
-            if (_groups || _formation || _worldBuildOpen || ManagementSheet || WorldControlsBlock(point)) return false;
+            // Construction owns the next tap. Away from the cards the camera
+            // may still pan, pinch or rotate to find a suitable plot.
+            if(_economyDetail)return navigate;
+            if(_worldBuildOpen)return navigate && !BuildDrawer.Contains(point);
+            if (_groups || _formation || ManagementSheet || WorldControlsBlock(point)) return false;
             if(_realm.Empire) return true;
             if (StrategicView) return true;
             return !((_worldBuilding>=0 || _worldSiteSelected || _placingCapital) && WorldContext.Contains(point));
@@ -72,8 +76,9 @@ namespace Zhulu.Presentation
 
         private void ClearWorldSelection()
         {
+            _memberPage=0;
             CollapseWorldOrders();
-            _formation=_inlineFormations=_gatherPick=_groups=_wallChain=_attackMoveMode=false;
+            _formation=_inlineFormations=_gatherPick=_groups=_wallChain=_attackMoveMode=_buildRotating=false;
             _rallyFacilities=null;_quickSelect=_subsetOnly=false;_formationKind=0;_pendingSite=-1;
             _worldPawn=_worldWorker=_worldBuilding=-1;
             _worldSelectedPawns.Clear(); _worldSelectedBuildings.Clear();
@@ -99,12 +104,13 @@ namespace Zhulu.Presentation
                 _lastWorldTap=-1;
                 return;
             }
+            _memberPage=0;
             _worldSelectedPawns.Clear(); _worldSelectedBuildings.Clear();
             _realm.PawnPosition(p,_realm.Time,out float cx,out float cy);
             foreach (var q in _realm.Pawns)
             {
                 _realm.PawnPosition(q,_realm.Time,out float x,out float y);
-                if (q.Id==id || (all && q.Kind==p.Kind && (q.Troop??"guard")==(p.Troop??"guard") && (x-cx)*(x-cx)+(y-cy)*(y-cy)<=1600 &&
+                if (q.Id==id || (all && q.Kind==p.Kind && WorldTroop(q)==WorldTroop(p) && (x-cx)*(x-cx)+(y-cy)*(y-cy)<=1600 &&
                     (_worldView?.PawnVisible(q.Id)??false))) _worldSelectedPawns.Add(q.Id);
             }
             _worldPawn=id; _worldWorker=p.Kind==WorldPawnKind.Farmer ? p.Worker : -1;
@@ -146,14 +152,14 @@ namespace Zhulu.Presentation
             _groups=_wallChain=false;
             _worldBuildOpen=!_worldBuildOpen;
             _radarOpen=_layerMenu=_economyDetail=false;
-            _placingCapital=false;
+            _placingCapital=_buildRotating=false;
             CancelAtlasInput();
         }
 
         private void ChooseWorldBlueprint(string kind)
         {
             CollapseWorldOrders();
-            _formation=_gatherPick=_groups=_wallChain=false;
+            _formation=_inlineFormations=_gatherPick=_groups=_wallChain=_attackMoveMode=false;
             _rallyFacilities=null;_quickSelect=_subsetOnly=false;_formationKind=0;_pendingSite=-1;
             _worldPawn=_worldWorker=_worldBuilding=-1;
             _worldSelectedPawns.Clear(); _worldSelectedBuildings.Clear(); _worldSiteSelected=false;
@@ -519,7 +525,7 @@ namespace Zhulu.Presentation
                     if(++drawn>60) break;
                     _realm.PawnPosition(p,_realm.Time,out float px,out float py);
                     var sp=_worldViewport.center+AtlasBearing.Pixels(_worldView.PreviewFoot(new Vector2(px,py))-_atlasCenter,_cellSize);
-                    int maxHp=RealmRules.Catalog.TryGetValue(p.Troop??"guard",out var spec)?spec.MaxHp:100;
+                    int maxHp=RealmRules.Catalog.TryGetValue(WorldTroop(p),out var spec)?spec.MaxHp:100;
                     float bw=Mathf.Clamp(16f+maxHp*0.045f,18f,30f);
                     Bar(new Vector2(sp.x,sp.y-18f),bw,4f,1f,sel?new Color32(94,244,162,245):new Color32(72,210,136,215));
                 }
@@ -632,7 +638,7 @@ namespace Zhulu.Presentation
 
         private void DrawSiteIntelCard()
         {
-            if(_realm.Stewardship&&!StrategicView)return; // The district drawer already quotes this site.
+            if(_economyDetail || _realm.Stewardship&&!StrategicView)return; // The district drawer already quotes this site.
             if(_placingCapital || _worldBuildOpen || _panelId>=-1 || _ordersOpen || _planning || AtWorldOverview) return;
             if(!_worldSiteSelected || _land<0 || _land>=_realm.Cells.Count || _worldSelectedPawns.Count==0) return;
             var c=_realm.Cells[_land];
@@ -716,9 +722,11 @@ namespace Zhulu.Presentation
             float y=ShowNorth?124:68, x=W-148;
             if(_alertsEnabled && _realm.AlertUntil>_realm.Time && _realm.AlertUntil!=_dismissedAlert)
             {
-                BlockHud(new Rect(x,y,138,36));
-                if(JewelButton(x,y,138,36,"敌军来袭 · 定位",true)) LocateThreat();
-                y+=42;
+                float ax=W-250;
+                BlockHud(new Rect(ax,y,240,40));
+                if(JewelButton(ax,y,168,40,$"来袭 {_realm.AlertCount} 人 · 定位",true))LocateThreat();
+                if(JewelButton(ax+174,y,66,40,"忽略"))_dismissedAlert=_realm.AlertUntil;
+                y+=46;
             }
             if(_realm.Stewardship && !_worldSiteSelected && !_economyDetail && _realm.Local.Founded)
             {
@@ -751,6 +759,9 @@ namespace Zhulu.Presentation
                     }
                 }
             }
+            // Keep threat and supply actions in combat. The optional objective
+            // and upgrade would cover the cancel or formation row on short screens.
+            if(_worldSelectedPawns.Count!=0)return;
             // Opening 3-minute objective: highlight nearest unlooted neutral site to encourage early skirmish.
             if(_realm.Time<180 && _realm.Local.Founded)
             {
@@ -793,9 +804,9 @@ namespace Zhulu.Presentation
             string hint=null;
             if(_hintStage==0 && _worldSelectedPawns.Count>0 && _realm.Pawn(_worldPawn)?.Kind==WorldPawnKind.Army)
 #if UNITY_STANDALONE_OSX
-                hint="点空地行军，点敌进攻。双击选同类，Shift 拖动切换框选和平移";
+                hint=_dragBox?"点地行军，点敌进攻。按住 Shift 拖动平移":"点地行军，点敌进攻。按住 Shift 拖动框选";
 #else
-                hint="点空地行军，点敌进攻。双击选同类，长按地面打开八向轮盘";
+                hint="点地行军，点敌进攻。双击选同类，长按开轮盘";
 #endif
             else if(_hintStage==1 && _placingCapital)
                 hint="点「旋转」或拖动金色箭头调朝向。军营建好后可插旗集结";
@@ -805,7 +816,7 @@ namespace Zhulu.Presentation
             var bar=WorldNote(500);
             BlockHud(bar);
             ChibiTheme.ResourcePlate(bar);
-            Label(new Rect(bar.x+12,bar.y,bar.width-92,bar.height),hint,13,ChibiTheme.Porcelain,TextAnchor.MiddleLeft,true,true);
+            ResourceText(new Rect(bar.x+12,bar.y,bar.width-100,bar.height),hint,15,ChibiTheme.Porcelain,true);
             if(JewelButton(bar.xMax-80,bar.y+4,72,38,"知道了") || ChibiTheme.Tap(bar,true,out _))
             {
                 _hintStage++;
@@ -888,7 +899,7 @@ namespace Zhulu.Presentation
             ResizeAtlas(view);
             if (_viewingRealm!=_realm)
             {
-                _layerMenu=false;ReleaseWorldView(); _viewingRealm=_realm; _returnScale=0;
+                _economyDetail=_radarOpen=_layerMenu=false;ReleaseWorldView(); _viewingRealm=_realm; _returnScale=0;
                 _realm.EnableEmpire();
                 if(!_realm.AllAI && !_realm.LinkedWorld) _realm.EnableDirectControl();
                 ResetWorldCommands(); ClearWorldSelection();
@@ -978,11 +989,10 @@ namespace Zhulu.Presentation
                 return;
             }
             UpdateBuildAndWorldEvents();
-            // Do not leave a clickable treasury behind the construction or detail panel.
-            if(_worldBuildOpen || _placingCapital || _worldBuilding>=0 || _worldSiteSelected)
-                _economyDetail=_radarOpen=false;
+            // The ledger temporarily replaces lower controls. Keep the current
+            // selection, blueprint, direction and training quantity on return.
             EmpireBar();
-            if(_worldBuilding<0 && !_worldSiteSelected && !_worldBuildOpen && !_placingCapital)
+            if(!_economyDetail && _worldBuilding<0 && !_worldSiteSelected && !_worldBuildOpen && !_placingCapital)
             {
                 DrawMiniRadar();
                 DrawQuickAlerts();
@@ -994,6 +1004,7 @@ namespace Zhulu.Presentation
             float x=W-240;
             if (WorldIconButton(x-59,AtWorldOverview?13:12,AtWorldOverview?"返回":"全图",selected:AtWorldOverview))
             {
+                _economyDetail=_radarOpen=false;
                 CollapseWorldOrders();
                 ToggleWorldOverview();
             }
@@ -1019,6 +1030,7 @@ namespace Zhulu.Presentation
             if(IsNetworked&&!_link.Server) HomeCaption(new Rect(x+118,8,55,52),Paused?"暂停":"联机",15);
             else if (WorldIconButton(x+118,Paused?14:7,Paused?"继续":"暂停",selected:Paused)) Paused=!Paused;
             if (WorldIconButton(x+177,9,"菜单")) { ShowMenu(); return; }
+            if(_economyDetail)return;
             if (_worldBuildOpen) EmpireGrid();
             else if (!StrategicView)
             {
@@ -1043,13 +1055,6 @@ namespace Zhulu.Presentation
                 }
                 if(_placingCapital){ DrawPlacement();return; }
                 if(_worldSiteSelected&&_land>=0){SitePage();return;}
-                if(_worldPawn<0 && _alertsEnabled&&_realm.AlertUntil>_realm.Time&&_realm.AlertUntil>_dismissedAlert&&!_ordersOpen&&!_groups)
-                {
-                    int answer=Dock("箭塔预警 · 敌军接近 "+_realm.AlertCount+" 人","忽略","定位敌军");
-                    if(answer==0)_dismissedAlert=_realm.AlertUntil;
-                    if(answer==1)LocateThreat();
-                    return;
-                }
                 var pawn=_realm.Pawn(_worldPawn);
                 if(pawn!=null && !_ordersOpen && !_gatherPick && !_wallChain && !_inlineFormations)
                 {

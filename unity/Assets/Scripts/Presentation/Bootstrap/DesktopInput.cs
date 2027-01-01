@@ -114,15 +114,16 @@ namespace Zhulu.Presentation
                         int slot=key==KeyCode.Alpha0?10:1+(int)(key-KeyCode.Alpha1);
                         ReadWorldCards();
                         if(_worldCounts[slot]<=0)return false;
-                        ClearWorldSelection();PickWorldGroup(slot);break;
+                        EmpireClose();PickWorldGroup(slot);break;
                     case KeyCode.R:
-                        if(_realm.WatchWorld || _worldSelectedPawns.Count==0)return false;
+                        if(_realm.WatchWorld || _realm.Pawn(_worldPawn)?.Kind!=Zhulu.Simulation.WorldPawnKind.Army)return false;
                         KiteRetreatSelected();break;
                     case KeyCode.V:
-                        if(_realm.WatchWorld || _worldSelectedPawns.Count<2)return false;
+                        if(_realm.WatchWorld || _worldSelectedPawns.Count<2 ||
+                           _realm.Pawn(_worldPawn)?.Kind!=Zhulu.Simulation.WorldPawnKind.Army)return false;
                         PickWorldHalf();break;
                     case KeyCode.G:
-                        if(_realm.WatchWorld || _worldSelectedPawns.Count==0)return false;
+                        if(_realm.WatchWorld || _realm.Pawn(_worldPawn)?.Kind!=Zhulu.Simulation.WorldPawnKind.Army)return false;
                         _inlineFormations=!_inlineFormations;break;
                     case KeyCode.Space:
                         if(RemoteViewer || IsNetworked && !_link.Server)return false;

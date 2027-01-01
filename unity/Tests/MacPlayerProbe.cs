@@ -280,6 +280,12 @@ namespace Zhulu.Presentation
                     MacAssert(_worldBuildOpen && _overlayBlock==BuildDrawer && _empireAtlas &&
                         !AtlasAccepts(_worldViewport,BuildDrawer.center),"build drawer");
                     MacCapture(dir,"build");
+                    _buildTab=2;
+                    yield return new WaitForEndOfFrame();
+                    MacAssert(AtlasAccepts(_worldViewport,_worldFrame.center,true) &&
+                        !AtlasAccepts(_worldViewport,_worldFrame.center),"pan but do not issue orders");
+                    MacCapture(dir,"build-defense");
+                    _buildTab=0;
                     MacPress(KeyCode.B);
                     OpenCapitalUpgrade();
                     yield return new WaitForEndOfFrame();
@@ -294,6 +300,13 @@ namespace Zhulu.Presentation
                     _training=true;
                     yield return new WaitForEndOfFrame();
                     MacCapture(dir,"farmers");
+                    _economyDetail=_ledgerOpen=true;
+                    yield return new WaitForEndOfFrame();
+                    MacAssert(_training && _economyDetail && _hudBlocks.Contains(TreasuryCard) &&
+                        !AtlasAccepts(_worldViewport,TreasuryCard.center,true),"ledger above recruitment");
+                    MacCapture(dir,"ledger");
+                    MacPress(KeyCode.Escape);
+                    MacAssert(!_economyDetail && _training && _worldSiteSelected,"return from ledger");
                     MacPress(KeyCode.Escape);
                     MacPress(KeyCode.Escape);
                 }
@@ -417,6 +430,26 @@ namespace Zhulu.Presentation
             yield return new WaitForEndOfFrame();
             MacCapture(dir,"formation");
             MacPress(KeyCode.Escape);
+            MacAssert(_worldSelectedPawns.Count>=5 && !_inlineFormations,"close formation");
+            MacAssert(_worldSelectedPawns.TrueForAll(id=>RealmState.Soldier(
+                Array.IndexOf(RealmState.Units,WorldTroop(_realm.Pawn(id))))),"restored soldier portraits");
+            _groups=true;
+            yield return new WaitForEndOfFrame();
+            MacAssert(!AtlasAccepts(_worldViewport,_worldFrame.center),"group modality");
+            MacCapture(dir,"groups-new");
+            MacPress(KeyCode.Escape);
+            int last=_worldSelectedPawns[4];
+            for(int i=0;i<5;i++)
+                MacAssert(_realm.SaveWorldGroup(i==4?10:i+1,new[]{_worldSelectedPawns[i]},false)=="","save group");
+            MacPress(KeyCode.Escape);
+            MacPress(KeyCode.Alpha0);
+            MacAssert(_worldSelectedPawns.Count==1 && _worldPawn==last,"select tenth group");
+            _ordersOpen=true;
+            _orderGroupPage=1;
+            yield return new WaitForEndOfFrame();
+            MacAssert(_worldCounts[10]==1 && _orderGroupPage==1,"second group page");
+            MacCapture(dir,"army-groups");
+            MacPress(KeyCode.Escape);
             MacPress(KeyCode.Escape);
             _groups=true;
             yield return new WaitForEndOfFrame();
@@ -443,6 +476,11 @@ namespace Zhulu.Presentation
             MacPress(KeyCode.Escape);
             MacPress(KeyCode.Escape);
             MacAssert(_page==Page.World && !Paused && !_manualOutcome,"return to game");
+            MacPress(KeyCode.Space);
+            ShowMenu();
+            MacPress(KeyCode.Escape);
+            MacAssert(_page==Page.World && Paused,"preserve existing pause");
+            MacPress(KeyCode.Space);
             _manualOutcome=true;
             yield return new WaitForEndOfFrame();
             MacCapture(dir,"report");

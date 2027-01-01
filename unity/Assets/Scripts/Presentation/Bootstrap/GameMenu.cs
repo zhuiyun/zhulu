@@ -109,17 +109,18 @@ namespace Zhulu.Presentation
             if(_page==Page.WorldSetup){_page=Page.Home;_notice="";return true;}
             if(_page==Page.Setup){_page=Page.Network;_notice="";return true;}
             if(_page==Page.Network){Leave();return true;}
+            if(_page==Page.Watch){_page=Page.WorldSetup;_notice="";return true;}
             if(_page==Page.Pause)
             {
                 if(_retireConfirm){_retireConfirm=false;return true;}
                 _page=_resume;
-                if(!IsNetworked)Paused=false;
+                // A menu opened while the battle was already paused must not start the clock.
                 _notice="";
                 return true;
             }
             if(_page==Page.Sound || _page==Page.Help || _page==Page.Slots)
             {
-                if(_page==Page.Sound && _audioPage!=0)_audioPage=_audioPage==3?1:0;
+                if(_page==Page.Sound && _audioPage!=0)BackSoundPage();
                 else if(_page==Page.Help && _guideTab==Lessons.Length)_guideTab=0;
                 else if(_page==Page.Slots && _overwrite!=-1)_overwrite=-1;
                 else ReturnPage();
@@ -130,6 +131,9 @@ namespace Zhulu.Presentation
             CancelAtlasInput();
             if(drawing)return true;
             if(_planning){LeavePlan();return true;}
+            if(AtWorldOverview && !_realm.WatchWorld && !_worldBuildOpen && !_layerMenu &&
+               !_economyDetail && _layerInfo.width<=0){ToggleWorldOverview();return true;}
+            if(_layerMenu || _economyDetail || _radarOpen){_layerMenu=_economyDetail=_radarOpen=false;return true;}
             if(_groups){CloseGroupPicker();return true;}
             if(_formation || _inlineFormations){_formation=_inlineFormations=false;return true;}
             if(_worldBuildOpen){OpenWorldBuild();return true;}
@@ -142,10 +146,11 @@ namespace Zhulu.Presentation
             if(_gatherPick || _attackMoveMode || _pendingSite>=0)
             { _gatherPick=_attackMoveMode=false;_pendingSite=-1;_notice="";return true; }
             if(_wallChain || _buildRotating){_wallChain=_buildRotating=false;return true;}
-            if(_worldAction!=WorldAction.Normal){CloseWorldOrders();return true;}
+            if(_worldAction!=WorldAction.Normal){CloseWorldOrders();_notice="";return true;}
             if(_ordersOpen){CollapseWorldOrders();return true;}
-            if(_layerMenu || _economyDetail || _radarOpen){_layerMenu=_economyDetail=_radarOpen=false;return true;}
             if(_realm.WatchWorld && _watchClean){_watchClean=false;return true;}
+            if(_layerInfo.width>0 && _worldView!=null && _worldView.Highlight>=0)
+            { _worldView.Highlight=-1;return true; }
             if(_placingCapital || _worldSiteSelected || _worldBuilding>=0 ||
                 _worldPawn>=0 || _rallyFacilities!=null){EmpireClose();return true;}
             if(AtWorldOverview){ToggleWorldOverview();return true;}
@@ -156,6 +161,7 @@ namespace Zhulu.Presentation
         private void OnGUI()
         {
             if(_store==null) return;
+            ValidateOrderPress(Event.current);
             bool waiting=WatchDisconnected || IsNetworked && _started && !_link.Online;
             Rect safe=ScreenLayout.Current;
             if (_menuRevision != ScreenLayout.Revision)
@@ -227,15 +233,16 @@ namespace Zhulu.Presentation
                 }
                 if (_page==Page.World && _notice!=_visibleWorldNotice)
                 { _visibleWorldNotice=_notice; _worldNoticeUntil=Time.realtimeSinceStartupAsDouble+4; }
-                if(!string.IsNullOrEmpty(_notice) && (_page!=Page.World || Time.realtimeSinceStartupAsDouble<_worldNoticeUntil))
-                    DrawNotice();
+                if(_page==Page.World && Time.realtimeSinceStartupAsDouble>=_worldNoticeUntil)
+                    _visibleWorldNotice=_notice="";
+                if(!string.IsNullOrEmpty(_notice))DrawNotice();
             }
             finally { GUI.matrix=old; }
         }
 
         private void DrawNotice()
         {
-            // Keep the bottom-left home buttons and the build panel title unobstructed.
+            // Reserve the home buttons and map tool columns.
             float left=_page==Page.Home ? 350 : 20;
             float width=Mathf.Min(W-left-20,Mathf.Max(180,_notice.Length*16+34));
             float x=Mathf.Max(left,(W-width)/2);
@@ -251,7 +258,6 @@ namespace Zhulu.Presentation
             else if(_page==Page.World && _layerMenu)y=_layerBar.yMax+6;
             var note=new Rect(x,y,width,32);
 
-            // Preserve the start of a long storage error, even if its path must be clipped.
             bool longText=_notice.Length*15>width-24;
             if(_page==Page.World)
             {
