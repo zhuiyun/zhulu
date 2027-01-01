@@ -86,6 +86,48 @@ namespace Zhulu.Presentation
             Debug.Log($"MAC_DEPOSITS {shot} labels=3 glyphs=6 minInk={minInk}");
         }
 
+        internal bool MacEncounterReady(int site,WorldPawn[] force)
+        {
+            if(!_ready || _art==null || !_art.Detailed || _drawn!=_requested ||
+               !_neutralSites.ContainsKey(site) || !_forming.ContainsKey(site))return false;
+            foreach(var pawn in force)
+                if(!_actorsSeen.Contains(pawn.Id) || !_approaching.ContainsKey(pawn.Id))return false;
+            return true;
+        }
+
+        internal void CheckMacApproach(int frame,int site,WorldPawn[] force,RealmJob battle,
+            int[] rigs,Vector3[] previous,ref float maxStep,ref float minGap,ref float handoff)
+        {
+            if(battle==null && !_forming.ContainsKey(site) || battle!=null && !_fronts.ContainsKey(site))
+                throw new InvalidDataException("missing line "+frame);
+            var front=battle==null?_forming[site].Center:_fronts[site].Center;
+            var dir=battle==null?_forming[site].Facing:_fronts[site].Facing;
+            int first=battle==null?0:_watchSlots.First(battle);
+            for(int i=0;i<force.Length;i++)
+            {
+                var pawn=force[i];
+                int id=battle==null?pawn.Id:first+i;
+                if(!_actorsSeen.Contains(id) || !_actors.TryGetValue(id,out var actor) ||
+                    !actor.Model.Root.activeInHierarchy || (battle==null ? actor.Pawn!=pawn :
+                    battle.Arrival(i)!=pawn || actor.Battle!=battle || actor.Clip!="FieldStrike"))
+                    throw new InvalidDataException($"lost rank {i} frame {frame} soldier {pawn.Id}");
+                var root=actor.Model.Root;
+                if(frame==0)rigs[i]=root.GetInstanceID();
+                if(rigs[i]!=root.GetInstanceID())throw new InvalidDataException($"replaced rig {i} frame {frame}");
+                var point=root.transform.localPosition;
+                float gap=Vector3.Dot(front-point,dir);
+                point.y=0;
+                minGap=Mathf.Min(minGap,gap);
+                if(frame>0)
+                {
+                    float d=Vector3.Distance(previous[i],point);
+                    maxStep=Mathf.Max(maxStep,d);
+                    if(battle!=null && _clock==battle.LegStart)handoff=Mathf.Max(handoff,d);
+                }
+                previous[i]=point;
+            }
+        }
+
         internal void LogMacSky() =>
             Debug.Log($"MAC_SKY composite={_presented!=null && _presented==_framed} view={_drawn} bearing={_drawnBearing.Degrees}");
         internal bool MacReady(bool overview) => _ready && _art!=null &&
@@ -519,6 +561,97 @@ namespace Zhulu.Presentation
             yield return new WaitForEndOfFrame();
             MacCapture(dir,"report");
             Debug.Log("MAC_UI compact=ok queue=ok back=ok hands=both");
+
+            // Continue the same seeded match with the player's actual barracks.
+            // Damage, approach, jobs, models and the camera all use game code.
+            _manualOutcome=false;
+            Paused=false;
+            ClearWorldSelection();
+            _notice="";
+            MacAssert(_realm.Enlist(_realm.Player,camp,2,1)=="","train field archer");
+            _realm.Advance(Math.Max(12,640-_realm.Time));
+            Province target=null;
+            float best=float.MaxValue;
+            foreach(var c in _realm.Cells)
+            {
+                if(!c.Visible || c.Owner>=0 || c.Capital || c.Garrison!=2 ||
+                    !(c.Site is WorldSite.City or WorldSite.Ruins or WorldSite.Village or WorldSite.Market or WorldSite.Farm) ||
+                    _realm.TerrainBlocked(c.X,c.Y) || _realm.ObstacleAt(c.X,c.Y))continue;
+                float dx=c.X-_realm.Local.HomeX,dy=c.Y-_realm.Local.HomeY;
+                if(dx*dx+dy*dy>=best)continue;
+                best=dx*dx+dy*dy;
+                target=c;
+            }
+            MacAssert(target!=null,"battle target");
+            _realm.FieldPoint(target.Id,out float tx,out float ty);
+            int sent=0;
+            long arrival=_realm.Time;
+            for(int pass=0;pass<2;pass++)foreach(var p in _realm.Pawns)
+            {
+                if(p.Kind!=WorldPawnKind.Army || _realm.PawnSoldiers(p)!=1 || p.Order==WorldPawnOrder.Attack ||
+                   (p.Troop=="bow")!=(pass==0))continue;
+                if(_realm.MovePawn(p.Id,tx,ty,target.Id)!="")continue;
+                arrival=Math.Max(arrival,p.Arrives);
+                if(++sent==4 || pass==0)break;
+            }
+            var force=_realm.Pawns.FindAll(p=>p.Order==WorldPawnOrder.Attack && p.TargetSite==target.Id).ToArray();
+            MacAssert(force.Length==4 && Array.Exists(force,p=>p.Troop=="bow") && arrival>_realm.Time+5,"muster");
+            Debug.Log($"MAC_MUSTER site={target.Id} at={tx},{ty} sent={sent} arrival={arrival}");
+            _realm.Advance(arrival-5-_realm.Time);
+            _accumulator=0;
+            MacPress(KeyCode.N);
+            _cellSize=65;
+            var center=new Vector2(tx+5.2f,ty+.5f);
+            void FrameEncounter()
+            {
+                WorldFocus=_worldView.PreviewFoot(center)-Vector2.up*.85f;
+                ClampAtlas();
+            }
+            FrameEncounter();
+            int stableFrames=0;
+            float untilReady=Time.realtimeSinceStartup+60;
+            while(stableFrames<10)
+            {
+                _skipResumeDelta=true;
+                yield return new WaitForEndOfFrame();
+                MacAssert(Time.realtimeSinceStartup<untilReady,"formation not visible");
+                stableFrames=_worldView.MacEncounterReady(target.Id,force)?stableFrames+1:0;
+                if(stableFrames==2)FrameEncounter();
+            }
+            float maxStep=0,minGap=float.MaxValue,handoff=-1;
+            int[] rigs=new int[force.Length];
+            var positions=new Vector3[force.Length];
+            const int fps=24;
+            var image=new Texture2D(Screen.width,Screen.height,TextureFormat.RGB24,false);
+            RealmJob battle=null;
+            try
+            {
+                for(int f=0;f<8*fps;f++)
+                {
+                    if(f>0 && f%fps==0)_realm.Advance(1);
+                    _accumulator=(f%fps)/(double)fps;
+                    _skipResumeDelta=true;
+                    yield return new WaitForEndOfFrame();
+                    if(f==5*fps)
+                    {
+                        battle=_realm.Jobs.Find(j=>j.Side==_realm.Player && j.To==target.Id && j.Kind=="move");
+                        MacAssert(battle!=null && battle.Number==4 && battle.Due==arrival+1,"field transfer");
+                    }
+                    if(f<6*fps)_worldView.CheckMacApproach(f,target.Id,force,battle,rigs,positions,
+                        ref maxStep,ref minGap,ref handoff);
+                    if(f==6*fps)MacAssert(battle.LastExchange==_realm.Time && battle.ContactTime>0,"missing exchange");
+                    if(f==fps)MacCapture(dir,"approach");
+                    if(f==5*fps)MacCapture(dir,"formed");
+                    if(f==6*fps-1)MacCapture(dir,"strike");
+                    if(f==6*fps+5)MacCapture(dir,"exchange");
+                    image.ReadPixels(new Rect(0,0,image.width,image.height),0,0);
+                    image.Apply();
+                    File.WriteAllBytes(Path.Combine(dir,$"motion-{f:000}.jpg"),image.EncodeToJPG(90));
+                }
+            }
+            finally { UnityEngine.Object.Destroy(image); }
+            Debug.Log($"MAC_MOTION fps={fps} frames={8*fps} rigs={rigs.Length} gap={minGap:F4} step={maxStep:F4} handoff={handoff:F4}");
+            MacAssert(minGap>0 && maxStep<.34f && handoff>=0 && handoff<.08f,"overshoot or snap");
 
         }
     }

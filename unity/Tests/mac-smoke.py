@@ -38,8 +38,12 @@ def validate(folder, mode, log):
     check("MAC_UI compact=ok queue=ok back=ok hands=both" in log, "incomplete interface checks")
     for shot in ("city", "district-orbit", "army"):
         check(f"MAC_DEPOSITS {shot} labels=3 glyphs=6 " in log, f"missing resource names in {shot}")
+    check("MAC_MOTION fps=24 frames=192 rigs=4 " in log, "no continuous combat measurement")
+    for index in range(192):
+        frame = folder / f"motion-{index:03d}.jpg"
+        check(frame.stat().st_size > 15000, f"empty encounter frame {index}")
     frames = {}
-    for name in ("home", "city", "keep-close", "stone-arch", "timber", "ridge", "peak", "snow", "meadow", "orbit", "overview", "north", "return",
+    for name in ("home", "approach", "formed", "strike", "exchange", "city", "keep-close", "stone-arch", "timber", "ridge", "peak", "snow", "meadow", "orbit", "overview", "north", "return",
                  "setup", "build", "upgrade", "capital", "farmers", "recruit", "recruit-active", "queue", "house-left",
                  "build-defense", "ledger", "groups-new", "army-groups", "army", "formation", "groups", "pause", "settings", "help", "slots", "retire", "report"):
         check(f"MAC_FRAME {name} " in log, f"no frame marker for {name}")

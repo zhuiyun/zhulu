@@ -134,6 +134,7 @@ jobs:
           path: |
             evidence/*/*.log
             evidence/*/*.png
+            evidence/metal/motion-*.jpg
             evidence/gpu.txt
           if-no-files-found: warn
           retention-days: 7

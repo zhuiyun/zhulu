@@ -296,7 +296,9 @@ namespace Zhulu.Presentation {
         bool Paused {get=>_realm.Paused;set=>_realm.Pause(value);}
         void AutoSave(){_autoSaves++;}
         void ConfirmSettlement() => throw new Exception("unexpected construction");
+#if !UNITY_STANDALONE_OSX
         void WorldHome(){}
+#endif
         bool ActionItem(Rect r,string name,UiMark mark,bool selected=false,bool stacked=false)
             =>JewelButton(r.x,r.y,r.width,r.height,name,selected:selected);
         void ChooseWorldBlueprint(string kind) {_worldBlueprint=kind;}
