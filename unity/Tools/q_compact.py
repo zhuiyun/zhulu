@@ -276,23 +276,59 @@ class Model:
         for x in (1.62,2,2.38):
             self.oval(x,.99,-1.95,.24,.18,.34,'86b532')
 
+    def awning(self,x,y,z,w,d,c,rise,tail,count=7):
+        # Sewn cloth rises to the ridge and turns down at the street. Each
+        # stripe and its rounded valance have a closed underside for orbiting.
+        n=count if self.near else 1
+        for j in range(n):
+            a=x-w*.5+j*w/n
+            b=a+w/n
+            colour='ffe4b3' if j%2 else c
+            curve=((-1,0),(-.48,.30),(-.16,.83),(0,1),(.25,.82),(1,.36))
+            rings=[]
+            for v,h in (curve if not self.low else (curve[0],curve[3],curve[-1])):
+                t=y+h*rise
+                u=z+v*d*.5
+                rings.append([(a,t-.104,u),(b,t-.104,u),(b,t,u),(a,t,u)])
+            self.loft(rings,colour)
+            u=z-d*.5
+            if self.near:
+                edge=[(a,y-.012),(a,y-tail*.66),(a+.23*w/n,y-tail*.94),
+                      ((a+b)/2,y-tail),(b-.23*w/n,y-tail*.94),(b,y-tail*.66),(b,y-.012)]
+                self.loft([[(i,k,f) for i,k in edge] for f in (u-.05,u+.044)],colour)
+            else:
+                self.box(x,y-tail*.5,u,w,tail,.11,PAPER)
+
     def market(self):
-        self.box(-.48,.37,.07,4.93,.74,3.4,ROCK)
+        self.box(-.48,.27,.07,4.93,.54,3.4,ROCK)
         self.box(-.48,1.75,.77,4.6,2.93,1.98,WOOD)
         for s in (-1,1):
             self.box(-.48+s*2.15,1.62,-1.23,.29,3.10,.36,DARK)
-        self.roof(-.48,3.22,.12,5.67,3.77,1.04,'735e8d',.85)
-        self.box(-.48,2.82,-1.9,5.10,.34,1.51,'b53626')
-        self.box(-.48,2.56,-2.52,5.10,.35,.33,'ffd477')
+        self.roof(-.48,3.22,.12,5.67,3.77,1.04,'405277',.85)
+        self.awning(-.48,2.62,-1.81,5.10,1.76,'ce4125',.67,.30)
         self.box(-.48,.86,-1.7,4.63,1.19,1.07,WOOD)
-        self.box(-.48,1.37,-1.7,4.86,.2,1.31,'d28338')
-        for j in range(5):
-            self.bead(-2.12+j*.83,1.69,-1.89,.35,'ff941e' if j%2 else GOLD)
-        self.rod((2.73,0,-.32),(2.73,1.31,-.32),.59,WOOD,.89)
+        self.box(-.48,1.37,-1.7,4.86,.2,1.31,'da8e3f')
+        for j,c in enumerate(('d33a28','b4c73d','ff9b18','de4528','ffbe2b')):
+            x=-2.12+j*.83
+            if self.near:self.rod((x,1.45,-2.16),(x,1.68,-2.16),.30,'d7a356',1.32)
+            self.bead(x,1.74,-2.16,.34,c)
+        # The sign hangs from a beam on the right, like the close-up model.
+        self.box(2.33,2.70,-1.16,1.77,.16,.154,DARK)
+        self.box(2.73,1.87,-1.16,.85,1.58,.134,'a72919')
         if self.near:
-            self.rod((2.73,.93,-.32),(2.73,1.07,-.32),.62,DARK)
-            for j in range(3): self.bead(-1.38+j*.88,1.88,-1.44,.31)
-
+            self.box(2.73,1.87,-1.24,.697,1.39,.073,'dd6f32')
+            self.rod((2.73,1.94,-1.27),(2.73,1.94,-1.36),.251,GOLD)
+            self.box(2.73,1.94,-1.363,.184,.184,.04,DARK)
+            for j in range(3):self.bead(-1.38+j*.88,1.88,-1.44,.31)
+            for j in range(7):
+                self.box(-.48+(j-3)*.63,.79,-2.25,.51,.96,.10,'bc713b')
+            self.box(-.48,.76,-2.32,4.63,.12,.12,DARK)
+            self.rod((-2.92,4.45,.12),(1.96,4.45,.12),.09,'223254')
+            for s in (-1,1):
+                x=-.48+s*2.39
+                self.bead(x,4.45,.12,.164,SLATE)
+                self.oval(x,2.04,-2.22,.23,.34,.23,'d73a18')
+                self.box(x,1.76,-2.22,.26,.105,.26,GOLD)
 
     def barracks(self):
         # Asymmetric command hall with an attached open drum platform.
@@ -551,19 +587,31 @@ class Model:
             if self.near:self.rod((i*.66,.55,-2.56),(i*.66+.22,1.44,-2.46),.08,'fff17e')
 
     def bazaar(self):
+        # Unequal adjoining street stalls, lower cloth in front of the pole.
         for side in (-1,1):
             x=side*1.49
-            y=2.03 if side<0 else 2.57
-            self.box(x,.56,.15,2.76,1.12,1.95,WOOD)
+            y=2.25 if side<0 else 2.80
+            dye='ce3d25' if side<0 else '1d9283'
+            self.box(x,.53,.15,2.76,1.06,1.95,WOOD)
+            self.box(x,1.006,.04,2.83,.178,2.11,'dc9047')
             for a in (-1,1):
-                self.box(x+a*1.14,y/2,.29,.19,y,.23,DARK)
-            self.box(x,y+.11,.06,2.91,.65,2.83,RED if side<0 else JADE)
-            self.box(x,y-.28,-1.26,2.91,.36,.33,PAPER)
+                self.box(x+a*1.14,(y+.59)*.5,.29,.19,y+.59,.23,DARK)
+            self.awning(x,y,.06,2.91,2.83,dye,.82,.30,5)
             if self.near:
-                for j in (-1,0,1):self.bead(x+.69*j,1.29,-.66,.31,'f89c21' if j else '8eb534')
+                self.box(x,.72,-.873,2.63,.51,.096,dye)
+                self.box(x,.36,-.88,2.64,.097,.10,IVORY)
+                for j in (-1,0,1):
+                    bx=x+.79*j
+                    self.rod((bx,1.086,-.58),(bx,1.279,-.58),.29,'a95a28',1.24)
+                    self.bead(bx,1.357,-.58,.303,('f6a21b','a5b741','cf3224')[j*side+1])
+                self.oval(x+side*1.18,y-.481,-1.185,.19,.28,.19,'e95525')
+                self.box(x+side*1.18,y-.722,-1.185,.17,.096,.17,GOLD)
         self.pennant(0,4.15,.64,RED)
-        self.rod((0,3.64,-1.38),(0,3.64,-1.77),.86,GOLD)
-        self.box(0,3.64,-1.78,.51,.51,.12,DARK)
+        self.rod((0,3.64,.64),(0,3.64,-1.47),.115,DARK)
+        self.rod((0,3.64,-1.38),(0,3.64,-1.77),.79,'b16324')
+        if self.near:
+            self.rod((0,3.64,-1.745),(0,3.64,-1.854),.687,GOLD,n=16)
+        self.box(0,3.64,-1.83,.48,.48,.12,DARK)
 
     def pony(self,x,z,s=1):
         self.oval(x,1.21*s,z,.79*s,.85*s,1.34*s,'9d4928')

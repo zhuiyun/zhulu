@@ -1275,7 +1275,21 @@ namespace Zhulu.Presentation
                     if(!clear && ShowRotationGuide) DrawRotationGuides(_candidate,BuildFacing,Mathf.Max(14,footprint),tint);
                     Line(b-Vector2.right*7,b+Vector2.right*7,2,tint);
                     Line(b-Vector2.up*7,b+Vector2.up*7,2,tint);
-                    Label(b-Vector2.up*Mathf.Clamp(footprint+26,34,115),_valid?(clear?"开垦范围":occupied?"先清障再建造":"拖动选址"):"拖动调整",tint,true);
+                    var tag=b-Vector2.up*Mathf.Clamp(footprint+26,34,115);
+                    if(!clear && _cityPreview!=null && _cityPreview.activeSelf)
+                    {
+                        var mesh=_cityPreview.GetComponent<MeshFilter>();
+                        if(mesh!=null && mesh.sharedMesh!=null)
+                        {
+                            var body=ModelHit(-1,mesh).Body;
+                            float above=ScreenPoint(body.min).y-15;
+                            float below=ScreenPoint(body.max).y+15;
+                            if(above>=76)tag.y=above;
+                            else if(below<=_middle.y*2-89)tag.y=below;
+                            else tag.y=76;
+                        }
+                    }
+                    Label(tag,_valid?(clear?"开垦范围":occupied?"先清障再建造":"拖动选址"):"拖动调整",tint,true);
                     return;
                 }
             }

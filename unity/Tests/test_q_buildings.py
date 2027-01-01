@@ -259,6 +259,21 @@ class Buildings(unittest.TestCase):
         for key in palette:
             self.assertAlmostEqual(coverage[key], coverage[key+'Far'], delta=.12, msg=key)
 
+    def test_market_cloth(self):
+        # At both playable scales the striped eave should be visible above
+        # the produce. The paired street stalls also need their jade half.
+        for key, verts, indices in self.items+self.close:
+            if key not in ('Market','MarketClose','Bazaar'):
+                continue
+            samples=roof_samples(verts,indices)
+            count=len(samples)
+            ivory=sum(r>195 and g>168 and b>125 and r-g<55 for r,g,b in samples)
+            red=sum(r-g>65 and r-b>65 for r,g,b in samples)
+            self.assertGreater(ivory,count*.07,key)
+            self.assertGreater(red,count*.10,key)
+            if key=='Bazaar':
+                self.assertGreater(sum(g-r>45 and g-b>5 for r,g,b in samples),count*.20,key)
+
     def test_gate_clearances(self):
         # Cast horizontal rays from the street. The keep has back doors,
         # while a free-standing pass must be open from bank to bank.

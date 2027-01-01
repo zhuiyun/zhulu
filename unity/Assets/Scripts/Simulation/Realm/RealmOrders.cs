@@ -336,6 +336,11 @@ namespace Zhulu.Simulation
                     if(index>=job.FieldGroups.Length)break;
                     int group=job.FieldGroups[index];
                     pawn.Formation=job.Formation;
+                    if(job.LastExchange>0 && index<job.Number && index<12)
+                    {
+                        job.Occupants??=new WorldPawn[Math.Min(12,job.Number)];
+                        job.Occupants[index]=pawn;
+                    }
                     pawn.Troop=MarchKind(job,index++);
                     pawn.CommandGroup=Math.Abs(group);
                     pawn.Detached=group<0;

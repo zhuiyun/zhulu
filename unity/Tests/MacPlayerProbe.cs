@@ -147,6 +147,53 @@ namespace Zhulu.Presentation
             }
         }
 
+        // Keep tracking model identities across rank replacements and the
+        // final change of ownership, even when the same weapon appears twice.
+        internal void CheckMacSurvivors(RealmJob job,int[] rigs,Vector3[] previous,
+            ref float handoff,ref float step,ref int walking,bool final)
+        {
+            bool occupied=job.Occupant(0)!=null;
+            int first=occupied ? 0 : _watchSlots.First(job);
+            for(int i=0;i<job.Number;i++)
+            {
+                var pawn=job.Occupant(i);
+                int key=pawn?.Id??first+i;
+                if(!_actorsSeen.Contains(key) || !_actors.TryGetValue(key,out var actor) ||
+                   !actor.Model.Root.activeInHierarchy ||
+                   (occupied ? pawn==null || actor.Pawn!=pawn || actor.Battle!=null : actor.Battle!=job))
+                    throw new InvalidDataException($"missing surviving rank={i} key={key} clock={_clock}");
+                var root=actor.Model.Root;
+                int source=Array.IndexOf(rigs,root.GetInstanceID());
+                if(source<0)throw new InvalidDataException($"new survivor model rank={i} clock={_clock}");
+                var pos=root.transform.localPosition;
+                pos.y=0;
+                float d=Vector3.Distance(previous[source],pos);
+                previous[source]=pos;
+                if(!occupied)continue;
+                step=Math.Max(step,d);
+                if(_clock==job.LastExchange)handoff=Math.Max(handoff,d);
+                if(actor.Clip=="Walk")
+                {
+                    var at=new Vector2(pos.x,-pos.z);
+                    if(_realm.TerrainBlocked(at.x,at.y) || _realm.ObstacleAt(at.x,at.y) ||
+                       !PawnVisible(pawn.Id) || Vector2.Distance(DisplayedPawn(pawn),at)>.105f)
+                        throw new InvalidDataException($"survivor off path rank={i} clock={_clock} at={at}");
+                    walking++;
+                }
+                if(final && (actor.Occupation.Active || actor.Clip!="Idle" ||
+                   Vector2.Distance(new Vector2(pos.x,-pos.z),new Vector2(pawn.X,pawn.Y))>.003f))
+                    throw new InvalidDataException($"unsettled survivor rank={i} at={pos} clip={actor.Clip}");
+            }
+        }
+
+        internal Vector2 MacGuardPoint(int id)
+        {
+            var hit=_pawnHits.Find(h=>h.Id==id);
+            if(!PawnVisible(id) || PickPawn(hit.Body.center)!=id)
+                throw new InvalidDataException("survivor not selectable "+id);
+            return hit.Body.center;
+        }
+
         internal void LogMacSky() =>
             Debug.Log($"MAC_SKY composite={_presented!=null && _presented==_framed} view={_drawn} bearing={_drawnBearing.Degrees}");
         internal bool MacReady(bool overview) => _ready && _art!=null &&
@@ -780,6 +827,8 @@ namespace Zhulu.Presentation
             }
             var force=_realm.Pawns.FindAll(p=>p.Order==WorldPawnOrder.Attack && p.TargetSite==target.Id).ToArray();
             MacAssert(force.Length==4 && Array.Exists(force,p=>p.Troop=="bow") && arrival>_realm.Time+5,"muster");
+            var archer=Array.Find(force,p=>p.Troop=="bow");
+            MacAssert(_realm.SaveWorldGroup(10,new[]{archer.Id},false)=="","archer group");
             Debug.Log($"MAC_MUSTER site={target.Id} at={tx},{ty} sent={sent} arrival={arrival}");
             _realm.Advance(arrival-5-_realm.Time);
             _accumulator=0;
@@ -805,12 +854,14 @@ namespace Zhulu.Presentation
             float maxStep=0,minGap=float.MaxValue,handoff=-1;
             int[] rigs=new int[force.Length];
             var positions=new Vector3[force.Length];
-            const int fps=24;
+            const int fps=24,frames=17*fps;
+            float transfer=-1,walkStep=0;
+            int occupation=-1,walkFrames=0;
             var image=new Texture2D(Screen.width,Screen.height,TextureFormat.RGB24,false);
             RealmJob battle=null;
             try
             {
-                for(int f=0;f<8*fps;f++)
+                for(int f=0;f<frames;f++)
                 {
                     if(f>0 && f%fps==0)_realm.Advance(1);
                     _accumulator=(f%fps)/(double)fps;
@@ -824,6 +875,25 @@ namespace Zhulu.Presentation
                     if(f<6*fps)_worldView.CheckMacApproach(f,target.Id,force,battle,rigs,positions,
                         ref maxStep,ref minGap,ref handoff);
                     if(f==6*fps)MacAssert(battle.LastExchange==_realm.Time && battle.ContactTime>0,"missing exchange");
+                    if(f>=6*fps)
+                    {
+                        _worldView.CheckMacSurvivors(battle,rigs,positions,ref transfer,ref walkStep,ref walkFrames,f==frames-1);
+                        if(occupation<0 && battle.Occupant(0)!=null)
+                        {
+                            occupation=f;
+                            MacAssert(target.Owner==_realm.Player && target.Garrison==battle.Number &&
+                                battle.LastExchange==_realm.Time,"occupation before capture");
+                            MacCapture(dir,"victory");
+                        }
+                        if(occupation>=0 && f==occupation+fps)
+                        {
+                            int id=battle.Occupant(0).Id;
+                            SelectWorldPosition(_worldView.MacGuardPoint(id));
+                            MacAssert(_worldPawn==id && _worldSelectedPawns.Contains(id),"select walking survivor");
+                        }
+                        if(occupation>=0 && f==occupation+fps+6)MacCapture(dir,"regroup");
+                        if(f==frames-1)MacCapture(dir,"occupation");
+                    }
                     if(f==fps)MacCapture(dir,"approach");
                     if(f==5*fps)MacCapture(dir,"formed");
                     if(f==6*fps-1)MacCapture(dir,"strike");
@@ -834,8 +904,17 @@ namespace Zhulu.Presentation
                 }
             }
             finally { UnityEngine.Object.Destroy(image); }
-            Debug.Log($"MAC_MOTION fps={fps} frames={8*fps} rigs={rigs.Length} gap={minGap:F4} step={maxStep:F4} handoff={handoff:F4}");
+            Debug.Log($"MAC_MOTION fps={fps} frames={frames} rigs={rigs.Length} gap={minGap:F4} step={maxStep:F4} handoff={handoff:F4}");
             MacAssert(minGap>0 && maxStep<.34f && handoff>=0 && handoff<.08f,"overshoot or snap");
+            MacAssert(occupation>=0 && transfer>=0 && transfer<.01f && walkFrames>fps &&
+                walkStep<.1f && _worldPawn==battle.Occupant(0).Id,"occupation transfer or jump");
+            ClearWorldSelection();
+            MacPress(KeyCode.Alpha0);
+            var veteran=_realm.Pawn(_worldPawn);
+            MacAssert(_worldSelectedPawns.Count==1 && veteran!=null && veteran.Troop=="bow" &&
+                veteran.Site==target.Id && veteran.CommandGroup==10,"archer group lost on capture");
+            Debug.Log($"MAC_OCCUPATION frame={occupation} survivors={battle.Number} walk={walkFrames} step={walkStep:F4} handoff={transfer:F4} pick=ok idle=ok group=10");
+            ClearWorldSelection();
 
             Leave();
             yield return new WaitForEndOfFrame();

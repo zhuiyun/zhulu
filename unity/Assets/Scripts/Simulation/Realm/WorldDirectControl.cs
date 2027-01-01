@@ -543,7 +543,7 @@ namespace Zhulu.Simulation
                 int enemyLoss = Math.Max(1, Volley(us, them, Player, 2, ref w1));
                 int ourLoss = Volley(them, us, job.Side, 2, ref w2);
                 enemyLoss = Math.Min(job.Number, enemyLoss);
-                DropAttackUnits(job.Units, job.Number, enemyLoss);
+                DropAttackUnits(job,enemyLoss);
                 job.Number -= enemyLoss;
                 PawnPosition(engagers[0],Time,out float hitX,out float hitY);
                 bool ongoing=job.Number>0 && ourLoss<engagers.Count;

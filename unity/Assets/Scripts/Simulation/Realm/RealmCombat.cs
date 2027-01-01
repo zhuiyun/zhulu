@@ -116,8 +116,10 @@ namespace Zhulu.Simulation
             return order;
         }
 
-        static ExchangeOrder DropAttackUnits(int[] units,int before,int lost)
+        static ExchangeOrder DropAttackUnits(RealmJob job,int lost)
         {
+            int[] units=job.Units;
+            int before=job.Number;
             var order=ExchangeOrder.Initial;
             if(units==null || lost<=0) return order;
             int len=Math.Min(before,units.Length);
@@ -131,7 +133,15 @@ namespace Zhulu.Simulation
                 }
                 len--;
                 order.ReplaceWithLast(pick,len);
-                if(pick<len) units[pick]=units[len];
+                if(pick<len)
+                {
+                    units[pick]=units[len];
+                    // The replacement keeps its own group and temporary
+                    // detachment flag, including when it takes the last post.
+                    var groups=job.FieldGroups;
+                    if(groups!=null && pick<groups.Length)
+                        groups[pick]=len<groups.Length ? groups[len] : 0;
+                }
             }
             return order;
         }
@@ -167,7 +177,7 @@ namespace Zhulu.Simulation
             job.LastExchange=Time;
             job.AttackLost=lost;
             job.DefenseLost=killed;
-            job.AttackOrder=DropAttackUnits(job.Units,job.Number,lost);
+            job.AttackOrder=DropAttackUnits(job,lost);
             job.Number-=lost;
             cell.Garrison-=killed;
             job.DefenseRemaining=cell.Garrison;

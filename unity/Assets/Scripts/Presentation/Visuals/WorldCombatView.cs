@@ -62,6 +62,77 @@ namespace Zhulu.Presentation
             }
         }
 
+        // ResolveFront has already removed the dead and applied the last
+        // replacement order. Never transfer a defender or a reused watch slot.
+        void OccupyFront()
+        {
+            _rankChanges.Clear();
+            foreach(var pair in _actors)
+            {
+                var a=pair.Value;
+                var j=a.Battle;
+                if(j==null || a.Defending || j.Side!=_realm.Player || !a.Model.Root.activeSelf)continue;
+                var pawn=j.Occupant(a.Rank);
+                if(pawn==null || pawn!=_realm.Pawn(pawn.Id) || a.Role!=SoldierRole(pawn) ||
+                   _actors.ContainsKey(pawn.Id) || _clock<j.LastExchange || _clock-j.LastExchange>=CombatSlot.FallSeconds)continue;
+                _rankChanges.Add((pair.Key,pawn.Id,a));
+            }
+            foreach(var item in _rankChanges)
+            {
+                var a=item.Unit;
+                var j=a.Battle;
+                var pawn=j.Occupant(a.Rank);
+                var foot=a.Model.Root.transform.localPosition;
+                var path=OccupationPath(foot,pawn);
+                if(path!=null)
+                {
+                    float pace=a.Vehicle?1.15f:a.Mounted?2.75f:1.85f;
+                    a.Occupation=new GarrisonWalk(path,j.LastExchange+.28+.075*a.Rank,pace);
+                }
+                _actors.Remove(item.Old);
+                _actors[item.Next]=a;
+                a.Battle=null;
+                a.Pawn=pawn;
+                a.Clock=a.Seen;
+                a.Motion.Stop();
+                a.RejoinTick=0;
+                a.IdleSince=-1;
+            }
+        }
+
+        float[] OccupationPath(Vector3 foot,WorldPawn pawn)
+        {
+            float sx=foot.x,sy=-foot.z,tx=pawn.FromX,ty=pawn.FromY;
+            var center=Vector3.zero;
+            var inverse=Quaternion.identity;
+            var bounds=default(Bounds);
+            bool site=_battleSites.TryGetValue(pawn.Site,out var model);
+            if(site)
+            {
+                var t=model.transform;
+                center=t.localPosition;
+                inverse=Quaternion.Inverse(t.localRotation);
+                bounds=_art.ModelBounds(model.sharedMesh);
+                bounds.center*=t.localScale.x;
+                bounds.size*=t.localScale.x;
+            }
+            float Clearance(float x,float y)
+            {
+                var local=inverse*(new Vector3(x,0,-y)-center);
+                local.y=bounds.center.y;
+                return bounds.SqrDistance(local);
+            }
+            float margin=site ? Mathf.Min(.11f,Mathf.Min(Clearance(tx,ty),Clearance(sx,sy))) : 0;
+            bool Open(float x,float y)
+            {
+                if(x<Mathf.Min(sx,tx)-3 || x>Mathf.Max(sx,tx)+3 ||
+                   y<Mathf.Min(sy,ty)-3 || y>Mathf.Max(sy,ty)+3)return false;
+                return (margin<=0 || Clearance(x,y)>=margin) && !_realm.TerrainBlocked(x,y) &&
+                    !_realm.ObstacleAt(x,y) && !_realm.InCapitalFootprint(x,y);
+            }
+            return WorldRouting.Find(sx,sy,tx,ty,Open,.45f,_realm.Width,_realm.WorldHeight);
+        }
+
         void DrawFallen()
         {
             for(int i=_falling.Count-1;i>=0;i--)
@@ -106,6 +177,7 @@ namespace Zhulu.Presentation
             _forming.Clear();
             _approaching.Clear();
             ResolveFront();
+            OccupyFront();
             _effectVertices.Clear(); _effectColors.Clear(); _effectIndices.Clear();
         }
 

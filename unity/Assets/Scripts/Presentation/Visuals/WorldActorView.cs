@@ -35,6 +35,59 @@ namespace Zhulu.Presentation
 
     }
 
+    // The simulation already owns the site. Move only the visible survivors,
+    // from their last rendered footprints, along a short path around the site.
+    internal readonly struct GarrisonWalk
+    {
+        readonly float[] _path;
+        readonly double _start;
+        readonly float _length,_speed;
+        public bool Active=>_path!=null;
+        public GarrisonWalk(float[] path,double start,float speed)
+        {
+            _path=path;
+            _start=start;
+            _speed=speed;
+            _length=0;
+            for(int i=2;i<path.Length;i+=2)
+                _length+=Vector2.Distance(new Vector2(path[i-2],path[i-1]),new Vector2(path[i],path[i+1]));
+        }
+
+        public bool Sample(double clock,ref Vector2 target,out Vector2 forward,out float travel)
+        {
+            forward=default;
+            travel=0;
+            if(_path==null || _length<.001f)return false;
+            // Ramp up and down without exceeding the unit's walking pace.
+            float age=Math.Max(0,(float)(clock-_start));
+            float ramp=Math.Min(.18f,_length/_speed);
+            float left=_length/_speed+ramp-age;
+            if(left<=0)return false;
+            travel=age<ramp ? _speed*age*age/(2*ramp) :
+                left<ramp ? _length-_speed*left*left/(2*ramp) : _speed*(age-ramp*.5f);
+            float remaining=travel;
+            var a=new Vector2(_path[0],_path[1]);
+            for(int i=2;i<_path.Length;i+=2)
+            {
+                var b=new Vector2(_path[i],_path[i+1]);
+                float span=Vector2.Distance(a,b);
+                if(remaining<span || i==_path.Length-2)
+                {
+                    // A fresh order can move the authoritative pawn during the
+                    // walk. Blend into that live position, never an old endpoint.
+                    var delta=target-new Vector2(_path[^2],_path[^1]);
+                    float t=travel/_length;
+                    forward=b-a;
+                    target=a+forward*Math.Min(1,remaining/Math.Max(.00001f,span))+delta*(t*t*(3-2*t));
+                    return true;
+                }
+                remaining-=span;
+                a=b;
+            }
+            return false;
+        }
+    }
+
     internal sealed partial class WorldAtlasView
     {
         sealed class Actor
@@ -54,6 +107,7 @@ namespace Zhulu.Presentation
             public int Rank;
             public WorldSounds.Motion Sound;
             public ActorMotion Motion;
+            public GarrisonWalk Occupation;
             public readonly bool Mounted, Vehicle;
             public double IdleSince=-1;
 
@@ -130,7 +184,7 @@ namespace Zhulu.Presentation
             _=>actor.Mounted?1.65f:actor.Vehicle?CombatSlot.EngineHeight(role):1f
         };
 
-        void DrawActor(WorldPawn pawn,float x,float y,float ground,Vector3 approach)
+        void DrawActor(WorldPawn pawn,float x,float y,float ground,Vector3 approach,float regroup)
         {
             if(!_art.ReadyAt(x,y)) return;
             if(!_actors.TryGetValue(pawn.Id,out var actor))
@@ -155,7 +209,8 @@ namespace Zhulu.Presentation
             root.localScale=Vector3.one*size;
             root.localPosition=new Vector3(x,ground-actor.Model.RestBounds.min.y*size,-y);
             actor.Model.Root.SetActive(true);
-            bool moving=pawn.Arrives>_clock && pawn.Started<=_clock && _crossings.Clock(pawn,_clock)>=_clock;
+            bool marching=pawn.Arrives>_clock && pawn.Started<=_clock && _crossings.Clock(pawn,_clock)>=_clock;
+            bool moving=regroup>=0 ? regroup>0 : marching;
             float elapsed=(float)Math.Max(0,_clock-actor.Clock);
             var direction=Vector3.zero;
             float phase;
@@ -175,7 +230,8 @@ namespace Zhulu.Presentation
                     distance=LegLength(pawn)-lane.Span+Vector2.Distance(new Vector2(x,y),new Vector2(lane.Start.x,-lane.Start.z));
                 // Full cycles in model units from the planted foot's travel.
                 float stride=actor.Vehicle?3.35f:actor.Mounted?1.65f:running?1.16f:.72f;
-                phase=actor.Motion.Step(new Vector2(x,y),pawn.Started,distance,stride*size,0,elapsed,actor.Model.Duration(clip));
+                phase=actor.Motion.Step(new Vector2(x,y),regroup>=0 ? -1 : pawn.Started,
+                    regroup>=0 ? regroup : distance,stride*size,0,elapsed,actor.Model.Duration(clip));
                 _realm.PawnPosition(pawn,_clock+.08,out float nx,out float ny);
                 direction=new Vector3(nx-x,0,y-ny);
             }
@@ -252,7 +308,7 @@ namespace Zhulu.Presentation
             Contact(actor.Model.RestBounds,root);
             actor.Ground(size);
             _nextUnits.Add(ModelHit(pawn.Id,actor.Model.RestBounds,root));
-            if(moving && _selectedPawnIds.Contains(pawn.Id)) DrawRoute(pawn,x,y);
+            if(marching && _selectedPawnIds.Contains(pawn.Id)) DrawRoute(pawn,x,y);
         }
 
         readonly WatchJobSlots _watchSlots=new WatchJobSlots();

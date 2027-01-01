@@ -531,9 +531,27 @@ namespace Zhulu.Presentation
                         }
                     }
                 }
+                float regroup=-1;
+                if(_actors.TryGetValue(p.Id,out var actor) && actor.Occupation.Active)
+                {
+                    var point=new Vector2(x,y);
+                    if(actor.Pawn==p && actor.Occupation.Sample(_clock,ref point,out var toward,out float step))
+                    {
+                        if(step>0 && actor.Model.Root.activeSelf)
+                        {
+                            var previous=actor.Model.Root.transform.localPosition;
+                            var delta=point-new Vector2(previous.x,-previous.z);
+                            if(delta.sqrMagnitude>.000001f)toward=delta;
+                        }
+                        x=point.x;y=point.y;
+                        direction=new Vector3(toward.x,0,-toward.y);
+                        regroup=step;
+                    }
+                    else actor.Occupation=default;
+                }
                 float ground=_art.FootHeight(x,y,0);
                 if (!OnScreen(ScreenPoint(Project(new Vector2(x,y),ground)),Mathf.Max(80,LocalScale*_scale*9f))) continue;
-                DrawActor(p,x,y,ground,direction);
+                DrawActor(p,x,y,ground,direction,regroup);
             }
         }
 

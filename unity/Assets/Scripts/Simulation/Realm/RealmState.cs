@@ -89,6 +89,10 @@ namespace Zhulu.Simulation
         // first exchange. These retired pawns never take part in simulation.
         [NonSerialized] internal List<WorldPawn> Arrivals;
         public WorldPawn Arrival(int index) => Arrivals!=null && (uint)index<Arrivals.Count ? Arrivals[index] : null;
+        // The last exchange retires this job. A renderer that still holds it
+        // can match surviving ranks to the exact pawns assigned by the roster.
+        [NonSerialized] internal WorldPawn[] Occupants;
+        public WorldPawn Occupant(int rank) => Occupants!=null && (uint)rank<Occupants.Length ? Occupants[rank] : null;
         public long ContactTime;
         // Last resolved exchange, used for visual reactions only. Never replay
         // an impact on restore or change the saved army and network formats.

@@ -111,6 +111,12 @@ public class WorldArt {
             Frame((threshold+.1f)/width);
             if(BuildingMesh(id,1)!=_campaignMeshes[p.Key]) throw new Exception("close "+id);
         }
+        foreach(float zoom in new[]{9.62f,10.88f}) {
+            Frame(zoom);
+            if(BuildingMesh("base",.56f*.72f)!=_campaignMeshes["base"] ||
+                BuildingMesh("Market",.58f)!=_campaignMeshes["Market"])
+                throw new Exception("opening view reduced city detail");
+        }
         Frame(16);
         if(BuildingMesh("base",.56f*.72f)!=_campaignMeshes["baseClose"])
             throw new Exception("command view must show the detailed palace");
@@ -125,7 +131,7 @@ public class WorldArt {
                 var mesh=BuildingMesh(p.Key,.56f);
                 var size=_silhouettes[p.Key].bounds.size;
                 float pixels=zoom*.56f*(p.Key=="base"?size.x:Math.Max(size.x,Math.Max(size.y,size.z)));
-                string tier=p.Key=="base" ? (pixels<58?"Low":pixels<112?"Far":"") :
+                string tier=p.Key=="base" ? (pixels<58?"Low":pixels<68?"Far":"") :
                     (pixels<20?"Low":pixels<44?"Far":"");
                 if(mesh?.name!=p.Key+tier || mesh.destroyed) throw new Exception("LOD "+p.Key+" at "+zoom);
             }

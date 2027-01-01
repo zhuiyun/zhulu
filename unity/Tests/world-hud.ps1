@@ -36,6 +36,7 @@ $hitType=($pawnTree.GetRoot().DescendantNodes() | Where-Object { $_ -is [StructD
 $pick=Members 'Visuals/WorldPawnView' @('Pick','PickPawn','PickTargets','ResolveTargets','BuildingTarget','PickBuilding','PickSite','PickResource')
 $actorTree=[CSharpSyntaxTree]::ParseText([IO.File]::ReadAllText("$scripts/Presentation/Visuals/WorldActorView.cs"))
 $motion=($actorTree.GetRoot().DescendantNodes() | Where-Object { $_ -is [StructDeclarationSyntax] -and $_.Identifier.ValueText -eq 'ActorMotion' }).ToString()
+$motion+="`n"+($actorTree.GetRoot().DescendantNodes() | Where-Object { $_ -is [StructDeclarationSyntax] -and $_.Identifier.ValueText -eq 'GarrisonWalk' }).ToString()
 $source=@'
 #define ENABLE_INPUT_SYSTEM
 using WorldPhase=UnityEngine.TouchPhase;
@@ -261,6 +262,45 @@ namespace Zhulu.Presentation {
         int _twistFinger;
         /* bearing */
         /* motion */
+        static void CheckGarrisonWalk()
+        {
+            var walk=new GarrisonWalk(new float[]{5,3,5,5,2,5},21.32,1.85f);
+            foreach(int fps in new[]{15,24,30,60,120})
+            {
+                var previous=new Vector2(5,3);
+                float total=0;
+                for(int i=0;i<=fps*4;i++)
+                {
+                    double time=21+(double)i/fps;
+                    var pos=new Vector2(2,5);
+                    bool active=walk.Sample(time,ref pos,out var face,out float travel);
+                    float step=Vector2.Distance(pos,previous);
+                    Check(step<=1.85f/fps+.0001f && (pos.x==5 || pos.y==5),"garrison skipped corner or jumped");
+                    if(time<21.32)Check(step==0 && active,"moved on final impact");
+                    if(active)
+                    {
+                        Check(travel>=total && (face.x<0 || face.y>0),"backwards recovery");
+                        var paused=new Vector2(2,5);
+                        walk.Sample(time,ref paused,out _,out _);
+                        Check(Vector2.Distance(pos,paused)==0,"regroup continued during pause");
+                        total=travel;
+                    }
+                    else Check(Vector2.Distance(pos,new Vector2(2,5))==0 && total>4.9f,"missed final position");
+                    previous=pos;
+                }
+                previous=new Vector2(5,3);
+                for(int i=0;i<=fps*4;i++)
+                {
+                    float age=(float)i/fps;
+                    var next=new Vector2(2,5+Math.Max(0,age-.7f));
+                    bool active=walk.Sample(21+age,ref next,out _,out _);
+                    Check(Vector2.Distance(next,previous)<4f/fps+.0001f,"new order teleported survivor");
+                    if(i==fps*4)Check(!active && next.y==8.3f,"order lost during regroup");
+                    previous=next;
+                }
+            }
+        }
+
         static void CheckActorMotion()
         {
             var step=new ActorMotion();
@@ -1620,6 +1660,7 @@ namespace Zhulu.Presentation {
             foreach(bool left in new[]{false,true})new WorldHudProbe().CheckCivilianTray(map,left);
             Console.WriteLine("PASS both hands, one-tap harvesting, build return, scout recall, stop and dismiss");
             CheckActorMotion();
+            CheckGarrisonWalk();
             new WorldHudProbe().CheckMarchCamera(map,plots,overview);
             var t=new WorldHudProbe();
             t._worldView.Load(overview);

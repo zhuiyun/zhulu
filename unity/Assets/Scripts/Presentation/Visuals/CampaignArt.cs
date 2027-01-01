@@ -461,7 +461,9 @@ namespace Zhulu.Presentation
                     if(!_lowKeys.TryGetValue(id,out var key)) _lowKeys[id]=key=id+"Low";
                     return CampaignMesh("Distant",key) ?? far;
                 }
-                if(pixels<(id=="base"?112f:44f)) return far;
+                // Opening framing fits all three deposits. A keep at that
+                // distance still has room to show its doors and timberwork.
+                if(pixels<(id=="base"?68f:44f)) return far;
                 // Avoid allocating keys per instance. A failed or missing close
                 // mesh keeps the ordinary building available at every zoom.
                 if(pixels>=(id=="base"?116f:72f))
