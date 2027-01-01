@@ -417,8 +417,25 @@ namespace Zhulu.Presentation
                 {
                     _radarOpen=true;
                     yield return new WaitForEndOfFrame();
-                    MacAssert(_radarOpen && !AtlasAccepts(_worldViewport,new Vector2(90,175)),"radar leaked a move");
+                    MacAssert(_radarOpen && !AtlasAccepts(_worldViewport,RadarArea.center) &&
+                        !AtlasAccepts(_worldViewport,RadarArea.center,true),"radar leaked a move");
+                    int allPins=_radar.Pins.Count;
+                    MacAssert(_campaignPreview!=null && _previewWorld==_realm.WorldIndex &&
+                        _radar.Pins.Exists(p=>p.Type==AtlasRadar.Kind.Home) &&
+                        _radar.Pins.Exists(p=>p.Type==AtlasRadar.Kind.Foreign),"missing terrain or capitals");
                     MacCapture(dir,"radar");
+                    _worldView.FogRequested=true;
+                    for(int frame=0;frame<5;frame++)
+                    {
+                        _skipResumeDelta=true;
+                        yield return new WaitForEndOfFrame();
+                    }
+                    MacAssert(_worldView.Map!=null && _worldView.Map.Fog && _radar.Pins.Count<allPins &&
+                        _radar.Pins.Exists(p=>p.Type==AtlasRadar.Kind.Home) &&
+                        _radar.Pins.TrueForAll(p=>_worldView.InSight(p.Site)),"radar exposed hidden positions");
+                    Debug.Log($"MAC_RADAR open={allPins} fog={_radar.Pins.Count} terrain={_campaignPreview.width}x{_campaignPreview.height}");
+                    MacCapture(dir,"radar-fog");
+                    _worldView.FogRequested=false;
                     MacPress(KeyCode.Escape);
                     _layerMenu=true;
                     yield return new WaitForEndOfFrame();

@@ -10,7 +10,7 @@ function Members($file,$names) {
     }
 }
 $controls=Members 'Bootstrap/WorldHud' @('WorldNote','DrawMarchPlan','ShowNorth','NorthButton','DrawWorldContext','WorldContext','WorldBuildPanel','ManagementSheet','AtlasAccepts','DoubleWorldTap','SelectWorldPawn','ClearWorldSelection','KiteRetreatSelected')
-$controls+=Members 'Bootstrap/WorldHud' @('OverviewHeader','LayerButton','OverviewHint')
+$controls+=Members 'Bootstrap/WorldHud' @('OverviewHeader','LayerButton','OverviewHint','RadarArea','FocusRadar')
 $controls+=Members 'Bootstrap/WorldHud' @('WatchMarchPoint','WatchNextConflict')
 $controls+=Members 'Bootstrap/EmpirePages' @('DockArea','DetailCard','GroupPanel','SelectionHeader','PartyHeading','UnitAction','ScoutPanel','FarmerPanel','EndSelectedHarvests')
 $controls+=Members 'Bootstrap/WorldHud' @('OpenWorldBuild','DrawQuickGroupStrip','DrawThumbShortcuts','ActivityBar')
@@ -22,6 +22,8 @@ $controls+=Members 'Bootstrap/WorldMenu' @('MapBearing','WorldFit','FrameHome','
 $controls+=Members 'Bootstrap/RealmMenu' @('ClampAtlas','SetPreviewCell','ZoomAtlas','TurnAtlas','TwistAtlas','SelectAtlasPosition','BeginAtlasDrag','ContinueAtlasDrag','CancelAtlasInput','AtlasTouch','AtlasInput')
 $atlasTree=[CSharpSyntaxTree]::ParseText([IO.File]::ReadAllText("$scripts/Presentation/Visuals/WorldAtlasView.cs"))
 $bearing=($atlasTree.GetRoot().DescendantNodes() | Where-Object { $_ -is [StructDeclarationSyntax] -and $_.Identifier.ValueText -eq 'AtlasBearing' }).ToString()
+$radarTree=[CSharpSyntaxTree]::ParseText([IO.File]::ReadAllText("$scripts/Presentation/Visuals/WorldTerritories.cs"))
+$bearing+="`n"+($radarTree.GetRoot().DescendantNodes()|Where-Object { $_ -is [ClassDeclarationSyntax] -and $_.Identifier.ValueText -eq 'AtlasRadar' }).ToString()
 $project=@($atlasTree.GetRoot().DescendantNodes() | Where-Object {
     $_ -is [FieldDeclarationSyntax] -and $_.Declaration.Variables[0].Identifier.ValueText -in @('ProjectionSlope','Slope')
 } | ForEach-Object { $_.ToString() })
@@ -111,6 +113,7 @@ namespace UnityEngine {
         public float x,y,width,height;
         public Rect(float a,float b,float c,float d) {x=a;y=b;width=c;height=d;}
         public float xMax=>x+width;
+        public float yMax=>y+height;
         public Vector2 center=>new Vector2(x+width/2,y+height/2);
         public static bool operator ==(Rect a,Rect b)=>a.x==b.x && a.y==b.y && a.width==b.width && a.height==b.height;
         public static bool operator !=(Rect a,Rect b)=>!(a==b);
@@ -1475,7 +1478,78 @@ namespace Zhulu.Presentation {
             Check(_acceptedOrders.Count==3 && _notice=="已下令 3 人移动","stale partial move notice");
             Console.WriteLine($"PASS {layouts} formation layouts, mixed march spacing, rotated ranks, all four edges, tight pursuit and partial dispatch");
         }
-        public static void Run(byte[] map,byte[] overview,byte[] plots) {
+        void CheckRadar(byte[] map,byte[] terrain)
+        {
+            _realm=RealmState.CreateWorld(1,RealmState.CampaignWorld,0,0,2718,map);
+            _realm.EnableDirectControl();_realm.EnableEmpire();
+            var home=_realm.Cells[_realm.Local.Capital];
+            Check(_realm.Found(home.X,home.Y)=="","found for radar");
+            _realm.Advance(31);
+            _worldView._realm=_realm;
+            _viewingRealm=_realm;
+            var radar=new AtlasRadar();
+            var provinces=new TerritoryMap(terrain,_realm.Cells.Count);
+            provinces.Observe(_realm,true);
+            var far=_realm.Cells.Find(c=>!provinces.Visible[c.Id] && c.Owner>=0 && _realm.Powers[c.Owner].Capital==c.Id);
+            Check(far!=null && provinces.Visible[home.Id],"missing fog fixture");
+            _realm.Jobs.Add(new RealmJob{To=home.Id,ContactTime=21});
+            _realm.Jobs.Add(new RealmJob{To=far.Id,ContactTime=21});
+            radar.Refresh(_realm,null,true,210,140);
+            Check(radar.Pins.Count==0,"radar disclosed missing fog table");
+            radar.Refresh(_realm,provinces,true,210,140);
+            Check(radar.Pins.TrueForAll(p=>provinces.Visible[p.Site]) &&
+                radar.Pins.Exists(p=>p.Type==AtlasRadar.Kind.Home && p.Site==home.Id) &&
+                radar.Pins.Exists(p=>p.Type==AtlasRadar.Kind.Battle && p.Site==home.Id) &&
+                !radar.Pins.Exists(p=>p.Site==far.Id),"radar disclosed hidden movements");
+            var off=new Vector2(far.X+8,far.Y+3);
+            Check((radar.Destination(_realm,radar.Project(off))-off).sqrMagnitude<.001f,"invisible marker captured tap");
+            provinces.Observe(_realm,false);
+            radar.Refresh(_realm,provinces,true,210,140);
+            Check(radar.Pins.Count==0,"stale map during fog toggle");
+            radar.Refresh(_realm,provinces,false,210,140);
+            Check(radar.Pins.Exists(p=>p.Type==AtlasRadar.Kind.Foreign && p.Site==far.Id) &&
+                radar.Pins.Exists(p=>p.Type==AtlasRadar.Kind.Battle && p.Site==far.Id) &&
+                radar.Pins.Count<=_realm.Powers.Count+_realm.Jobs.Count+5,"neutral clutter or missing capital");
+            Check((radar.Destination(_realm,radar.Project(off))-new Vector2(far.X,far.Y)).sqrMagnitude<.001f,"city snap");
+            int cases=0;
+            _worldSelectedPawns.Add(_realm.Pawns.Find(p=>_realm.PawnSoldiers(p)>0).Id);
+            SyncWorldLeader();
+            int selected=_worldSelectedPawns[0];
+            var order=_realm.Pawn(selected).Order;
+            foreach(bool hand in new[]{false,true})
+            foreach(var dim in new[]{new Vector2(920,460),new Vector2(1280,646),new Vector2(1580,544)})
+            foreach(int angle in new[]{0,23,90,179,270})
+            foreach(float zoom in new[]{2f,16f,72f})
+            {
+                W=dim.x;H=dim.y;LeftHanded=hand;
+                ResizeAtlas(new Rect(-32,-10,W+64,H+21));
+                _cellSize=zoom;
+                _worldView.Bearing=new AtlasBearing(angle,new Vector2(1200,800));
+                var destination=new Vector2(1240,790);
+                var rect=RadarArea;
+                Check(rect.x>=12 && rect.y>LayerButton.yMax && rect.xMax<=W-12 &&
+                    rect.yMax+29<ActivityBar.y && (rect.center.x>W/2)==hand,"radar geometry");
+                radar.Refresh(_realm,provinces,false,rect.width,rect.height);
+                Event.current=new Event{type=EventType.Repaint};
+                _hudBlocks.Clear();BlockHud(rect);
+                Check(!AtlasAccepts(_worldViewport,rect.center,true),"map accepted radar tap");
+                FocusRadar(destination);
+                Check(_cellSize==zoom && MapBearing.Degrees==new AtlasBearing(angle,Vector2.zero).Degrees &&
+                    (_worldView.GroundPoint(WorldFocus)-destination).sqrMagnitude<.005f,"radar shifted zoom, angle or aim");
+                Check(_worldSelectedPawns.Count==1 && _worldPawn==selected && _worldSelectedPawns[0]==selected &&
+                    order==_realm.Pawn(selected).Order,"navigation issued order");
+                radar.Frame(destination,MapBearing,_worldFrame,zoom);
+                var corners=radar.Corners;
+                Check(((corners[2]+corners[0])*.5f-radar.Project(destination)).sqrMagnitude<.0001f,"radar center");
+                var side=MapBearing.Forward(corners[1])-MapBearing.Forward(corners[0]);
+                Check(side.x>=21.99f && Math.Abs(side.y)<.001f,"wrong rotated view direction");
+                cases++;
+            }
+            Console.WriteLine($"PASS {cases} radar views, hidden battles, fog toggle, marker snap, selection and zoom");
+        }
+
+        public static void Run(byte[] map,byte[] overview,byte[] plots,byte[] terrain) {
+            new WorldHudProbe().CheckRadar(map,terrain);
             new WorldHudProbe().CheckFormationGoals(map);
             foreach(bool left in new[]{false,true})new WorldHudProbe().CheckCivilianTray(map,left);
             Console.WriteLine("PASS both hands, one-tap harvesting, build return, scout recall, stop and dismiss");
@@ -1667,5 +1741,6 @@ if (!$result.Success) { $result.Diagnostics|Where-Object Severity -eq 'Error'|Fo
 [void][Reflection.Assembly]::Load($buffer.ToArray()); $buffer.Dispose()
 [Zhulu.Presentation.WorldHudProbe]::Run([IO.File]::ReadAllBytes("$scripts/../Resources/ZhuluWorld/Map4.bytes"),
     [IO.File]::ReadAllBytes("$scripts/../Resources/ZhuluWorld/Stream/Overview4.bytes"),
-    [IO.File]::ReadAllBytes("$scripts/../Resources/ZhuluWorld/CampaignPlots.bytes"))
+    [IO.File]::ReadAllBytes("$scripts/../Resources/ZhuluWorld/CampaignPlots.bytes"),
+    [IO.File]::ReadAllBytes("$scripts/../Resources/ZhuluWorld/Territories.bytes"))
 Write-Host 'PASS 48 dock layouts, 16 quick strips, build camera gestures, order identity, 360 zoom levels, 72 close rotations, tactical pause, simultaneous dispatch, subset, wheel, lasso, 10 group slots, full-page navigation, merge/half, peek, regroup, rally controls, march, recruitment, picking, HUD input, 72 opening and placement views, 600 new/legacy drag destinations, fitted overview header, pointer, touch, delayed tap/pan, rally hold, pinch, 72 bearings, elevated pivot, rotated blueprint, safe full map and march bounds'

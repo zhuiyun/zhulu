@@ -271,39 +271,78 @@ namespace Zhulu.Presentation
             _notice=$"{name} · {found.Name}   驻军 {found.Garrison}   等级 {found.Level}";
         }
 
+        readonly AtlasRadar _radar=new();
+        private Rect RadarArea
+        {
+            get
+            {
+                float width=H<510?180:210;
+                return new Rect(LeftHanded?W-width-18:18,132,width,width*2/3);
+            }
+        }
+
+        static void RadarDot(Vector2 at,AtlasRadar.Kind type,bool legend=false)
+        {
+            if(type==AtlasRadar.Kind.Home || type==AtlasRadar.Kind.Battle)
+            {
+                if(!legend)ChibiTheme.Fill(new Rect(at.x-8,at.y-8,16,16),ChibiTheme.Porcelain,8);
+                ChibiTheme.Mark(new Rect(at.x-7,at.y-7,14,14),type==AtlasRadar.Kind.Home?UiMark.Home:UiMark.Swords);
+                return;
+            }
+            bool ours=type==AtlasRadar.Kind.Friendly;
+            float radius=legend?4:ours?3.5f:2.3f;
+            ChibiTheme.Fill(new Rect(at.x-radius,at.y-radius,2*radius,2*radius),new Color32(68,45,31,245),radius);
+            radius-=.9f;
+            var color=ours?new Color32(66,216,166,255):new Color32(253,131,99,255);
+            ChibiTheme.Fill(new Rect(at.x-radius,at.y-radius,2*radius,2*radius),color,radius);
+        }
+
+        private void FocusRadar(Vector2 target)
+        {
+            CancelAtlasInput();
+            WorldFocus=_worldView.PreviewFoot(target);
+            ClampAtlas();
+        }
+
         private void DrawMiniRadar()
         {
-            if(_planning || AtWorldOverview || _layerMenu)return;
-            if(!_radarOpen) return;
-            Rect box=new Rect(12,126,176,116);
+            if(!_radarOpen || _planning || AtWorldOverview || _layerMenu || _worldView==null)return;
+            Rect image=RadarArea;
+            Rect box=new Rect(image.x-6,image.y-6,image.width+12,image.height+35);
             BlockHud(box);
-            ChibiTheme.ResourcePlate(box);
-
-            ChibiTheme.Fill(new Rect(box.x+5.5f,box.y+5.5f,box.width-11,box.height-11),new Color32(54,96,80,235),9);
-            foreach(var c in _realm.Cells)
+            var pointer=Event.current.mousePosition;
+            bool jump=ChibiTheme.Tap(image,!_overlayBlock.Contains(pointer),out _);
+            if(jump || Event.current.type==EventType.Repaint)
+                _radar.Refresh(_realm,_worldView.Map,_worldView.Fog,image.width,image.height);
+            if(jump)
             {
-                if(c.Owner<0 && c.Site==WorldSite.Clearing) continue;
-                float rx=box.x+4+(c.X/(float)_realm.Width)*(box.width-8);
-                float ry=box.y+4+(c.Y/(float)_realm.WorldHeight)*(box.height-8);
-                Color dot=c.Owner==_realm.Player?new Color32(94,244,170,255):c.Owner>=0?new Color32(236,92,76,220):new Color32(214,205,176,130);
-                float sz=c.Id==_realm.Local.Capital?5f:c.Owner==_realm.Player?4f:2.6f;
-                ChibiTheme.Fill(new Rect(rx-sz*.5f,ry-sz*.5f,sz,sz),dot,sz*.5f);
+                FocusRadar(_radar.Destination(_realm,pointer-image.position));
+                return;
             }
-            foreach(var j in _realm.Jobs)
+            if(Event.current.type!=EventType.Repaint)return;
+            ChibiTheme.Toolbar(box);
+            GUI.BeginGroup(image);
+            try
             {
-                if(j.ContactTime<=0 || j.To<0 || j.To>=_realm.Cells.Count) continue;
-                var s=_realm.Cells[j.To];
-                float rx=box.x+4+(s.X/(float)_realm.Width)*(box.width-8);
-                float ry=box.y+4+(s.Y/(float)_realm.WorldHeight)*(box.height-8);
-                ChibiTheme.Fill(new Rect(rx-3.5f,ry-3.5f,7f,7f),new Color32(255,214,68,255),3.5f);
+                var surface=new Rect(0,0,image.width,image.height);
+                var terrain=WorldCard(_realm.WorldIndex);
+                if(terrain!=null)GUI.DrawTexture(surface,terrain);
+                else ChibiTheme.Fill(surface,new Color32(84,124,105,255),0);
+                ChibiTheme.Fill(surface,new Color32(36,47,36,35),0);
+                foreach(var pin in _radar.Pins)if(pin.Type==AtlasRadar.Kind.Foreign)RadarDot(pin.Position,pin.Type);
+                foreach(var pin in _radar.Pins)if(pin.Type!=AtlasRadar.Kind.Foreign)RadarDot(pin.Position,pin.Type);
+                _worldView.DrawRadarFrame(_radar,WorldFocus,_worldFrame,_cellSize);
             }
-            if(ChibiTheme.Tap(box,true,out _))
+            finally { GUI.EndGroup(); }
+            void Key(int i,string caption,AtlasRadar.Kind type)
             {
-                var p=Event.current.mousePosition;
-                float mx=Mathf.Clamp((p.x-box.x-4)/(box.width-8),0f,1f)*_realm.Width;
-                float my=Mathf.Clamp((p.y-box.y-4)/(box.height-8),0f,1f)*_realm.WorldHeight;
-                FocusWorldPoint(_worldView.PreviewFoot(new Vector2(mx,my)));
+                float x=image.x+image.width*(i+.5f)/3,y=image.yMax+14;
+                RadarDot(new Vector2(x-17,y),type,true);
+                ResourceText(new Rect(x-8,y-13,33,26),caption,14,Ink);
             }
+            Key(0,"我方",AtlasRadar.Kind.Friendly);
+            Key(1,"他国",AtlasRadar.Kind.Foreign);
+            Key(2,"交战",AtlasRadar.Kind.Battle);
         }
 
         private void DrawQuickGroupStrip()

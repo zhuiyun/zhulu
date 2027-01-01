@@ -18,7 +18,7 @@ namespace Zhulu.Presentation
         // landmark readable while retaining individual tiles and crop stalks.
         private const float MaxWorldScale = 96f;
         private Texture2D _campaignPreview;
-        private bool _previewRequested;
+        private int _previewWorld=-1;
         private string _worldName;
 
         private static void LoadOpenPlots(RealmState world,bool fresh=false)
@@ -54,18 +54,19 @@ namespace Zhulu.Presentation
 
         partial void ClearWorldCards(bool force)
         {
-            if(!force && _page==Page.WorldSetup) return;
+            if(!force && (_page==Page.WorldSetup || _page==Page.World && _radarOpen))return;
             if(_campaignPreview!=null) Destroy(_campaignPreview);
             _campaignPreview=null;
-            _previewRequested=false;
+            _previewWorld=-1;
         }
 
-        private void DrawCampaignMap(Rect view)
+        // The lobby and radar use the same unannotated, north-up terrain.
+        private Texture2D WorldCard(int map)
         {
-            const int map=RealmState.CampaignWorld;
-            if(!_previewRequested && Event.current.type==EventType.Repaint)
+            if(_previewWorld!=map && Event.current.type==EventType.Repaint)
             {
-                _previewRequested=true;
+                ClearWorldCards(true);
+                _previewWorld=map;
                 var source=Resources.Load<TextAsset>("ZhuluWorld/Card"+map);
                 if(source!=null)
                 {
@@ -81,8 +82,13 @@ namespace Zhulu.Presentation
                     }
                 }
             }
-            if(_campaignPreview!=null)
-                GUI.DrawTexture(view,_campaignPreview,ScaleMode.ScaleAndCrop);
+            return _previewWorld==map?_campaignPreview:null;
+        }
+
+        private void DrawCampaignMap(Rect view)
+        {
+            var image=WorldCard(RealmState.CampaignWorld);
+            if(image!=null)GUI.DrawTexture(view,image,ScaleMode.ScaleAndCrop);
             Box(view.x,view.y,view.width,view.height,new Color32(12,28,35,46));
         }
 

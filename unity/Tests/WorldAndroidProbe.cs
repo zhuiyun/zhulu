@@ -1,4 +1,4 @@
-// Copied into the staged Android project for PRs only. Requires an explicit launch extra.
+// Only included in Android probe builds. Requires an explicit launch extra.
 using System.Collections;
 using System.IO;
 using UnityEngine;
@@ -49,11 +49,13 @@ namespace Zhulu.Presentation
         internal bool ProbeReady => _ready && _art!=null && _art.ProbeBounded && _art.VisibleScenery>=3 && _art.DetailFaces>0 &&
             _actorsSeen.Count>=5 && _actorsSeen.Contains(0) && _pawnHits.Exists(h=>h.Id==0) &&
             _siteHits.Exists(h=>h.Id==_realm.Local.Capital) && _resourceHits.Count==3 && _campLabels.Count==0 && _realm.Local.Founded;
+        // Authored bounds shared by the four keep LODs.
+        private const float KeepWidth=18.61733f;
         private bool ProbeKeep(Mesh mesh)
         {
             if(mesh==null) return false;
             uint indices=mesh.GetIndexCount(0);
-            float width=_scale*BuildingScale("base")*18.61733f;
+            float width=_scale*BuildingScale("base")*KeepWidth;
             if(width<58) return mesh.name=="baseLow" && indices==904*3;
             if(width<112) return mesh.name=="baseFar" && indices==1016*3;
             return mesh.name=="base" && indices==(width>=116?20512:5960)*3;
@@ -226,9 +228,17 @@ namespace Zhulu.Presentation
             Vector2 At(Hit hit,float x,float y)=>new Vector2(
                 hit.Body.xMin+x*hit.Body.width,hit.Body.yMin+y*hit.Body.height);
             var size=AtlasBearing.Pixels(home.Body.size,_scale);
-            Debug.Log($"MAP_PICK keep={size} zoom={_scale:F2} foot={home.Foot}");
-            if(size.x<9*_scale || size.y<8*_scale ||
-               PickSite(At(home,.46f,.24f))!=home.Id || PickSite(At(home,.5f,.85f))!=home.Id) return false;
+            // The keep uses a smaller display footprint than its reserved
+            // construction plot. Test its displayed projection, outer touch
+            // padding and both real targets independently at the opening yaw.
+            float expected=KeepWidth*WorldArt.KeepDisplayScale*_scale+8;
+            var target=AtlasBearing.Pixels(home.Bounds.size,_scale);
+            int roof=PickSite(At(home,.46f,.24f)),gate=PickSite(At(home,.5f,.85f));
+            Debug.Log($"MAP_PICK keep={size} zoom={_scale:F2} foot={home.Foot} expected={expected:F2} target={target} pins={roof}/{gate}/{home.Id}");
+            if(Mathf.Abs(size.x-expected)>.5f || size.y<8*_scale ||
+               Mathf.Abs(target.x-Mathf.Max(76,size.x+36))>.5f ||
+               Mathf.Abs(target.y-Mathf.Max(76,size.y+36))>.5f ||
+               roof!=home.Id || gate!=home.Id) return false;
             for(int i=0;i<3;i++)
             {
                 var hit=_resourceHits.Find(h=>h.Id==i);
