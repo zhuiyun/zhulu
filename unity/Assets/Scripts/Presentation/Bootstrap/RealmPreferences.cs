@@ -16,7 +16,6 @@ namespace Zhulu.Presentation
         private void LoadPreferences()
         {
 #if UNITY_STANDALONE_OSX
-            _invertZoom=PlayerPrefs.GetInt("zl.desktop.invertZoom",0)!=0;
             _dragBox=PlayerPrefs.GetInt("zl.desktop.dragBox",0)!=0;
 #endif
             _buildingNames=PlayerPrefs.GetInt("zl.buildingNames",0)!=0;

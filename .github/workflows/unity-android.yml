@@ -64,7 +64,7 @@ jobs:
             [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && "$GITHUB_REF" == refs/heads/qa/zhulu-macos ]] || exit 1
             echo 'apk=zhulu-android-world-probe' >> "$GITHUB_OUTPUT"
           fi
-          cp unity/Tests/World{Android,Audio}Probe.cs build/AndroidProject/Assets/Scripts/Presentation/Bootstrap/
+          cp unity/Tests/{WorldAndroidProbe,WorldAudioProbe,InspectionCamera}.cs build/AndroidProject/Assets/Scripts/Presentation/Bootstrap/
 
       - name: Cache Unity Library
         uses: actions/cache@v4

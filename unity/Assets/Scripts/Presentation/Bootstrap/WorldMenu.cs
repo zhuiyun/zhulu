@@ -12,11 +12,10 @@ namespace Zhulu.Presentation
         private WorldAtlasView _worldView;
         private Rect _worldViewport, _worldFrame;
         private Vector2 _returnFocus;
-        private float _returnScale;
-        // Beyond this point a palace roof fills the display and hides the gate,
-        // courtyard and towers. The inspection limit keeps one complete authored
-        // landmark readable while retaining individual tiles and crop stalks.
-        private const float MaxWorldScale = 96f;
+        private bool _hasReturnFocus;
+        // The campaign uses one north-up command view. The fitted atlas is
+        // a separate navigation screen, with only a location to restore.
+        private static float CommandScale => 16f;
         private Texture2D _campaignPreview;
         private int _previewWorld=-1;
         private string _worldName;
@@ -189,12 +188,11 @@ namespace Zhulu.Presentation
             _worldFrame = frame;
             if (!sameWorld || previous.width <= 0 || previous.height <= 0) return;
 
-            float ratio = Mathf.Min(frame.width, frame.height) / Mathf.Min(previous.width, previous.height);
-            _returnScale = Mathf.Min(_returnScale * ratio, MaxWorldScale);
-            if (overview || _cellSize * ratio <= WorldFit) FitWorld();
+            // Resizing changes map coverage, never the command lens.
+            if (overview) FitWorld();
             else
             {
-                _cellSize = Mathf.Min(_cellSize * ratio, MaxWorldScale);
+                _cellSize = CommandScale;
                 WorldFocus = focus;
             }
         }
@@ -210,7 +208,7 @@ namespace Zhulu.Presentation
         private void RememberWorldView()
         {
             _returnFocus = WorldFocus;
-            _returnScale = _cellSize;
+            _hasReturnFocus = true;
         }
 
         private void ToggleWorldOverview()
@@ -222,9 +220,9 @@ namespace Zhulu.Presentation
                 RememberWorldView();
                 FitWorld();
             }
-            else if (_returnScale > WorldFit)
+            else if (_hasReturnFocus)
             {
-                _cellSize = _returnScale;
+                _cellSize = CommandScale;
                 WorldFocus = _returnFocus;
             }
             else FrameHome(_realm.Cells[_realm.Local.Capital]);
@@ -235,7 +233,7 @@ namespace Zhulu.Presentation
         // pending construction must not receive an order at overview scale.
         private void FocusWorldPoint(Vector2 point)
         {
-            _cellSize = Mathf.Clamp(Mathf.Min(_worldFrame.width, _worldFrame.height) / 68f, 3f, 18f);
+            _cellSize = CommandScale;
             WorldFocus = point;
             ClampAtlas();
         }
@@ -262,8 +260,7 @@ namespace Zhulu.Presentation
         // contact, with room for the gate and the nearby order targets.
         private void FocusCapital(Vector2 foot)
         {
-            const float commandZoom=16f;
-            _cellSize=commandZoom;
+            _cellSize=CommandScale;
             WorldFocus=foot-new Vector2(0,4.7f);
             ClampAtlas();
         }
@@ -291,33 +288,48 @@ namespace Zhulu.Presentation
 
         private void FrameHome(Province c)
         {
-            // The legal footprint stays centered on the clearing even when
-            // a player builds at its edge. Keep model padding independent of it.
-            var anchor=MapBearing.Forward(new Vector2(c.X,c.Y))-new Vector2(0,WorldAtlasView.ProjectionSlope*c.Elevation);
-            float r=_realm.SiteRadius;
-            float reach=(_placingCapital && _worldBlueprint!="base" ? _realm.BuildRadius : _realm.FoundRadius)+.75f;
+            _cellSize=CommandScale;
             var city=WorldPoint(c);
-            var lo=Vector2.Min(anchor-Vector2.one*reach,city-Vector2.one*(1.25f*r));
-            var hi=Vector2.Max(anchor+Vector2.one*reach,city+Vector2.one*(1.5f*r));
-            if (_realm.Width==RealmState.CampaignWidth)
+            // Position the opening clearing within the usable area. On a
+            // short screen the deposits may be farther apart than one frame.
+            // Show as many as fit while keeping the build site within reach.
+            float rise=AtlasBearing.VerticalScale(_cellSize);
+            float roof=74, bottom=H-(_placingCapital ? 82 : 6);
+            float edge=Mathf.Min((_realm.FoundRadius+.5f)*rise,(bottom-roof)*.5f);
+            float low=roof+edge, high=bottom-edge;
+            float target=(roof+bottom)*.5f+(_placingCapital?0:rise*3);
+            var slot=new Vector2[3];
+            float left=44,right=W-44;
+            for(int j=0;j<slot.Length;j++)
             {
-                lo=Vector2.Min(lo,city-new Vector2(10,17));
-                hi=Vector2.Max(hi,city+new Vector2(10,10));
+                slot[j]=AtlasBearing.Pixels(GatherPoint(c,j)-city,_cellSize);
+                left=Mathf.Max(left,44-slot[j].x);
+                right=Mathf.Min(right,W-44-slot[j].x);
             }
-            for(int j=0;j<3;j++)
+            float x=left<=right ? Mathf.Clamp(W*.5f,left,right) : W*.5f;
+            float y=Mathf.Clamp(target,low,high), best=float.NegativeInfinity;
+            void TryCenter(float at)
             {
-                var point=GatherPoint(c,j);
-                lo=Vector2.Min(lo,point-new Vector2(.55f*r,r));
-                hi=Vector2.Max(hi,point+Vector2.one*(.55f*r));
+                at=Mathf.Clamp(at,low,high);
+                float score=-Mathf.Abs(target-at);
+                foreach(var d in slot)
+                {
+                    // Prefer enough room above each stall for its resource label.
+                    if(d.x+x<40 || d.x+x>W-40 || d.y+at<100 || d.y+at>bottom-6)continue;
+                    score+=4*H;
+                    if(d.y+at>=roof+rise*6 && d.y+at<=bottom-18)score+=H;
+                }
+                if(score>best){best=score;y=at;}
             }
-            // The terrain fills the window, but W/H are safe-area coordinates.
-            // Leave room for resource labels, notifications and the build bar.
-            float top=_placingCapital ? 138 : 104;
-            float bottom=H-(_placingCapital || _realm.Local.Founded ? 88 : 28);
-            var span=hi-lo;
-            _cellSize=Mathf.Clamp(Mathf.Min((W-96)/span.x,(bottom-top)/span.y),WorldFit,MaxWorldScale);
-            var focus=new Vector2(W*.5f,(top+bottom)*.5f);
-            _atlasCenter=(lo+hi)*.5f+AtlasBearing.Units(_worldViewport.center-focus,_cellSize);
+            TryCenter(target);
+            foreach(var d in slot)
+            {
+                TryCenter(101-d.y);
+                TryCenter(roof+rise*6+1-d.y);
+                TryCenter(bottom-19-d.y);
+                TryCenter(bottom-7-d.y);
+            }
+            _atlasCenter=city+AtlasBearing.Units(_worldViewport.center-new Vector2(x,y),_cellSize);
             ClampAtlas();
         }
 
@@ -572,7 +584,9 @@ namespace Zhulu.Presentation
                 }
                 if(kind>0)
                 {
-                    var bearing=MapBearing;
+                    // Turn the assembled ranks once, after spacing mixed
+                    // units. Their world destinations are the order data.
+                    var bearing=new AtlasBearing(MapBearing.Degrees-_formationFacing,Vector2.zero);
                     for(int i=0;i<count;i++)
                     {
                         var s=slots[i];
@@ -880,7 +894,7 @@ namespace Zhulu.Presentation
             int alive = 0;
             foreach (var p in _realm.Powers) if (p.Active) alive++;
             Label(new Rect(x, y, width, 23),
-                $"{RealmState.WorldNames[_realm.WorldIndex]}   {f.Name}   第 {t / 86400 + 1} 日 {t / 3600 % 24:00}:{t / 60 % 60:00}   势力 {alive} / {_realm.PowerLimit}",
+                $"{RealmState.WorldNames[_realm.WorldIndex]}   {f.Name}   第 {t / 86400 + 1} 日 {t / 3600 % 24:00}:{t / 60 % 60:00}   势力 {alive} / {Math.Max(_realm.FoundingLimit,_realm.Powers.Count)}",
                 16, Gold, TextAnchor.MiddleLeft);
             Txt(x, y + 23, width, 23,
                 $"粮食 {f.Food}    铜钱 {f.Coins}", 15);

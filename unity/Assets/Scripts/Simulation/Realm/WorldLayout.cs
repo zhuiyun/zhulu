@@ -28,7 +28,12 @@ namespace Zhulu.Simulation
         public const int CampaignWorld = 4;
         public static readonly string[] WorldNames={"剑门群峰","河西走廊","九州逐鹿","云梦水国","万里山河"};
         public static readonly int[] Starts={8,16,24,48,72};
-        public static readonly int[] Limits={12,24,36,72,108};
+        public static readonly int[] Limits={12,24,36,72,84};
+
+        // Old campaigns retain the IDs of all 108 possible founders, including
+        // those already defeated. Apply today's budget to new foundations only.
+        const int LegacyCampaignLimit=108;
+        public int FoundingLimit => WorldIndex==CampaignWorld ? Math.Min(PowerLimit,Limits[CampaignWorld]) : PowerLimit;
         private static readonly int[] Places={24,48,72,144,215};
         private static readonly int[] Radii={14,11,8,6,5};
 
@@ -156,10 +161,11 @@ namespace Zhulu.Simulation
             if(!Sandbox || (uint)WorldIndex>=Starts.Length || (uint)LayoutIndex>=12 ||
                 (Width==CampaignWidth ? WorldIndex!=CampaignWorld || FoundRadius!=CampaignRadius || WorldDistanceScale!=5
                                      : Width!=1200 || FoundRadius!=Radii[WorldIndex]) ||
-                PowerLimit!=Limits[WorldIndex] || WorldDistanceScale<0 || WorldDistanceScale>5 ||
+                (PowerLimit!=Limits[WorldIndex] && !(WorldIndex==CampaignWorld && PowerLimit==LegacyCampaignLimit)) ||
+                WorldDistanceScale<0 || WorldDistanceScale>5 ||
                 Cells==null || Powers==null || Jobs==null || Pending==null || Pacts==null || News==null || History==null ||
                 Cells.Count!=7*Starts[WorldIndex]+Places[WorldIndex] || (uint)Topic>=Cells.Count ||
-                Powers.Count<Starts[WorldIndex] || (uint)Player>=Powers.Count || Time<0) return false;
+                Powers.Count<Starts[WorldIndex] || Powers.Count>PowerLimit || (uint)Player>=Powers.Count || Time<0) return false;
             bool Cell(int i)=>(uint)i<Cells.Count;
             bool Side(int i)=>(uint)i<Powers.Count;
             if(FrontTo < -1 || (HasLegacyFront && (!Cell(FrontTo) || !Cell(FrontFrom) ||

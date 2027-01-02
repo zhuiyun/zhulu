@@ -31,7 +31,7 @@ $realm = Get-ScriptMembers 'Bootstrap/RealmMenu'
 $atlas = Get-ScriptMembers 'Visuals/WorldAtlasView'
 $world = Get-ScriptMembers 'Bootstrap/WorldMenu'
 $handlers = @(
-    $atlas.AtlasBearing, $realm.AtlasPointer, $world.ResizeAtlas, $world.FitWorld, $world.WorldFit, $world.WorldFocus, $world.AtWorldOverview, $world.MaxWorldScale
+    $atlas.AtlasBearing, $realm.AtlasPointer, $world.ResizeAtlas, $world.FitWorld, $world.WorldFit, $world.WorldFocus, $world.AtWorldOverview, $world.CommandScale
 )
 $source = @'
 namespace UnityEngine
@@ -108,7 +108,7 @@ namespace Zhulu.Presentation
         readonly Realm _realm=new Realm();
         Realm _viewingRealm;
         Rect _worldViewport,_worldFrame;
-        float _cellSize=8, W,H,_returnScale;
+        float _cellSize=8, W,H;
         Vector2 _atlasCenter;
         AtlasBearing MapBearing=>default;
         int _cases;
@@ -177,11 +177,10 @@ namespace Zhulu.Presentation
             Check(Near(_cellSize,WorldFit) && Near(WorldFocus.x,1200) && Near(WorldFocus.y,800),"overview no longer fits after unfolding");
             _cellSize=16;
             WorldFocus=new Vector2(372,900);
-            _returnScale=14;
             Resize(closed,1020,490);
-            Check(_cellSize>WorldFit && _cellSize<16 && Near(WorldFocus.x,372) && Near(WorldFocus.y,900),"zoom lost after folding");
+            Check(_cellSize>WorldFit && Near(_cellSize,16) && Near(WorldFocus.x,372) && Near(WorldFocus.y,900),"zoom lost after folding");
             Resize(open,920,805);
-            Check(Near(_cellSize,16) && Near(_returnScale,14) && Near(WorldFocus.x,372) && Near(WorldFocus.y,900),"zoom drift after reopening");
+            Check(Near(_cellSize,16) && Near(WorldFocus.x,372) && Near(WorldFocus.y,900),"zoom drift after reopening");
         }
 
         public static void Run()

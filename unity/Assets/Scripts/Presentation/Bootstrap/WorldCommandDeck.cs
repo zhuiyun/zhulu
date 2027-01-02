@@ -25,7 +25,14 @@ namespace Zhulu.Presentation
 
         int[] _rallyFacilities;
         bool _quickSelect,_subsetOnly,_attackMoveMode;
-        private int _formationKind,_pendingSite=-1;
+        private int _formationKind,_formationFacing,_pendingSite=-1;
+        static readonly string[] RankHeadings={"正北","东北","正东","东南","正南","西南","正西","西北"};
+        string RankHeading => RankHeadings[_formationFacing/45];
+        Vector2 RankPreview(int kind,int index,int count)
+        {
+            var delta=FormationOffset(kind,index,count);
+            return new AtlasBearing(_formationFacing,Vector2.zero).Forward(delta);
+        }
         private bool _formation,_groups,_gatherPick,_wallChain,_inlineFormations;
         private Rect _overlayBlock;
         private readonly List<Rect> _hudBlocks=new List<Rect>();
@@ -291,7 +298,7 @@ namespace Zhulu.Presentation
         {
             var p=_realm.Pawn(_worldPawn);
             if(p==null || _worldView==null) return;
-            _cellSize=Mathf.Max(_cellSize,Mathf.Min(_worldFrame.width,_worldFrame.height)/48f);
+            _cellSize=CommandScale;
             WorldFocus=_worldView.PreviewFoot(_worldView.DisplayedPawn(p));
             ClampAtlas();
         }

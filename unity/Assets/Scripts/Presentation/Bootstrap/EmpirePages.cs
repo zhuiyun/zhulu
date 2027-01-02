@@ -112,7 +112,7 @@ namespace Zhulu.Presentation
             float left=x-40;
             HomeCaption(new Rect(12,H*.38f,left,70),"万里山河",46);
             HomeCaption(new Rect(12,H*.38f+72,left,42),
-                $"{RealmState.CampaignWidth} × {RealmState.CampaignHeight}  ·  {RealmState.Starts[RealmState.CampaignWorld]} 家势力  ·  上限 {RealmState.Limits[RealmState.CampaignWorld]} 家",17);
+                $"{RealmState.CampaignWidth} × {RealmState.CampaignHeight}  ·  {RealmState.Starts[RealmState.CampaignWorld]} 家开局  ·  最多新增 {RealmState.Limits[RealmState.CampaignWorld]-RealmState.Starts[RealmState.CampaignWorld]} 家小势力",17);
             if(JewelButton(20,16,112,48,"返回")){_page=Page.Home;_notice="";return;}
             ChibiTheme.Panel(new Rect(x-16,y-14,w+32,332));
             SheetTitle(new Rect(x,y-6,w,42),_watchOpening?"全境观战":"开疆立国");
@@ -287,7 +287,7 @@ namespace Zhulu.Presentation
             _alertsEnabled=Toggle(2,"交战提醒","zl.alerts",_alertsEnabled);
             ColorAssist=Toggle(3,"色觉辅助","zl.colors",ColorAssist);
 #if UNITY_STANDALONE_OSX
-            _invertZoom=Toggle(4,"反向缩放","zl.desktop.invertZoom",_invertZoom);
+            ResourceText(ER(79,295,198,49),"固定视角 · 正北",15,ChibiTheme.Muted);
 #else
             Haptics=Toggle(4,"操作震动","zl.touch",Haptics);
 #endif
@@ -322,9 +322,9 @@ namespace Zhulu.Presentation
 
         static readonly string[][] Lessons={
 #if UNITY_STANDALONE_OSX
-            new[]{"移动","WASD 或方向键","滚轮缩放，右键或按住 Option 拖动旋转","选择","单击、双击同类","Shift 切换框选和平移，数字 1～0 选队","视角","H 主城，M 全图","Q / E 转向，N 正北，B 建造，Esc 返回"},
+            new[]{"移动","WASD 或方向键","滚轮、触控板或右键拖动平移","选择","单击、双击同类","Shift 切换框选和平移，数字 1～0 选队","视角","H 主城，M 全图","固定朝北，B 建造，Esc 返回"},
 #else
-            new[]{"地图","单指平移或框选","双指平移、缩放、旋转，点正北回正","选中","双击单位","选择附近同类，点主城回城","行动","点击目标","点空地移动，点敌方据点进攻"},
+            new[]{"地图","单指平移或框选","双指平移，点全图快速定位","选中","双击单位","选择附近同类，点主城回城","行动","点击目标","点空地移动，点敌方据点进攻"},
 #endif
             new[]{"内政","居民自动采收","点顶部资源查看收支与分工","清障","直接点树石或清障","点底部「清障」批量整平建城区","建造","底部「建造」选择建筑","点地图选址，拖动箭头调整朝向"},
             new[]{"军营","点兵牌直接训练","点 ×1 选人数，点不入队分配新兵","军令","点地行军，点敌进攻","军令可画路、巡逻或回营，点停步中止","编队","点头像展开单兵","点队号选队，点指令栏右上角取消选中"},
@@ -682,7 +682,7 @@ namespace Zhulu.Presentation
             float x=W-575;
             ChibiTheme.Toolbar(new Rect(x-5,5,571,48));
             if(ActionItem(new Rect(x,7,87,44),AtWorldOverview?"近景":"全图",UiMark.Map))
-            { _watchFollow=false;_following=null;ToggleWorldOverview(); }
+            { _watchDirector=_watchFollow=false;_following=null;ToggleWorldOverview(); }
             if(ActionItem(new Rect(x+94,7,88,44),"跟随",UiMark.Flag,_watchFollow))
             {
                 _watchFollow=!_watchFollow;
@@ -1058,9 +1058,21 @@ namespace Zhulu.Presentation
         }
 
         static readonly string[] FormationNames={"方阵","纵阵","横阵","锋矢","雁行","圆阵","散兵","双列"};
+        void DrawRankHeading(Rect row)
+        {
+            float w=Mathf.Min(106,row.width*.29f);
+            var left=new Rect(row.x,row.y,w,row.height);
+            var center=new Rect(row.x+w+2,row.y,row.width-w*2-4,row.height);
+            var right=new Rect(row.xMax-w,row.y,w,row.height);
+            if(ActionItem(left,"左转 45°",UiMark.None)) _formationFacing=(_formationFacing+315)%360;
+            if(ActionItem(center,"朝"+RankHeading,UiMark.Compass,_formationFacing!=0)) _formationFacing=0;
+            if(ActionItem(right,"右转 45°",UiMark.None)) _formationFacing=(_formationFacing+45)%360;
+        }
+
         void DrawFormations()
         {
             if(EmpireHeader("选择阵型")){_formation=false;return;}
+            DrawRankHeading(ER(286,85,426,46));
             for(int i=0;i<8;i++)
             {
                 var r=ER(86+i%4*210,143+i/4*113,190,92);
@@ -1070,7 +1082,7 @@ namespace Zhulu.Presentation
                 var center=new Vector2(r.x+r.width*.26f,r.center.y+shift);
                 for(int j=0;j<9;j++)
                 {
-                    var offset=FormationOffset(i+1,j,9);
+                    var offset=RankPreview(i+1,j,9);
                     float unit=r.height*(i==1||i==2 ? .085f : i==3||i==4||i==6||i==7 ? .15f : .19f);
                     var at=center+offset*unit;
                     float d=r.height*(i==1||i==2 ? .067f : .092f);
@@ -1079,7 +1091,7 @@ namespace Zhulu.Presentation
                 Label(new Rect(r.x+r.width*.45f,r.y+shift-2,r.width*.51f,r.height),FormationNames[i],Mathf.RoundToInt(25*FitEmpire),ChibiTheme.Caption(),TextAnchor.MiddleCenter,true,true);
                 if(!click)continue;
                 _formationKind=i+1;_formation=false;MenuCue("confirm");
-                _notice=FormationNames[i]+" · 点击空地确定阵心，旋转地图调整朝向";
+                _notice=FormationNames[i]+" · 朝"+RankHeading+"，点空地确定阵心";
                 return;
             }
         }
@@ -1140,13 +1152,15 @@ namespace Zhulu.Presentation
             }
             else if(_inlineFormations)
             {
-                var bar=new Rect(r.x,r.y-86,r.width,80);
+                var bar=new Rect(r.x,r.y-136,r.width,130);
                 BlockHud(bar);
                 ChibiTheme.Toolbar(bar);
+                DrawRankHeading(new Rect(bar.x+7,bar.y+2,bar.width-14,48));
+                ChibiTheme.Fill(new Rect(bar.x+12,bar.y+51,bar.width-24,1),ChibiTheme.Rule,0);
                 float fw=(bar.width-20)/4f;
                 for(int i=0;i<8;i++)
                 {
-                    var fr=new Rect(bar.x+7+(i%4)*(fw+2),bar.y+6+(i/4)*35,fw,32);
+                    var fr=new Rect(bar.x+7+(i%4)*(fw+2),bar.y+56+(i/4)*35,fw,32);
                     bool sel=_formationKind==i+1;
                     bool click=ChibiTheme.Tap(fr,true,out bool down);
                     if(down || sel)ChibiTheme.Fill(fr,sel?ChibiTheme.Mint:ChibiTheme.Peach,9);
@@ -1154,7 +1168,7 @@ namespace Zhulu.Presentation
                     var center=new Vector2(fr.x+18,fr.center.y+shift);
                     for(int j=0;j<5;j++)
                     {
-                        var offset=FormationOffset(i+1,j,5);
+                        var offset=RankPreview(i+1,j,5);
                         float sc=i==1||i==2 ? 2.4f : 4.2f;
                         var at=center+offset*sc;
                         ChibiTheme.Fill(new Rect(at.x-1.6f,at.y-1.6f,3.2f,3.2f),j==0?ChibiTheme.Danger:ChibiTheme.Caption(),1.6f);
@@ -1165,7 +1179,7 @@ namespace Zhulu.Presentation
                         _formationKind=i+1;
                         _inlineFormations=false;
                         MenuCue("confirm");
-                        _notice=FormationNames[i]+" · 点击空地确定阵心，旋转地图调整朝向";
+                        _notice=FormationNames[i]+" · 朝"+RankHeading+"，点空地确定阵心";
                         return;
                     }
                 }

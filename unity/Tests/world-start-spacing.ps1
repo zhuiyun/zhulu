@@ -9,6 +9,13 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Text.Json;
 using Zhulu.Simulation;
+namespace Zhulu.Simulation
+{
+    public sealed partial class RealmState
+    {
+        internal int TestRise(WorldSite kind) => RaisePower(kind,null,new bool[Cells.Count]);
+    }
+}
 public static class StartSpacingProbe
 {
     static int cases;
@@ -34,9 +41,42 @@ public static class StartSpacingProbe
         int required=gap+(local.Founded ? 0 : world.FoundRadius);
         return Square(at.X-x,at.Y-y)>=(long)required*required && Hops(world)[at.Id]>=hops;
     }
+    static void CheckFounders(byte[] map,JsonSerializerOptions json)
+    {
+        var kinds=new[]{WorldSite.Refugees,WorldSite.Remnants,WorldSite.Revolt,WorldSite.Stronghold};
+        var world=RealmState.CreateWorld(2718,RealmState.CampaignWorld,0,0,1,map);
+        Check(world.PowerLimit==84 && world.Powers.Count==72 && !world.Powers.Any(f=>f.Minor),"campaign roster");
+        // Count all new houses together. A camp, rebellion and refugee wave
+        // must not each receive a separate budget on the same tick.
+        for(int i=0;i<12;i++)
+        {
+            world.Time=Math.Max(0,i-1)*RealmState.Session;
+            Check(world.TestRise(kinds[i%4])==72+i && world.Powers[72+i].Minor,"missing minor "+i);
+            if(i>0)Check(world.TestRise(WorldSite.Uprising)<0,"founding cadence "+i);
+        }
+        world.Time+=20*RealmState.Session;
+        Check(world.Powers.Count==84 && world.ValidWorld() && world.TestRise(WorldSite.Uprising)<0,"campaign maximum");
+        world.PowerLimit=83;
+        Check(!world.ValidWorld(),"unrecognized cap accepted");
+        world.PowerLimit=108;
+        Check(world.ValidWorld() && world.TestRise(WorldSite.Uprising)<0,"legacy cap reopened growth");
+        for(int i=84;i<109;i++)
+        {
+            var c=world.Cells.First(p=>p.Site==WorldSite.Clearing && p.Owner<0);
+            c.Capital=true; c.Owner=i; c.Site=WorldSite.Remnants;
+            world.Powers.Add(new RealmPower{Name="旧部"+i,Minor=true,Capital=c.Id,Founded=true,HomeX=c.X,HomeY=c.Y});
+            if(i!=84 && i!=107)continue;
+            var old=JsonSerializer.Deserialize<RealmState>(JsonSerializer.Serialize(world,json),json);
+            Check(old.ValidWorld() && old.TestRise(WorldSite.Uprising)<0 && old.Powers.Count==i+1 &&
+                old.Cells[c.Id].Owner==i && old.Powers[i].Capital==c.Id,"old house renumbered or dropped "+i);
+        }
+        Check(!world.ValidWorld(),"too many legacy founders");
+        Console.WriteLine("PASS 72 opening houses, 12 new founders, old 85/108 retained, invalid 109 rejected");
+    }
     public static void Run(byte[][] maps)
     {
         var json=new JsonSerializerOptions { IncludeFields=true,IgnoreReadOnlyProperties=true };
+        CheckFounders(maps[RealmState.CampaignWorld],json);
         for(int map=0;map<5;map++)
         {
             int minHome=int.MaxValue,minCamp=int.MaxValue,minPair=int.MaxValue;
@@ -106,6 +146,8 @@ public static class StartSpacingProbe
                 world=JsonSerializer.Deserialize<RealmState>(JsonSerializer.Serialize(world,json),json);
                 world.Advance(86400);
                 Check(world.ValidWorld(),context+": invalid saved day replay");
+                if(map==RealmState.CampaignWorld)
+                    Check(world.Powers.Count<=n+6,context+": crowded first day");
                 foreach(var power in world.Powers.Skip(n))
                     Check(Outside(world,world.Cells[power.Capital],world.FactionClearance,4),context+": new faction spawned too close");
                 foreach(var camp in world.Cells.Where(c=>c.ResourceXY!=null &&

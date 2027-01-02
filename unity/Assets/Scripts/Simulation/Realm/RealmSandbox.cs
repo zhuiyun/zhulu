@@ -495,10 +495,10 @@ namespace Zhulu.Simulation
 
         int RaisePower(WorldSite kind,Province origin,bool[] reserved)
         {
-            if(Powers.Count>=PowerLimit) return -1;
+            if(Powers.Count>=FoundingLimit) return -1;
             // Spread founding over several councils. Insurgents can still
             // seize a district without founding a new, protected capital.
-            int initial=Starts[WorldIndex], room=PowerLimit-initial;
+            int initial=Starts[WorldIndex], room=FoundingLimit-initial;
             long windows=2+Time/Session;
             if(Powers.Count-initial>=windows*Math.Max(1,(room+15)/16)) return -1;
             int same=0;
@@ -541,7 +541,7 @@ namespace Zhulu.Simulation
                 if(c.Visible) Note(c.Name+"聚众筑垒，首夺奖励提高");
             }
             if(c.Site!=WorldSite.Stronghold || c.Harvest<age+24 || Time%1800!=0 ||
-                Powers.Count>=PowerLimit || Roll(c.Id,(int)(Time/1800)+927,16)!=0 || !AwayFromHomes(c,true)) return;
+                Powers.Count>=FoundingLimit || Roll(c.Id,(int)(Time/1800)+927,16)!=0 || !AwayFromHomes(c,true)) return;
             int side=RaisePower(WorldSite.Stronghold,c,reserved);
             if(side<0) return;
             // Leave the original site contestable. The organised raiders
@@ -669,7 +669,7 @@ namespace Zhulu.Simulation
                 }
             }
             if(Time%3600==0) WorldDiplomacy(held);
-            if(Time%1800!=0 || Powers.Count>=PowerLimit) return;
+            if(Time%1800!=0 || Powers.Count>=FoundingLimit) return;
             int round=(int)(Time/1800);
             if(RetreatFrom>=0 && RetreatFrom<Cells.Count && RetreatSide>=0 && RetreatSide<held.Length && round%3!=1)
             {

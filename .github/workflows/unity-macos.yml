@@ -52,7 +52,7 @@ jobs:
         with:
           project: build/MacProject
       - name: Stage opt-in Mac QA probe
-        run: cp unity/Tests/MacPlayerProbe.cs build/MacProject/Assets/Scripts/Presentation/Bootstrap/
+        run: cp unity/Tests/{MacPlayerProbe,InspectionCamera}.cs build/MacProject/Assets/Scripts/Presentation/Bootstrap/
       - name: Cache standalone Unity Library
         uses: actions/cache@v4
         with:

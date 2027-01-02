@@ -36,14 +36,11 @@ namespace Zhulu.Presentation
                 HanStyle.Text(text.Replace(name,"\ue000")).Replace("\ue000",name);
         }
 
-        private bool ShowNorth => _peekScale<=0 && MapBearing.Degrees!=0 && (!_realm.WatchWorld || !_watchClean) &&
-            !_worldBuildOpen && !_ordersOpen;
         // The fitted map starts at y=74. Keep its north-west names and their
         // tap targets below the controls, including in a 1024 x 640 window.
         private bool OverviewHeader => !_realm.WatchWorld && !_worldBuildOpen &&
             (!Paused || IsNetworked) && AtWorldOverview;
         private Rect LayerButton => new Rect(12,OverviewHeader?14:76,117,44);
-        private Rect NorthButton => OverviewHeader ? new Rect(139,15,72,42) : new Rect(W-84,76,72,42);
         private Rect OverviewHint => new Rect(Mathf.Min(W/2-180,W-297-12-360),12,360,46);
 
         bool ManagementSheet=>!Paused && !_realm.WatchWorld && !_worldBuildOpen && !StrategicView &&
@@ -55,7 +52,6 @@ namespace Zhulu.Presentation
             if (_manualOutcome || !viewport.Contains(point)||_overlayBlock.Contains(point)||_layerBar.Contains(point)||_layerInfo.Contains(point)) return false;
             for(int i=0;i<_hudBlocks.Count;i++) if(_hudBlocks[i].Contains(point)) return false;
             if (!_realm.Sandbox) return true;
-            if (ShowNorth && !_atlasPinch && NorthButton.Contains(point)) return false;
             if (_realm.WatchWorld)
             {
                 if (_watchClean) return true;
@@ -65,7 +61,7 @@ namespace Zhulu.Presentation
 
             if(_planning)return true;
             // Construction owns the next tap. Away from the cards the camera
-            // may still pan, pinch or rotate to find a suitable plot.
+            // may still pan to find a suitable plot.
             if(_economyDetail)return navigate;
             if(_worldBuildOpen)return navigate && !BuildDrawer.Contains(point);
             if (_groups || _formation || ManagementSheet || WorldControlsBlock(point)) return false;
@@ -80,7 +76,7 @@ namespace Zhulu.Presentation
             _memberPage=0;_membersOpen=false;
             CollapseWorldOrders();
             _formation=_inlineFormations=_gatherPick=_groups=_wallChain=_attackMoveMode=_buildRotating=false;
-            _rallyFacilities=null;_quickSelect=_subsetOnly=false;_formationKind=0;_pendingSite=-1;
+            _rallyFacilities=null;_quickSelect=_subsetOnly=false;_formationKind=_formationFacing=0;_pendingSite=-1;
             _worldPawn=_worldWorker=_worldBuilding=-1;
             _worldSelectedPawns.Clear(); _worldSelectedBuildings.Clear();
             _worldSiteSelected=_worldBuildOpen=_placingCapital=false;
@@ -160,7 +156,7 @@ namespace Zhulu.Presentation
         {
             CollapseWorldOrders();
             _formation=_inlineFormations=_gatherPick=_groups=_wallChain=_attackMoveMode=false;
-            _rallyFacilities=null;_quickSelect=_subsetOnly=false;_formationKind=0;_pendingSite=-1;
+            _rallyFacilities=null;_quickSelect=_subsetOnly=false;_formationKind=_formationFacing=0;_pendingSite=-1;
             _worldPawn=_worldWorker=_worldBuilding=-1;
             _worldSelectedPawns.Clear(); _worldSelectedBuildings.Clear(); _worldSiteSelected=false;
             _groups=_wallChain=false;_panelId=-99;_detailStep=DetailStep.Summary;
@@ -776,7 +772,7 @@ namespace Zhulu.Presentation
                 if(dismiss){ClearWorldSelection();MenuCue("close");}
                 else if(focus)
                 {
-                    _cellSize=Mathf.Max(_cellSize,Mathf.Min(_worldFrame.width,_worldFrame.height)/32f);
+                    _cellSize=CommandScale;
                     WorldFocus=WorldPoint(site);
                     ClampAtlas();
                     MenuCue("tap");
@@ -820,7 +816,7 @@ namespace Zhulu.Presentation
         private void DrawQuickAlerts()
         {
             if(_placingCapital || _worldBuildOpen || _panelId>=-1 || _ordersOpen || _planning) return;
-            float y=ShowNorth?124:68, x=W-148;
+            float y=68, x=W-148;
             if(_alertsEnabled && _realm.AlertUntil>_realm.Time && _realm.AlertUntil!=_dismissedAlert)
             {
                 float ax=W-250;
@@ -862,7 +858,7 @@ namespace Zhulu.Presentation
             }
             // Keep threat and supply actions in combat. The optional objective
             // and upgrade would cover the cancel or formation row on short screens.
-            if(_worldSelectedPawns.Count!=0 || _selectedAssault!=null || y>(ShowNorth?124:68))return;
+            if(_worldSelectedPawns.Count!=0 || _selectedAssault!=null || y>68)return;
             // Opening 3-minute objective: highlight nearest unlooted neutral site to encourage early skirmish.
             if(_realm.Time<180 && _realm.Local.Founded)
             {
@@ -986,7 +982,7 @@ namespace Zhulu.Presentation
                         for(;next<d && remaining>0;next+=14)
                         {
                             var p=a+(b-a)*(next/d);
-                            if(p.x<4||p.x>W-4||p.y<66||p.y>H-4 || (ShowNorth && NorthButton.Contains(p)))continue;
+                            if(p.x<4||p.x>W-4||p.y<66||p.y>H-4)continue;
                             ChibiTheme.Fill(new Rect(p.x-4,p.y-4,8,8),ChibiTheme.Pine,4);
                             ChibiTheme.Fill(new Rect(p.x-2,p.y-2,4,4),ChibiTheme.Porcelain,2);
                             remaining--;
@@ -1013,7 +1009,6 @@ namespace Zhulu.Presentation
                 bool mine=(activeMarks&(1<<i))!=0;
                 var v=MarchScreen(mine?mark.PreviewGoal:mark.Center);
                 if(v.x<18||v.x>W-18||v.y<83||v.y>H-18)continue;
-                if(ShowNorth && NorthButton.Overlaps(new Rect(v.x-18,v.y-18,36,36)))continue;
                 float r=mine?16:13;
                 var badge=new Rect(v.x-r,v.y-r,2*r,2*r);
                 if(mine)ChibiTheme.Fill(new Rect(v.x-r-2,v.y-r-2,2*r+4,2*r+4),ChibiTheme.Porcelain,r+2);
@@ -1085,7 +1080,7 @@ namespace Zhulu.Presentation
             ResizeAtlas(view);
             if (_viewingRealm!=_realm)
             {
-                _economyDetail=_radarOpen=_layerMenu=false;ReleaseWorldView(); _viewingRealm=_realm; _returnScale=0;
+                _economyDetail=_radarOpen=_layerMenu=false;ReleaseWorldView(); _viewingRealm=_realm; _hasReturnFocus=false;
                 _realm.EnableEmpire();
                 if(!_realm.AllAI && !_realm.LinkedWorld) _realm.EnableDirectControl();
                 ResetWorldCommands(); ClearWorldSelection();
@@ -1129,13 +1124,6 @@ namespace Zhulu.Presentation
                 return;
             }
             TerritoryControls();
-            if(ShowNorth && JewelButton(NorthButton.x,NorthButton.y,NorthButton.width,NorthButton.height,"正北",icon:(int)UiMark.Compass))
-            {
-                CancelAtlasInput();
-                TurnAtlas(-MapBearing.Degrees,_worldFrame.center-view.center);
-                ClampAtlas();
-            }
-
             if(_realm.WatchWorld)
             {
                 if(_watchDirector && !Paused && Time.unscaledTime>=_directorNextAt)

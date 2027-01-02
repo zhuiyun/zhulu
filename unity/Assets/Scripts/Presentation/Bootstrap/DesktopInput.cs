@@ -10,7 +10,7 @@ namespace Zhulu.Presentation
     {
         readonly HashSet<KeyCode> _desktopHeld=new HashSet<KeyCode>();
         bool _desktopAway;
-        bool _invertZoom,_dragBox,_desktopBoxPending;
+        bool _dragBox,_desktopBoxPending;
         int _desktopPreviousVSync,_desktopPreviousLimit;
 
         void OnApplicationFocus(bool focused)
@@ -87,19 +87,11 @@ namespace Zhulu.Presentation
                 bool planKey=_planning && Paused && _page==Page.World && !_manualOutcome &&
                     !_grabbed && !_rightDrag && key>=KeyCode.Alpha0 && key<=KeyCode.Alpha9;
                 if(!planKey && (!DesktopCameraReady || (Paused && key!=KeyCode.Space)))return false;
-                var anchor=_worldFrame.center-_worldViewport.center;
                 switch(key)
                 {
                     case KeyCode.W: case KeyCode.A: case KeyCode.S: case KeyCode.D:
                     case KeyCode.UpArrow: case KeyCode.DownArrow: case KeyCode.LeftArrow: case KeyCode.RightArrow:
                         break;
-                    case KeyCode.Q: case KeyCode.E: case KeyCode.N:
-                        TurnAtlas(key==KeyCode.N?-MapBearing.Degrees:key==KeyCode.Q?-15:15,anchor);
-                        ClampAtlas();break;
-                    case KeyCode.Plus: case KeyCode.Equals: case KeyCode.KeypadPlus:
-                    case KeyCode.Minus: case KeyCode.KeypadMinus:
-                        ZoomAtlas((key==KeyCode.Minus||key==KeyCode.KeypadMinus) ? .8f : 1.25f,anchor);
-                        ClampAtlas();break;
                     case KeyCode.M:
                         _watchFollow=_watchDirector=false;
                         ToggleWorldOverview();break;
@@ -156,21 +148,17 @@ namespace Zhulu.Presentation
             if(e.type==EventType.Repaint && !_moving)TraceDrag(_pointerStart,false);
         }
 
-        // Preserve the magnitude of high-resolution trackpad deltas. A single
-        // conventional three-unit wheel notch retains the 1.25x zoom step.
-        void DesktopScroll(Event e,Vector2 anchor)
+        // Keep continuous trackpad deltas. Shift maps a vertical wheel to
+        // horizontal travel. A stroke or an open atlas keeps its own anchor.
+        void DesktopScroll(Event e)
         {
-            float delta=e.delta.y;
-            if(e.shift)
-            {
-                if(Mathf.Abs(delta)<Mathf.Abs(e.delta.x))delta=e.delta.x;
-                TurnAtlas(Mathf.Clamp(delta*4,-22.5f,22.5f),anchor);
-            }
-            else if(Mathf.Abs(e.delta.x)>Mathf.Abs(delta))
-            {
-                if(!AtWorldOverview)_atlasCenter+=AtlasBearing.Units(new Vector2(e.delta.x*12,0),_cellSize);
-            }
-            else if(delta!=0)ZoomAtlas(Mathf.Pow(1.25f,Mathf.Clamp((_invertZoom?delta:-delta)/3f,-1.5f,1.5f)),anchor);
+            if(!_realm.Sandbox)return;
+            if(AtWorldOverview || _wheel || _stroke.Count!=0 || _dragRotate || _dragPreview)return;
+            var step=e.delta;
+            if(e.shift && Mathf.Abs(step.y)>Mathf.Abs(step.x))step=new Vector2(step.y,0);
+            if(step.sqrMagnitude==0)return;
+            _watchFollow=_watchDirector=false;
+            _atlasCenter+=AtlasBearing.Units(step*12,_cellSize);
         }
     }
 }

@@ -506,7 +506,7 @@ namespace Zhulu.Presentation
             BeginCampaign();
             MacAssert(_page==Page.World && !IsNetworked && _realm!=null && _realm.DirectControl &&
                 _realm.WorldIndex==RealmState.CampaignWorld && _realm.Width==2400 && _realm.WorldHeight==1600 &&
-                _realm.Powers.Count==72 && _realm.HasCampaignPlots && _realm.Local.Founded,"campaign "+_notice);
+                _realm.Powers.Count==72 && _realm.FoundingLimit==84 && _realm.HasCampaignPlots && _realm.Local.Founded,"campaign "+_notice);
             var original=_realm;
             var start=_realm.Time;
             _realm.Advance(60);
@@ -584,10 +584,10 @@ namespace Zhulu.Presentation
                     MacAssert(_placingCapital && _candidate==suggested && clear && _worldFrame.Contains(plotPixel) &&
                         !DockArea.Contains(plotPixel) && _realm.CanBuildWorld("camp",(int)suggested.x,(int)suggested.y)=="",
                         "obstructed or invalid barracks preview");
-                    // Reproduce a manual plot under the thumb tray, including
-                    // an oblique camera. Grab the arrow actually drawn by the HUD.
+                    // A plot under the tray must be reachable without changing
+                    // the camera. Drag the actual handle in the north-up view.
                     var previousCenter=_atlasCenter;
-                    TurnAtlas(57,Vector2.zero);
+                    MacAssert(_cellSize==16 && MapBearing.Degrees==0,"building lens");
                     var foot=_worldView.PreviewFoot(suggested);
                     _atlasCenter=foot-AtlasBearing.Units(DockArea.center-_worldViewport.center,_cellSize);
                     _buildRotating=true;
@@ -604,7 +604,7 @@ namespace Zhulu.Presentation
                     BeginAtlasDrag(_worldViewport,handle);
                     MacAssert(_dragRotate && !_dragPreview,"missed drawn handle");
                     var arrowCenter=_worldViewport.center+AtlasBearing.Pixels(_worldView.PreviewFoot(suggested)-framed,_cellSize);
-                    // A horizontal drag to screen-right is 270° minus the map bearing.
+                    // With north locked, a drag towards screen-right is 270°.
                     ContinueAtlasDrag(_worldViewport,arrowCenter+new Vector2(115,0),true);
                     CancelAtlasInput();
                     for(int frame=0;frame<12;frame++)
@@ -612,15 +612,14 @@ namespace Zhulu.Presentation
                         _skipResumeDelta=true;
                         yield return new WaitForEndOfFrame();
                     }
-                    MacAssert(_candidate==suggested && _atlasCenter==framed && _buildFacing==213 &&
+                    MacAssert(_candidate==suggested && _atlasCenter==framed && _buildFacing==270 && _cellSize==16 && MapBearing.Degrees==0 &&
                         _worldView.MacPreviewReady,"wrong orientation or moved plot");
                     Debug.Log($"MAC_FACING bearing={MapBearing.Degrees} facing={_buildFacing} plot=retained");
                     MacCapture(dir,"camp-rotate");
                     MacPress(KeyCode.Escape);
-                    MacAssert(_placingCapital && !_buildRotating && _buildFacing==213,"fold rotation bar");
+                    MacAssert(_placingCapital && !_buildRotating && _buildFacing==270,"fold rotation bar");
                     MacPress(KeyCode.Escape);
                     MacAssert(!_placingCapital && !_worldBuildOpen,"cancel placement");
-                    TurnAtlas(-57,Vector2.zero);
                     _atlasCenter=previousCenter;
                     OpenCapitalUpgrade();
                     yield return new WaitForEndOfFrame();
@@ -648,7 +647,7 @@ namespace Zhulu.Presentation
                 if(shot=="keep-close")
                 {
                     MacPress(KeyCode.H);
-                    ZoomAtlas(3.1f,Vector2.zero);
+                    InspectZoom(3.1f,Vector2.zero);
                     WorldFocus+=new Vector2(0,2.8f);
                     ClampAtlas();
                 }
@@ -668,8 +667,8 @@ namespace Zhulu.Presentation
                     {
                         var (label,model,x,y,h,span,angle)=view;
                         var at=new Vector2(x,y);
-                        if(angle!=0)TurnAtlas(angle,Vector2.zero);
-                        ZoomAtlas(Mathf.Min(_worldFrame.width,_worldFrame.height)/span/_cellSize,Vector2.zero);
+                        if(angle!=0)InspectBearing(angle,Vector2.zero);
+                        InspectZoom(Mathf.Min(_worldFrame.width,_worldFrame.height)/span/_cellSize,Vector2.zero);
                         WorldFocus=MapBearing.Forward(at)-Vector2.up*(h*WorldAtlasView.ProjectionSlope);
                         ClampAtlas();
                         float until=Time.realtimeSinceStartup+45;
@@ -683,13 +682,13 @@ namespace Zhulu.Presentation
                         }
                         Debug.Log($"MAC_LAND {label} mesh={model} x={x} y={y} scale={_cellSize}");
                         MacCapture(dir,label);
-                        if(angle!=0)TurnAtlas(-angle,Vector2.zero);
+                        if(angle!=0)InspectBearing(-angle,Vector2.zero);
                     }
                     var corner=new Vector2(12,12);
                     foreach(int angle in new[]{0,31})
                     {
-                        if(angle!=0)TurnAtlas(angle,Vector2.zero);
-                        ZoomAtlas(6/_cellSize,Vector2.zero);
+                        if(angle!=0)InspectBearing(angle,Vector2.zero);
+                        InspectZoom(6/_cellSize,Vector2.zero);
                         WorldFocus=MapBearing.Forward(corner);
                         ClampAtlas();
                         float until=Time.realtimeSinceStartup+45;
@@ -702,7 +701,7 @@ namespace Zhulu.Presentation
                             stable=_worldView.MacTerrainReady(corner)?stable+1:0;
                         }
                         MacCapture(dir,angle==0?"corner":"corner-orbit");
-                        if(angle!=0)TurnAtlas(-angle,Vector2.zero);
+                        if(angle!=0)InspectBearing(-angle,Vector2.zero);
                     }
                     MacPress(KeyCode.H);
                 }
@@ -712,13 +711,24 @@ namespace Zhulu.Presentation
                     camp=BuildMacSite("camp",10);
                 }
                 bool district=shot.StartsWith("district",StringComparison.Ordinal);
-                if(shot=="orbit" || shot=="district-orbit")MacPress(KeyCode.E);
+                if(shot=="city" || shot=="district")
+                {
+                    var locked=WorldFocus;
+                    foreach(var lensKey in new[]{KeyCode.Q,KeyCode.E,KeyCode.N,KeyCode.Plus,KeyCode.Minus})
+                    {
+                        var handled=DesktopInput(new Event{type=EventType.KeyDown,keyCode=lensKey},false);
+                        DesktopInput(new Event{type=EventType.KeyUp,keyCode=lensKey},false);
+                        MacAssert(!handled && MapBearing.Degrees==0 && _cellSize==16 && WorldFocus==locked,"locked lens "+lensKey);
+                    }
+                    Debug.Log($"MAC_FIXED {shot} zoom={_cellSize} bearing={MapBearing.Degrees} limit={_realm.FoundingLimit}");
+                }
+                if(shot=="orbit" || shot=="district-orbit")InspectBearing(15,Vector2.zero);
                 if(shot=="overview")
                 {
                     MacPress(KeyCode.M);
                     Screen.SetResolution(1024,640,FullScreenMode.Windowed);
                 }
-                if(shot=="north")MacPress(KeyCode.N);
+                if(shot=="north")InspectBearing(-MapBearing.Degrees,Vector2.zero);
                 if(shot=="return")MacPress(KeyCode.H);
                 bool overview=shot=="overview" || shot=="north";
                 float deadline=Time.realtimeSinceStartup+100;
@@ -739,13 +749,13 @@ namespace Zhulu.Presentation
                 if(shot=="return")MacAssert(Mathf.Abs(_cellSize-16)<.01f && Mathf.Abs(MapBearing.Degrees)<.01f,"home");
                 if(overview)
                 {
-                    MacAssert(OverviewHeader && (!CanReadMap || _layerBar.yMax<_worldFrame.yMin) &&
-                        (!ShowNorth || NorthButton.yMax<_worldFrame.yMin),"overview controls over map");
+                    MacAssert(OverviewHeader && (!CanReadMap || _layerBar.yMax<_worldFrame.yMin),"overview controls over map");
                     _worldView.LogMacSky();
                 }
                 if(shot=="keep-close")Debug.Log($"MAC_CLOSE base faces=20512 zoom={_cellSize:F2}");
                 MacCapture(dir,shot);
                 if(shot=="city" || shot=="district")_worldView.CheckMacCity(shot);
+                if(shot=="district-orbit") InspectBearing(-MapBearing.Degrees,Vector2.zero);
             }
 
             // Repeat in the resized window with live facilities and queue. No
@@ -900,7 +910,7 @@ namespace Zhulu.Presentation
             MacAssert(_marchPlan.Count==2 && _realm.Time==planClock &&
                 _previewMask==3 && _blockedMark==0 && _previewSteps=="1 → 2" &&
                 !AtlasAccepts(_worldViewport,new Vector2(45,H-38)) &&
-                (!ShowNorth || !AtlasAccepts(_worldViewport,NorthButton.center)),"plan buttons or preview");
+                MapBearing.Degrees==0 && _cellSize==16,"plan buttons or preview");
             MacCapture(dir,"march-plan");
             MacPress(KeyCode.Alpha1);
             MacAssert(_worldPawn!=last && _worldPawn>=0 && _worldSelectedPawns.Count==1,"switch team");
@@ -1015,14 +1025,28 @@ namespace Zhulu.Presentation
             SyncWorldLeader();
             _realm.Advance(arrival-5-_realm.Time);
             _accumulator=0;
-            MacPress(KeyCode.N);
-            _cellSize=65;
+            MacAssert(MapBearing.Degrees==0 && _cellSize==16,"encounter command view");
             var center=new Vector2(tx+5.2f,ty+.5f);
             void FrameEncounter()
             {
                 WorldFocus=_worldView.PreviewFoot(center)-Vector2.up*.85f;
                 ClampAtlas();
             }
+            FrameEncounter();
+            float commandDeadline=Time.realtimeSinceStartup+60;
+            for(int stable=0;stable<6;)
+            {
+                _skipResumeDelta=true;
+                yield return new WaitForEndOfFrame();
+                MacAssert(Time.realtimeSinceStartup<commandDeadline,"command view missing army");
+                stable=_worldView.MacEncounterReady(target.Id,force)?stable+1:0;
+                if(stable==2) FrameEncounter();
+            }
+            MacAssert(_cellSize==16 && MapBearing.Degrees==0 && _realm.Time==arrival-5,"command view changed");
+            Debug.Log($"MAC_FIXED encounter zoom={_cellSize} bearing={MapBearing.Degrees} units={force.Length}");
+            MacCapture(dir,"command-approach");
+            // Keep the pose and clock for the separate high-resolution motion inspection.
+            _cellSize=65;
             FrameEncounter();
             int stableFrames=0;
             float untilReady=Time.realtimeSinceStartup+60;
@@ -1154,7 +1178,7 @@ namespace Zhulu.Presentation
             _skipResumeDelta=true;
             yield return new WaitForEndOfFrame();
             MacPress(KeyCode.H);
-            MacPress(KeyCode.N);
+            MacAssert(MapBearing.Degrees==0 && _cellSize==16,"march bearing");
             foreach(var guard in _realm.Pawns)
             {
                 if(guard.Kind!=WorldPawnKind.Army || _realm.PawnSoldiers(guard)!=1 ||
