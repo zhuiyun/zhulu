@@ -214,6 +214,13 @@ namespace Zhulu.Presentation
             }
         }
 
+        internal bool MacSiteCaptionClear(int site)
+        {
+            var plate=_siteLabels.Find(h=>h.Id==site).Bounds;
+            var body=_siteHits.Find(h=>h.Id==site).Body;
+            return plate.width>0 && body.width>0 && plate.yMax<body.yMin && PickSite(plate.center)==site;
+        }
+
         internal Vector2 MacGuardPoint(int id)
         {
             var hit=_pawnHits.Find(h=>h.Id==id);
@@ -1054,6 +1061,8 @@ namespace Zhulu.Presentation
             MacAssert(_cellSize==16 && MapBearing.Degrees==0 && _realm.Time==arrival-5,"command view changed");
             Debug.Log($"MAC_FIXED encounter zoom={_cellSize} bearing={MapBearing.Degrees} units={force.Length}");
             MacCapture(dir,"command-approach");
+            var commandIds=Array.ConvertAll(force,p=>p.Id);
+            string attackState=JsonUtility.ToJson(new SaveGame {World=true,Realm=_realm,Rate=1});
             // Keep the pose and clock for the separate high-resolution motion inspection.
             _cellSize=65;
             FrameEncounter();
@@ -1236,6 +1245,77 @@ namespace Zhulu.Presentation
             MacAssert(_worldView.MacUnitsPresented(_worldSelectedPawns) && clearance>=1,"stacked guards after march");
             MacCapture(dir,"shield-line");
             Debug.Log($"MAC_LINE visible={shields} spacing={clearance:F4} order=ok");
+            // Only the QA runner repeats this attack. Use the game's save
+            // reader, projection, animation and input targets at the ordinary
+            // command scale without switching lenses during either recording.
+            var replay=RecordCommandBattle(dir,attackState,target.Id,commandIds,center,arrival,occupation);
+            while(replay.MoveNext())yield return replay.Current;
+        }
+
+        IEnumerator RecordCommandBattle(string dir,string state,int site,int[] ids,Vector2 center,long arrival,int capture)
+        {
+            RestoreSnapshot(JsonUtility.FromJson<SaveGame>(state),false,false);
+            _skipResumeDelta=true;
+            yield return new WaitForEndOfFrame();
+            MacAssert(_realm.Time==arrival-5 && _worldView!=null,"restore command battle");
+            ClearWorldSelection();
+            var force=Array.ConvertAll(ids,id=>_realm.Pawn(id));
+            foreach(var pawn in force)_worldSelectedPawns.Add(pawn.Id);
+            SyncWorldLeader();
+            float deadline=Time.realtimeSinceStartup+60;
+            for(int ready=0;ready<8;)
+            {
+                WorldFocus=_worldView.PreviewFoot(center)-Vector2.up*.85f;
+                ClampAtlas();
+                _skipResumeDelta=true;
+                yield return new WaitForEndOfFrame();
+                MacAssert(Time.realtimeSinceStartup<deadline,"command battle loading");
+                ready=_worldView.MacEncounterReady(site,force)?ready+1:0;
+            }
+
+            const int fps=24,frames=17*fps;
+            var image=new Texture2D(Screen.width,Screen.height,TextureFormat.RGB24,false);
+            var rigs=new int[ids.Length];
+            var positions=new Vector3[ids.Length];
+            float step=0,gap=float.MaxValue,contact=-1,transfer=-1,walking=0;
+            int walkFrames=0;
+            RealmJob battle=null;
+            try
+            {
+                for(int f=0;f<frames;f++)
+                {
+                    if(f>0 && f%fps==0)_realm.Advance(1);
+                    _accumulator=(f%fps)/(double)fps;
+                    _skipResumeDelta=true;
+                    yield return new WaitForEndOfFrame();
+                    MacAssert(_cellSize==16 && MapBearing.Degrees==0 && _realm.Time==arrival-5+f/fps,
+                        "command lens or clock moved at "+f);
+                    MacAssert(_worldView.MacSiteCaptionClear(site),"site name covers door or lost hit area at "+f);
+                    if(f==5*fps)
+                    {
+                        battle=_realm.Jobs.Find(j=>j.Side==_realm.Player && j.To==site && j.Kind=="move");
+                        MacAssert(battle!=null && battle.Number==ids.Length,"command contact");
+                    }
+                    if(f<6*fps)_worldView.CheckMacApproach(f,site,force,battle,rigs,positions,ref step,ref gap,ref contact);
+                    else
+                    {
+                        _worldView.CheckMacSurvivors(battle,rigs,positions,ref transfer,ref walking,ref walkFrames,f==frames-1);
+                        MacAssert((battle.Occupant(0)!=null)==(f>=capture),"capture time differs between views");
+                        if(f==capture+fps+6 || f==frames-1)
+                        {
+                            MacAssert(_worldPawn==battle.Occupant(0).Id,"missing soldier selection");
+                            _worldView.MacGuardPoint(_worldPawn);
+                        }
+                    }
+                    image.ReadPixels(new Rect(0,0,image.width,image.height),0,0);
+                    image.Apply();
+                    File.WriteAllBytes(Path.Combine(dir,$"motion-command-{f:000}.jpg"),image.EncodeToJPG(92));
+                }
+            }
+            finally { UnityEngine.Object.Destroy(image); }
+            MacAssert(gap>0 && step<.34f && contact>=0 && contact<.08f &&
+                transfer>=0 && transfer<.01f && walkFrames>fps && walking<.1f,"command approach or occupation jump");
+            Debug.Log($"MAC_COMMAND fps={fps} frames={frames} zoom={_cellSize} bearing={MapBearing.Degrees} capture={capture} label=clear pick=ok contact={contact:F4} transfer={transfer:F4}");
         }
     }
 }

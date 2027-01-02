@@ -56,9 +56,13 @@ def validate(folder, mode, log):
     check("MAC_CONTACT rings=4 minInk=" in log, "missing selection at first contact")
     check("MAC_GUARD_TITLE capture=" in log, "missing capture-frame garrison title")
     check("MAC_OCCUPATION frame=" in log and "pick=ok idle=ok group=10 selected=ok status=ok" in log, "incomplete capture and garrison walk")
+    check("MAC_COMMAND fps=24 frames=408 zoom=16 bearing=0 capture=240 label=clear pick=ok " in log,
+          "incomplete north-up command recording or blocked garrison")
     for index in range(408):
         frame = folder / f"motion-{index:03d}.jpg"
         check(frame.stat().st_size > 15000, f"empty encounter frame {index}")
+        fixed = folder / f"motion-command-{index:03d}.jpg"
+        check(fixed.stat().st_size > 15000, f"empty command frame {index}")
     frames = {}
     for name in ("home", "home-settings", "home-help", "home-slots", "lan", "lan-view", "lan-host", "watch-setup", "watch-join",
                  "resume", "autosaves", "radar", "radar-fog", "layers", "worker", "scout", "orders", "district", "district-orbit", "command-approach", "approach", "formed", "combat", "strike", "exchange", "victory", "regroup", "occupation", "city", "keep-close", "stone-arch", "timber", "ridge", "peak", "snow", "snow-orbit", "cliff-face", "meadow", "corner", "corner-orbit", "orbit", "overview", "north", "return",

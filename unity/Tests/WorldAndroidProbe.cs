@@ -86,11 +86,10 @@ namespace Zhulu.Presentation
         internal bool ProbeBridge => ProbeRendered && _art.ProbeBounded && _art.ProbeCrossing;
         internal bool ProbeNeutral(Province site,string model)
         {
-            if(model=="City" || model=="Checkpoint")
-                foreach(var hit in _siteHits)
-                    if(hit.Id==site.Id)
-                        foreach(var tag in _siteLabels)
-                            if(tag.Id==site.Id && tag.Bounds.Overlaps(hit.Body)) return false;
+            foreach(var hit in _siteHits)
+                if(hit.Id==site.Id)
+                    foreach(var tag in _siteLabels)
+                        if(tag.Id==site.Id && tag.Bounds.Overlaps(hit.Body)) return false;
             return ProbeRendered && _art.ProbeBounded && site.Owner<0 &&
                 _art.ProbeSurfaceReady(new Vector2(site.X,site.Y)) &&
                 _neutralSites.TryGetValue(site.Id,out var slot) && slot.gameObject.activeSelf &&

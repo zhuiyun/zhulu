@@ -28,7 +28,7 @@ $bearing+="`n"+($radarTree.GetRoot().DescendantNodes()|Where-Object { $_ -is [Cl
 $project=@($atlasTree.GetRoot().DescendantNodes() | Where-Object {
     $_ -is [FieldDeclarationSyntax] -and $_.Declaration.Variables[0].Identifier.ValueText -in @('ProjectionSlope','Slope','CapitalSize','ArrowLength')
 } | ForEach-Object { $_.ToString() })
-$project+=Members 'Visuals/WorldAtlasView' @('Project','PreviewFoot','PlacementFootprint','RotationRing','RotationReach','HitRotationHandle','DragRotationDegrees','WatchFoot','WatchInView','OnScreen','ScreenPoint','DepositScale')
+$project+=Members 'Visuals/WorldAtlasView' @('Project','PreviewFoot','PlacementFootprint','RotationRing','RotationReach','HitRotationHandle','DragRotationDegrees','WatchFoot','WatchInView','OnScreen','ScreenPoint','DepositScale','SiteCaption','LabelWidth')
 $androidProbe=[CSharpSyntaxTree]::ParseText([IO.File]::ReadAllText("$PSScriptRoot/WorldAndroidProbe.cs"))
 $project+=($androidProbe.GetRoot().DescendantNodes()|Where-Object { $_ -is [MethodDeclarationSyntax] -and $_.Identifier.ValueText -eq 'OpeningDepositSize' }).ToString()
 $project+=Members 'Visuals/WorldPawnView' @('GroundPoint','SetSelections','CopySelection','ShowPawnRing','EnteringGarrison')
@@ -180,6 +180,28 @@ namespace Zhulu.Presentation {
             public void PushRipple(Vector2 p,Color c){}
             public Vector2 _rotateHandleScreen,_rotateCenterScreen;
             public int _rotateGuideFrame=-1,BuildFacing,PreviewFacing=-1;
+            public void CheckCaptions()
+            {
+                int trials=0;
+                foreach(var viewport in new[]{new Vector2(928,390),new Vector2(1024,640),new Vector2(1280,646)})
+                foreach(float x in new[]{8,60,viewport.x*.35f,viewport.x*.6f,viewport.x-40,viewport.x-4})
+                foreach(float y in new[]{23,76,115,135,185,viewport.y-68})
+                foreach(float width in new[]{LabelWidth("三江市"),LabelWidth("平桥会 · 旧报"),LabelWidth("东南白石城 · 2级分城")})
+                foreach(float size in new[]{24,52,100,256})
+                {
+                    var foot=new Vector2(x,y);
+                    var body=new Rect(x-size*.5f,y-size*.70f,size,size*.83f);
+                    var center=SiteCaption(body,foot,width,viewport);
+                    var pick=new Rect(center.x-width*.5f,center.y-13,width,26);
+                    if(pick.x<0 || pick.xMax>viewport.x || pick.y<71 || pick.yMax>viewport.y ||
+                        pick.Overlaps(body) || pick.Overlaps(new Rect(x-21,y-31.5f,42,7)))
+                        throw new Exception($"site label outside window or covering model / bar {x},{y} at size {size}");
+                    if(y>=160 && size<100 && (pick.yMax>body.y || pick.Contains(new Vector2(x,y+15))))
+                        throw new Exception("site caption steals a garrison tap");
+                    trials++;
+                }
+                Console.WriteLine($"PASS {trials} campaign labels clear the entrance, HUD and garrison bar");
+            }
             public void CheckFacing()
             {
                 var origin=new Vector2(1200,800);
@@ -2097,6 +2119,7 @@ namespace Zhulu.Presentation {
             t._worldView.Load(overview);
             t._realm=RealmState.CreateWorld(0,RealmState.CampaignWorld,0,0,1,map); t._realm.EnableDirectControl();
             new WorldHudProbe{_realm=t._realm}.CheckWorldNotes();
+            new WorldAtlasView().CheckCaptions();
             new WorldAtlasView().CheckFacing();
             new WorldHudProbe().CheckQuickControls(map);
             t._realm.WatchWorld=true;

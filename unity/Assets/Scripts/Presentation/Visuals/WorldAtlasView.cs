@@ -1024,7 +1024,7 @@ namespace Zhulu.Presentation
             // 奶白胶囊（70% 不透明）配深褐文字，不再用深色底压住地图。
             // 阵营色只留在左侧的小色块上。
             Color labelCloth = new Color32(255,251,229,179), labelInk = new Color32(81,36,18,255);
-            float width=fontSize*name.Length+31;
+            float width=LabelWidth(name);
             var rect=new Rect(center.x-width*.5f,center.y-10,width,20);
             if (!necessary)
             {
@@ -1092,6 +1092,28 @@ namespace Zhulu.Presentation
             }
         }
 
+        private static float LabelWidth(string text) => 14*text.Length+31;
+
+        // In the north-up view the approach and the garrison stand in front of
+        // the building. Reserve the space above its roof and strength bar even
+        // after capture so the label and its touch target stay in one place.
+        private static Vector2 SiteCaption(Rect body,Vector2 foot,float width,Vector2 viewport)
+        {
+            float half=Mathf.Min(width*.5f+3,viewport.x*.5f);
+            float x=Mathf.Clamp(body.center.x,half,viewport.x-half);
+            float top=Mathf.Min(body.y-16,foot.y-48);
+            if(top>=84) return new Vector2(x,top);
+
+            // The roof is under the HUD. Prefer the side with room, keeping
+            // the full 26-unit hit box away from both the door and the bar.
+            float left=Mathf.Min(body.x,foot.x-21)-half-4;
+            float right=Mathf.Max(body.xMax,foot.x+21)+half+4;
+            float y=Mathf.Max(84,body.y+12);
+            if(right+half<=viewport.x && (left<half || x<=viewport.x*.5f))return new Vector2(right,y);
+            if(left>=half)return new Vector2(left,y);
+            return new Vector2(x,Mathf.Max(84,body.yMax+16));
+        }
+
         private void Pin(Province c,bool priority)
         {
             if(!InSight(c.Id))return;
@@ -1152,32 +1174,40 @@ namespace Zhulu.Presentation
                 if (OnScreen(anchor,0)) Label(anchor,title,focus?Gold:color,focus,c.Id);
                 return;
             }
-            if (owner>=0 && _detail[c.Id] && _scale*(_art?.Scale??1)>=(isSeat?3f:5f))
-                NameFlag(p+new Vector2(-Mathf.Clamp(_scale*(_art?.Scale??1)*7,24,80),-24),
-                    _realm.Powers[owner].CustomName ? _realm.Powers[owner].Name : HanStyle.Text(_realm.Powers[owner].Name),color);
+            string text=isSeat && owner>=0 && _realm.Powers[owner].CustomName ? title : HanStyle.Text(title);
+            float width=LabelWidth(text);
             var caption=p+Vector2.up*15f;
-            if(_detail[c.Id] && (kind is WorldSite.Pass or WorldSite.City))
+            if(_detail[c.Id] && (_realm.HasCampaignPlots || kind is WorldSite.Pass or WorldSite.City))
             {
-                // Bind the name and its hit target to the projected roof. The
-                // ground-level pin covers the opening in a close, tilted view.
                 foreach(var hit in _siteHits)
                 {
                     if(hit.Id!=c.Id) continue;
-                    caption=ScreenPoint(new Vector2(hit.Body.center.x,hit.Body.yMin))-Vector2.up*16;
-                    if(caption.y<84)
-                        caption=ScreenPoint(new Vector2(hit.Body.center.x,hit.Body.yMax))+Vector2.up*16;
+                    var a=ScreenPoint(hit.Body.min);
+                    var b=ScreenPoint(hit.Body.max);
+                    caption=SiteCaption(new Rect(a,b-a),p,width,_middle*2);
                     break;
                 }
             }
-            Label(caption,isSeat && owner>=0 && _realm.Powers[owner].CustomName ? title : HanStyle.Text(title),focus?Gold:color,focus,c.Id);
+            if (owner>=0 && _detail[c.Id] && _scale*(_art?.Scale??1)>=(isSeat?3f:5f))
+                NameFlag(p+new Vector2(-Mathf.Clamp(_scale*(_art?.Scale??1)*7,24,80),-24),
+                    _realm.Powers[owner].CustomName ? _realm.Powers[owner].Name : HanStyle.Text(_realm.Powers[owner].Name),color,
+                    new Rect(caption.x-width*.5f,caption.y-13,width,26));
+            Label(caption,text,focus?Gold:color,focus,c.Id);
         }
 
         // A projected name-bearing pennant shares the city's world anchor, remains
         // readable at mobile resolution, and needs no per-faction texture or material.
-        private void NameFlag(Vector2 basePoint,string name,Color color)
+        private void NameFlag(Vector2 basePoint,string name,Color color,Rect caption)
         {
             float width=Mathf.Clamp(name.Length*12+18,48,126);
             var cloth=new Rect(basePoint.x,basePoint.y-44,width,27);
+            if(cloth.Overlaps(caption))
+            {
+                float left=caption.xMin-width-6;
+                basePoint.x=left>=0 ? left : caption.xMax+6;
+                if(basePoint.x+width>_middle.x*2)return;
+                cloth.x=basePoint.x;
+            }
             Paint(new Rect(basePoint.x-2,basePoint.y-49,3,52),Gold);
             Paint(cloth,Gold,2);
             Paint(new Rect(cloth.x+1,cloth.y+1,width-2,25),new Color32(27,65,59,255),2);
