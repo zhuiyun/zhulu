@@ -14,6 +14,21 @@ public static class EnvironmentProbe {
         Require(mesh.vertices.All(p=>float.IsFinite(p.sqrMagnitude)),"Non-finite geometry "+mesh.name);
         Require(mesh.triangles.All(i=>i>=0 && i<mesh.vertexCount),"Invalid index "+mesh.name);
     }
+    static void CheckActorSkin(HanModelAsset actor, Mesh mesh){
+        var weights=mesh.boneWeights;
+        Require(weights.Length==mesh.vertexCount && actor.BlendedSkin,"Missing weighted rig "+actor.name);
+        int blended=0;
+        foreach(var w in weights){
+            Require(w.boneIndex0>=0 && w.boneIndex0<actor.Joints.Length &&
+                    w.weight0>=w.weight1 && w.weight1>=0 && Math.Abs(w.weight0+w.weight1-1)<.00001f,
+                    "Invalid skin on "+mesh.name);
+            if(w.weight1==0)continue;
+            Require(w.boneIndex1>=0 && w.boneIndex1<actor.Joints.Length && w.boneIndex1!=w.boneIndex0,
+                    "Invalid sleeve or leg joint "+mesh.name);
+            blended++;
+        }
+        Require(blended>40,"No joint blending on "+mesh.name);
+    }
     static void Fracture(Mesh mesh){
         var a=new List<Vector4>();var b=new List<Vector4>();mesh.GetUVs(1,a);mesh.GetUVs(2,b);
         Require(a.Count==mesh.vertexCount && b.Count==mesh.vertexCount,"Missing fracture stream "+mesh.name);
@@ -149,6 +164,8 @@ public static class EnvironmentProbe {
                 crowds++;
                 Require(model.Crowd!=null && model.Crowd.triangles.Length<model.Geometry.triangles.Length,"Invalid crowd LOD "+model.name);
                 Geometry(model.Crowd);
+                CheckActorSkin(model,model.Geometry);
+                CheckActorSkin(model,model.Crowd);
             }
         }
         Require(actors.Count==0,"Missing actors "+string.Join(", ",actors));

@@ -191,7 +191,7 @@ namespace Zhulu.Presentation
                     if(c.r>230 && c.g<25 && c.b>230) magenta++;
                 }
                 Debug.Log($"MAP_PIXELS {name} lit={lit}/2400 range={low}-{high} shaderErrors={magenta}");
-                if(name=="overview" || name=="overview-orbit" || name=="northwest")
+                if(name=="overview" || name=="overview-orbit" || name=="northwest" || name=="northwest-fixed")
                 {
                     int clear=0;
                     for(int i=0;i<128;i++)
@@ -880,7 +880,7 @@ namespace Zhulu.Presentation
             {Debug.LogError("MAP_FAIL rotated overview return");yield break;}
             var northWest=new Vector2(33,32);
             Tap(northWest);
-            if(StrategicView || Vector2.Distance(WorldFocus,northWest)>.05f)
+            if(StrategicView || _cellSize!=16 || MapBearing.Degrees!=0 || Vector2.Distance(WorldFocus,northWest)>.05f)
             { Debug.LogError($"MAP_FAIL focus {WorldFocus} farmer={_worldPawn} layer={_layerBar} highlighted={_worldView.Highlight}"); yield break; }
             Debug.Log($"MAP_NAV northwest={WorldFocus} farmer={_worldPawn}");
             var corner=new Vector2(12,12);
@@ -889,19 +889,32 @@ namespace Zhulu.Presentation
             ClampAtlas();
             CancelAtlasInput();
             yield return WaitForMapFrame(()=>_worldView.ProbeEdge);
-            if(!CheckMapShot("northwest",_worldView.ProbeEdge && Vector2.Distance(WorldFocus,corner)<.05f &&
+            if(!CheckMapShot("northwest-fixed",_worldView.ProbeEdge && _cellSize==16 && MapBearing.Degrees==0 &&
+                Vector2.Distance(WorldFocus,corner)<.05f &&
                 !_placingCapital && _realm.Buildings.Count==0 && _realm.Local.Founded &&
                 _realm.Local.HomeX==(int)target.x && _realm.Local.HomeY==(int)target.y &&
                 _worldPawn==0 && farmer.Started==order &&
                 farmer.Order==WorldPawnOrder.Idle)) yield break;
 
-            // Navigate across the map and pan over a real tile seam at a
-            // closer zoom, without clearing the selected worker.
+            // The fixed play view cannot contain the full y=7..34 sample strip.
+            // Reproduce the historical reference framing for the rim measurement
+            // only after exercising overview navigation and dragging at 16.
+            float rimScale=Mathf.Clamp(Mathf.Min(_worldFrame.width,_worldFrame.height)/68f,3f,18f);
+            InspectZoom(rimScale/_cellSize,_worldFrame.center-_worldViewport.center);
+            ClampAtlas();
+            yield return WaitForMapFrame(()=>_worldView.ProbeEdge);
+            if(!CheckMapShot("northwest",_worldView.ProbeEdge && Vector2.Distance(WorldFocus,corner)<.05f &&
+                Mathf.Approximately(_cellSize,rimScale))) yield break;
+
+            // Navigate across the map and pan over a real tile seam without
+            // clearing the selected worker.
             ToggleWorldOverview();
             yield return WaitForMapFrame(()=>_worldView.ProbeOverview);
             var westBank=new Vector2(1787,671);
             var crossing=new Vector2(1801,667);
             Tap(westBank);
+            if(_cellSize!=16 || MapBearing.Degrees!=0)
+            { Debug.LogError("MAP_FAIL west bank command camera"); yield break; }
             float zoom=Mathf.Min(_worldFrame.width/51,_worldFrame.height/34);
             InspectZoom(zoom/_cellSize,_worldFrame.center-_worldViewport.center);
             BeginAtlasDrag(_worldViewport,_worldFrame.center);

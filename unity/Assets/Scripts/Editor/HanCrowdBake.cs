@@ -16,7 +16,7 @@ namespace Zhulu.Editor
             var skin = source.boneWeights;
             var uv = source.uv;
             var faces = source.triangles;
-            var groups = new Dictionary<(int, int, float, float), int>();
+            var groups = new Dictionary<(int, int, int, float, float), int>();
             var group = new int[p.Length];
             var lo = new Vector3[p.Length];
             var hi = new Vector3[p.Length];
@@ -26,7 +26,10 @@ namespace Zhulu.Editor
                 // Nearby shades (e.g. the face gradient) may share a sample,
                 // but the output still uses an exact original paint value.
                 int rgba = (c.r & 0xe0) | (c.g & 0xe0) << 8 | (c.b & 0xe0) << 16 | c.a << 24;
-                var key = (skin[i].boneIndex0, rgba, uv[i].x, uv[i].y);
+                // Keep the other joint in the cluster key. A cuff and the
+                // upper sleeve may share a dominant joint at the elbow.
+                int second = skin[i].weight1 > 0 ? skin[i].boneIndex1 : -1;
+                var key = (skin[i].boneIndex0, second, rgba, uv[i].x, uv[i].y);
                 if (!groups.TryGetValue(key, out int first))
                 {
                     groups.Add(key, first = i);
@@ -103,12 +106,14 @@ namespace Zhulu.Editor
             var sums = new Vector3[p.Length];
             var normals = new Vector3[p.Length];
             var count = new int[p.Length];
+            var secondary = new float[p.Length];
             for (int i = 0; i < p.Length; i++)
             {
                 int v = remap[i];
                 sums[v] += p[i];
                 normals[v] += n[i];
                 count[v]++;
+                secondary[v] += skin[i].weight1;
             }
 
             var outP = new List<Vector3>();
@@ -126,7 +131,10 @@ namespace Zhulu.Editor
                     outN.Add(normals[v].sqrMagnitude > 1e-8f ? normals[v].normalized : n[v]);
                     outC.Add(colors[v]);
                     outUv.Add(uv[v]);
-                    outSkin.Add(skin[v]);
+                    var weight = skin[v];
+                    weight.weight1 = secondary[v] / count[v];
+                    weight.weight0 = 1 - weight.weight1;
+                    outSkin.Add(weight);
                     indices[v] = outP.Count;
                 }
                 triangles[t] = indices[v] - 1;

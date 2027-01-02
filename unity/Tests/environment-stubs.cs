@@ -47,7 +47,7 @@ namespace UnityEngine {
         public byte r,g,b,a;
         public Color32(byte r,byte g,byte b,byte a){this.r=r;this.g=g;this.b=b;this.a=a;}
     }
-    public struct BoneWeight { public int boneIndex0; public float weight0; }
+    public struct BoneWeight { public int boneIndex0,boneIndex1; public float weight0,weight1; }
     public struct Matrix4x4 { public Vector3 translation; public Vector3 MultiplyPoint3x4(Vector3 p)=>p+translation; public static Matrix4x4 Translate(Vector3 p)=>new(){translation=p}; }
     public struct Bounds {
         public Vector3 center,size;

@@ -38,6 +38,7 @@ namespace Zhulu.Presentation
         private readonly Transform[] _bones;
         private readonly SkinnedMeshRenderer _renderer;
         private readonly Transform Grain, Tool;
+        private readonly Vector3 _toolGrip;
         readonly int _spine=-1, _head=-1;
         private bool _crowd;
         private MeshFilter _upgrade;
@@ -81,13 +82,14 @@ namespace Zhulu.Presentation
             {
                 Grain=Bone("Shield");
                 Tool=Bone("Blade");
+                if(Tool!=null) _toolGrip=Tool.localPosition;
             }
             _renderer = Root.AddComponent<SkinnedMeshRenderer>();
             _renderer.sharedMesh = asset.Geometry;
             _renderer.sharedMaterial = material;
             _renderer.bones = _bones;
             _renderer.rootBone = Root.transform;
-            _renderer.quality = SkinQuality.Bone1;
+            _renderer.quality = asset.BlendedSkin ? SkinQuality.Bone2 : SkinQuality.Bone1;
             _renderer.updateWhenOffscreen = false;
             // Provide space around the rest pose for wheels, oars and raised arms.
             var bounds = RestBounds;
@@ -200,7 +202,7 @@ namespace Zhulu.Presentation
             float sweep=resource==1 ? Mathf.Lerp(42,-16,swing) : -9;
             Tool.rotation=root.rotation*Quaternion.AngleAxis(sweep,Vector3.up)*
                 Quaternion.AngleAxis(pitch,Vector3.right)*Quaternion.AngleAxis(-90,Vector3.up);
-            Tool.position=Tool.parent.position+Tool.up*(swing*.37f*root.localScale.y);
+            Tool.position=Tool.parent.TransformPoint(_toolGrip)+Tool.up*(swing*.37f*root.localScale.y);
         }
 
         // The clip resamples the spine before each additive recoil. The
@@ -288,7 +290,7 @@ namespace Zhulu.Presentation
             }
             if(Tool!=null)
             {
-                Tool.localPosition=Vector3.zero;
+                Tool.localPosition=_toolGrip;
                 WorkProps(-1);
             }
             float t = Mathf.Clamp01(normalizedTime);

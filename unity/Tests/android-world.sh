@@ -4,7 +4,7 @@ mkdir -p evidence
 pkg=com.zhuiyun.zhulu
 sites=(site-{house,farm,market,workshop,clinic,wall,gate,tower,stakes,trap})
 neutralShots=(neutral-{hamlet,city,camp,pass} spring-ridge river-junk)
-mapShots=("${neutralShots[@]}" "${sites[@]}" city-4 overview overview-orbit city-return northwest crossing home-return city-framed city-orbit city-close city-threshold camp-close camp-orbit wheat stone-arch)
+mapShots=("${neutralShots[@]}" "${sites[@]}" city-4 overview overview-orbit city-return northwest-fixed northwest crossing home-return city-framed city-orbit city-close city-threshold camp-close camp-orbit wheat stone-arch)
 watchShots=(watch-lobby watch-world-march watch-world-overview)
 shots=(linked-world field-ready field-draw field-shot field-strike field-contact actor-close home audio-levels audio-options voice-preview command-wheel army-filter march-plan settings guide slots setup barracks-preview barracks training build-grid capital-menu pause-menu world-4 motion-{0..3} preview-4 "${mapShots[@]}" "${watchShots[@]}")
 adb install -r apk/*.apk
@@ -120,7 +120,8 @@ while (( SECONDS < deadline )); do
       grep -q 'MAP_LOAD 4 api=Vulkan' evidence/logcat.txt
     fi
     grep -q "MAP_DISPLAY ${size#*x}x${size%x*} " evidence/logcat.txt
-    grep -q 'MAP_ENTRY 4 .*powers=72 limit=108' evidence/logcat.txt
+    grep -q 'MAP_ENTRY 4 .*powers=72 limit=84' evidence/logcat.txt
+    grep -q 'MAP_FIXED zoom=16 bearing=0 limit=84' evidence/logcat.txt
     grep -q 'MAP_DISPATCH save=2 restored=3' evidence/logcat.txt
     grep -q 'MAP_DISPATCH wheel=army filter=bow' evidence/logcat.txt
     grep -q 'MAP_DISPATCH planning=2 undo=1' evidence/logcat.txt
@@ -132,7 +133,8 @@ while (( SECONDS < deadline )); do
     grep -q 'MAP_FIELD capture=world host=none' evidence/logcat.txt
     grep -q 'MAP_NAV northwest=.* farmer=0' evidence/logcat.txt
     grep -q 'MAP_RIM northwest ' evidence/logcat.txt
-    for shot in overview overview-orbit northwest; do
+    grep -q 'MAP_SHOT northwest-fixed .*zoom=16.000' evidence/logcat.txt
+    for shot in overview overview-orbit northwest-fixed northwest; do
       grep -q "MAP_HORIZON $shot clear=" evidence/logcat.txt
     done
     grep -q 'MAP_PICK roof=1 gate=1 deposits=3 edges=6 labels=3' evidence/logcat.txt

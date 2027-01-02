@@ -65,8 +65,15 @@ class FieldActions(unittest.TestCase):
             nock, rotation = rig.pose('Nock')
             for j, name in enumerate(('StringHigh', 'StringLow')):
                 end, angle = rig.pose(name)
-                length = action.ARM * rig.keys[name, 'scale'][1]
-                tip = action.add(end, action.turn(angle, (0, length*(2*j-1), 0)))
+                # The string's bind direction follows the two tips on the
+                # asymmetrical bow, including its lateral offset from the grip.
+                segment = action.sub(rig.ends[1-j], rig.ends[j])
+                vector = action.scale(segment, .5 * rig.keys[name, 'scale'][1])
+                tip = action.add(end, action.turn(angle, vector))
+                grip, orientation = rig.pose('Shield')
+                offset = action.sub(rig.ends[j], rig.grips['Shield'])
+                expected = action.add(grip, action.turn(orientation, offset))
+                self.assertLess(math.dist(end, expected), .0001)
                 self.assertLess(math.dist(tip, nock), .0001)
             if 14 <= i <= 30:
                 self.assertLess(math.dist(rig.pose('Hand_R')[0], nock), .001)
