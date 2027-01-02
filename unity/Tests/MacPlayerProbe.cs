@@ -252,6 +252,36 @@ namespace Zhulu.Presentation
             if(!valid)throw new InvalidDataException(reason);
         }
 
+        // IMGUI paints before the camera swaps its hit buffers. At end of frame
+        // a second status query can already be correct while the visible title
+        // is still wrong. Read the text ink, excluding the animated portrait.
+        bool[] MacPartyInk(Texture2D image)
+        {
+            var dock=DockArea;
+            float scale=image.width/W;
+            int x0=Mathf.RoundToInt((dock.x+49)*scale),y0=Mathf.RoundToInt((dock.y+2)*scale);
+            int w=Mathf.RoundToInt(151*scale),h=Mathf.RoundToInt(22*scale);
+            var pixels=image.GetPixels32();
+            var ink=new bool[w*h];
+            int count=0;
+            for(int y=0;y<h;y++)
+            for(int x=0;x<w;x++)
+            {
+                var c=pixels[(image.height-1-y0-y)*image.width+x0+x];
+                if(c.r<186 && c.g-c.r>14){ink[y*w+x]=true;count++;}
+            }
+            MacAssert(count>w*h/30,"missing party title");
+            return ink;
+        }
+
+        static int MacTitleChanges(bool[] a,bool[] b)
+        {
+            MacAssert(a!=null && b!=null && a.Length==b.Length,"missing party title sample");
+            int n=0;
+            for(int k=0;k<a.Length;k++)if(a[k]!=b[k])n++;
+            return n;
+        }
+
         IEnumerator CheckMacPlayer(string dir)
         {
             var scenario=RunMacScenario(dir);
@@ -952,7 +982,8 @@ namespace Zhulu.Presentation
             var positions=new Vector3[force.Length];
             const int fps=24,frames=17*fps;
             float transfer=-1,walkStep=0;
-            int occupation=-1,walkFrames=0;
+            int occupation=-1,walkFrames=0,settled=-1;
+            bool[] capturedTitle=null,enteringTitle=null;
             var image=new Texture2D(Screen.width,Screen.height,TextureFormat.RGB24,false);
             RealmJob battle=null;
             try
@@ -984,6 +1015,12 @@ namespace Zhulu.Presentation
                                 battle.LastExchange==_realm.Time,"occupation before capture");
                             MacCapture(dir,"victory");
                         }
+                        if(occupation>=0)
+                        {
+                            string activity=PartyActivity(battle.Occupant(0),out _,out _);
+                            if(activity=="已驻防" && settled<0)settled=f;
+                            MacAssert(activity==(settled<0?"进驻中":"已驻防"),"reversed occupation status");
+                        }
                         if(occupation>=0 && f==occupation+fps)
                         {
                             var guard=battle.Occupant(0);
@@ -1009,6 +1046,19 @@ namespace Zhulu.Presentation
                     image.ReadPixels(new Rect(0,0,image.width,image.height),0,0);
                     image.Apply();
                     if(f==5*fps)_worldView.CheckMacContactRings(battle,force,image);
+                    if(occupation>=0)
+                    {
+                        if(f==occupation)capturedTitle=MacPartyInk(image);
+                        if(f==occupation+fps+6)enteringTitle=MacPartyInk(image);
+                        if(f==frames-1)
+                        {
+                            int early=MacTitleChanges(capturedTitle,enteringTitle);
+                            int late=MacTitleChanges(enteringTitle,MacPartyInk(image));
+                            MacAssert(settled>occupation+fps && late>24 && early*5<late,
+                                $"occupation title flashed early={early} final={late} settled={settled}");
+                            Debug.Log($"MAC_GUARD_TITLE capture={occupation} settled={settled} early={early} final={late}");
+                        }
+                    }
                     File.WriteAllBytes(Path.Combine(dir,$"motion-{f:000}.jpg"),image.EncodeToJPG(90));
                 }
             }

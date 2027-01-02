@@ -41,8 +41,10 @@ namespace Zhulu.Presentation
     {
         readonly float[] _path;
         readonly double _start;
-        readonly float _length,_speed;
-        public bool Active=>_path!=null;
+        readonly float _length,_speed,_ramp,_duration;
+        public bool Active=>_duration>0;
+        float Age(double clock)=>Math.Max(0,(float)(clock-_start));
+        public bool InProgress(double clock)=>Age(clock)<_duration;
         public GarrisonWalk(float[] path,double start,float speed)
         {
             _path=path;
@@ -51,17 +53,19 @@ namespace Zhulu.Presentation
             _length=0;
             for(int i=2;i<path.Length;i+=2)
                 _length+=Vector2.Distance(new Vector2(path[i-2],path[i-1]),new Vector2(path[i],path[i+1]));
+            float run=_length>=.001f && speed>0?_length/speed:0;
+            _ramp=Math.Min(.18f,run);
+            _duration=run+_ramp;
         }
 
         public bool Sample(double clock,ref Vector2 target,out Vector2 forward,out float travel)
         {
             forward=default;
             travel=0;
-            if(_path==null || _length<.001f)return false;
             // Ramp up and down without exceeding the unit's walking pace.
-            float age=Math.Max(0,(float)(clock-_start));
-            float ramp=Math.Min(.18f,_length/_speed);
-            float left=_length/_speed+ramp-age;
+            float age=Age(clock);
+            float ramp=_ramp;
+            float left=_duration-age;
             if(left<=0)return false;
             travel=age<ramp ? _speed*age*age/(2*ramp) :
                 left<ramp ? _length-_speed*left*left/(2*ramp) : _speed*(age-ramp*.5f);

@@ -50,6 +50,7 @@ def validate(folder, mode, log):
     check("MAC_ROUTE lead=10 marks=1,2 other=1 mark=3 blocked=3" in log, "missing separate route previews")
     check("MAC_MOTION fps=24 frames=408 rigs=4 " in log, "no continuous combat measurement")
     check("MAC_CONTACT rings=4 minInk=" in log, "missing selection at first contact")
+    check("MAC_GUARD_TITLE capture=" in log, "missing capture-frame garrison title")
     check("MAC_OCCUPATION frame=" in log and "pick=ok idle=ok group=10 selected=ok status=ok" in log, "incomplete capture and garrison walk")
     for index in range(408):
         frame = folder / f"motion-{index:03d}.jpg"

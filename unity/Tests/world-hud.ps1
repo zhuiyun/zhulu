@@ -30,7 +30,7 @@ $project=@($atlasTree.GetRoot().DescendantNodes() | Where-Object {
 $project+=Members 'Visuals/WorldAtlasView' @('Project','PreviewFoot','WatchFoot','WatchInView','OnScreen','ScreenPoint','DepositScale')
 $androidProbe=[CSharpSyntaxTree]::ParseText([IO.File]::ReadAllText("$PSScriptRoot/WorldAndroidProbe.cs"))
 $project+=($androidProbe.GetRoot().DescendantNodes()|Where-Object { $_ -is [MethodDeclarationSyntax] -and $_.Identifier.ValueText -eq 'OpeningDepositSize' }).ToString()
-$project+=Members 'Visuals/WorldPawnView' @('GroundPoint','SetSelections','CopySelection','ShowPawnRing')
+$project+=Members 'Visuals/WorldPawnView' @('GroundPoint','SetSelections','CopySelection','ShowPawnRing','EnteringGarrison')
 $pawnTree=[CSharpSyntaxTree]::ParseText([IO.File]::ReadAllText("$scripts/Presentation/Visuals/WorldPawnView.cs"))
 $hitType=($pawnTree.GetRoot().DescendantNodes() | Where-Object { $_ -is [StructDeclarationSyntax] -and $_.Identifier.ValueText -eq 'Hit' }).ToString()
 $pick=Members 'Visuals/WorldPawnView' @('Pick','PickPawn','PickTargets','ResolveTargets','BuildingTarget','PickBuilding','PickSite','PickResource')
@@ -157,8 +157,8 @@ namespace Zhulu.Presentation {
             RealmJob _markedAssault;
             bool _streamChanged,_planning;
             public bool InOrders(int id)=>_selectedPawnIds.Contains(id);
-            public WorldPawn walkingGuard;
-            public bool EnteringGarrison(WorldPawn p)=>walkingGuard==p;
+            public double _clock;
+            public readonly Dictionary<int,(WorldPawn Pawn,GarrisonWalk Occupation)> _actors=new();
             public WorldAtlasView() {}
             public WorldAtlasView(RealmState realm,object catalog) { _realm=realm; }
             public const float OverviewScale=1.25f;
@@ -280,6 +280,7 @@ namespace Zhulu.Presentation {
                     double time=21+(double)i/fps;
                     var pos=new Vector2(2,5);
                     bool active=walk.Sample(time,ref pos,out var face,out float travel);
+                    Check(walk.InProgress(time)==active,"garrison label out of phase");
                     float step=Vector2.Distance(pos,previous);
                     Check(step<=1.85f/fps+.0001f && (pos.x==5 || pos.y==5),"garrison skipped corner or jumped");
                     if(time<21.32)Check(step==0 && active,"moved on final impact");
@@ -1220,14 +1221,21 @@ namespace Zhulu.Presentation {
                 "missing victory selection");
             for(int i=0;i<job.Number;i++)Check(follow._worldSelectedPawns[i]==job.Occupant(i).Id,"wrong veteran");
             var survivor=job.Occupant(0);
-            follow._worldView.walkingGuard=survivor;
+            var screen=follow._worldView;
+            screen._clock=job.LastExchange;
+            var approach=new GarrisonWalk(new float[]{5,3,5,5,2,5},job.LastExchange+.28,1.85f);
+            screen._actors[survivor.Id]=(survivor,approach);
             Check(follow.PartyActivity(survivor,out bool walking,out bool guard)=="进驻中" && !walking && guard,
-                "walking garrison shown as idle");
-            follow._worldView.walkingGuard=null;
-            Check(follow.PartyActivity(survivor,out _,out guard)=="已驻防" && guard,"guard status");
-            follow._worldView.walkingGuard=survivor;
+                "capture frame flashed the final guard status");
+            screen._clock+=1;
+            Check(follow.PartyActivity(survivor,out _,out guard)=="进驻中" && guard,"lost offscreen walk");
+            screen._actors[survivor.Id]=(new WorldPawn{Id=survivor.Id},approach);
+            Check(!screen.EnteringGarrison(survivor),"reused pawn id inherited garrison status");
+            screen._actors[survivor.Id]=(survivor,approach);
+            screen._clock+=4;
+            Check(follow.PartyActivity(survivor,out _,out guard)=="已驻防" && guard,"stale offscreen walk");
+            screen._clock=job.LastExchange+1;
             follow.SendWorldParty(new Vector2(target.X+9,target.Y+8));
-            follow._worldView.walkingGuard=null;
             Check(follow.PartyActivity(survivor,out walking,out guard)=="行军中" && walking && !guard &&
                 follow._acceptedOrders.Count==job.Number,"redirect ignored survivors");
             Console.WriteLine($"PASS battle selection on both hands, {ids.Count} attackers, {job.Number} redirected, no stolen input");

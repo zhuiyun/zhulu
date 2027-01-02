@@ -499,9 +499,12 @@ namespace Zhulu.Presentation
 
         public bool HasGroundRoute => _routeCount>0;
 
+        // On capture the previous picking buffer still holds battle slots. The
+        // new command card already belongs to the survivors. Follow their walk
+        // from the handoff through the settling step, even while panning away.
         internal bool EnteringGarrison(WorldPawn p) =>
-            p.Soldiers==0 && p.Order==WorldPawnOrder.Idle && _visibleUnits.Units.ContainsKey(p.Id) &&
-            _actors.TryGetValue(p.Id,out var a) && a.Pawn==p && a.Occupation.Active;
+            p.Soldiers==0 && p.Order==WorldPawnOrder.Idle &&
+            _actors.TryGetValue(p.Id,out var a) && a.Pawn==p && a.Occupation.InProgress(_clock);
 
         public Vector2 DisplayedPawn(WorldPawn p)
         {
