@@ -55,7 +55,7 @@ namespace Zhulu.Presentation
             if (_manualOutcome || !viewport.Contains(point)||_overlayBlock.Contains(point)||_layerBar.Contains(point)||_layerInfo.Contains(point)) return false;
             for(int i=0;i<_hudBlocks.Count;i++) if(_hudBlocks[i].Contains(point)) return false;
             if (!_realm.Sandbox) return true;
-            if (!_planning && ShowNorth && !_atlasPinch && NorthButton.Contains(point)) return false;
+            if (ShowNorth && !_atlasPinch && NorthButton.Contains(point)) return false;
             if (_realm.WatchWorld)
             {
                 if (_watchClean) return true;
@@ -960,19 +960,70 @@ namespace Zhulu.Presentation
                 (fight.Owner==fight.Side ? "攻下" : "守住")+$" · 余 {fight.Remaining}";
         }
 
+        Vector2 MarchScreen(Vector2 point) =>
+            _worldViewport.center+AtlasBearing.Pixels(_worldView.PreviewFoot(point)-_atlasCenter,_cellSize);
+
+        // Reproject the cached route as the player pans or rotates. Carry the
+        // spacing across corners, so short segments never crowd the trail.
+        void DrawMarchTrail(float[] path,ref int remaining)
+        {
+            if(path==null || path.Length<4 || remaining<=0)return;
+            var a=MarchScreen(new Vector2(path[0],path[1]));
+            float next=12;
+            for(int i=2;i<path.Length && remaining>0;i+=2)
+            {
+                var b=MarchScreen(new Vector2(path[i],path[i+1]));
+                float d=Vector2.Distance(a,b);
+                if(d>.01f)
+                {
+                    if(Math.Max(a.x,b.x)<4 || Math.Min(a.x,b.x)>W-4 ||
+                       Math.Max(a.y,b.y)<66 || Math.Min(a.y,b.y)>H-4)
+                        next=(next-d)%14;
+                    else
+                    {
+                        for(;next<d && remaining>0;next+=14)
+                        {
+                            var p=a+(b-a)*(next/d);
+                            if(p.x<4||p.x>W-4||p.y<66||p.y>H-4 || (ShowNorth && NorthButton.Contains(p)))continue;
+                            ChibiTheme.Fill(new Rect(p.x-4,p.y-4,8,8),ChibiTheme.Pine,4);
+                            ChibiTheme.Fill(new Rect(p.x-2,p.y-2,4,4),ChibiTheme.Porcelain,2);
+                            remaining--;
+                        }
+                        next-=d;
+                    }
+                    if(next<0)next+=14;
+                }
+                a=b;
+            }
+        }
+
         void DrawMarchPlan()
         {
+            int activeMarks=PreviewMarch(_worldPawn,out int blocked,out string sequence);
+            if(Event.current.type==EventType.Repaint)
+            {
+                int dots=192;
+                for(int i=0;i<_marchPlan.Count && (blocked==0 || i+1<blocked);i++)
+                    if((activeMarks&(1<<i))!=0)DrawMarchTrail(_marchPlan[i].Preview,ref dots);
+            }
             for(int i=0;i<_marchPlan.Count;i++){
                 var mark=_marchPlan[i];
-                var v=_worldViewport.center+AtlasBearing.Pixels(_worldView.PreviewFoot(mark.Center)-_atlasCenter,_cellSize);
-                if(v.x<18||v.x>W-18||v.y<88||v.y>H-18)continue;
-                var badge=new Rect(v.x-17,v.y-17,34,34);
-                ChibiTheme.Fill(badge,new Color32(255,197,68,245),17);
-                Label(badge,(i+1).ToString(),18,ChibiTheme.Ink,TextAnchor.MiddleCenter);
+                bool mine=(activeMarks&(1<<i))!=0;
+                var v=MarchScreen(mine?mark.PreviewGoal:mark.Center);
+                if(v.x<18||v.x>W-18||v.y<83||v.y>H-18)continue;
+                if(ShowNorth && NorthButton.Overlaps(new Rect(v.x-18,v.y-18,36,36)))continue;
+                float r=mine?16:13;
+                var badge=new Rect(v.x-r,v.y-r,2*r,2*r);
+                if(mine)ChibiTheme.Fill(new Rect(v.x-r-2,v.y-r-2,2*r+4,2*r+4),ChibiTheme.Porcelain,r+2);
+                ChibiTheme.Fill(badge,i+1==blocked?ChibiTheme.Danger:mine?ChibiTheme.Pine:ChibiTheme.Porcelain,r);
+                Label(badge,(i+1).ToString(),mine?18:15,mine?ChibiTheme.Porcelain:ChibiTheme.Muted,TextAnchor.MiddleCenter);
             }
             int selected=_worldSelectedPawns.Count;
             string status=$"暂停   ·   已选 {selected} 人   ·   路标 {_marchPlan.Count}/8";
             string tip=!string.IsNullOrEmpty(_notice)?_notice:selected==0?"选士兵或编队，再点地面":
+                blocked!=0?$"路标 {blocked} 受阻，请撤回调整":
+                activeMarks!=0?(selected>1?"领队路线   ":"行军路线   ")+sequence:
+                _marchPlan.Count>0 && _marchPlan.Count<8?"当前未布令，点地面加路标":
                 _marchPlan.Count==8?"已满，撤一步可更改":"点地面添加路标";
             float width=Mathf.Min(556,W-336);
             var header=new Rect(LeftHanded?W-width-12:12,10,width,50);
@@ -1058,7 +1109,7 @@ namespace Zhulu.Presentation
             ClampAtlas();
             DrawAtlas(view);
             DrawRangeRings();
-            DrawCommandLines();
+            if(!_planning)DrawCommandLines();
             DrawHealthBars();
             if(Event.current.type==EventType.Repaint){ _overlayBlock=default; _hudBlocks.Clear(); }
             if(_manualOutcome || (!_realm.WatchWorld && !_realm.EndSeen && (!_realm.Local.Active || _realm.WonEmpire)))

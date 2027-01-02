@@ -9,7 +9,7 @@ function Members($file,$names) {
         if(($node -is [MethodDeclarationSyntax] -or $node -is [PropertyDeclarationSyntax]) -and $names -contains $node.Identifier.ValueText) { $node.ToString() }
     }
 }
-$controls=Members 'Bootstrap/WorldHud' @('WorldNote','DrawMarchPlan','ShowNorth','NorthButton','DrawWorldContext','WorldContext','WorldBuildPanel','ManagementSheet','AtlasAccepts','DoubleWorldTap','SelectWorldPawn','ClearWorldSelection','KiteRetreatSelected')
+$controls=Members 'Bootstrap/WorldHud' @('WorldNote','MarchScreen','DrawMarchTrail','DrawMarchPlan','ShowNorth','NorthButton','DrawWorldContext','WorldContext','WorldBuildPanel','ManagementSheet','AtlasAccepts','DoubleWorldTap','SelectWorldPawn','ClearWorldSelection','KiteRetreatSelected')
 $controls+=Members 'Bootstrap/WorldHud' @('OverviewHeader','LayerButton','OverviewHint','RadarArea','FocusRadar')
 $controls+=Members 'Bootstrap/WorldHud' @('WatchMarchPoint','WatchNextConflict')
 $controls+=Members 'Bootstrap/EmpirePages' @('DockArea','DetailCard','GroupPanel','ArmyPickerBounds','SelectionHeader','PartyHeading','UnitAction','ScoutPanel','FarmerPanel','EndSelectedHarvests')
@@ -30,7 +30,7 @@ $project=@($atlasTree.GetRoot().DescendantNodes() | Where-Object {
 $project+=Members 'Visuals/WorldAtlasView' @('Project','PreviewFoot','WatchFoot','WatchInView','OnScreen','ScreenPoint','DepositScale')
 $androidProbe=[CSharpSyntaxTree]::ParseText([IO.File]::ReadAllText("$PSScriptRoot/WorldAndroidProbe.cs"))
 $project+=($androidProbe.GetRoot().DescendantNodes()|Where-Object { $_ -is [MethodDeclarationSyntax] -and $_.Identifier.ValueText -eq 'OpeningDepositSize' }).ToString()
-$project+=Members 'Visuals/WorldPawnView' @('GroundPoint')
+$project+=Members 'Visuals/WorldPawnView' @('GroundPoint','SetSelections','CopySelection','ShowPawnRing')
 $pawnTree=[CSharpSyntaxTree]::ParseText([IO.File]::ReadAllText("$scripts/Presentation/Visuals/WorldPawnView.cs"))
 $hitType=($pawnTree.GetRoot().DescendantNodes() | Where-Object { $_ -is [StructDeclarationSyntax] -and $_.Identifier.ValueText -eq 'Hit' }).ToString()
 $pick=Members 'Visuals/WorldPawnView' @('Pick','PickPawn','PickTargets','ResolveTargets','BuildingTarget','PickBuilding','PickSite','PickResource')
@@ -55,7 +55,7 @@ namespace UnityEngine {
     }
     public enum UiMark { None=-1,Clear,Party,Hammer,Home,Compass,Close,Swords,Shield,Grain,Coin,Retreat,Select,People,Army,Fold,ChevronUp,Route,Patrol,Map }
     public static class ChibiTheme {
-        public const int Pine=3,SeaGlass=4,Rule=5,Mint=6,Muted=7;
+        public const int Danger=9,Pine=3,SeaGlass=4,Rule=5,Mint=6,Muted=7;
         public static bool closeNext;
         public static bool Tap(Rect r,bool enabled,out bool down)
         {
@@ -153,6 +153,10 @@ namespace Zhulu.Presentation {
         int _buildFacing,_facingPreview;
         bool _watchClean,_buildRotating,_dragRotate;
         class WorldAtlasView {
+            readonly HashSet<int> _selectedPawnIds=new(),_selectedBuildingIds=new(),_arrivalRings=new();
+            RealmJob _markedAssault;
+            bool _streamChanged,_planning;
+            public bool InOrders(int id)=>_selectedPawnIds.Contains(id);
             public WorldPawn walkingGuard;
             public bool EnteringGarrison(WorldPawn p)=>walkingGuard==p;
             public WorldAtlasView() {}
@@ -966,6 +970,8 @@ namespace Zhulu.Presentation {
             Event.current=new Event{type=EventType.Repaint};
             BeginPlan();
             Check(_planning,"planner not open");
+            var savedBearing=_worldView.Bearing;
+            _worldView.Bearing=new AtlasBearing(57,new Vector2(1200,800));
             for(int i=1;i<=10;i++)
                 _realm.Pawns.Add(new WorldPawn{Id=i,CommandGroup=i,Kind=WorldPawnKind.Army,Soldiers=1,Troop="guard"});
             foreach(bool left in new[]{false,true})
@@ -986,6 +992,8 @@ namespace Zhulu.Presentation {
                     for(int k=0;k<j;k++)Check(!r.Overlaps(_probeButtons[k]),"overlapping plan controls");
                 }
                 Check(AtlasAccepts(_worldViewport,_worldViewport.center),"plan blocks map");
+                Check(ShowNorth && !AtlasAccepts(_worldViewport,NorthButton.center) &&
+                    !AtlasAccepts(_worldViewport,NorthButton.center,true),"north button dropped a waypoint");
                 click="10 队";DrawMarchPlan();
                 Check(click==null && _worldPawn==10 && _worldSelectedPawns.Count==1,"group 10 not selectable");
                 click="全军";DrawMarchPlan();
@@ -1005,6 +1013,7 @@ namespace Zhulu.Presentation {
             Check(!DesktopInput(new Event{type=EventType.KeyDown,keyCode=KeyCode.Space},false) && Paused,"space committed a plan");
 #endif
             click="放弃";DrawMarchPlan();
+            _worldView.Bearing=savedBearing;
             Check(click==null && !_planning && Paused && _notice=="","discard left a stale plan");
         }
 
@@ -1027,8 +1036,18 @@ namespace Zhulu.Presentation {
             SelectWorldPawn(a.Id);
             PlanMark(new Vector2(c.X+14,c.Y+14));
             PlanMark(new Vector2(c.X+13,c.Y+16));
+            Check(PreviewMarch(a.Id,out int blocked,out string steps)==3 && blocked==0 && steps=="1 → 2",
+                "lead route missing or rejected");
+            var firstLeg=_marchPlan[0].Preview;
+            var nextLeg=_marchPlan[1].Preview;
+            Check(firstLeg.Length>=4 && nextLeg.Length>=4 && nextLeg[0]==c.X+14 && nextLeg[1]==c.Y+14,
+                "second leg does not start at first mark");
             SelectWorldPawn(b.Id);
+            Check(PreviewMarch(b.Id,out blocked,out steps)==0 && steps=="" && blocked==0,"unrelated team inherited route");
             PlanMark(new Vector2(c.X-14,c.Y+14));
+            Check(PreviewMarch(b.Id,out blocked,out steps)==4 && steps=="3" && blocked==0,"wrong branch selected");
+            Check(PreviewMarch(a.Id,out blocked,out steps)==3 && blocked==0 && steps=="1 → 2" &&
+                firstLeg==_marchPlan[0].Preview && nextLeg==_marchPlan[1].Preview,"route changed on selection");
             click="撤一步";DrawMarchPlan();
             Check(click==null&&_marchPlan.Count==2&&_marchPlan[0].Ids[0]==a.Id&&_notice.Contains("撤销"),"undo removed wrong waypoint");
             PlanMark(new Vector2(c.X-14,c.Y+14));
@@ -1038,6 +1057,8 @@ namespace Zhulu.Presentation {
             Check(CommitPlan()!=""&&_realm.Paused,"spectator committed plan");
             _realm.WatchWorld=false;
             _worldView.BlockedX=c.X-14;
+            Check(PreviewMarch(b.Id,out blocked,out steps)==4 && blocked==3 && _marchPlan[2].Preview==null,
+                "blocked preview crossed water");
             Check(CommitPlan()!=""&&a.Order==WorldPawnOrder.Idle&&b.Order==WorldPawnOrder.Idle,"water destination ignored");
             _worldView.BlockedX=float.NaN;
             _marchPlan[2].Goals[0]=new Vector2(-1,0);
@@ -1139,6 +1160,18 @@ namespace Zhulu.Presentation {
             var lost=Arm();
             var build=Arm();
             var all=new[]{follow,dismiss,choose,subset,reset,lost,build};
+            void CheckRings(WorldHudProbe panel,bool arrivals)
+            {
+                var view=panel._worldView;
+                view.SetSelections(panel._worldSelectedPawns,panel._worldSelectedBuildings,panel._selectedAssault,false);
+                foreach(int id in ids)
+                {
+                    Check(view.ShowPawnRing(id)==arrivals,"missing or stale handoff ring");
+                    Check(!view.InOrders(id),"retired soldier acquired orders");
+                }
+            }
+            follow._worldView.SetSelections(follow._worldSelectedPawns,follow._worldSelectedBuildings,null,false);
+            foreach(int id in ids)Check(follow._worldView.ShowPawnRing(id) && follow._worldView.InOrders(id),"march ring");
             field.Advance(arrival-field.Time);
             var job=field.Jobs.Find(j=>j.Side==field.Player && j.To==target.Id && j.Arrival(0)!=null);
             Check(job!=null && job.Number==ids.Count,"missing assault");
@@ -1147,6 +1180,7 @@ namespace Zhulu.Presentation {
                 panel.RefreshWorldRoster();
                 Check(panel._worldPawn<0 && panel._worldSelectedPawns.Count==0 &&
                     panel._selectedAssault==(panel==subset?null:job),"wrong party followed");
+                CheckRings(panel,panel!=subset);
             }
             Event.current=new Event{type=EventType.Repaint};
             foreach(bool left in new[]{false,true})
@@ -1160,6 +1194,9 @@ namespace Zhulu.Presentation {
             dismiss.ClearWorldSelection();
             int worker=field.Pawns.Find(p=>p.Kind==WorldPawnKind.Farmer).Id;
             choose.SelectWorldPawn(worker);
+            CheckRings(dismiss,false);
+            CheckRings(choose,false);
+            Check(choose._worldView.ShowPawnRing(worker),"lost replacement selection");
             reset.ResetWorldCommands();
             build._worldBuildOpen=true;
             build.RefreshWorldRoster();
@@ -1171,6 +1208,7 @@ namespace Zhulu.Presentation {
             field.Advance(1);
             follow.RefreshWorldRoster();
             Check(follow._selectedAssault==job && job.LastExchange>0,"first exchange lost selection");
+            CheckRings(follow,false);
             for(int i=0;i<12 && field.Jobs.Contains(job);i++)field.Advance(2);
             foreach(var panel in all)
             {

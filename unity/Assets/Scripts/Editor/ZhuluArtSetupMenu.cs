@@ -321,9 +321,12 @@ namespace Zhulu.Editor
         // Both players stage the same resources, generate the same scene and
         // exercise the same save round-trip before invoking Unity's packager.
         public static void BuildAndroidCI() => BuildCampaign(BuildTarget.Android);
+        public static void BuildAndroidDeviceQA() => BuildCampaign(BuildTarget.Android,AndroidArchitecture.ARM64);
+        public static void BuildAndroidEmulatorQA() => BuildCampaign(BuildTarget.Android,AndroidArchitecture.X86_64);
         public static void BuildMacOSCI() => BuildCampaign(BuildTarget.StandaloneOSX);
 
-        private static void BuildCampaign(BuildTarget target)
+        private static void BuildCampaign(BuildTarget target,
+            AndroidArchitecture androidAbis=AndroidArchitecture.ARM64 | AndroidArchitecture.X86_64)
         {
             if(EditorUserBuildSettings.activeBuildTarget!=target)
                 throw new InvalidOperationException($"Use -buildTarget {target} before importing the project.");
@@ -341,7 +344,7 @@ namespace Zhulu.Editor
                     Environment.SetEnvironmentVariable("DOTNET_EnableDiagnostics","0");
                 }
                 PlayerSettings.SetScriptingBackend(UnityEditor.Build.NamedBuildTarget.Android, ScriptingImplementation.IL2CPP);
-                PlayerSettings.Android.targetArchitectures = AndroidArchitecture.ARM64 | AndroidArchitecture.X86_64;
+                PlayerSettings.Android.targetArchitectures = androidAbis;
                 PlayerSettings.Android.buildApkPerCpuArchitecture = false;
             }
 

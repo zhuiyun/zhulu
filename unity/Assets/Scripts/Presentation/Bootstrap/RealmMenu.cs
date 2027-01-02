@@ -443,7 +443,7 @@ namespace Zhulu.Presentation
                 _worldView.BuildFacing=_buildFacing;
                 _worldView.ShowRotationGuide=_placingCapital&&(_buildRotating||_buildFacing!=0);
                 _worldView.PreviewFacing=_detailStep==DetailStep.Facing&&_panelId==_worldBuilding?_facingPreview:-1;
-                _worldView.SetSelections(_worldSelectedPawns,_worldSelectedBuildings);
+                _worldView.SetSelections(_worldSelectedPawns,_worldSelectedBuildings,_selectedAssault,_planning);
                 _worldView.Draw(viewport, _atlasCenter, _cellSize, _land, _originLand, _placingCapital && !StrategicView, _candidate, _worldPawn, _realm.Time+_accumulator, _worldBlueprint);
                 if(!_realm.WatchWorld)PaintTrace(viewport);
                 return;

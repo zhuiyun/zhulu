@@ -308,7 +308,7 @@ namespace Zhulu.Presentation
             Contact(actor.Model.RestBounds,root);
             actor.Ground(size);
             _nextUnits.Add(ModelHit(pawn.Id,actor.Model.RestBounds,root));
-            if(marching && _selectedPawnIds.Contains(pawn.Id)) DrawRoute(pawn,x,y);
+            if(!_planning && marching && _selectedPawnIds.Contains(pawn.Id)) DrawRoute(pawn,x,y);
         }
 
         readonly WatchJobSlots _watchSlots=new WatchJobSlots();

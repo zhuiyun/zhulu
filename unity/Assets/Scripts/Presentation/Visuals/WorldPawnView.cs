@@ -114,11 +114,29 @@ namespace Zhulu.Presentation
         string _blueprint="base";
         int _pawnSelection=-1;
         readonly HashSet<int> _selectedPawnIds=new HashSet<int>(), _selectedBuildingIds=new HashSet<int>();
-        public void SetSelections(IReadOnlyList<int> pawns,IReadOnlyList<int> buildings)
+        readonly HashSet<int> _arrivalRings=new();
+        RealmJob _markedAssault;
+        bool _planning;
+        public void SetSelections(IReadOnlyList<int> pawns,IReadOnlyList<int> buildings,RealmJob assault,bool planning)
         {
             bool changed=CopySelection(_selectedPawnIds,pawns);
-            if(CopySelection(_selectedBuildingIds,buildings) || changed) _streamChanged=true;
+            if(CopySelection(_selectedBuildingIds,buildings) || changed || planning!=_planning) _streamChanged=true;
+            _planning=planning;
+
+            // The order has changed to combat while the screen can still be
+            // showing the final approach. Keep the rings only on those hits.
+            // Never add a retired id to picking, commands or route rendering.
+            if(assault!=null && (pawns.Count!=0 || buildings.Count!=0 || assault.Side!=_realm.Player || assault.LastExchange>0))
+                assault=null;
+            if(assault==_markedAssault)return;
+            _markedAssault=assault;
+            _arrivalRings.Clear();
+            if(assault==null)return;
+            for(int i=0;assault.Arrival(i) is WorldPawn p;i++)_arrivalRings.Add(p.Id);
         }
+
+        internal bool ShowPawnRing(int id) => (_markedAssault!=null && _arrivalRings.Contains(id)) ||
+            (_selectedPawnIds.Contains(id) && _realm.Pawn(id)!=null);
 
         // Called by IMGUI on layout, input and paint. Read the selection lists
         // by index to avoid boxed enumerators and rebuilding identical sets.
@@ -573,9 +591,7 @@ namespace Zhulu.Presentation
             }
             foreach (var hit in _pawnHits)
             {
-                if (!_selectedPawnIds.Contains(hit.Id)) continue;
-                var p=_realm.Pawn(hit.Id);
-                if (p==null) continue;
+                if(!ShowPawnRing(hit.Id))continue;
                 var point=ScreenPoint(hit.Foot);
                 GroundRing(point,Mathf.Max(12,_scale*(_art?.Scale??1)*1.5f),Jade,2.5f);
             }

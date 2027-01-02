@@ -89,7 +89,23 @@ jobs:
           targetPlatform: Android
           androidExportType: androidPackage
           buildName: zhulu-unity
-          buildMethod: Zhulu.Editor.ZhuluArtSetupMenu.BuildAndroidCI
+          # Only the opt-in probe needs the remote emulator's native libraries.
+          buildMethod: >-
+            ${{ steps.probe.outputs.apk == 'zhulu-android-world-probe' && 'Zhulu.Editor.ZhuluArtSetupMenu.BuildAndroidEmulatorQA' ||
+                github.ref == 'refs/heads/qa/zhulu-macos' && 'Zhulu.Editor.ZhuluArtSetupMenu.BuildAndroidDeviceQA' ||
+                'Zhulu.Editor.ZhuluArtSetupMenu.BuildAndroidCI' }}
+
+      - name: Verify device or emulator ABI before uploading the QA APK
+        if: github.ref == 'refs/heads/qa/zhulu-macos'
+        shell: bash
+        env:
+          EXPECTED_ABI: ${{ inputs.emulator_qa && 'x86_64' || 'arm64-v8a' }}
+        run: |
+          set -euo pipefail
+          apk=build/Android/zhulu-unity.apk
+          abis=$(unzip -Z1 "$apk" | awk -F/ '$1=="lib" && $3 ~ /\.so$/ {print $2}' | sort -u)
+          echo "APK native libraries: $abis"
+          test "$abis" = "$EXPECTED_ABI"
 
       - name: Upload signing input on master or test APK on other refs
         uses: actions/upload-artifact@v4

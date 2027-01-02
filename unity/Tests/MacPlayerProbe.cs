@@ -147,6 +147,32 @@ namespace Zhulu.Presentation
             }
         }
 
+        // The HUD already shows the battle card, but the render texture still
+        // contains the final approach. Confirm the selection in the pixels
+        // around each projected foot, independently of the roster assertion.
+        internal void CheckMacContactRings(RealmJob battle,WorldPawn[] force,Texture2D image)
+        {
+            int first=_watchSlots.First(battle),minInk=int.MaxValue;
+            float scale=image.width/(_middle.x*2);
+            int r=Mathf.CeilToInt(18*scale);
+            var pixels=image.GetPixels32();
+            for(int i=0;i<force.Length;i++)
+            {
+                var at=_actors[first+i].Model.Root.transform.localPosition;
+                var foot=ScreenPoint(Project(new Vector2(at.x,-at.z),at.y))*scale;
+                int cx=Mathf.RoundToInt(foot.x),cy=Mathf.RoundToInt(foot.y),ink=0;
+                for(int y=Math.Max(0,cy-r);y<Math.Min(image.height,cy+r);y++)
+                for(int x=Math.Max(0,cx-r);x<Math.Min(image.width,cx+r);x++)
+                {
+                    var c=pixels[(image.height-y-1)*image.width+x];
+                    if(c.g>190 && c.b>155 && c.g-c.r>60 && c.b-c.r>25)ink++;
+                }
+                if(ink<16)throw new InvalidDataException($"missing contact ring id={force[i].Id} at={foot} ink={ink}");
+                minInk=Math.Min(minInk,ink);
+            }
+            Debug.Log($"MAC_CONTACT rings={force.Length} minInk={minInk}");
+        }
+
         // Keep tracking model identities across rank replacements and the
         // final change of ownership, even when the same weapon appears twice.
         internal void CheckMacSurvivors(RealmJob job,int[] rigs,Vector3[] previous,
@@ -773,17 +799,41 @@ namespace Zhulu.Presentation
             long planClock=_realm.Time;
             MacPress(KeyCode.Alpha0);
             MacAssert(_planning && Paused && _worldPawn==last,"plan tenth group");
-            PlanMark(new Vector2(_realm.Local.HomeX+7,_realm.Local.HomeY+9));
-            PlanMark(new Vector2(_realm.Local.HomeX+13,_realm.Local.HomeY+8));
+            var home=new Vector2(_realm.Local.HomeX,_realm.Local.HomeY);
+            var oldFocus=WorldFocus;
+            WorldFocus=_worldView.PreviewFoot(home+new Vector2(0,5));
+            // The first two destinations are clear, the other squad has
+            // to turn around the house, and the keep itself is impassable.
+            PlanMark(home+new Vector2(7,9));
+            PlanMark(home+new Vector2(15,5));
+            yield return new WaitForEndOfFrame();
             yield return new WaitForEndOfFrame();
             MacAssert(_marchPlan.Count==2 && _realm.Time==planClock &&
-                !AtlasAccepts(_worldViewport,new Vector2(45,H-38)),"plan buttons leaked");
+                _previewMask==3 && _blockedMark==0 && _previewSteps=="1 → 2" &&
+                !AtlasAccepts(_worldViewport,new Vector2(45,H-38)) &&
+                (!ShowNorth || !AtlasAccepts(_worldViewport,NorthButton.center)),"plan buttons or preview");
             MacCapture(dir,"march-plan");
+            MacPress(KeyCode.Alpha1);
+            MacAssert(_worldPawn!=last && _worldPawn>=0 && _worldSelectedPawns.Count==1,"switch team");
+            PlanMark(home+new Vector2(-13,4));
+            yield return new WaitForEndOfFrame();
+            MacAssert(_previewMask==4 && _previewSteps=="3" && _blockedMark==0,"unrelated route joined");
+            MacCapture(dir,"march-other");
+            UndoMark();
+            MacPress(KeyCode.Alpha0);
+            PlanMark(home);
+            yield return new WaitForEndOfFrame();
+            MacAssert(_worldPawn==last && _previewMask==7 && _blockedMark==3 &&
+                _marchPlan[2].Preview==null && _realm.Time==planClock,"blocked preview");
+            MacCapture(dir,"march-blocked");
+            UndoMark();
+            Debug.Log("MAC_ROUTE lead=10 marks=1,2 other=1 mark=3 blocked=3");
             UndoMark();
             MacAssert(_marchPlan.Count==1 && _realm.Time==planClock,"plan undo");
             MacPress(KeyCode.Escape);
             MacAssert(!_planning && Paused && _marchPlan.Count==0,"plan cancel");
             MacPress(KeyCode.Space);
+            WorldFocus=oldFocus;
             ClearWorldSelection();
             Debug.Log("MAC_PLAN group=10 marks=2 undo=1 discard=ok paused=ok");
             ShowMenu();
@@ -956,6 +1006,7 @@ namespace Zhulu.Presentation
                     if(f==6*fps+5)MacCapture(dir,"exchange");
                     image.ReadPixels(new Rect(0,0,image.width,image.height),0,0);
                     image.Apply();
+                    if(f==5*fps)_worldView.CheckMacContactRings(battle,force,image);
                     File.WriteAllBytes(Path.Combine(dir,$"motion-{f:000}.jpg"),image.EncodeToJPG(90));
                 }
             }

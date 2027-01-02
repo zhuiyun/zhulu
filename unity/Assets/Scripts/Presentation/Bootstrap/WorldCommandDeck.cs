@@ -331,7 +331,7 @@ namespace Zhulu.Presentation
             SyncWorldLeader();
             if(locate) FocusWorldLeader();
             if(!remove)WorldAck("select");
-            _notice="已选 "+_worldSelectedPawns.Count+" 人"+(merge?" · 点其他队卡增减，点完成退出":" · 再点队卡定位");
+            _notice=_planning?"":"已选 "+_worldSelectedPawns.Count+" 人"+(merge?" · 点其他队卡增减，点完成退出":" · 再点队卡定位");
         }
 
         private void BeginNewGroup(int slot=0)
@@ -446,14 +446,20 @@ namespace Zhulu.Presentation
             public int[] Ids;
             public Vector2 Center;
             public Vector2[] Goals;
+            public int PreviewId=-1;
+            public Vector2 PreviewGoal;
+            public float[] Preview;
         }
         readonly List<MarchMark> _marchPlan=new List<MarchMark>();
+        int _previewMask,_blockedMark,_previewLeader=-1;
+        string _previewSteps="";
         bool _planning;
         void LeavePlan()
         {
             if(_planning)_notice="";
             _planning=false;
             _marchPlan.Clear();
+            _previewLeader=-1;
             CancelAtlasInput();
         }
         void BeginPlan()
@@ -477,12 +483,57 @@ namespace Zhulu.Presentation
                 if(_realm.PawnSoldiers(_realm.Pawn(id))==0){_notice="请重新选兵";return;}
             var mark=new MarchMark{Ids=_worldSelectedPawns.ToArray(),Center=center,Goals=WorldMoveTargets(center,n)};
             _marchPlan.Add(mark);
-            _notice="已为 "+n+" 人添加路标";
+            _previewLeader=-1;
+            _notice="";
+        }
+
+        // Each soldier has a separate list of orders. In a mixed selection
+        // show one real itinerary, never a line between two unrelated squads.
+        // Marks are append-only until Undo removes the tail. Their predecessors
+        // and formation offsets stay fixed while the game is paused.
+        int PreviewMarch(int id,out int blocked,out string sequence)
+        {
+            if(id>=0 && id==_previewLeader)
+            {
+                blocked=_blockedMark;
+                sequence=_previewSteps;
+                return _previewMask;
+            }
+            blocked=0;
+            sequence="";
+            if(id<0 || _marchPlan.Count==0)return 0;
+            var pawn=_realm.Pawn(id);
+            if(pawn==null)return 0;
+            _realm.PawnPosition(pawn,_realm.Time,out float x,out float y);
+            int mask=0;
+            for(int i=0;i<_marchPlan.Count;i++)
+            {
+                var mark=_marchPlan[i];
+                int slot=Array.IndexOf(mark.Ids,id);
+                if(slot<0)continue;
+                mask|=1<<i;
+                sequence+=(sequence.Length==0?"":" → ")+(i+1);
+                mark.PreviewGoal=mark.Goals[slot];
+                if(blocked!=0)continue;
+                var goal=mark.PreviewGoal;
+                if(mark.PreviewId!=id)
+                {
+                    mark.Preview=_realm.WaypointLeg(x,y,goal.x,goal.y,_worldView.TraversableGround);
+                    mark.PreviewId=id;
+                }
+                if(mark.Preview==null)blocked=i+1;
+                x=goal.x;y=goal.y;
+            }
+            _previewLeader=id;
+            _blockedMark=blocked;
+            _previewSteps=sequence;
+            return _previewMask=mask;
         }
         void UndoMark()
         {
             if(!_planning || _marchPlan.Count==0)return;
             _marchPlan.RemoveAt(_marchPlan.Count-1);
+            _previewLeader=-1;
             _notice=_marchPlan.Count==0?"已撤销全部路标":"已撤销上一个路标";
         }
         string CommitPlan()
