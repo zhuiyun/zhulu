@@ -1214,17 +1214,27 @@ namespace Zhulu.Presentation
             _link=new LanLink(true,"127.0.0.1",_pin);
             _room=new AtlasRoom{Seed=Seed};
             _ready=true;
+            // Wait for the new atlas before starting the socket clock. The
+            // listening host cannot advance until a guest connects and starts.
+            yield return WaitForMapFrame(()=>_worldView!=null && _worldView.ProbeCity,"linked");
+            if(_worldView==null || !_worldView.ProbeCity || _realm.Time!=0)
+            {Debug.LogError("MAP_FAIL linked opening "+_worldView?.ProbeState);yield break;}
             using(var guest=new LanLink(false,"127.0.0.1",_pin))
             {
                 float deadline=Time.realtimeSinceStartup+30;
                 while(!(_link.Online && guest.Online) && Time.realtimeSinceStartup<deadline)yield return null;
-                if(!guest.Online){Debug.LogError("MAP_FAIL linked socket");yield break;}
+                if(!_link.Online || !guest.Online){Debug.LogError("MAP_FAIL linked socket");yield break;}
                 _started=true;
                 SendSnapshot();
+                deadline=Time.realtimeSinceStartup+30;
                 string packet=null;
                 while((packet=guest.Latest())==null && Time.realtimeSinceStartup<deadline)yield return null;
                 if(packet==null || !packet.StartsWith("Z01")){Debug.LogError("MAP_FAIL linked frame");yield break;}
-                var remote=JsonUtility.FromJson<AtlasFrame>(packet.Substring(3)).State;
+                var initial=JsonUtility.FromJson<AtlasFrame>(packet.Substring(3));
+                if(initial?.Session!=_atlasId || initial.State==null || !initial.State.LinkedWorld)
+                {Debug.LogError("MAP_FAIL linked session");yield break;}
+                var remote=initial.State;
+                long initialTime=remote.Time;
                 remote.CopyTerrain(_realm);remote.SwapSeat();
                 int visitor=remote.Player;
                 if(!remote.ValidWorld() || visitor!=_realm.Peer || visitor==_realm.Player)
@@ -1239,34 +1249,42 @@ namespace Zhulu.Presentation
                 if(error!="" || workerOrder==null || workerOrder.Op!="train" || workerOrder.A!=RealmState.FarmerUnit ||
                    !guest.Send("O"+JsonUtility.ToJson(workerOrder)))
                 {Debug.LogError($"MAP_FAIL linked training request side={visitor} error={error}");yield break;}
-                // Wait for a production tick on the host AND a newer snapshot
-                // reaching the guest. The local prediction cannot pass this test.
+                // PumpNetwork publishes BEFORE Advance. A training completion
+                // therefore needs another normal host tick and a TCP delivery.
+                // Give each phase its own window, checking the result first in
+                // case a single software-rendered frame took longer than that.
+                deadline=Time.realtimeSinceStartup+30;
+                while(_realm.Powers[visitor].Workers==workers && guest.Online && _link.Online &&
+                      _page==Page.World && Time.realtimeSinceStartup<deadline)yield return null;
+                int hostCount=_realm.Powers[visitor].Workers;
+                if(hostCount!=workers+1 || !guest.Online || !_link.Online || _page!=Page.World)
+                {Debug.LogError($"MAP_FAIL linked production side={visitor} before={workers} host={hostCount} time={_realm.Time}");yield break;}
                 int received=workers;
-                while(Time.realtimeSinceStartup<deadline && guest.Online && _link.Online && _page==Page.World)
+                long deliveredTime=initialTime;
+                deadline=Time.realtimeSinceStartup+30;
+                while(guest.Online && _link.Online && _page==Page.World)
                 {
-                    if(_realm.Powers[visitor].Workers>workers)
+                    packet=guest.Latest();
+                    if(packet!=null && packet.StartsWith("Z01"))
                     {
-                        packet=guest.Latest();
-                        if(packet!=null && packet.StartsWith("Z01"))
+                        var delivery=JsonUtility.FromJson<AtlasFrame>(packet.Substring(3));
+                        if(delivery?.Session==_atlasId && delivery.State?.Peer==visitor &&
+                           delivery.State.LinkedWorld && delivery.State.Time>initialTime)
                         {
-                            var delivery=JsonUtility.FromJson<AtlasFrame>(packet.Substring(3));
-                            if(delivery.Session==_atlasId && delivery.State?.Peer==visitor)
-                                received=delivery.State.Powers[visitor].Workers;
-                            if(received>workers)break;
+                            deliveredTime=delivery.State.Time;
+                            received=delivery.State.Powers[visitor].Workers;
+                            if(received!=workers)break;
                         }
                     }
+                    if(Time.realtimeSinceStartup>=deadline)break;
                     yield return null;
                 }
-                int hostCount=_realm.Powers[visitor].Workers;
-                if(hostCount!=workers+1 || received!=hostCount || _page!=Page.World)
-                {Debug.LogError($"MAP_FAIL linked production side={visitor} before={workers} host={hostCount} guest={received} time={_realm.Time}");yield break;}
-                // The spectator and linked-world probes run after a full map
-                // switch. A fixed delay can still be showing the old camera.
-                yield return WaitForMapFrame(()=>_worldView!=null && _worldView.ProbeCity);
+                if(received!=hostCount || _page!=Page.World)
+                {Debug.LogError($"MAP_FAIL linked delivery side={visitor} before={workers} host={hostCount} guest={received} ticks={initialTime}/{_realm.Time}/{deliveredTime}");yield break;}
                 if(!guest.Online || !_link.Online || _worldView==null || !_worldView.ProbeCity ||
                     !CheckMapShot("linked-world",_realm.LinkedWorld))
                 {Debug.LogError("MAP_FAIL linked camera "+_worldView?.ProbeState);yield break;}
-                Debug.Log($"MAP_LINK authority=host players=2 training=guest workers={workers}->{hostCount} synced={received}");
+                Debug.Log($"MAP_LINK authority=host players=2 training=guest workers={workers}->{hostCount} synced={received} ticks={initialTime}/{_realm.Time}/{deliveredTime}");
             }
             Debug.Log($"MAP_PASS {map} {_worldView.ProbeState}");
             yield return TestSpectator();

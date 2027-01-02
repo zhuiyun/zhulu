@@ -12,7 +12,7 @@ function Members($file,$names) {
 $controls=Members 'Bootstrap/WorldHud' @('WorldNote','DrawMarchPlan','ShowNorth','NorthButton','DrawWorldContext','WorldContext','WorldBuildPanel','ManagementSheet','AtlasAccepts','DoubleWorldTap','SelectWorldPawn','ClearWorldSelection','KiteRetreatSelected')
 $controls+=Members 'Bootstrap/WorldHud' @('OverviewHeader','LayerButton','OverviewHint','RadarArea','FocusRadar')
 $controls+=Members 'Bootstrap/WorldHud' @('WatchMarchPoint','WatchNextConflict')
-$controls+=Members 'Bootstrap/EmpirePages' @('DockArea','DetailCard','GroupPanel','SelectionHeader','PartyHeading','UnitAction','ScoutPanel','FarmerPanel','EndSelectedHarvests')
+$controls+=Members 'Bootstrap/EmpirePages' @('DockArea','DetailCard','GroupPanel','ArmyPickerBounds','SelectionHeader','PartyHeading','UnitAction','ScoutPanel','FarmerPanel','EndSelectedHarvests')
 $controls+=Members 'Bootstrap/WorldHud' @('OpenWorldBuild','SuggestWorldPlot','DrawQuickGroupStrip','DrawThumbShortcuts','ActivityBar')
 $controls+=Members 'Bootstrap/EmpireHud' @('SideDrawer','BuildDrawer','TrainBodyHeight','TrainToolbar','TrainDrawer','CancelOrderButton')
 $deck=[CSharpSyntaxTree]::ParseText([IO.File]::ReadAllText("$scripts/Presentation/Bootstrap/WorldCommandDeck.cs"))
@@ -53,7 +53,7 @@ namespace UnityEngine {
         public Color32(byte r,byte g,byte b,byte a) {}
         public static implicit operator int(Color32 c)=>0;
     }
-    public enum UiMark { Clear,Party,Hammer,Home,Compass,Close,Swords,Shield,Grain,Coin,Retreat,Select,People,Army,Fold,ChevronUp,Route,Patrol,Map }
+    public enum UiMark { None=-1,Clear,Party,Hammer,Home,Compass,Close,Swords,Shield,Grain,Coin,Retreat,Select,People,Army,Fold,ChevronUp,Route,Patrol,Map }
     public static class ChibiTheme {
         public const int Pine=3,SeaGlass=4,Rule=5,Mint=6,Muted=7;
         public static bool closeNext;
@@ -955,6 +955,59 @@ namespace Zhulu.Presentation {
             Check((origin-_worldView.GroundPoint(WorldFocus)).sqrMagnitude<.0001f,"return from rotated overview moved focus");
             _worldView.elevation=0;
         }
+        void CheckPlannerTray(byte[] map)
+        {
+            _realm=RealmState.CreateWorld(1,RealmState.CampaignWorld,0,0,1,map);
+            _realm.EnableDirectControl();_realm.EnableEmpire();
+            _realm.Local.Founded=true;
+            _realm.Pawns.Clear();
+            _realm.Pause(true);
+            _worldView._realm=_realm;
+            Event.current=new Event{type=EventType.Repaint};
+            BeginPlan();
+            Check(_planning,"planner not open");
+            for(int i=1;i<=10;i++)
+                _realm.Pawns.Add(new WorldPawn{Id=i,CommandGroup=i,Kind=WorldPawnKind.Army,Soldiers=1,Troop="guard"});
+            foreach(bool left in new[]{false,true})
+            foreach(int width in new[]{920,1024,1440})
+            foreach(bool sparse in new[]{false,true})
+            {
+                W=width;H=490;LeftHanded=left;
+                _worldViewport=new Rect(0,0,W,H);
+                foreach(var p in _realm.Pawns)p.Detached=sparse && p.CommandGroup!=10;
+                _checkingDrawers=true;_probeButtons.Clear();_hudBlocks.Clear();
+                DrawMarchPlan();
+                _checkingDrawers=false;
+                Check(_probeButtons.Count==(sparse?5:14),"wrong number of planning buttons");
+                for(int j=0;j<_probeButtons.Count;j++)
+                {
+                    var r=_probeButtons[j];
+                    Check(!AtlasAccepts(_worldViewport,r.center) && !AtlasAccepts(_worldViewport,r.center,true),"plan click leaked");
+                    for(int k=0;k<j;k++)Check(!r.Overlaps(_probeButtons[k]),"overlapping plan controls");
+                }
+                Check(AtlasAccepts(_worldViewport,_worldViewport.center),"plan blocks map");
+                click="10 队";DrawMarchPlan();
+                Check(click==null && _worldPawn==10 && _worldSelectedPawns.Count==1,"group 10 not selectable");
+                click="全军";DrawMarchPlan();
+                Check(click==null && _worldSelectedPawns.Count==10 && _marchPlan.Count==0,"all army dropped a marker");
+                for(int count=0;count<=9;count++)
+                foreach(bool subset in new[]{false,true})
+                {
+                    var card=ArmyPickerBounds(count,subset);
+                    Check(card.width<=W-24 && card.height<=H-144 && card.y>=72,"unsafe filter card");
+                    Check(!subset || count>2 || card.width*card.height<W*H*.16f,"sparse army picker covers map");
+                }
+            }
+#if UNITY_STANDALONE_OSX
+            _page=Page.World;
+            Check(DesktopInput(new Event{type=EventType.KeyDown,keyCode=KeyCode.Alpha0},false) &&
+                _worldPawn==10 && _worldSelectedPawns.Count==1 && _planning && Paused,"planner key 0 lost draft");
+            Check(!DesktopInput(new Event{type=EventType.KeyDown,keyCode=KeyCode.Space},false) && Paused,"space committed a plan");
+#endif
+            click="放弃";DrawMarchPlan();
+            Check(click==null && !_planning && Paused && _notice=="","discard left a stale plan");
+        }
+
         void CheckTacticalPause(byte[] map)
         {
             int savedBeforePlan=_autoSaves;
@@ -977,7 +1030,7 @@ namespace Zhulu.Presentation {
             SelectWorldPawn(b.Id);
             PlanMark(new Vector2(c.X-14,c.Y+14));
             click="撤一步";DrawMarchPlan();
-            Check(click==null&&_marchPlan.Count==2&&_marchPlan[0].Ids[0]==a.Id,"undo removed wrong waypoint");
+            Check(click==null&&_marchPlan.Count==2&&_marchPlan[0].Ids[0]==a.Id&&_notice.Contains("撤销"),"undo removed wrong waypoint");
             PlanMark(new Vector2(c.X-14,c.Y+14));
             _realm.Advance(10);
             Check(_realm.Time==at && a.Order==WorldPawnOrder.Idle&&b.Order==WorldPawnOrder.Idle,"plan advanced clock");
@@ -1914,6 +1967,7 @@ namespace Zhulu.Presentation {
             t.CheckCloseProjection();
             t.CheckWorldGroups();
             t._hudBlocks.Clear(); // Repaint clears the deck before the next session.
+            new WorldHudProbe().CheckPlannerTray(map);
             t.CheckTacticalPause(map);
             t._orders=0;
             for(uint seed=0;seed<12;seed++) {
@@ -1960,4 +2014,4 @@ if (!$result.Success) { $result.Diagnostics|Where-Object Severity -eq 'Error'|Fo
     [IO.File]::ReadAllBytes("$scripts/../Resources/ZhuluWorld/Stream/Overview4.bytes"),
     [IO.File]::ReadAllBytes("$scripts/../Resources/ZhuluWorld/CampaignPlots.bytes"),
     [IO.File]::ReadAllBytes("$scripts/../Resources/ZhuluWorld/Territories.bytes"),"$scripts/../Resources/ZhuluWorld")
-Write-Host 'PASS 48 dock layouts, 16 quick strips, build camera gestures, order identity, 360 zoom levels, 72 close rotations, tactical pause, simultaneous dispatch, subset, wheel, lasso, 10 group slots, full-page navigation, merge/half, peek, regroup, rally controls, march, recruitment, picking, HUD input, 72 opening and placement views, 600 new/legacy drag destinations, fitted overview header, pointer, touch, delayed tap/pan, rally hold, pinch, 72 bearings, elevated pivot, rotated blueprint, safe full map and march bounds'
+Write-Host 'PASS 48 dock layouts, 16 quick strips, build camera gestures, order identity, 360 zoom levels, 72 close rotations, 12 mirrored planner layouts, 10 group slots, army filters, tactical pause, simultaneous dispatch, subset, wheel, lasso, 10 group slots, full-page navigation, merge/half, peek, regroup, rally controls, march, recruitment, picking, HUD input, 72 opening and placement views, 600 new/legacy drag destinations, fitted overview header, pointer, touch, delayed tap/pan, rally hold, pinch, 72 bearings, elevated pivot, rotated blueprint, safe full map and march bounds'

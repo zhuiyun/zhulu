@@ -10,6 +10,7 @@ import android.text.method.DigitsKeyListener;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.KeyEvent;
+import android.view.SurfaceView;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowInsets;
@@ -42,6 +43,12 @@ public final class MenuEditor {
                 int w = root.getWidth(), h = root.getHeight();
                 if (w <= 0 || h <= 0) { state = 3; return; }
                 previous = owner.getCurrentFocus();
+                // With a hardware keyboard Android can tint the entire game
+                // when focus returns from the IME. Only the game's drawing
+                // surface has its own focus visuals. Keep the editor's intact.
+                if (Build.VERSION.SDK_INT >= 26 && previous instanceof SurfaceView) {
+                    previous.setDefaultFocusHighlightEnabled(false);
+                }
                 entry = new Entry(owner);
                 entry.setContentDescription(label);
                 entry.setSingleLine(true);

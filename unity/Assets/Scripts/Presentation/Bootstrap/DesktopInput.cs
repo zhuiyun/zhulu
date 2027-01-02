@@ -83,7 +83,10 @@ namespace Zhulu.Presentation
                     e.Use();
                     return true;
                 }
-                if(!DesktopCameraReady || (Paused && key!=KeyCode.Space))return false;
+                // Only group selection is shared with the paused route editor.
+                bool planKey=_planning && Paused && _page==Page.World && !_manualOutcome &&
+                    !_grabbed && !_rightDrag && key>=KeyCode.Alpha0 && key<=KeyCode.Alpha9;
+                if(!planKey && (!DesktopCameraReady || (Paused && key!=KeyCode.Space)))return false;
                 var anchor=_worldFrame.center-_worldViewport.center;
                 switch(key)
                 {
@@ -110,11 +113,12 @@ namespace Zhulu.Presentation
                     case KeyCode.Alpha4: case KeyCode.Alpha5: case KeyCode.Alpha6:
                     case KeyCode.Alpha7: case KeyCode.Alpha8: case KeyCode.Alpha9: case KeyCode.Alpha0:
                         if(_realm.WatchWorld || !_realm.Local.Founded)return false;
-                        if(_placingCapital || _rallyFacilities!=null || StrategicView)return false;
+                        if(_placingCapital || _rallyFacilities!=null || (StrategicView && !planKey))return false;
                         int slot=key==KeyCode.Alpha0?10:1+(int)(key-KeyCode.Alpha1);
                         ReadWorldCards();
                         if(_worldCounts[slot]<=0)return false;
-                        EmpireClose();PickWorldGroup(slot);break;
+                        if(!planKey)EmpireClose();
+                        PickWorldGroup(slot);break;
                     case KeyCode.R:
                         if(_realm.WatchWorld || _realm.Pawn(_worldPawn)?.Kind!=Zhulu.Simulation.WorldPawnKind.Army)return false;
                         DismissArmyOptions();KiteRetreatSelected();break;

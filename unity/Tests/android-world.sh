@@ -124,7 +124,7 @@ while (( SECONDS < deadline )); do
     grep -q 'MAP_DISPATCH save=2 restored=3' evidence/logcat.txt
     grep -q 'MAP_DISPATCH wheel=army filter=bow' evidence/logcat.txt
     grep -q 'MAP_DISPATCH planning=2 undo=1' evidence/logcat.txt
-    grep -q 'MAP_LINK authority=host players=2 training=guest' evidence/logcat.txt
+    grep -Eq 'MAP_LINK authority=host players=2 training=guest workers=4->5 synced=5 ticks=[0-9]+/[0-9]+/[1-9][0-9]*' evidence/logcat.txt
     grep -q 'MAP_STRIKE field-shot bow=FieldStrike .*effects=[1-9]' evidence/logcat.txt
     grep -q 'MAP_SHOT linked-world ' evidence/logcat.txt
     grep -q 'WATCH_MARCH live=1 ' evidence/logcat.txt

@@ -452,7 +452,8 @@ namespace Zhulu.Presentation
                 { _visibleWorldNotice=_notice; _worldNoticeUntil=Time.realtimeSinceStartupAsDouble+4; }
                 if(_page==Page.World && Time.realtimeSinceStartupAsDouble>=_worldNoticeUntil)
                     _visibleWorldNotice=_notice="";
-                if(!string.IsNullOrEmpty(_notice))DrawNotice();
+                // The paused route editor includes feedback in its own header.
+                if(!string.IsNullOrEmpty(_notice) && !(_page==Page.World && _planning))DrawNotice();
             }
             finally { GUI.matrix=old; }
         }

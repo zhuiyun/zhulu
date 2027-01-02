@@ -840,7 +840,7 @@ namespace Zhulu.Presentation
             else if(UnitAction(r,4,slots,"选空闲",UiMark.People))SelectIdleFarmers();
         }
 
-        int _typePage,_groupPage;
+        int _groupPage;
         void CloseGroupPicker()
         {
             if(!_quickSelect || _subsetOnly)_groups=false;
@@ -852,46 +852,69 @@ namespace Zhulu.Presentation
             float height=120+Math.Max(1,Math.Min(4,rows))*54;
             return new Rect((W-width)/2,(H-height)/2,width,height);
         }
-        void GroupsPage()
+        Rect ArmyPickerBounds(int types,bool subset)
         {
-            if(_quickSelect){
-                if(EmpireHeader(_subsetOnly?"筛选当前部队":"快速调度")){
-                    CloseGroupPicker();return;
-                }
-                CountArmy(_subsetOnly);
-                if(EB(715,31,168,47,"兵种 "+(_typePage+1)+" / 2"))_typePage=(_typePage+1)%2;
-                int[] soldierUnits={0,1,2,3,4,5,7,8,9};
-                for(int slot=0;slot<8;slot++){
-                    int i;
-                    if(slot==7) i=RealmState.FarmerUnit;
-                    else {
-                        int idx=_typePage*7+slot;
-                        if(idx>=soldierUnits.Length) continue;
-                        i=soldierUnits[idx];
-                    }
-                    bool all=i==RealmState.FarmerUnit;
-                    string name=all?(_subsetOnly?"保留全部":"全军"):RealmState.UnitLabels[i];
-                    if(EB(77+slot%4*214,116+slot/4*71,202,60,name+" "+_typeCount[i],all,_typeCount[i]==0)){
-                        FilterArmy(i,_subsetOnly);return;
-                    }
-                }
-                if(_subsetOnly){
-                    ET(70,270,860,49,"只筛选已选士兵，其他部队保留原有军令",19);
-                    if(EB(330,340,340,57,"返回地图"))_groups=_quickSelect=_subsetOnly=false;
-                    return;
-                }
-                if(EB(156,394,680,44,"自动训练预留粮、钱各 "+_realm.TrainingReserve+" · 点击调整")){
-                    _realm.TrainingReserve=(_realm.TrainingReserve+100)%600;_realm.ReportOrder("reserve",0,_realm.TrainingReserve);AutoSave();
-                }
-                ET(70,266,860,45,_realm.Stewardship?"农商固定各半 · 复工会让空闲农民离开城内岗位，前往野外采集":
-                    "农商自动分工 · 复工只派出空闲农民，保留已有任务");
-                if(EB(304,325,392,57,"空闲农民复工"))
-                {
-                    int n=_realm.EmployIdle();
-                    EmpireClose();AutoSave();_notice="已派工 "+n+" 人";return;
-                }
+            // One row for the common mixed pair. All nine soldier types fit
+            // in three rows without an extra page or empty unit buttons.
+            float width=subset && types<=2?408:532;
+            float height=64+Math.Max(1,(types+2)/3)*60+(subset?34:100);
+            return new Rect((W-width)/2,(H-height)/2,width,height);
+        }
+
+        void DrawArmyPicker()
+        {
+            CountArmy(_subsetOnly);
+            int types=0,total=_typeCount[RealmState.FarmerUnit];
+            for(int i=0;i<_typeCount.Length;i++)
+                if(RealmState.Soldier(i) && _typeCount[i]>0)types++;
+            var panel=ArmyPickerBounds(types,_subsetOnly);
+            DrawDrawer(panel);
+            if(Event.current.type==EventType.Repaint)_overlayBlock=WorldBuildPanel;
+            float x=panel.x+14,y=panel.y+10,w=panel.width-28;
+            ResourceText(new Rect(x+3,y,w-116,42),(_subsetOnly?"筛选部队":"快速调度")+"   ·   "+total+" 人",19,Brown,true);
+            if(JewelButton(x+w-96,y,96,42,_subsetOnly?"收起":"返回编队"))
+            {CloseGroupPicker();return;}
+
+            int columns=Math.Max(1,Math.Min(3,types)),slot=0;
+            float pitch=(w+6)/columns;
+            if(total==0)ResourceText(new Rect(x,y+50,w,54),_subsetOnly?"已选部队暂无可调士兵":"暂无士兵，可先在军营训练",17,Brown);
+            for(int u=0;u<_typeCount.Length;u++)
+            {
+                if(!RealmState.Soldier(u) || _typeCount[u]<=0)continue;
+                var r=new Rect(x+slot%columns*pitch,y+50+slot/columns*60,pitch-6,54);
+                bool tap=ChibiTheme.Tap(r,true,out bool held);
+                PaperCard(r,held);
+                UnitPortrait(new Rect(r.x+5,r.y+(held?9:7),40,40),u);
+                ResourceText(new Rect(r.x+48,r.y,r.width-92,54),RealmState.UnitLabels[u],16,Brown,true);
+                ResourceText(new Rect(r.xMax-46,r.y,44,54),"×"+_typeCount[u],15,PineText);
+                if(tap){FilterArmy(u,_subsetOnly);return;}
+                slot++;
+            }
+            if(_subsetOnly)
+            {
+                ResourceText(new Rect(x,panel.yMax-42,w,32),"点兵种单独指挥，收起保留原选择",15,PineText);
                 return;
             }
+            float row=panel.yMax-104;
+            ResourceText(new Rect(x,row,w,38),_realm.Stewardship?"复工将空闲农民从城内派往野外，农商固定各半":
+                "复工只派空闲农民，保留已有任务",15,PineText);
+            if(JewelButton(x,row+45,174,46,"预留粮钱各 "+_realm.TrainingReserve))
+            {
+                _realm.TrainingReserve=(_realm.TrainingReserve+100)%600;
+                _realm.ReportOrder("reserve",0,_realm.TrainingReserve);AutoSave();return;
+            }
+            if(JewelButton(x+181,row+45,162,46,"空闲农民复工"))
+            {
+                int n=_realm.EmployIdle();
+                EmpireClose();AutoSave();_notice="已派工 "+n+" 人";return;
+            }
+            if(JewelButton(x+350,row+45,w-350,46,"选择全军",true,total==0))
+                FilterArmy(RealmState.FarmerUnit,false);
+        }
+
+        void GroupsPage()
+        {
+            if(_quickSelect){DrawArmyPicker();return;}
             ReadWorldCards();
             var activeSlots=new System.Collections.Generic.List<int>();
             int totalInGroups=0;
@@ -975,7 +998,7 @@ namespace Zhulu.Presentation
             }
             if(Action(rows>0?2:1,"编队指令"))
             { _groups=false;_ordersOpen=true;_worldAction=WorldAction.Normal;return; }
-            if(Action(rows>0?3:2,"快速调度",rows>0)){_quickSelect=true;_subsetOnly=false;_typePage=0;}
+            if(Action(rows>0?3:2,"快速调度",rows>0)){_quickSelect=true;_subsetOnly=false;}
         }
 
         static readonly string[] FormationNames={"方阵","纵阵","横阵","锋矢","雁行","圆阵","散兵","双列"};
@@ -1104,7 +1127,7 @@ namespace Zhulu.Presentation
                         var more=new Rect(sx+5*(pw+4),r.y-SelectionRowHeight,pw,40);
                         BlockHud(more);
                         if(JewelButton(more.x,more.y,more.width,more.height,"更多"))
-                        { _typePage=0;_groups=_quickSelect=_subsetOnly=true;return; }
+                        { _groups=_quickSelect=_subsetOnly=true;return; }
                     }
                     int idx=0;
                     for(int u=0;u<RealmState.Units.Length && idx<shown;u++)

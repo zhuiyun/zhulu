@@ -45,6 +45,7 @@ def validate(folder, mode, log):
     check("MAC_LINE visible=" in log and "order=ok" in log, "missing formation arrivals")
     for shot in ("city", "district-orbit", "army"):
         check(f"MAC_DEPOSITS {shot} labels=3 glyphs=6 " in log, f"missing resource names in {shot}")
+    check("MAC_PLAN group=10 marks=2 undo=1 discard=ok paused=ok" in log, "missing paused route checks")
     check("MAC_MOTION fps=24 frames=408 rigs=4 " in log, "no continuous combat measurement")
     check("MAC_OCCUPATION frame=" in log and "pick=ok idle=ok group=10 selected=ok status=ok" in log, "incomplete capture and garrison walk")
     for index in range(408):
@@ -54,7 +55,7 @@ def validate(folder, mode, log):
     for name in ("home", "home-settings", "home-help", "home-slots", "lan", "lan-view", "lan-host", "watch-setup", "watch-join",
                  "resume", "autosaves", "radar", "radar-fog", "layers", "worker", "scout", "orders", "district", "district-orbit", "approach", "formed", "combat", "strike", "exchange", "victory", "regroup", "occupation", "city", "keep-close", "stone-arch", "timber", "ridge", "peak", "snow", "meadow", "orbit", "overview", "north", "return",
                  "setup", "build", "build-military", "camp-plot", "upgrade", "capital", "farmers", "recruit", "quantity", "rally-group", "recruit-two", "recruit-active", "queue", "house-left",
-                 "build-defense", "ledger", "groups-new", "army-groups", "army", "members", "formation", "shield-line", "patrol", "recall", "groups", "pause", "settings", "help", "slots", "retire", "report"):
+                 "build-defense", "ledger", "groups-new", "army-groups", "army", "members", "formation", "shield-line", "patrol", "recall", "groups", "quick-dispatch", "march-plan", "pause", "settings", "help", "slots", "retire", "report"):
         check(f"MAC_FRAME {name} " in log, f"no frame marker for {name}")
         border = re.search(rf"MAC_BORDER {name} clear=(\d+)/(\d+)", log)
         check(border is not None, f"no edge samples for {name}")

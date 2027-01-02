@@ -55,7 +55,7 @@ namespace Zhulu.Presentation
             if (_manualOutcome || !viewport.Contains(point)||_overlayBlock.Contains(point)||_layerBar.Contains(point)||_layerInfo.Contains(point)) return false;
             for(int i=0;i<_hudBlocks.Count;i++) if(_hudBlocks[i].Contains(point)) return false;
             if (!_realm.Sandbox) return true;
-            if (ShowNorth && !_atlasPinch && NorthButton.Contains(point)) return false;
+            if (!_planning && ShowNorth && !_atlasPinch && NorthButton.Contains(point)) return false;
             if (_realm.WatchWorld)
             {
                 if (_watchClean) return true;
@@ -970,23 +970,54 @@ namespace Zhulu.Presentation
                 ChibiTheme.Fill(badge,new Color32(255,197,68,245),17);
                 Label(badge,(i+1).ToString(),18,ChibiTheme.Ink,TextAnchor.MiddleCenter);
             }
-            float pitch=Mathf.Min(110,(W-20)/6);
-            float X(int i)=>LeftHanded?10+i*pitch:W-10-(i+1)*pitch;
-            if(JewelButton(X(0),9,pitch-5,50,"执行",true,_marchPlan.Count==0)){
+            int selected=_worldSelectedPawns.Count;
+            string status=$"暂停   ·   已选 {selected} 人   ·   路标 {_marchPlan.Count}/8";
+            string tip=!string.IsNullOrEmpty(_notice)?_notice:selected==0?"选士兵或编队，再点地面":
+                _marchPlan.Count==8?"已满，撤一步可更改":"点地面添加路标";
+            float width=Mathf.Min(556,W-336);
+            var header=new Rect(LeftHanded?W-width-12:12,10,width,50);
+            ChibiTheme.Toolbar(header);
+            ResourceText(new Rect(header.x+8,header.y,224,50),status,16,ChibiTheme.Pine);
+            ChibiTheme.Fill(new Rect(header.x+237,header.y+11,1,28),ChibiTheme.Rule,0);
+            ResourceText(new Rect(header.x+245,header.y+2,width-254,46),tip,15,ChibiTheme.Ink);
+
+            float X(int i)=>LeftHanded?12+i*102:W-108-i*102;
+            if(JewelButton(X(0),10,96,50,"执行",true,_marchPlan.Count==0))
+            {
                 string error=CommitPlan();
                 if(error==""){WorldAck("move",_marchPlan[0].Ids);LeavePlan();Paused=false;_notice="开始按计划行军";AutoSave();return;}
                 _notice=error;
             }
-            if(JewelButton(X(1),9,pitch-5,50,"撤一步",false,_marchPlan.Count==0))UndoMark();
-            if(JewelButton(X(2),9,pitch-5,50,"放弃")){LeavePlan();return;}
-            for(int i=1;i<=3;i++)
-                if(JewelButton(X(i+2),9,pitch-5,50,i+" 队",false,!_realm.Pawns.Exists(p=>p.CommandGroup==i&&!p.Detached&&_realm.PawnSoldiers(p)>0)))
-                    PickWorldGroup(i);
-            string tip="暂停 · 选中 "+_worldSelectedPawns.Count+" 人 · 路标 "+_marchPlan.Count+"/8 · "+_notice;
-            var plate=new Rect(W/2-233,71,466,34);
-            ChibiTheme.Fill(plate,new Color32(251,227,171,238),14);
-            Label(plate,tip,15,ChibiTheme.Ink,TextAnchor.MiddleCenter);
-            if(Event.current.type==EventType.Repaint)_overlayBlock=plate;
+            if(JewelButton(X(1),10,96,50,"撤一步",false,_marchPlan.Count==0))UndoMark();
+            if(JewelButton(X(2),10,96,50,"放弃")){LeavePlan();return;}
+
+            // Use the same side as normal army selection. Preserve the real
+            // number of every occupied group, including sparse slots like 10.
+            ReadWorldCards();
+            int groups=0,total=0;
+            for(int i=1;i<=RealmState.MaxCommandGroups;i++)if(_worldCounts[i]>0)groups++;
+            foreach(var pawn in _realm.Pawns)
+                if(pawn.Kind==WorldPawnKind.Army && _realm.PawnSoldiers(pawn)>0)total++;
+            if(total==0)return;
+            float pitch=Mathf.Min(88,(W-32-88)/Mathf.Max(1,groups));
+            float span=88+groups*pitch;
+            var tray=new Rect(LeftHanded?W-span-12:12,H-66,span,56);
+            BlockHud(tray);
+            ChibiTheme.Toolbar(tray);
+            float start=LeftHanded?tray.xMax-84:tray.x+4;
+            if(ActionItem(new Rect(start,tray.y+4,80,48),"全军",UiMark.Army,selected==total))
+            {FilterArmy(RealmState.FarmerUnit,false);return;}
+            int index=0;
+            for(int i=1;i<=RealmState.MaxCommandGroups;i++)
+            {
+                if(_worldCounts[i]==0)continue;
+                float x=LeftHanded?start-(index+1)*pitch:start+80+index*pitch;
+                var button=new Rect(x+1,tray.y+4,pitch-2,48);
+                bool active=selected==_worldCounts[i] && selected==_worldHighlights[i];
+                if(ActionItem(button,i+" 队",UiMark.None,active))
+                {PickWorldGroup(i);return;}
+                index++;
+            }
         }
 
         private void DrawWorldHud()

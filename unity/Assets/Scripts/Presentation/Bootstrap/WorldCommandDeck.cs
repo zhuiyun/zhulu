@@ -451,6 +451,7 @@ namespace Zhulu.Presentation
         bool _planning;
         void LeavePlan()
         {
+            if(_planning)_notice="";
             _planning=false;
             _marchPlan.Clear();
             CancelAtlasInput();
@@ -464,7 +465,7 @@ namespace Zhulu.Presentation
             _groups=_quickSelect=_subsetOnly=_formation=false;
             _pendingSite=-1;
             _planning=true;
-            _notice="选择士兵，再点地面排入路标";
+            _notice="";
         }
         void PlanMark(Vector2 center)
         {
@@ -476,11 +477,13 @@ namespace Zhulu.Presentation
                 if(_realm.PawnSoldiers(_realm.Pawn(id))==0){_notice="请重新选兵";return;}
             var mark=new MarchMark{Ids=_worldSelectedPawns.ToArray(),Center=center,Goals=WorldMoveTargets(center,n)};
             _marchPlan.Add(mark);
-            _notice="已排入 "+n+" 人";
+            _notice="已为 "+n+" 人添加路标";
         }
         void UndoMark()
         {
-            if(_planning&&_marchPlan.Count>0)_marchPlan.RemoveAt(_marchPlan.Count-1);
+            if(!_planning || _marchPlan.Count==0)return;
+            _marchPlan.RemoveAt(_marchPlan.Count-1);
+            _notice=_marchPlan.Count==0?"已撤销全部路标":"已撤销上一个路标";
         }
         string CommitPlan()
         {
