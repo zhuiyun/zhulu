@@ -807,6 +807,24 @@ namespace Zhulu.Presentation
             MacPress(KeyCode.Escape);
             MacPress(KeyCode.Escape);
             MacAssert(_page==Page.World && !Paused && !_manualOutcome,"return to game");
+            // Use the same absence and choice logic as the foreground callback.
+            // The probe uses a temporary SlotStore and never a player's saves.
+            long beforeRecovery=_realm.Time;
+            AddAbsence(DateTime.UtcNow.AddSeconds(-73).Ticks,73);
+            OfferRecoveryChoice();
+            yield return new WaitForEndOfFrame();
+            MacAssert(HasRecovery && !double.IsInfinity(_choiceUntil) && _debt==73,"recovery countdown");
+            MacCapture(dir,"recovery");
+            HoldRecovery(false);
+            yield return new WaitForEndOfFrame();
+            MacCapture(dir,"recovery-hold");
+            HoldRecovery(true);
+            yield return new WaitForEndOfFrame();
+            MacCapture(dir,"recovery-discard");
+            MacAssert(_confirmDiscard && _realm.Time==beforeRecovery && _debt==73,"recovery advanced during choice");
+            DiscardRemaining();
+            MacAssert(!HasRecovery && !_confirmDiscard && !_suspendCatchUp,"recovery did not close");
+            Debug.Log("MAC_RECOVERY seconds=73 hold=ok confirm=ok save=ok");
             MacPress(KeyCode.Space);
             ShowMenu();
             MacPress(KeyCode.Escape);

@@ -373,13 +373,15 @@ namespace Zhulu.Presentation
             return true;
         }
 
+        private bool _recoveryVisible;
+
         private void OnGUI()
         {
             if(_store==null) return;
             ValidateOrderPress(Event.current);
             bool waiting=_page==Page.World && (WatchDisconnected || IsNetworked && _started && !_link.Online);
             Rect safe=ScreenLayout.Current;
-            if (_menuRevision != ScreenLayout.Revision)
+            if (_menuRevision != ScreenLayout.Revision || _recoveryVisible!=HasRecovery)
             {
                 // A held button or map drag must never be released against a new layout.
                 if (_menuRevision >= 0)
@@ -391,13 +393,14 @@ namespace Zhulu.Presentation
                     CancelAtlasInput();
                 }
                 _menuRevision = ScreenLayout.Revision;
+                _recoveryVisible=HasRecovery;
             }
             float scale=ScreenLayout.MenuScale(safe);
             if(scale<=0) return;
             W=safe.width/scale;
             H=safe.height/scale;
             Matrix4x4 old=GUI.matrix;
-            if(_realm?.Sandbox==true && (_page==Page.Pause || _page==Page.Sound || _page==Page.Help || _page==Page.Slots))
+            if(_realm?.Sandbox==true && (HasRecovery || _page==Page.Pause || _page==Page.Sound || _page==Page.Help || _page==Page.Slots))
             {
                 var screen=new Rect(0,0,Screen.width,Screen.height);
                 if(_worldView?.DrawPausedFrame(screen)!=true && ValleyArt!=null)

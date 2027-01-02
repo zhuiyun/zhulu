@@ -862,7 +862,7 @@ namespace Zhulu.Presentation
             }
             // Keep threat and supply actions in combat. The optional objective
             // and upgrade would cover the cancel or formation row on short screens.
-            if(_worldSelectedPawns.Count!=0 || y>(ShowNorth?124:68))return;
+            if(_worldSelectedPawns.Count!=0 || _selectedAssault!=null || y>(ShowNorth?124:68))return;
             // Opening 3-minute objective: highlight nearest unlooted neutral site to encourage early skirmish.
             if(_realm.Time<180 && _realm.Local.Founded)
             {
