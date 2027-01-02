@@ -1,9 +1,37 @@
 name: Publish verified Zhulu APK
 
 on:
-  push:
-    branches: [fix/publish-0.9.0-apk]
-    paths: ['.github/workflows/publish-verified-apk.yml']
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: 'Verified Android workflow run ID'
+        required: true
+        type: string
+      tag:
+        description: 'Release tag (e.g. v0.9.10)'
+        required: true
+        type: string
+      title:
+        description: 'Release title'
+        required: true
+        type: string
+      apk_name:
+        description: 'Published APK filename (e.g. Zhulu-0.9.10.apk)'
+        required: true
+        type: string
+      sha256:
+        description: 'Expected SHA-256 of the verified APK'
+        required: true
+        type: string
+      target_sha:
+        description: 'Target commit SHA for the release tag'
+        required: true
+        type: string
+      notes:
+        description: 'Release notes body'
+        required: false
+        type: string
+        default: '已签名并通过完整性校验的逐鹿 Android 安装包。'
 
 permissions:
   contents: write
@@ -17,30 +45,33 @@ jobs:
         uses: actions/download-artifact@v4
         with:
           name: zhulu-unity-android-apk
-          run-id: 50085441903
+          run-id: ${{ inputs.run_id }}
           github-token: ${{ github.token }}
           path: ${{ runner.temp }}/apk-delivery
       - name: Verify and publish the single APK download
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+          TITLE: ${{ inputs.title }}
+          APK_NAME: ${{ inputs.apk_name }}
+          EXPECTED_SHA: ${{ inputs.sha256 }}
+          TARGET_SHA: ${{ inputs.target_sha }}
+          NOTES: ${{ inputs.notes }}
         run: |
           set -euo pipefail
           cd "$RUNNER_TEMP/apk-delivery"
-          mv zhulu-unity.apk Zhulu-0.9.0.apk
-          printf '%s  %s\n' '55a57147c5e9af7853eda0481880cf0642aa9de8a4e403b1c83b028d955699a2' 'Zhulu-0.9.0.apk' > SHA256.txt
+          mv zhulu-unity.apk "$APK_NAME"
+          printf '%s  %s\n' "$EXPECTED_SHA" "$APK_NAME" > SHA256.txt
           sha256sum --check SHA256.txt
-          if gh release view v0.9.0 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            echo 'Release already exists; refusing to overwrite it.' >&2
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Release $TAG already exists; refusing to overwrite it." >&2
             exit 1
           fi
-          cat > "$RUNNER_TEMP/apk-release-notes.md" <<'NOTES'
-          逐鹿 0.9.0（版本号 18）体验安装包。
-
-          - 地图直接点选农民、斥候和士兵；双击选择附近可见的己方同类角色或建筑。
-          - 开局资源、资源点自动采集和建造入口；移除开局魏蜀吴选择、倍速按钮及常驻管理面板。
-          - Q 版界面与模型、地图边界和镜头调整。
-
-          自动检查、Unity Android 构建、APK 完整性和签名校验通过。此包使用 Android Debug 签名，未重启云端模拟器玩法测试。
-          NOTES
-          gh release create v0.9.0 Zhulu-0.9.0.apk SHA256.txt --repo "$GITHUB_REPOSITORY" --target d79794f93e301e18280f767096e92a31a9434df9 --title '逐鹿 0.9.0 体验版' --notes-file "$RUNNER_TEMP/apk-release-notes.md" --prerelease --latest=false
+          printf '%s\n' "$NOTES" > "$RUNNER_TEMP/apk-release-notes.md"
+          gh release create "$TAG" "$APK_NAME" SHA256.txt \
+            --repo "$GITHUB_REPOSITORY" \
+            --target "$TARGET_SHA" \
+            --title "$TITLE" \
+            --notes-file "$RUNNER_TEMP/apk-release-notes.md" \
+            --prerelease

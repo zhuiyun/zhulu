@@ -19,7 +19,7 @@ namespace Zhulu.Simulation
         // Count is the number still reserved, including the unit in training.
         public long End;
         // Zero duration identifies legacy orders, which always paid the base price.
-        public int PaidFood, PaidCoins, UnitSeconds;
+        public int PaidFood, PaidCoins, UnitSeconds, HistoricRolePlusOne;
         public int FoodPerUnit => UnitSeconds>0 ? PaidFood : RealmState.Grain[Unit];
         public int CoinsPerUnit => UnitSeconds>0 ? PaidCoins : RealmState.Cash[Unit];
         public int Duration => UnitSeconds>0 ? UnitSeconds : RealmState.Seconds[Unit];
@@ -38,6 +38,13 @@ namespace Zhulu.Simulation
             foreach(var job in Jobs)
             {
                 if(job.Kind!="move"||job.Side==Player||job.To!=Local.Capital)continue;
+                if(LivingWorld)
+                {
+                    if(job.Next!=job.To)continue;
+                    FieldPosition(job,Time,out float px,out float py);
+                    if((px-tower.X)*(px-tower.X)+(py-tower.Y)*(py-tower.Y)<=radius*radius)total+=job.Number;
+                    continue;
+                }
                 var from=Cells[job.At];var to=Cells[job.Next];
                 float t=MarchProgress(job,Time);
                 float x=from.X+((to.Id==Local.Capital?Local.HomeX:to.X)-from.X)*t;
@@ -45,6 +52,14 @@ namespace Zhulu.Simulation
                 if((x-tower.X)*(x-tower.X)+(y-tower.Y)*(y-tower.Y)<=radius*radius)total+=job.Number;
             }
             return total;
+        }
+        internal static bool TowerPriority(RealmJob job,int priority)
+        {
+            if(priority!=1 && priority!=2 || job.Units==null)return false;
+            string target=priority==1?"cavalry":"breaker";
+            for(int i=0;i<Math.Min(job.Number,job.Units.Length);i++)
+                if(MarchKind(job,i)==target)return true;
+            return false;
         }
         void TowerWatch()
         {
@@ -63,9 +78,10 @@ namespace Zhulu.Simulation
                     float x=from.X+((to.Id==Local.Capital?Local.HomeX:to.X)-from.X)*t-tower.X;
                     float y=from.Y+((to.Id==Local.Capital?Local.HomeY:to.Y)-from.Y)*t-tower.Y;
                     float d=x*x+y*y;if(d>64)continue;
-                    var units=Powers[job.Side].Drilled;
+                    // Select among the troops still on this march. Historical training
+                    // counters include losses, other armies and disbanded recruits.
                     int score=-(int)(d*10);
-                    if(units!=null&&(tower.Priority==1&&units[3]>0||tower.Priority==2&&units[4]+units[5]>0))score+=700;
+                    if(TowerPriority(job,tower.Priority))score+=700;
                     if(score>high){high=score;target=job;}
                 }
                 if(target!=null&&--target.Number<=0)Jobs.Remove(target);
@@ -75,16 +91,17 @@ namespace Zhulu.Simulation
         public static readonly string[] Sites={"base","house","farm","market","camp","workshop","clinic","wall","gate","tower","stakes","trap"};
         public static readonly string[] SiteLabels={"主城","民居","农田","市集","军营","攻城工坊","医馆","城墙","城门","警戒箭塔","拒马","陷阱"};
         public static readonly int[] Prices={0,60,50,90,120,180,100,15,65,100,25,30};
-        public static readonly string[] Units={"guard","pike","bow","cavalry","ram","breaker","medic","farmer","scout","guide","courier","drum","banner","porter","builder","road","watch","wagon","crossbow","lightHorse","gunboat","palace","music","mason","ranger","tide","merchant","wind","relay"};
-        public static readonly string[] UnitLabels={"盾卫","长枪兵","弓手","骑兵","冲车","投石车","军医","农民","斥候","山径向导","游骑传令队","鼓乐队","守誓旗手","驮运队","营造队","筑路班","瞭望车","行营车队","强弩手","轻骑兵","艨艟","宫门卫","誓约乐师","石契营造队","岩阶向导","潮汐弓团","联运行商队","逐风骑卫","换乘驿骑"};
-        public static readonly int[] Grain={30,25,25,50,20,30,40,30,25,25,35,35,40,40,30,28,32,48,42,38,60,45,42,42,36,40,48,62,44}, Cash={10,15,20,40,100,150,30,0,8,12,20,24,25,16,20,22,35,32,28,28,70,24,30,34,22,32,28,48,27},
-            Seconds={8,8,10,15,25,35,12,8,7,9,11,13,14,12,12,12,15,16,14,12,24,15,15,16,12,14,16,19,14},Unlock={1,1,1,2,2,3,2,1,1,2,2,2,2,2,2,2,2,3,2,2,3,2,2,2,2,2,2,3,2},Facility={4,4,4,4,5,5,6,0,4,4,4,6,6,6,5,5,5,6,4,4,5,4,6,5,4,4,6,4,4};
-        public static bool Soldier(int u)=>(uint)u<Units.Length && u!=7;
+        public static readonly string[] Units={"guard","pike","bow","cavalry","breaker","medic","farmer","scout","builder","palace"};
+        public static readonly string[] UnitLabels={"盾卫","长枪兵","弓手","骑兵","投石车","军医","农民","斥候","营造队","宫门卫"};
+        public static readonly int[] Grain={30,25,25,50,30,40,30,25,30,45}, Cash={10,15,20,40,150,30,0,8,20,24},
+            Seconds={8,8,10,15,35,12,8,7,12,15},Unlock={1,1,1,2,3,2,1,1,2,2},Facility={4,4,4,4,5,6,0,4,5,4};
+        public const int FarmerUnit=6;
+        public static bool Soldier(int u)=>(uint)u<Units.Length && u!=FarmerUnit;
         public static int UnitPopulation(string troop)
         {
             if(string.IsNullOrEmpty(troop)) return 1;
             string kind=RealmRules.Catalog.TryGetValue(troop,out var spec)?spec.BaseKind:troop;
-            return kind switch { "cavalry" or "lightHorse" or "courier"=>2, "ram"=>3, "breaker" or "gunboat"=>4, _=>1 };
+            return kind switch { "cavalry"=>2, "breaker"=>4, _=>1 };
         }
         public static int UnitPopulation(int unitId)=>Soldier(unitId)?UnitPopulation(Units[unitId]):1;
         public static int BuildingDamageTakenPct(string kind)=>kind switch {
@@ -96,13 +113,13 @@ namespace Zhulu.Simulation
         {
             if(string.IsNullOrEmpty(troop)) return 6;
             string kind=RealmRules.Catalog.TryGetValue(troop,out var spec)?spec.BaseKind:troop;
-            return kind switch { "breaker" or "gunboat"=>24, "ram"=>21, "bow" or "crossbow"=>3, "medic"=>0, _=>6 };
+            return kind switch { "breaker"=>24, "bow"=>3, "medic"=>0, _=>6 };
         }
         public static float UnitSiegeRange(string troop)
         {
             if(string.IsNullOrEmpty(troop)) return 3.0f;
             string kind=RealmRules.Catalog.TryGetValue(troop,out var spec)?spec.BaseKind:troop;
-            return kind switch { "breaker" or "gunboat"=>8.5f, "bow" or "crossbow"=>5.5f, _=>3.0f };
+            return kind switch { "breaker"=>8.5f, "bow"=>5.5f, _=>3.0f };
         }
         public static int RosterPopulation(IList<int> roster,int count)
         {
@@ -113,8 +130,8 @@ namespace Zhulu.Simulation
             if(count>n) sum+=count-n;
             return sum;
         }
-        public static bool InTradition(int side,int u)=>u<21 || (u-21)/2==side%4;
-        public static readonly int[] TroopIcon={0,1,2,3,4,5,6,7,3,1,3,6,0,6,4,4,5,6,2,3,5,0,6,4,1,2,6,3,3};
+        public static bool InTradition(int side,int u)=>(uint)u<Units.Length;
+        public static readonly int[] TroopIcon={0,1,2,3,5,6,7,3,4,0};
         public static int Price(string k)=>Prices[Array.IndexOf(Sites,k)];
         public void EnableEmpire()
         {
@@ -167,6 +184,7 @@ namespace Zhulu.Simulation
             int limit=BaseCapacity(Powers[a].Tier)+12*Built(a,1);
             if(LivingWorld)foreach(var c in Cells)if(c.Owner==a)
             {
+                if(Stewardship && !c.Registered)continue;
                 if(c.Borough>0) limit+=20*c.Borough;
                 else if(!c.Capital && c.Site!=WorldSite.Clearing) limit+=5;
             }
@@ -179,14 +197,17 @@ namespace Zhulu.Simulation
             if(LivingWorld)foreach(var j in Jobs)if(j.Side==a&&j.Kind=="levy")n+=j.Number;
             return n;
         }
-        int Headcount(int a)
+        int OnTheRoad(RealmJob j)=>Stewardship && j.Kind=="deploy"?
+            UnitPopulation(j.Unit)*j.Number:RosterPopulation(j.Units,j.Number);
+        internal int Headcount(int a)
         {
             if(a==Player&&!AllAI)return Population;
             var f=Powers[a];
             if(!LivingWorld)return f.Workers+f.Scouts+f.FieldCount;
             int number=f.Workers+f.Scouts;
             foreach(var c in Cells)if(c.Owner==a)number+=RosterPopulation(c.Roster,c.Garrison);
-            foreach(var j in Jobs)if(j.Side==a&&(j.Kind=="move"||j.Kind=="aid"||j.Kind=="deploy"))number+=RosterPopulation(j.Units,j.Number);
+            foreach(var j in Jobs)if(j.Side==a&&(j.Kind=="move"||j.Kind=="aid"||j.Kind=="deploy"))number+=OnTheRoad(j);
+            if(IsPeer(a) && PeerPawns!=null)foreach(var p in PeerPawns)number+=p.Soldiers*UnitPopulation(p.Troop);
             return number;
         }
         public string UpgradeTown(int a)
@@ -246,7 +267,7 @@ namespace Zhulu.Simulation
         public string TrainTogether(List<int> ids,int fallback,int unit,int count)
         {
             if(WatchWorld||AllAI||(uint)unit>=Units.Length||!InTradition(Player,unit)||count<1||count>99)return "无法训练";
-            if(ids==null||ids.Count<2||unit==7)return Enlist(Player,fallback,unit,count);
+            if(ids==null||ids.Count<2||unit==FarmerUnit)return Enlist(Player,fallback,unit,count);
             var sites=Buildings.FindAll(b=>ids.Contains(b.Id)&&b.Ready&&b.Health>0&&b.Kind==Sites[Facility[unit]]);
             if(sites.Count==0)return "生产建筑不可用";
             var price=TrainingCost(unit);
@@ -389,7 +410,14 @@ namespace Zhulu.Simulation
                 if(efficiency==0)efficiency=SupplyEfficiency(Player);
                 return new TrainingQuote(u,efficiency);
             }
-            bool Allowed(TrainingQuote p)=>Local.Food-p.Food>=reserve&&Local.Coins-p.Coins>=reserve;
+            int grainFloor=reserve,coinFloor=reserve;
+            if(Stewardship && Local.ProtectReserve)
+            {
+                var z=Treasury(Player);
+                grainFloor=Math.Max(grainFloor,z.ReserveFood);
+                coinFloor=Math.Max(coinFloor,z.ReserveCoin);
+            }
+            bool Allowed(TrainingQuote p)=>Local.Food-p.Food>=grainFloor&&Local.Coins-p.Coins>=coinFloor;
             int[] need=null;
             if(AnyReplenishing()){
                 need=(int[])Muster.Clone();
@@ -470,7 +498,7 @@ namespace Zhulu.Simulation
                 try {
                 bool human=o.Side==Player&&!AllAI;
                 var home=Cells[f.Capital];
-                if(o.Unit==7)
+                if(o.Unit==FarmerUnit)
                 {
                     int worker=f.Workers++;
                     if(human)
@@ -491,7 +519,7 @@ namespace Zhulu.Simulation
                         var p=DeployAtDoor(WorldPawnKind.Army,home.Id,b,f.Drilled[o.Unit]);
                         p.Soldiers=1;p.Troop=Units[o.Unit];
                         DispatchRecruit(p,b);
-                        if(o.Reinforce>=1&&o.Reinforce<=3){
+                        if(o.Reinforce>=1&&o.Reinforce<=MaxCommandGroups){
                             p.CommandGroup=o.Reinforce;
                             var lead=Pawns.Find(v=>v!=p&&v.Kind==WorldPawnKind.Army&&v.CommandGroup==p.CommandGroup&&!v.Detached);
                             if(lead!=null){
@@ -509,7 +537,7 @@ namespace Zhulu.Simulation
             if((Time%5==0||changed)&&AutoTrain())changed=true;
             if(Time%2==0&&Jobs.Count>0){if(LivingWorld)DefendTowns();else TowerWatch();}
             if(Time%60!=0)return changed;
-            if(LivingWorld)foreach(var c in Cells)
+            if(!Stewardship && LivingWorld)foreach(var c in Cells)
             {
                 if(c.Borough==0||c.Owner<0||!Powers[c.Owner].Active)continue;
                 var owner=Powers[c.Owner];
@@ -523,15 +551,19 @@ namespace Zhulu.Simulation
             {
                 var f=Powers[a];if(!f.Active||!f.Founded)continue;
                 int farms=Built(a,2), markets=Built(a,3);
-                f.Food+=30*farms;f.Coins+=15*markets;
-                // Option C: civic workers automatically tend farms/markets permanently by FoodShare ratio.
+                if(!Stewardship){f.Food+=30*farms;f.Coins+=15*markets;}
+                // The former campaign pays once a minute. The current one has
+                // already paid for the actual staffed seconds in SettleSecond.
                 if(f.Workers>0)
                 {
-                    int share=a==Player?FoodShare:60;
-                    int farmHands=(f.Workers*share+50)/100;
-                    int tradeHands=f.Workers-farmHands;
-                    f.Food+=farmHands*(10+Math.Min(6,farms*2));
-                    f.Coins+=tradeHands*(5+Math.Min(4,markets));
+                    if(!Stewardship)
+                    {
+                        int share=a==Player?FoodShare:60;
+                        int farmHands=(f.Workers*share+50)/100;
+                        int tradeHands=f.Workers-farmHands;
+                        f.Food+=farmHands*(10+Math.Min(6,farms*2));
+                        f.Coins+=tradeHands*(5+Math.Min(4,markets));
+                    }
                     // Civic workers quietly repair damaged defenses first, then any other damaged player building.
                     if(a==Player && DirectControl)
                     {
@@ -546,7 +578,7 @@ namespace Zhulu.Simulation
                         if(fix!=null) fix.Health=Math.Min(100,fix.Health+8);
                     }
                 }
-                if(CalendarSeconds%86400==0)f.Coins+=40*f.Tier;
+                if(!Stewardship && CalendarSeconds%86400==0)f.Coins+=40*f.Tier;
                 if(!LivingWorld&&!IsPeer(a)&&(a!=Player||AllAI))PlanTown(a,f);
             }
             return true;
@@ -561,9 +593,9 @@ namespace Zhulu.Simulation
             if(k==0&&f.Tier<3)UpgradeTown(a);
             else if(k>0&&f.Coins>=Prices[k]&&b[k]<12){f.Coins-=Prices[k];b[k]++;}
             if(b[4]==0)return;
-            if(f.Workers<5&&Time<600)Enlist(a,-1,7,1);
-            int u=threat?1:b[5]>0&&f.Drilled[4]==0?4:f.Tier==3&&f.Drilled[5]==0?5:
-                b[6]>0&&f.Drilled[6]==0?6:(int)((Time/60+a)%4);
+            if(f.Workers<5&&Time<600)Enlist(a,-1,FarmerUnit,1);
+            int u=threat?1:b[5]>0&&f.Tier>=3&&f.Drilled[4]==0?4:
+                b[6]>0&&f.Drilled[5]==0?5:(int)((Time/60+a)%4);
             if(f.Tier<Unlock[u])u=0;
             if(f.Coins>100||threat||Time%180==0)Enlist(a,-Facility[u]-1,u,1);
         }
@@ -585,9 +617,7 @@ namespace Zhulu.Simulation
             {
                 if(o==null||(uint)o.Side>=Powers.Count||(uint)o.Unit>=Units.Length||o.Count<1||o.Count>99||o.End<Time)return false;
                 if(o.UnitSeconds<0||o.PaidFood<0||o.PaidCoins<0)return false;
-                if(o.UnitSeconds>0 && (o.UnitSeconds<Seconds[o.Unit] || o.UnitSeconds>4*Seconds[o.Unit] ||
-                    o.PaidFood<Grain[o.Unit] || o.PaidFood>4*Grain[o.Unit] ||
-                    o.PaidCoins<Cash[o.Unit] || o.PaidCoins>4*Cash[o.Unit]))return false;
+                if(!ValidPaidTerms(o))return false;
             }
             foreach(var f in Powers)
                 if(f.Workers<0||f.Workers>20480||f.Tier<1||f.Tier>MaxTownTier||f.Coins<0||f.Food<0)return false;
@@ -606,7 +636,7 @@ namespace Zhulu.Simulation
                         case "tower":break;
                         case "wall": power++;break;
                         case "gate": power+=b.Shut?3:1;break;
-                        case "stakes":power+=f.Drilled[3]>0?3:1;break;
+                        case "stakes":power+=(!Stewardship||field==null?f.Drilled[3]>0:TowerPriority(field,1))?3:1;break;
                         case "trap":if(!b.Spent){power+=3;b.Spent=true;}break;
                         default:continue;
                     }
@@ -618,9 +648,9 @@ namespace Zhulu.Simulation
             if(field?.Units!=null)
             {
                 for(int i=0;i<Math.Min(number,field.Units.Length);i++)
-                    power-=field.Units[i] switch {4 or 14=>1,5 or 23=>2,_=>0};
+                    power-=field.Units[i] switch {8=>1,4=>2,_=>0};
             }
-            else power-=f.Drilled[4]+2*f.Drilled[5];
+            else power-=2*f.Drilled[4];
             return Math.Max(0,number-Math.Max(0,power));
         }
         public string WallLineFree(int x0,int y0,int x1,int y1)

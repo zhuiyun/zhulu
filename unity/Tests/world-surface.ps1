@@ -63,7 +63,7 @@ namespace Zhulu.Presentation {
         zip.CopyTo(m);m.Position=4;return new BinaryReader(m);
     }
     static readonly Dictionary<(int,int),(Vector3,Vector3,Color32)> seams=new();
-    static int stones,cutStones,wet,dry;
+    static int stones,cutStones,wet,dry,mossy,anchors;
     void CheckLand(Relief r,int id) {
         if(r.Patches.Length!=16 || r.Ground!=null) throw new Exception("ground staging");
         int relief=0;
@@ -188,12 +188,77 @@ namespace Zhulu.Presentation {
         }
         return ends;
     }
+    // Project the actual three spur loops into the sculpted, graded terrain.
+    // The centre alone cannot catch a downhill flank suspended over a valley.
+    void CheckRidgeBases(string path,Zhulu.Simulation.Plains land)
+    {
+        var rings=new Dictionary<string,HashSet<Vector3>>();
+        using(var file=Open(File.ReadAllBytes(Path.Combine(path,"CampaignModel_Ridges.bytes")),"ZCM1"))
+        {
+            int models=file.ReadUInt16();
+            for(int j=0;j<models;j++)
+            {
+                string key=file.ReadString();
+                int vertices=file.ReadInt32(),indices=file.ReadInt32();
+                float low=float.MaxValue;
+                var ring=new HashSet<Vector3>();
+                for(int v=0;v<vertices;v++)
+                {
+                    var p=new Vector3(file.ReadSingle(),file.ReadSingle(),file.ReadSingle());
+                    file.BaseStream.Position+=16;
+                    if(p.y<low){ring.Clear();low=p.y;}
+                    if(p.y==low)ring.Add(p);
+                }
+                file.BaseStream.Position+=4L*indices;
+                if(key.StartsWith("Boulder"))continue;
+                if(ring.Count<21)throw new Exception("missing spur base "+key);
+                rings.Add(key,ring);
+            }
+        }
+        int placed=0,count=0;
+        float clearance=float.MaxValue;
+        var levels=new[]{"","Mid","Far"};
+        for(int tile=0;tile<16;tile++)
+        {
+            using var file=Open(File.ReadAllBytes(Path.Combine(path,$"CampaignProps4_{tile}.bytes")),"ZCP1");
+            file.ReadByte();
+            int groups=file.ReadUInt16();file.ReadUInt16();
+            for(int i=0;i<groups;i++)
+            {
+                string group=file.ReadString(),key=file.ReadString();
+                int n=file.ReadInt32();
+                if(group!="Ridges" || key.StartsWith("Boulder")){file.BaseStream.Position+=28L*n;continue;}
+                for(int p=0;p<n;p++)
+                {
+                    float x=file.ReadSingle(),h=file.ReadSingle(),y=-file.ReadSingle();
+                    float yaw=file.ReadSingle()*(float)(Math.PI/180);
+                    float sx=file.ReadSingle(),sy=file.ReadSingle(),sz=file.ReadSingle();
+                    if(!land.HasCrest(x,y))continue;
+                    h+=land.OffsetAt(x,y);
+                    float c=(float)Math.Cos(yaw),s=(float)Math.Sin(yaw);
+                    foreach(string tier in levels)
+                    foreach(var v in rings[key+tier])
+                    {
+                        float u=x+c*sx*v.x+s*sz*v.z,w=y+s*sx*v.x-c*sz*v.z;
+                        float depth=CanopyFloor(u,w)-(h+v.y*sy);
+                        if(!(depth>.08f))throw new Exception($"exposed {key}{tier} at ({u},{w}) depth={depth}");
+                        clearance=Math.Min(clearance,depth);
+                        count++;
+                    }
+                    placed++;
+                }
+            }
+        }
+        if(placed<1000 || rings.Count!=21)throw new Exception("incomplete crest coverage");
+        Console.WriteLine($"PASS {placed} ridges, {count} roots at three LODs, minimum burial={clearance:F3}");
+    }
     static void CheckRoadNetwork(string path)
     {
         var land=new Zhulu.Simulation.Plains(File.ReadAllBytes(Path.Combine(path,"..","LivingPlains.bytes")));
         if(land.RoadCoverage==null)throw new Exception("missing road grid");
         int seen=0, triangles=0, samples=0, batches=0, parts=0;
         var ends=BridgeEnds(path);
+        var terrain=new WorldArt();
         int joins=0,joinSamples=0;
         float worstJoin=0,worstEdge=0,steepest=0;
         var borders=new Dictionary<Vector3,int>();
@@ -207,6 +272,7 @@ namespace Zhulu.Presentation {
                 r.Bed[(y+1)*HaloRow+x+1]+=(short)land.Delta(ox+x,oy+y);
             r.Ground=File.ReadAllBytes(Path.Combine(path,$"CampaignGround4_{tile}.bytes"));
             SculptLand(r,tile,land.RoadCoverage);
+            terrain._tiles[tile]=new Tile{Relief=new Relief{Land=r.Land}};
             art._tiles[tile]=new Tile{Relief=r};
             foreach(var (center,side) in ends)
             for(int lane=-2;lane<=2;lane++)
@@ -297,6 +363,7 @@ namespace Zhulu.Presentation {
             if(left!=0 || r.WaitingForRoads)throw new Exception("incomplete staged tile");
             triangles+=actual;seen++;
         }
+        terrain.CheckRidgeBases(path,land);
         foreach(var pair in borders)
             if(pair.Value<2) throw new Exception($"one-sided road seam {pair.Key}");
         if(joins!=408 || joinSamples!=joins*5)throw new Exception("missing abutment");
@@ -305,6 +372,56 @@ namespace Zhulu.Presentation {
         Console.WriteLine($"PASS {joins} bridge approaches, five samples each, max gap {worstJoin:F5} centre and {worstEdge:F5} shoulders");
         Console.WriteLine($"PASS {seen} graded tiles, {triangles} connected road faces, {samples} matched walking samples, {borders.Count} matching edge positions and normals, max pitch {Math.Atan(steepest)*180/Math.PI:F2} degrees");
         seams.Clear();
+    }
+    static void CheckWindowBands()
+    {
+        int tested=0;
+        void Check(float x,float y,float dx,float dy)
+        {
+            var bands=new (float X,float Y,float Width,float Depth)[4];
+            float l=x-dx-2,t=y-dy-2,r=x+dx+2,b=y+dy+2;
+            double area=0;
+            for(int i=0;i<4;i++)
+            {
+                var a=bands[i]=WindowBand(i,x-dx,y-dy,x+dx,y+dy,2400,1600);
+                if(a.Width==0 && a.Depth==0)continue;
+                if(!(a.Width>0 && a.Depth>0) || a.X<l-.005f || a.Y<t-.005f ||
+                    a.X+a.Width>r+.005f || a.Y+a.Depth>b+.005f)
+                    throw new Exception("window band out of bounds");
+                if(a.X<2400 && a.Y<1600 && a.X+a.Width>.005f && a.Y+a.Depth>.005f)
+                    throw new Exception("covered playable map");
+                for(int j=0;j<i;j++)
+                {
+                    var p=bands[j];
+                    if(p.Width>0 && Math.Min(a.X+a.Width,p.X+p.Width)-Math.Max(a.X,p.X)>.005f &&
+                        Math.Min(a.Y+a.Depth,p.Y+p.Depth)-Math.Max(a.Y,p.Y)>.005f)
+                        throw new Exception("overlapping window bands");
+                }
+                area+=(double)a.Width*a.Depth;
+            }
+            double expected=(double)(r-l)*(b-t)-
+                (double)Math.Max(0,Math.Min(2400,r)-Math.Max(l,0))*Math.Max(0,Math.Min(1600,b)-Math.Max(t,0));
+            if(Math.Abs(area-expected)>Math.Max(.05,Math.Abs(expected)*1e-5))
+                throw new Exception($"gap in window bands {area} / {expected}");
+            tested++;
+        }
+        Check(1200,800,10,10);
+        Check(-100,-100,10,10);
+        Check(2500,1700,10,10);
+        foreach(double aspect in new[]{1280d/646,1280d/720,1024d/640,21d/9,32d/9,1d})
+        for(int degrees=0;degrees<360;degrees+=5)
+        {
+            double angle=degrees*Math.PI/180,c=Math.Abs(Math.Cos(angle)),s=Math.Abs(Math.Sin(angle));
+            double scale=Math.Max((2400*c+1600*s+24)/aspect,1600*c+2400*s+112);
+            foreach(double h in new[]{scale,160d,20d})
+            {
+                float dx=(float)(.5*h*(aspect*c+s)),dy=(float)(.5*h*(aspect*s+c));
+                Check(1200,800,dx,dy);
+                Check(0,0,dx,dy);Check(2400,0,dx,dy);
+                Check(0,1600,dx,dy);Check(2400,1600,dx,dy);
+            }
+        }
+        Console.WriteLine($"PASS {tested} Mac window bands across rotations, corners and sizes");
     }
     static void CheckHorizon()
     {
@@ -335,6 +452,7 @@ namespace Zhulu.Presentation {
     }
     public static void Run(string path,string dest) {
         CheckHorizon();
+        CheckWindowBands();
         CheckRoadNetwork(path);
         var slab=new LandscapeDetail();
         for(uint seed=0;seed<96;seed++){
@@ -404,7 +522,19 @@ namespace Zhulu.Presentation {
                     if(h<1) {
                         if(Math.Abs(h-.055f)>.002f) throw new Exception("shore drift");
                         wet++;
-                    } else dry++;
+                    } else {
+                        dry++;
+                        var color=d.Colors[v];
+                        if(color.g>color.b+30)mossy++;
+                        for(int j=v-40;j<v;j+=4)
+                        {
+                            var rim=d.Points[j];
+                            float floor=art.CanopyFloor(rim.x,-rim.z);
+                            if(floor<=-99)continue;
+                            if(rim.y>floor-.119f)throw new Exception("exposed shelf rim");
+                            anchors++;
+                        }
+                    }
                 }
             }
             if(wet+dry==before)throw new Exception("missing landscape "+i);
@@ -456,6 +586,8 @@ namespace Zhulu.Presentation {
             if(art._grassObject.activeSelf)throw new Exception("visible in overview");
         }
         Console.WriteLine($"PASS {wet} shoreline rocks, {dry} hillside ledges"); if(wet==0||dry==0) throw new Exception("empty relief");
+        if(mossy<dry/10 || mossy>dry/2 || anchors<dry*9)throw new Exception("dry shelf coverage");
+        Console.WriteLine($"PASS {anchors} hillside rim samples, {mossy} moss-covered ledges");
         if(stones==0 || cutStones==0 || cutStones>=stones || seams.Count<40000) throw new Exception("empty ground details");
         Console.WriteLine($"PASS 256 patches, {seams.Count} edge samples, {stones} bevelled pavers including {cutStones} edge blocks");
     }
@@ -483,6 +615,29 @@ namespace Zhulu.Presentation {
             throw new Exception("canopy beyond map");
         if(art.CanopyFloor(x,y)>.1f && batch._shadeFaces.Count==0)
             throw new Exception("missing canopy");
+        batch._shadePoints.Clear();batch._shadeUV.Clear();batch._shadeFaces.Clear();
+        for(int degrees=0;degrees<360;degrees+=15)
+        {
+            float c=(float)Math.Cos(degrees*Math.PI/180),s=(float)Math.Sin(degrees*Math.PI/180);
+            int first=batch._shadePoints.Count;
+            batch.AddRockShade(x,y,8,3,c,s);
+            if(first==batch._shadePoints.Count)throw new Exception("rock shading budget");
+            for(int k=first;k<batch._shadePoints.Count;k++)
+            {
+                var p=batch._shadePoints[k];
+                var uv=batch._shadeUV[k];
+                float u=(2*uv.x-1)*8,v=(2*uv.y-1)*3;
+                if(p.x%WorldArt.LandPitch!=0 || p.z%WorldArt.LandPitch!=0 ||
+                   Math.Abs(p.x-x-u*c+v*s)>.0005f || Math.Abs(-p.z-y-u*s-v*c)>.0005f ||
+                   Math.Abs(p.y-art.CanopyFloor(p.x,-p.z)-.027f)>.0001f)
+                    throw new Exception("detached or rotated rock shading");
+            }
+        }
+        for(int i=0;i<60;i++)batch.AddRockShade(x,y,14,10,1,0);
+        if(batch._shadePoints.Count>RockShadeVertices || batch._shadePoints.Count<9000)
+            throw new Exception("unbounded rock shading");
+        foreach(int index in batch._shadeFaces)
+            if(batch._shadePoints[index].y<.087f)throw new Exception("shade under water");
     }
  }
  public static class TerrainProbe { public static void Run(string path,string dest)=>WorldArt.Run(path,dest); }

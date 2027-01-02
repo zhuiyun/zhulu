@@ -43,7 +43,7 @@ $r.EnableDirectControl()
 $rates=foreach($role in [Enum]::GetValues([NeutralRole])){
     if($role -ne [NeutralRole]::None){[WorldNeutrals]::WalkRate($role)}
 }
-Check (($rates|Sort-Object -Unique).Count -eq 12 -and [WorldNeutrals]::WalkRate([NeutralRole]::Guard) -eq .75) 'neutral movement rates'
+Check (($rates|Sort-Object -Unique).Count -eq 6 -and [WorldNeutrals]::WalkRate([NeutralRole]::Guard) -eq .75) 'neutral movement rates'
 $seen=@{}
 foreach($site in $r.Cells) {
     if($site.Owner -ge 0 -or $site.Site -eq 'Clearing') { continue }
@@ -76,7 +76,7 @@ foreach($role in [NeutralRole].GetEnumValues()) {
         Check ($reader.BaseStream.ReadByte() -eq -1) "trailing data $role"
     } finally { $reader.Dispose(); $stream.Dispose() }
 }
-"PASS 12 residents and defenders, 24 atlases, 72 tracks, 24 distance-driven cycles"
+"PASS 6 residents and defenders, 12 atlases, 36 tracks, 12 distance-driven cycles"
 
 # Drive a real campaign before planning the contact. The target must
 # already have two defenders and stay unclaimed when the four arrive.
@@ -114,6 +114,9 @@ foreach ($needBow in @($true,$false)) {
     foreach ($p in $live.Pawns) {
         if ($p.Kind -ne 'Army' -or $live.PawnSoldiers($p) -ne 1 -or ($p.Troop -eq 'bow') -ne $needBow -or $p.Order -eq 'Attack'){ continue }
         if ($live.MovePawn($p.Id,$dest.X+4,$dest.Y,$dest.Id) -ne ''){ continue }
+        $team=if($p.Troop -eq 'bow'){10}else{4}
+        Check ($live.SaveWorldGroup($team,[int[]]@($p.Id),$true) -eq '') 'assign incoming group'
+        if($needBow){ $p.Detached=$true }
         $arrival=[Math]::Max($arrival,$p.Arrives)
         $sent++
         if($sent -ge 4 -or $needBow){break}
@@ -128,4 +131,20 @@ $live.Advance(1)
 Check ($fight.LastExchange -eq $live.Time -and $fight.ContactTime -gt 0) 'no live neutral combat'
 for($round=0;$round -lt 5 -and $live.Jobs.Contains($fight);$round++){ $live.Advance(2) }
 Check ($dest.Owner -eq $live.Player) 'no real world capture'
-"PASS campaign capture id=$($dest.Id) with original garrison and trained bow"
+Check ($fight.Number -eq $dest.Garrison -and $fight.Number -gt 0 -and !$fight.Occupant($fight.Number)) 'incorrect surviving roster'
+$placed=@()
+Check ($live.Pawns.Where({$_.Troop -eq 'bow' -and $_.Site -eq $dest.Id -and $_.CommandGroup -eq 10}).Count -eq 1) 'surviving archer lost group 10'
+for($i=0;$i -lt $fight.Number;$i++){
+    $guard=$fight.Occupant($i)
+    Check ($guard -and [object]::ReferenceEquals($guard,$live.Pawn($guard.Id)) -and
+        $guard.Site -eq $dest.Id -and $guard.Troop -eq [RealmState]::MarchKind($fight,$i) -and
+        $guard.CommandGroup -eq [Math]::Abs($fight.FieldGroups[$i]) -and $guard.Id -notin $placed) 'battle returned the wrong unit'
+    Check (!$live.TerrainBlocked($guard.X,$guard.Y) -and !$live.ObstacleAt($guard.X,$guard.Y)) 'guard cannot reach post'
+    $team=if($guard.Troop -eq 'bow'){10}else{4}
+    Check ($guard.CommandGroup -eq $team) "surviving $($guard.Troop) expected group $team, got $($guard.CommandGroup)"
+    Check ($guard.Detached -eq ($guard.Troop -eq 'bow')) 'lost temporary detachment during replacement'
+    $placed+=$guard.Id
+}
+$live.RejoinWorldGroup(10)
+Check (!$live.Pawns.Exists([Predicate[WorldPawn]]{param($p) $p.CommandGroup -eq 10 -and $p.Detached})) 'rejoin after capture'
+"PASS campaign capture id=$($dest.Id) with original garrison and trained bow, rounds=$round survivors=$($placed.Count)"

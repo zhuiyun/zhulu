@@ -62,6 +62,7 @@ namespace Zhulu.Presentation
 
         private void Leave()
         {
+            _homeSave=null;
             ReleaseWorldView();
             ClearRecovery();
             _skipResumeDelta=false;
@@ -85,6 +86,9 @@ namespace Zhulu.Presentation
         private void Update()
         {
             if(_background) return;
+#if UNITY_STANDALONE_OSX
+            if(_desktopAway && !IsNetworked && !RemoteViewer)return;
+#endif
             ClearWorldCards(false);
             if(_worldView!=null && !InRealm)ReleaseWorldView();
             if(IsNetworked) PumpNetwork();
@@ -124,6 +128,9 @@ namespace Zhulu.Presentation
         {
             if(_background==background || _store==null) return;
             _background=background;
+#if UNITY_ANDROID && !UNITY_EDITOR
+            if(background)EndPhoneEdit(false);
+#endif
             if(background)UpdateMobilePower(false);
             _watchLink?.Suspend(background);
             if(IsSpectating)
@@ -166,10 +173,14 @@ namespace Zhulu.Presentation
 
         private void OnDestroy()
         {
+#if UNITY_ANDROID && !UNITY_EDITOR
+            EndPhoneEdit(false);
+#endif
             EndMobilePower();
             ClearWorldCards(true);
             ReleaseWorldView();
             ReleaseEmpireTextures();
+            ChibiTheme.Release();
             ChibiActionIcons.Release();
             CloseNetwork();
             ResetWatch();

@@ -197,11 +197,128 @@ $population=$r.Population
 foreach($id in $ids) {
     Check ($r.MovePawn($id,$at.X,$at.Y,$at.Id) -eq '') 'attack rejected'
 }
+$incoming=@($r.Pawns.Where({$_.Order -eq [WorldPawnOrder]::Attack}))
 $last=($r.Pawns.Where({$_.Order -eq [WorldPawnOrder]::Attack}).Arrives | Measure-Object -Maximum).Maximum
 $r.Advance($last-$r.Time)
 $r.JoinFieldBattles()
 $job=$r.Jobs.Find({param($j)$j.Kind -eq 'move' -and $j.Side -eq $r.Player})
 Check (!$r.HasLegacyFront -and $job.Number -eq 5 -and $job.FieldGroups[0] -eq -3 -and $r.Population -eq $population) 'march lost group or troops'
+Check ($job.Arrival(4) -and !$job.Arrival(5)) 'lost march identities'
+foreach($i in 0..4){
+    Check ([object]::ReferenceEquals($job.Arrival($i),$incoming[$i]) -and !$r.Pawn($incoming[$i].Id)) 'duplicate actor or wrong arrival order'
+}
+Check ((Save $r) -cnotmatch '"Arrivals"') 'visual handoff entered save data'
 $copy=Load (Save $r)
 $r.Advance(30);$copy.Advance(30)
 Check ((Save $copy) -ceq (Save $r) -and !$copy.HasLegacyFront) 'world replay diverged'
+
+# These two fast legs would be eighteen units apart, on the wrong sides,
+# by the next volley. The lock must ignore another column of the same side.
+function CollisionCase([bool]$auto) {
+    $field=[RealmState]::CreateWorld(2718,4,0,0,1,[IO.File]::ReadAllBytes("$assets/Resources/ZhuluWorld/Map4.bytes"))
+    $field.EnableDirectControl()
+    $field.Time=100
+    $seat=$field.Local.Capital
+    $from=$field.Powers[1].Capital
+    $p=[WorldPawn]@{Id=$field.NextPawnId++;Kind='Army';Order='Move';Soldiers=1;Site=$seat;Troop='guard';
+        X=100;Y=90;FromX=100;FromY=90;ToX=136;ToY=102;Started=100;Arrives=108;
+        Route=[single[]](100,90,136,90,136,102);RouteLength=48}
+    $field.Pawns.Add($p)
+    $j=[RealmJob]@{Side=1;Kind='move';At=$from;From=$from;Next=$seat;To=$seat;LegStart=100;Due=106;
+        Track=[single[]](114,90,72,90,72,108);Distance=60;Number=5;Units=[int[]](0,0,0,0,0)}
+    $field.Jobs.Add($j)
+    if($auto){$field.SetPawnAttackMove($p.Id,$true)}
+    else {
+        $field.SetPawnChase($p.Id,1,$from,$seat)
+        $bystander=[RealmJob]@{Side=1;Kind='move';At=$from;From=$from;Next=3;To=3;LegStart=100;Due=108;
+            Track=[single[]](112,90,48,90);Distance=64;Number=5;Units=[int[]](0,0,0,0,0)}
+        $field.Jobs.Add($bystander)
+    }
+    # Other ranks share the same charge and take real casualties.
+    foreach($dy in @(.35,-.35,.7,-.7)){
+        $yy=90+$dy
+        $rank=[WorldPawn]@{Id=$field.NextPawnId++;Kind='Army';Order='Move';Soldiers=1;Site=$seat;Troop='guard';
+            X=100;Y=$yy;FromX=100;FromY=$yy;ToX=148;ToY=$yy;Started=100;Arrives=108}
+        $field.Pawns.Add($rank)
+        if($auto){$field.SetPawnAttackMove($rank.Id,$true)}
+        else{$field.SetPawnChase($rank.Id,1,$from,$seat)}
+    }
+    $hits=[RealmState+FieldContacts]::new()
+    [single]$px=[single]$py=[single]$ex=[single]$ey=0
+    $last=14
+    foreach($f in 0..120){
+        $time=100+$f/60
+        $field.FindContacts($hits,100,$time)
+        $field.PawnPosition($p,$hits.Clock($p,$time),[ref]$px,[ref]$py)
+        $field.FieldPosition($j,$hits.Clock($j,$time),[ref]$ex,[ref]$ey)
+        Check ($ex-$px -gt 0.8 -and $ex-$px -le $last+.001 -and $py -eq 90 -and $ey -eq 90) "overrun or retreat on frame $f"
+        $last=$ex-$px
+    }
+    $holdX=$px; $holdEnemy=$ex
+    $field.Advance(2)
+    Check ($j.Number -lt 5 -and $j.Number -gt 0 -and $j.Impact.Tick -eq 102) 'missed field volley'
+    Check ($auto -or ($bystander.Number -eq 5 -and $bystander.Impact.Tick -eq 0)) 'struck the wrong column'
+    Check ($j.Track[-4] -eq 72 -and $j.Track[-3] -eq 90 -and $p.Route[-4] -eq 136 -and $p.Route[-3] -eq 90) 'lost turn during contact'
+    foreach($t in 102,102.25,103,103.9,104) {
+        $field.PawnPosition($p,$t,[ref]$px,[ref]$py)
+        $field.FieldPosition($j,$t,[ref]$ex,[ref]$ey)
+        Check ([Math]::Abs($px-$holdX) -lt .002 -and [Math]::Abs($ex-$holdEnemy) -lt .002) 'sliding during exchange'
+    }
+    # Save during the hold. Route tails, lock and second exchange must
+    # survive a restore without serializing transient frame samples.
+    $restored=Load (Save $field)
+    $mirror=$restored.Pawn($p.Id)
+    if($null -ne $mirror){
+        Check ($mirror.ChaseSide -eq 1 -and $mirror.ChaseFrom -eq $from -and $mirror.ChaseTo -eq $seat) 'lost pursuit on restore'
+        Check ($mirror.AttackMove -eq $auto) 'lost attack-move intent on restore'
+    }
+    $before=$j.Number
+    $field.Advance(2)
+    $restored.Advance(2)
+    Check ((Save $restored) -ceq (Save $field)) 'field replay diverged after contact'
+    Check ($j.Number -lt $before -and $j.Impact.Tick -eq 104) "exchange stopped early: $before -> $($j.Number), tick $($j.Impact.Tick)"
+    foreach($rank in $field.Pawns.Where({$_.Kind -eq 'Army'})){ $field.StopPawn($rank.Id) | Out-Null }
+    $field.Advance(3)
+    $field.FieldPosition($j,$field.Time,[ref]$ex,[ref]$ey)
+    Check ($ex -lt $holdEnemy -and $p.Order -eq 'Idle') 'column did not resume after player stop'
+}
+CollisionCase $false
+CollisionCase $true
+Write-Host 'PASS 242 pursuit and attack-move frames, lock, hold, second volley, route continuation'
+
+
+# Cover a leg finishing between volleys and a fresh soldier joining while
+# the column is stopped, including reload at the end of the first exchange.
+function ReliefCase([long]$due) {
+    $f=[RealmState]::CreateWorld(2718,4,0,0,1,[IO.File]::ReadAllBytes("$assets/Resources/ZhuluWorld/Map4.bytes"))
+    $f.EnableDirectControl()
+    $f.Time=100
+    $from=$f.Powers[1].Capital; $seat=$f.Local.Capital
+    $tx=106-6*($due-100)
+    $j=[RealmJob]@{Side=1;Kind='move';At=$from;From=$from;Next=$seat;To=$seat;LegStart=100;Due=$due;
+        Track=[single[]](106,90,$tx,90);Distance=106-$tx;Number=12;Units=[int[]]::new(12)}
+    $f.Jobs.Add($j)
+    foreach($i in 1..10){
+        $a=[WorldPawn]@{Id=$f.NextPawnId++;Kind='Army';Order='Move';Soldiers=1;Site=$seat;Troop='guard';
+            X=100;Y=90;FromX=100;FromY=90;ToX=124;ToY=90;Started=100;Arrives=104;AttackMove=$true}
+        $f.Pawns.Add($a)
+    }
+    $f.Advance(1)
+    Check ($f.Jobs.Contains($j) -and $j.Number -eq 12 -and $j.Impact.Tick -eq 0) 'early arrival consumed the column or fired too soon'
+    $f.Advance(1)
+    Check ($j.Number -lt 12 -and $j.Impact.Tick -eq 102) 'first volley missed'
+    $before=$j.Due
+    $r=[WorldPawn]@{Id=$f.NextPawnId++;Kind='Army';Order='Move';Soldiers=1;Site=$seat;Troop='guard';
+        X=103.45;Y=84;FromX=103.45;FromY=84;ToX=103.45;ToY=108;Started=102;Arrives=106;AttackMove=$true}
+    $f.Pawns.Add($r)
+    $copy=Load (Save $f)
+    $hits=[RealmState+FieldContacts]::new()
+    $f.FindContacts($hits,102,104)
+    Check ([Math]::Abs($hits.Clock($r,104)-102.849) -lt .002) 'reinforcement ran through stationary column'
+    $f.Advance(2);$copy.Advance(2)
+    Check ($j.Due -eq $before+2 -and $r.Impact.Tick -eq 104) 'second contact extended remaining route'
+    Check ((Save $copy) -ceq (Save $f)) 'saved reinforcement diverged'
+}
+ReliefCase 106
+ReliefCase 101
+Write-Host 'PASS interception before an odd arrival, reinforcements against a stopped column and replay'

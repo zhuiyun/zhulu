@@ -1,6 +1,6 @@
 """Bake seven contact-timed combat clips into the shipped skinned Han models.
 
-No changes to their original locomotion, portrait or menu clips. Animation time
+The bake preserves locomotion, portrait and menu clips. Animation time
 is normalized. At .55 the weapon connects or the projectile leaves its socket.
 Run after pack_han.py. Python standard library only.
 """
@@ -13,14 +13,13 @@ import struct
 
 ROOT = Path(__file__).resolve().parents[1] / 'Assets/Resources/Han3D'
 SOURCE = {'guard':'Attack', 'pike':'LungeThrust', 'bow':'DrawAndLoose',
-          'cavalry':'RideAttack', 'ram':'Action', 'breaker':'Action', 'medic':'GourdTend'}
+          'cavalry':'RideAttack', 'breaker':'Action', 'medic':'GourdTend'}
 # Preparation, hold, fast contact, follow-through and recovery in source time.
 KEYS = {
     'guard':   [(0,0),(.26,.22),(.40,.27),(.55,.40),(.68,.57),(.82,.73),(1,1)],
     'pike':    [(0,0),(.30,.22),(.43,.31),(.55,.58),(.61,.66),(.78,.8),(1,1)],
     'bow':     [(0,0),(.20,.24),(.39,.43),(.53,.60),(.55,.64),(.65,.77),(1,1)],
     'cavalry': [(0,0),(.25,.21),(.41,.35),(.55,.55),(.70,.70),(1,1)],
-    'ram':     [(0,0),(.26,.27),(.41,.34),(.55,.55),(.63,.62),(.80,.77),(1,1)],
     'breaker': [(0,0),(.22,.23),(.39,.32),(.55,.49),(.67,.63),(.84,.80),(1,1)],
     'medic':   [(0,0),(.2,.2),(.55,.54),(.69,.65),(1,1)]
 }
@@ -66,6 +65,9 @@ class Skeleton:
     def __init__(self,doc):
         nodes=doc['nodes']
         self.offset={n['name']:tuple(n['translation']) for n in nodes if 'translation' in n}
+        self.grips=doc['asset'].get('extras',{}).get('gripCenters',{})
+        self.sleeves=doc['asset'].get('extras',{}).get('sleeves',{})
+        self.ends=doc['asset'].get('extras',{}).get('bowEnds')
         self.parent={nodes[i]['name']:n['name'] for n in nodes for i in n.get('children',[])}
 
     def pose(self,name):
@@ -100,10 +102,52 @@ class Skeleton:
         self.orient(fore,lower,sub(add(shoulder,scale(along,d)),self.pose(fore)[0]),amount)
         self.keys[hand,'rotation']=mul(inv(self.pose(fore)[1]),orientation)
 
+    def fit_sleeves(self,keys):
+        """Drive the two rigid halves of each new sleeve from the actual palm.
+        Both halves share one hinge. Parent-space tracks preserve the wrist
+        sockets, body motion, foot contacts and the source clip duration.
+        """
+        if not self.sleeves:return
+        self.keys=keys
+        spine,rot=self.pose('Spine')
+        inv_spine=inv(rot)
+        def local(at):return turn(inv_spine,sub(at,spine))
+        for side,(a,b,c,grip) in self.sleeves.items():
+            palm=local(self.pose(grip)[0])
+            old=sub(c,a)
+            reach=sub(palm,a)
+            direction=unit(reach)
+            length=mag(reach)
+            # At full extension the joints remain slightly bent. When the
+            # hand folds in, use the original elbow to select its bend plane.
+            f=max(.37,min(.63,dot(sub(b,a),old)/max(.00001,dot(old,old))))
+            bend=sub(sub(b,a),scale(old,f))
+            pole=turn(between(old,reach),bend)
+            guide=sub(local(self.pose('LowerArm_'+side)[0]),a)
+            guide=sub(guide,scale(direction,dot(direction,guide)))
+            turn_out=unit(mix(unit(pole),unit(guide),.62))
+            if self.ends and side=='R':
+                arm=(-1,-.42,-.11)
+                turn_out=unit(sub(arm,scale(direction,dot(direction,arm))))
+            room=max(0,mag(old)**2-length**2)
+            offset=math.sqrt(mag(bend)**2+.23*room)
+            phase=smooth(mag(sub(palm,c))/.27)
+            if self.ends and side=='R':offset+=.065
+            pole=mix(pole,scale(turn_out,min(.24,max(.082,offset))),phase)
+            elbow=add(add(a,scale(reach,f)),pole)
+            for label,origin,end in [('Sleeve_',a,a),('Cuff_',c,palm)]:
+                keys[label+side,'translation']=elbow
+                keys[label+side,'rotation']=between(sub(b,origin),sub(elbow,end))
+
     def strike(self,kind,t,keys):
         self.keys=keys
         ready=smooth((t-.06)/.24)*(1-smooth((t-.75)/.23))
         snap=smooth((t-.38)/.17)*(1-smooth((t-.58)/.24))
+        # In the fitted characters, the sockets are at the sculpted palms
+        # in the rest pose. Bring the grips to the IK targets during contact.
+        settle=smooth((t-.04)/.174)*(1-smooth((t-.76)/.224))
+        for socket in self.grips if kind in ('guard','bow','pike','cavalry') else ():
+            keys[socket,'translation']=scale(self.offset[socket],1-settle)
         if kind=='guard':
             torso=keys['Spine','rotation']
             keys['Spine','rotation']=mul(axis(5*snap,-9*ready+22*snap,3*ready-6*snap),torso)
@@ -137,18 +181,36 @@ class Skeleton:
             self.orient('Hand_L',(0,1,0),(-.08,1,0),ready)
             grip,q=self.pose('Shield')
             mid=add(grip,turn(q,STRING))
+            arrow=unit((.054,.057,1))
+            if self.ends:
+                high,low=(self.pose(name)[0] for name in BOW_JOINTS[:2])
+                mid=mix(high,low,.5)
+                # Match the projectile's centre at hand-off in WorldCombatView.
+                # The sculpted string sits both above and behind the grip.
+                # Carry the wrist and sleeve with the bow for the aiming pose.
+                release_point=sub((.029,1.16,.86),scale(arrow,.445))
+                shift=scale(sub(release_point,mid),smooth((t-.28)/.16)*(1-smooth((t-.62)/.13)))
+                forearm=self.pose('LowerArm_L')[1]
+                offset=keys.get(('Hand_L','translation'),self.offset['Hand_L'])
+                keys['Hand_L','translation']=add(offset,turn(inv(forearm),shift))
+                mid=add(mid,shift)
             anchor=self.pose('Hand_R')[0]
             release=smooth((t-.507)/.043)
             nock=mix(mid,anchor,smooth((t-.105)/.114)*(1-release))
             # Short elastic overshoot and settle after the fingers let go.
             nock=add(nock,(0,0,curve([(.55,0),(.57,.044),(.59,-.026),(.625,.012),(.66,0)],t)))
             for i,name in enumerate(BOW_JOINTS[:2]):
+                arm=ARM
                 axis_y=(0,2*i-1,0)
-                local=add(turn(inv(q),sub(nock,mid)),scale(axis_y,ARM))
+                if self.ends:
+                    arm=.5*math.dist(*self.ends)
+                    axis_y=unit(sub(self.ends[1-i],self.ends[i]))
+                local=add(turn(inv(q),sub(nock,mid)),scale(axis_y,arm))
                 keys[name,'rotation']=between(axis_y,local)
-                keys[name,'scale']=(1,mag(local)/ARM,1)
+                tension=mag(local)/arm
+                keys[name,'scale']=(tension,)*3 if self.ends else (1,tension,1)
             keys['Nock','translation']=nock
-            keys['Nock','rotation']=between((0,1,0),(.054,.057,1))
+            keys['Nock','rotation']=between((0,1,0),arrow)
             keys['Nock','scale']=(max(.001,smooth((t-.124)/.063)*(t<.55)),)*3
         elif kind=='medic':
             # Keep the forward toe under the embroidered hem in a deep bend.
@@ -202,8 +264,11 @@ def fit_bow(doc,body,extras):
     data=extras['bow']=dict(bind=skin['inverseBindMatrices'],indices={})
     binds=get(data['bind'],'16f')
     origin=scale(binds[shield][12:15],-1)
-    mid=add(origin,STRING)
-    for pi,primitive in enumerate(primitives):
+    ends=doc['asset'].get('extras',{}).get('bowEnds')
+    mid=mix(*ends,.5) if ends else add(origin,STRING)
+    # A fitted bow has no static string. Older exports contain a pair
+    # of rings in the bow primitive, replaced by the animated cord here.
+    for pi,primitive in enumerate(() if ends else primitives):
         a=primitive['attributes']
         verts=get(a['POSITION'],'3f')
         joints=get(a['JOINTS_0'],'4B')
@@ -216,11 +281,12 @@ def fit_bow(doc,body,extras):
         if len(kept)*3==len(seq):continue
         data['indices'][str(pi)]=original
         primitive['indices']=put([v for tri in kept for v in tri],'H','SCALAR')
-    assert data['indices'], 'bow thread no longer matches packed geometry'
+    assert ends or data['indices'], 'bow thread no longer matches packed geometry'
     first=len(binds)
     for i,name in enumerate(BOW_JOINTS):
         parent=shield if i<2 else 0
         offset=add(STRING,(0,ARM*(1-2*i),0)) if i<2 else (0,.62,0)
+        if ends and i<2:offset=sub(ends[i],origin)
         p=add(origin,offset) if i<2 else offset
         nodes.insert(-1,dict(name=name,translation=offset))
         nodes[parent].setdefault('children',[]).append(first+i)
@@ -230,20 +296,22 @@ def fit_bow(doc,body,extras):
     doc['scenes'][0]['nodes'][-1]=len(binds)
     vertices=[];normals=[];colors=[];joints=[];faces=[]
     def spindle(j,p,h,r1,r2,c,n=7):
+        twist=between((0,1,0),sub(ends[0],ends[1])) if ends and j<2 else IDENTITY
         base=len(vertices)
         for y,r in ((0,r1),(h,r2)):
             for i in range(n):
                 a=math.tau*i/n
                 x,z=math.cos(a),math.sin(a)
-                vertices.append(add(p,(r*x,y,r*z)))
-                normals.append(unit((x,(r1-r2)/h,z)))
+                vertices.append(add(p,turn(twist,(r*x,y,r*z))))
+                normals.append(turn(twist,unit((x,(r1-r2)/h,z))))
                 colors.append((*[round(65535*(k/255)**2.2) for k in bytes.fromhex(c)],65535))
                 joints.append((first+j,0,0,0))
         for i in range(n):
             a=base+i; b=base+(i+1)%n
             faces.extend([a,a+n,b,b,a+n,b+n])
-    spindle(0,mid,ARM,.009,.008,'dfbe82')
-    spindle(1,add(mid,(0,-ARM,0)),ARM,.008,.009,'dfbe82')
+    arm=.5*math.dist(*ends) if ends else ARM
+    spindle(0,mid,arm,.006,.005,'e2bf83')
+    spindle(1,ends[1] if ends else add(mid,(0,-arm,0)),arm,.005,.006,'e2bf83')
     spindle(2,(0,.62,0),.779,.016,.016,'93522d')
     spindle(2,(0,1.35,0),.16,.051,.001,'bfdee0')
     spindle(2,(0,.62,0),.145,.042,.016,'fbd064')
@@ -324,6 +392,7 @@ def authored(kind,raw):
             a=int(x);b=min(a+1,len(curve_keys)-1)
             keys[k]=(blend if k[1]=='rotation' else mix)(curve_keys[a],curve_keys[b],x-a)
         model.strike(kind,t,keys)
+        model.fit_sleeves(keys)
         for k in keys:
             if k not in output:output[k]=[]
             v=keys[k]

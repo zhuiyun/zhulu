@@ -41,17 +41,22 @@ namespace Zhulu.Presentation
                 return;
             }
             bool allowFog=!_realm.WatchWorld&&!_realm.LinkedWorld;
-            if(JewelButton(12,76,117,44,MapTitles[(int)v.Layer]+(v.Fog?" · 有雾":" · 全明"),selected:_layerMenu))
+            var button=LayerButton;
+            if(JewelButton(button.x,button.y,button.width,button.height,(v.Fog?"迷雾":"图层")+" · "+MapTitles[(int)v.Layer],selected:_layerMenu))
             { _layerMenu=!_layerMenu; if(_layerMenu){_radarOpen=false;_economyDetail=false;} CancelAtlasInput(); }
-            _layerBar=new Rect(12,76,_layerMenu?(allowFog?604:494):117,44);
+            _layerBar=button;
             if(_layerMenu)
             {
+                // AtlasAccepts already blocks the whole player header. When
+                // expanded, reserve the actual row of layer choices as well.
+                float x=OverviewHeader ? button.x : button.xMax+5;
+                _layerBar=new Rect(button.x,76,x-button.x+(allowFog?482:366),44);
                 for(int i=0;i<MapTitles.Length;i++)
-                    if(JewelButton(134+74*i,76,70,44,MapTitles[i],selected:(int)v.Layer==i))
+                    if(JewelButton(x+74*i,76,70,44,MapTitles[i],selected:(int)v.Layer==i))
                     {
                         v.Layer=(MapLayer)i;v.Highlight=-1;_layerMenu=false;CancelAtlasInput();
                     }
-                if(allowFog&&JewelButton(506,76,110,44,v.Fog?"关闭迷雾":"开启迷雾",selected:v.Fog))
+                if(allowFog&&JewelButton(x+372,76,110,44,v.Fog?"关闭迷雾":"开启迷雾",selected:v.Fog))
                 {
                     v.FogRequested=!v.Fog;v.Highlight=-1;_layerMenu=false;CancelAtlasInput();
                 }
@@ -63,7 +68,7 @@ namespace Zhulu.Presentation
                 string tip=v.Layer==MapLayer.Resources?"绿 · 粮食    金 · 铜钱    蓝 · 矿点":
                     v.Layer==MapLayer.Army?"圆点 · 驻军    线 · 行军    红圈 · 交战":
                     v.Fog?"深雾 · 未知    浅雾 · 旧报":v.Layer==MapLayer.Political?"点领土查看势力":"";
-                if(tip!="")HomeCaption(new Rect(212,76,308,44),tip,15);
+                if(tip!="")HomeCaption(new Rect(212,_economyDetail?TreasuryCard.yMax+2:76,308,44),tip,15);
                 return;
             }
             var f=_realm.Powers[side];
@@ -97,7 +102,7 @@ namespace Zhulu.Presentation
             Row(0,"统领 "+leader+(v.Fog?"":"    综合实力第 "+rank+" 名"));
             Row(1,$"据点 {t.Sites}    分城 {t.Towns}    约 {t.Area} 格²");
             Row(2,$"人口 {t.Population}/{_realm.Capacity(side)}    总兵力 {t.Troops}");
-            Row(3,$"粮食 {f.Food}    铜钱 {f.Coins}");
+            Row(3,$"粮食 {f.Food}    铜钱 {f.Coins}"+(_realm.Stewardship?$"    国力 {t.Score}":""));
             Row(4,"盟友"+(allies==""?" 无":allies));
             Row(5,"交战"+(wars==""?" 无":wars));
             if(_realm.WatchWorld)

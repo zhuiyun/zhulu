@@ -9,6 +9,6 @@ foreach ($row in $rows) {
     $path=[Zhulu.Presentation.VoiceBook]::PathFor($row.role,$id,$row.event,$variant)
     if ($path -cne ('ZhuluVoices/'+$row.path)) { throw "Index drift $($row.path) -> $path" }
 }
-if ($null -ne [Zhulu.Presentation.VoiceBook]::PathFor('Fisher',0,'attack',0)) { throw 'Invalid event resolved' }
+if ($null -ne [Zhulu.Presentation.VoiceBook]::PathFor('Scholar',0,'attack',0)) { throw 'Invalid event resolved' }
 if ($null -ne [Zhulu.Presentation.VoiceBook]::PathFor('unknown',0,'move',0)) { throw 'Unknown actor resolved' }
 "PASS all $($rows.Count) voice path mappings"

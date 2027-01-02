@@ -30,6 +30,9 @@ namespace Zhulu.Presentation
         private int _epoch;
         private bool _started,_ready,_otherReady;
         private string _ip="", _pin="", _addresses="";
+        private string[] _hostAddresses;
+        private int _hostIndex;
+        private bool _setupFromWatch;
         private AtlasRoom _room;
         private long _lastPublished;
         private float _nextSnapshot;
@@ -43,12 +46,13 @@ namespace Zhulu.Presentation
                 {
                     _pin=UnityEngine.Random.Range(100000,1000000).ToString();
                     _addresses=LanLink.Addresses();
+                    _hostAddresses=_addresses.Split(new[]{"   "},StringSplitOptions.RemoveEmptyEntries);
+                    _hostIndex=0;
                     _room=new AtlasRoom{Seed=Seed};
                     _atlasId=Guid.NewGuid().ToString("N");
                 }
                 _link=new LanLink(server,server ? "" : _ip.Trim(),_pin);
-                _beacon?.Dispose();
-                _beacon=server ? new LanBeacon(true,"万里山河") : null;
+                if(server)_beacon=new LanBeacon(true,"万里山河");
                 if(server && _plannedWatch!=WatchClosed) OpenAudience(_plannedWatch,_room);
                 _notice="";
                 _page=Page.Lobby;
@@ -58,13 +62,12 @@ namespace Zhulu.Presentation
 
         private void CloseNetwork()
         {
-            _beacon?.Dispose();
-            _beacon=null;
+            StopDiscovery();
             _link?.Dispose();
             _link=null;
             _epoch=0;
             _started=_ready=_otherReady=false;
-            _room=null;_atlasId=null;_outbox.Clear();
+            _room=null;_atlasId=null;_outbox.Clear();_hostAddresses=null;
             _lastPublished=-1;
             _nextSnapshot=0;
         }
@@ -192,64 +195,138 @@ namespace Zhulu.Presentation
             }
         }
 
-        private void DrawNetwork()
+        // Keep address discovery and typed values separate from a connected room.
+        // Changing the role does not reuse a player's PIN for a spectator.
+        void OpenRoomBrowser()
         {
-            float x=W/2-310;
-            if(Btn(28,20,108,42,"返回")) { Leave(); return; }
-            Txt(x,55,630,52,"局域网对战   /   同一可信 Wi-Fi",28);
-            if(_page==Page.Network)
+            _pin=_watchPin=_notice="";
+            _page=Page.Network;
+        }
+
+        void SetupRoom()
+        {
+            _setupFromWatch=_page==Page.Watch;
+            _plannedWatch=WatchClosed;
+            RerollWorld();
+            _page=Page.Setup;
+            _notice="";
+        }
+
+        void StopDiscovery()
+        {
+            _beacon?.Dispose();
+            _beacon=null;
+        }
+
+        void CloseWaitingRoom()
+        {
+            if(_page==Page.WatchLobby)
             {
-                if(Btn(x,134,600,56,"万里山河 · 在本机开房",true))
-                {
-
-
-                    _plannedWatch=WatchClosed;
-                    RerollWorld();
-                    _page=Page.Setup;
-                    _notice="";
-                    return;
-                }
-                Txt(x,215,365,34,"房主的 IPv4 地址");
-                Txt(x+375,215,220,34,"六位房间码");
-                _ip=Field(x,252,357,_ip,15);
-                _pin=Field(x+375,252,225,_pin,6);
-                if(Btn(x,323,292,48,"加入参战")) Connect(false);
-                if(Btn(x+308,323,292,48,"仅观战",true)) { _watchOpening=true; _page=Page.Watch;return; }
-                _beacon??=new LanBeacon(false);
-                var found=_beacon.Discovered();
-                if(found.Count>0)
-                {
-                    Txt(x,374,600,26,"发现同 Wi-Fi 房间（点击填入 IP）：",14);
-                    int count=Math.Min(found.Count,2);
-                    for(int i=0;i<count;i++)
-                        if(Btn(x+i*306,402,294,40,found[i].Label+" · "+found[i].Ip,true))
-                        { _ip=found[i].Ip; _notice="已填入房主 IP，请输入六位房间码"; }
-                }
-                else Txt(x,376,650,32,"双方使用同版本。对局不加密，玩家断线时暂停并重连。",15);
+                CloseAudience();
+                _watchRole=WatchRole.None;
+                _page=Page.Watch;
             }
             else
             {
-                Txt(x,120,650,46,(_link.Server ? _addresses : _ip)+"     房间码 "+_pin,22);
-                Txt(x,167,430,44,_link.Status);
-                if(_link.Server && !_link.Online && _link.Epoch>0 && Btn(x+436,168,164,40,"允许新设备加入"))
-                    _link.ResetGuestSlot();
-                string audience=WatchRuleName(_watchRule);
-                if(Broadcasting) audience+=_watchLink.Online ?
-                    $"    观战码 {_watchPin}    观众 {_watchLink.Count}/{SpectatorLink.Capacity}" : "    "+_watchLink.Status;
-                if(_room!=null) Txt(x,390,650,42,"观战权限  ·  "+audience,17);
-                if(_room!=null)
+                bool host=_link?.Server==true;
+                CloseNetwork();
+                CloseAudience();
+                if(host)_pin="";
+                _page=host?Page.Setup:Page.Network;
+            }
+            _notice="";
+        }
+
+        Rect RoomPanel(string title,float height)
+        {
+            const float width=506;
+            var r=new Rect((W-width)*.5f,(H-height)*.5f,width,height);
+            ChibiTheme.Panel(new Rect(r.x-18,r.y-12,width+36,height+24));
+            SheetTitle(new Rect(r.x,r.y,width,40),title);
+            return r;
+        }
+
+        // The same fields stay under the pointer while a room appears or the
+        // player changes tabs. A discovery result only fills in the address.
+        void DrawNetworkEntry()
+        {
+            bool watch=_page==Page.Watch;
+            bool direct=watch && _previous==Page.WorldSetup;
+            var r=RoomPanel(direct?"局域网观战":"局域网",354);
+            float x=r.x,y=r.y,w=r.width;
+            if(direct)
+                ResourceText(new Rect(x,y+47,w,38),"观战码由房主提供，与参战码不同",16,ChibiTheme.Muted);
+            else
+            {
+                if(Tab(new Rect(x+48,y+43,197,43),"加入参战",!watch) && watch){MenuBack();return;}
+                if(Tab(new Rect(x+261,y+43,197,43),"加入观战",watch) && !watch){OpenSub(Page.Watch);return;}
+            }
+            ResourceText(new Rect(x+5,y+92,300,32),"房主的 IPv4 地址",16,Ink,true);
+            ResourceText(new Rect(x+329,y+92,172,32),watch?"六位观战码":"六位房间码",16,Ink,true);
+            Field(x,y+126,310,MenuField.Host);
+            Field(x+324,y+126,182,watch?MenuField.WatchCode:MenuField.RoomCode);
+            _beacon??=new LanBeacon(false);
+            var found=_beacon.Discovered();
+            if(found.Count==0)
+                ResourceText(new Rect(x,y+181,w,45),"正在找房间，也可以直接填写地址",15,ChibiTheme.Muted);
+            else
+            {
+                ResourceText(new Rect(x+4,y+181,89,45),"点按填入",15,ChibiTheme.Muted,true);
+                int count=Math.Min(found.Count,2);
+                float width=(w-99)/count;
+                for(int i=0;i<count;i++)
                 {
-                    Txt(x,218,640,36,"万里山河  ·  2400 × 1600  ·  72 家势力");
-                    Txt(x,255,640,36,"两名玩家独立发展，共用地图、天气和战况",17);
-                    Txt(x,292,640,36,$"地图种子 {_room.Seed}",16);
-                    string status=_ready ? "已准备，等待对手" : _otherReady ? "对方已准备  ·  准备开局" : "准备开局";
-                    if(!_ready && _watchRule!=WatchClosed) status="同意"+WatchRuleName(_watchRule)+"观战，准备开局";
-                    if(_link.Online && Btn(x,334,600,50,status,true))
-                    {
-                        _ready=true;
-                        _link.Send(ReadyMessage);
-                    }
+                    string address=found[i].Ip;
+                    if(JewelButton(x+99+i*width,y+182,width-4,43,address,selected:_ip==address))
+                    { _ip=address;_notice=""; }
                 }
+            }
+            ChibiTheme.Fill(new Rect(x,y+234,w,1),ChibiTheme.Rule,0);
+            ResourceText(new Rect(x,y+236,w,48),"请在可信的同一 Wi-Fi 使用相同版本，对局未加密",15,ChibiTheme.Muted);
+            if(JewelButton(x,y+291,112,50,"返回")){MenuBack();return;}
+            if(!direct && ActionItem(new Rect(x+120,y+291,154,50),"创建房间",UiMark.Flag))
+            {SetupRoom();return;}
+            float join=direct?122:284;
+            bool missing=string.IsNullOrWhiteSpace(_ip)||(watch?_watchPin:_pin).Length!=6;
+            if(JewelButton(x+join,y+291,w-join,50,watch?"加入观战":"加入参战",true,missing,
+                icon:(int)(watch?UiMark.Watch:UiMark.Network)))
+            {
+                if(watch)JoinAudience();else Connect(false);
+            }
+        }
+
+        private void DrawNetwork()
+        {
+            if(_page==Page.Network){DrawNetworkEntry();return;}
+            var r=RoomPanel(_link.Server?"房主大厅":"双人对战",330);
+            float x=r.x,y=r.y,w=r.width;
+            bool multi=_link.Server && _hostAddresses?.Length>1;
+            string ip=multi?_hostAddresses[_hostIndex]:_link.Server?_addresses:_ip;
+            ResourceText(new Rect(x,y+47,314,28),"房主地址",15,ChibiTheme.Muted);
+            ResourceText(new Rect(x+318,y+47,188,28),"房间码",15,ChibiTheme.Muted);
+            ResourceText(new Rect(x,y+75,multi?236:314,40),ip,20,Ink);
+            if(multi && JewelButton(x+239,y+75,72,40,$"{_hostIndex+1} / {_hostAddresses.Length}"))
+                _hostIndex=(_hostIndex+1)%_hostAddresses.Length;
+            ResourceText(new Rect(x+318,y+75,188,40),_pin,24,ChibiTheme.Pine);
+            ChibiTheme.Fill(new Rect(x,y+124,w,1),ChibiTheme.Rule,0);
+            bool retry=_link.Server && !_link.Online && _link.Epoch>0;
+            ResourceText(new Rect(x,y+133,retry?w-182:w,42),_link.Status,18,Ink);
+            if(retry && JewelButton(x+w-175,y+133,175,42,"允许新设备加入"))_link.ResetGuestSlot();
+            if(_room!=null)
+            {
+                ResourceText(new Rect(x,y+175,w,42),$"万里山河 · 2 名玩家与 70 家势力 · 种子 {_room.Seed}",16,ChibiTheme.Muted);
+                string audience="观战权限 · "+WatchRuleName(_watchRule);
+                if(Broadcasting)audience=_watchLink.Online?
+                    $"观战码  {_watchPin}    ·    观众 {_watchLink.Count}/{SpectatorLink.Capacity}":_watchLink.Status;
+                ResourceText(new Rect(x,y+217,w,36),audience,16,ChibiTheme.Pine);
+            }
+            if(JewelButton(x,y+269,134,50,"离开房间")){MenuBack();return;}
+            string status=!_link.Online||_room==null?"等待连接":_ready?"已准备，等待对手":
+                _watchRule!=WatchClosed?"同意开放全图观战并准备":_otherReady?"对方已准备 · 准备开局":"准备开局";
+            if(JewelButton(x+145,y+269,w-145,50,status,true,_ready||!_link.Online||_room==null))
+            {
+                _ready=true;
+                _link.Send(ReadyMessage);
             }
         }
     }

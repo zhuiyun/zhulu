@@ -92,6 +92,33 @@ namespace Zhulu.Simulation
                 if(last>=0 && runs[last].Weight==weight) runs[last]=(Length,Total,weight);
                 else runs.Add((Length,Total,weight));
             }
+            // Invert Progress for route corners, where the direction changes.
+            // Between consecutive corners and weight changes motion is linear.
+            internal double TimeAt(double fraction)
+            {
+                if(runs.Count<2)return fraction;
+                double distance=fraction*Length;
+                int lo=0,hi=runs.Count-1;
+                while(lo<hi)
+                {
+                    int mid=(lo+hi)/2;
+                    if(runs[mid].Length<distance)lo=mid+1;else hi=mid;
+                }
+                var end=runs[lo];
+                return (end.Cost-(end.Length-distance)*end.Weight*.01)/Total;
+            }
+
+            internal void AddChanges(List<double> times,long depart,long duration,double start,double end)
+            {
+                if(runs.Count<2)return;
+                for(int i=0;i<runs.Count-1;i++)
+                {
+                    double t=depart+duration*(runs[i].Cost/Total);
+                    if(t>=end)break;
+                    if(t>start)times.Add(t);
+                }
+            }
+
             public float Progress(float time)
             {
                 if(runs.Count<2 || time<=0 || time>=1) return time;
@@ -121,13 +148,15 @@ namespace Zhulu.Simulation
             return profile;
         }
         public double TravelDistance(float[] path) => Measure(path).Total;
-        public float Progress(float[] path,float time)
+        internal Profile Timing(float[] path)
         {
-            if(travel==null || path==null || time<=0 || time>=1) return time;
+            if(travel==null || path==null)return null;
             var profile=Measure(path);
             // A saved pre-grading route keeps its original deadline and timing.
-            return double.IsInfinity(profile.Total)?time:profile.Progress(time);
+            return double.IsInfinity(profile.Total) || profile.Total<=0?null:profile;
         }
+        public float Progress(float[] path,float time) =>
+            time<=0 || time>=1?time:Timing(path)?.Progress(time)??time;
         public bool HasCrest(float x,float y)=>travel!=null && x>=0 && x<2400 && y>=0 && y<1600 &&
             (travel[(int)y*2400+(int)x]&128)!=0;
         public int Delta(int x,int y)=>BitConverter.ToInt16(data,4+2*(Math.Clamp(y,0,Rows-1)*Columns+Math.Clamp(x,0,Columns-1)));

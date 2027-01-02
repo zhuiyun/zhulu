@@ -14,10 +14,10 @@ namespace Zhulu.Editor
         {
             BuildTarget target = report.summary.platform;
             if (target == BuildTarget.Android || target == BuildTarget.iOS)
-                Apply();
+                Apply(target);
         }
 
-        internal static void Apply()
+        internal static void Apply(BuildTarget target)
         {
             // Enable both valid directions before clearing any previous ones.
             PlayerSettings.allowedAutorotateToLandscapeLeft = true;
@@ -28,6 +28,12 @@ namespace Zhulu.Editor
             // Background art and terrain can fill the window. ScreenLayout keeps
             // controls within reported insets even when the system bars reappear.
             PlayerSettings.SplashScreen.backgroundColor = new UnityEngine.Color32(13,96,101,255);
+            PlayerSettings.runInBackground = false;
+            if (target != BuildTarget.Android) return;
+            // GameActivity can leave the Java UI thread waiting in
+            // terminateNativeCode during window recreation and explicit quit.
+            // Keep a single launcher and let UnityPlayerActivity own teardown.
+            PlayerSettings.Android.applicationEntry = AndroidApplicationEntry.Activity;
             PlayerSettings.Android.startInFullscreen = true;
             PlayerSettings.Android.renderOutsideSafeArea = true;
             PlayerSettings.Android.forceInternetPermission = true;

@@ -11,14 +11,82 @@ public static class CombatTimingProbe
     static void Check(bool ok,string why){if(!ok)throw new Exception(why);}
     public static void Run()
     {
-        var roles=new[]{"guard","pike","bow","cavalry","ram","breaker","medic"};
+        var roles=new[]{"guard","pike","bow","cavalry","breaker","medic"};
+        // The front guard dies. The tail archer takes the vacated index
+        // but must keep the same living model, including at final capture.
+        var order=ExchangeOrder.Initial;
+        order.ReplaceWithLast(2,3);
+        Check(order.SurvivingRank(2,3)==-1 && order.SurvivingRank(3,3)==2,"falling archer");
+        order.ReplaceWithLast(1,2);
+        Check(order.SurvivingRank(3,2)==1 && order.SurvivingRank(1,2)<0,"second replacement");
+        int remaps=0;
+        foreach(bool shift in new[]{false,true})
+        for(int n=1;n<=32;n++)
+        for(int first=0;first<n;first++)
+        {
+            var prior=new System.Collections.Generic.List<int>();
+            for(int i=0;i<n;i++)prior.Add(i);
+            order=ExchangeOrder.Initial;
+            while(prior.Count>0)
+            {
+                int at=first%prior.Count,last=prior.Count-1;
+                if(shift){order.RemoveAt(at);prior.RemoveAt(at);}
+                else{order.ReplaceWithLast(at,last);prior[at]=prior[last];prior.RemoveAt(last);}
+                for(int i=0;i<Math.Min(12,n);i++)
+                {
+                    Check(order.SurvivingRank(i,prior.Count)==prior.IndexOf(i),"wrong surviving rank");
+                    remaps++;
+                }
+            }
+        }
+        Console.WriteLine($"PASS {remaps} old ranks after mixed removals, tail swaps and shifts");
+        Check(CombatSlot.EngineHeight("breaker")==2.4f,
+            "siege scale changed on contact");
+        Check(CombatSlot.FrontWidth("cavalry")>CombatSlot.Width("cavalry") &&
+            CombatSlot.Width("cavalry")==1.95f && CombatSlot.Width("breaker")==3.55f,"front vs march widths");
+        float progress=0;
+        for(int f=0;f<=60;f++)
+        {
+            float next=CombatSlot.Reform(f/30d);
+            Check(next>=progress && next-progress<.09f,"regroup jumped or reversed");
+            if(f/30d<=CombatSlot.FallSeconds)Check(next==0,"advanced over a casualty");
+            progress=next;
+        }
+        Check(progress==1,"still moving on next exchange");
+        foreach(int fps in new[]{24,30,60,120})
+        foreach(string role in roles)
+        foreach(float distance in new[]{.5f,8f,14f,42f,130f})
+        {
+            float depth=CombatBeat.Distance(role)*.625f;
+            float span=Math.Min(distance,depth+8);
+            float lastDistance=distance;
+            for(int f=0;f<=fps*4;f++)
+            {
+                float left=distance*(1-f/(4f*fps));
+                float t=CombatSlot.Approach(left,span);
+                float gap=left>span ? left : span+(depth-span)*t;
+                Check(gap>=Math.Min(depth,distance)-.0001f,"ran through defender");
+                Check(distance<depth || gap<=lastDistance+.0001f,"stepped back before first exchange");
+                Check(f==0 || Math.Abs(gap-lastDistance)<1.34f*Math.Max(distance,depth)/(4*fps)+.0001f,
+                    "jumped into formation");
+                lastDistance=gap;
+            }
+            Check(Math.Abs(lastDistance-depth)<.0001f,"different arrival and strike positions");
+        }
+        Console.WriteLine("PASS 120 approach sequences at 24/30/60/120 Hz incl. close starts and siege ranks");
         var spaces=new CombatSlot[12];
+        for(int i=0;i<8;i++)spaces[i].Role="cavalry";
+        CombatSlot.Arrange(spaces,8);
+        for(int i=0;i<8;i++)Check(spaces[i].Ready==(i<3),"rear cavalry attacked");
+        spaces[1].Role="guard";
+        CombatSlot.Arrange(spaces,8);
+        Check(spaces[2].Ready && !spaces[3].Ready,"split cavalry escort");
         // Every four-unit combination as well as its full 12-unit formation.
         int layouts=0;
-        for(int mask=0;mask<2401;mask++)
+        for(int mask=0;mask<1296;mask++)
         {
-            for(int i=0,bits=mask;i<4;i++,bits/=7)
-                spaces[i].Role=spaces[i+4].Role=spaces[i+8].Role=roles[bits%7];
+            for(int i=0,bits=mask;i<4;i++,bits/=6)
+                spaces[i].Role=spaces[i+4].Role=spaces[i+8].Role=roles[bits%6];
             foreach(int n in new[]{4,12})
             {
                 CombatSlot.Arrange(spaces,n);
@@ -32,7 +100,7 @@ public static class CombatTimingProbe
                     for(int j=0;j<i;j++)
                     {
                         var b=spaces[j];
-                        float width=(CombatSlot.Width(a.Role)+CombatSlot.Width(b.Role))*.5f;
+                        float width=(CombatSlot.FrontWidth(a.Role)+CombatSlot.FrontWidth(b.Role))*.5f;
                         float gap=CombatSlot.HalfLength(a.Role)+CombatSlot.HalfLength(b.Role);
                         Check(Math.Abs(a.Across-b.Across)+.001>=width ||
                             Math.Abs(a.Depth-b.Depth)+.001>=gap,"overlap in mixed formation");
@@ -44,7 +112,19 @@ public static class CombatTimingProbe
         Check(spaces[0].Ready,"front rank inactive");
         for(int i=0;i<12;i++)spaces[i].Role="guard";
         CombatSlot.Arrange(spaces,12);
+        Check(CombatSlot.Width("guard")==1.65f && spaces[1].Across-spaces[0].Across>2,"shield line or march width");
         for(int i=0;i<12;i++)Check(spaces[i].Ready==(i<3),"back rank swinging");
+        float rear=CombatSlot.Arrange(spaces,12);
+        for(int batch=0;batch<4;batch++)
+        {
+            for(int i=0;i<12;i++)spaces[i].Role=roles[(i+batch)%roles.Length];
+            int count=batch==3?1:12;
+            float next=CombatSlot.Arrange(spaces,count,rear);
+            for(int i=0;i<count;i++)
+                Check(spaces[i].Depth-CombatSlot.HalfLength(spaces[i].Role)>=rear-.001f,"reserve passed a deployed rank");
+            Check(next>rear,"missing reserve row");
+            rear=next;
+        }
         int cases=0;
         foreach(string role in roles)
         for(int lane=0;lane<4;lane++)
@@ -99,8 +179,8 @@ public static class CombatTimingProbe
         Check(!lastImpact.Active(100.48) && !new CombatBeat(lastImpact,"bow",101.85,0).Fired,"phantom return fire");
         Check(!default(FieldImpact).Active(0),"uninitialized exchange");
         Check(CombatBeat.Distance("pike")>CombatBeat.Distance("guard") &&
-            CombatBeat.Distance("breaker")>CombatBeat.Distance("ram"),"weapon spacing");
-        Console.WriteLine($"PASS {cases} combat poses, {layouts} formations, 7 roles, release, projectile travel, casualties, pause and restore");
+            CombatBeat.Distance("breaker")>CombatBeat.Distance("bow"),"weapon spacing");
+        Console.WriteLine($"PASS {cases} combat poses, {layouts} formations, 6 roles, release, projectile travel, casualties, pause and restore");
     }
 }
 '@

@@ -4,6 +4,7 @@ Shader "Zhulu/URP/HanModel"
     {
         _TeamColor("Faction dye (alpha controls strength)", Color) = (1,1,1,0)
         _FogStrength("Scene fog", Range(0,1)) = 1
+        [HideInInspector] _UnitFill("Unit light", Range(0,1)) = 0
         [HideInInspector] _StructuralDamage("Collapse progress and sway", Vector) = (0,0,0,0)
         [HideInInspector] _VegetationWind("Plant bend and speed", Vector) = (0,0,0,0)
     }
@@ -19,6 +20,7 @@ Shader "Zhulu/URP/HanModel"
         CBUFFER_START(UnityPerMaterial)
             half4 _TeamColor;
             half _FogStrength;
+            half _UnitFill;
             float4 _StructuralDamage;
             float4 _VegetationWind;
         CBUFFER_END
@@ -137,7 +139,8 @@ Shader "Zhulu/URP/HanModel"
                 #endif
                 const half3 luma = half3(.213h,.715h,.072h);
                 half value = dot(paint, luma) / max(dot(dye, luma), .05h);
-                o.paint = lerp(paint, saturate(dye * value), .36h * v.pigment.a * _TeamColor.a);
+                half mask = (.36h + .20h * _UnitFill) * v.pigment.a * _TeamColor.a;
+                o.paint = lerp(paint, saturate(dye * value), mask);
                 o.paint *= lerp(half3(1, 1, 1), half3(.43h, .35h, .31h), scorch);
                 o.surfaceFog.y = lerp(o.surfaceFog.y, 1.0h, scorch);
                 return o;
@@ -165,15 +168,22 @@ Shader "Zhulu/URP/HanModel"
                 half3 fill = lerp(half3(.25h,.24h,.26h), half3(.36h,.40h,.48h),
                                   saturate(normal.y * .5h + .5h));
                 half3 direct = sun.color * (sun.shadowAttenuation * sun.distanceAttenuation);
+                // A soft, warm bounce on the camera-facing planes of units
+                // keeps armour and faces legible at dusk. Leave the scenery
+                // and the world lighting untouched.
+                half face = saturate(dot(normal,view));
+                half bounce = _UnitFill * (1.0h - .72h * saturate(direct.g * bands));
+                fill += half3(.30h,.255h,.195h) * bounce * (.45h + .55h * face);
                 half3 lit = i.paint * (fill + direct * (.62h * bands));
 
                 half3 halfway = SafeNormalize(sun.direction + view);
                 half shine = pow(saturate(dot(normal,halfway)), 8.0h + 58.0h * gloss);
                 half3 highlight = lerp(half3(.055h,.055h,.055h), i.paint, metal);
                 lit += direct * highlight * (shine * gloss * saturate(nl * 3.0h));
-                half edge = 1.0h - saturate(dot(normal,view));
+                half edge = 1.0h - face;
                 half rim = edge * edge * edge * (.03h + .09h * metal);
                 lit += rim * (i.paint + .12h) * (.25h + direct * wrap);
+                lit += half3(.055h,.044h,.030h) * bounce * edge * edge;
 
                 #if defined(UNITY_COLORSPACE_GAMMA)
                     lit = LinearToSRGB(lit);

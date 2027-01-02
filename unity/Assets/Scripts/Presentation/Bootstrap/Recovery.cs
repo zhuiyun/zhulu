@@ -6,7 +6,8 @@ namespace Zhulu.Presentation
 {
     public sealed partial class RealmBootstrap
     {
-        private bool _suspendCatchUp,_catchingUp;
+        private bool _suspendCatchUp,_catchingUp,_confirmDiscard;
+        private bool HasRecovery => Active && _debt>0 && !IsNetworked;
         private long _backFrom;
         private double _pendingAtStart,_choiceUntil;
         private int _backFood,_backMetal,_backTroops,_backCities;
@@ -17,7 +18,7 @@ namespace Zhulu.Presentation
 
         private void ClearRecovery()
         {
-            _suspendCatchUp=_catchingUp=false;
+            _suspendCatchUp=_catchingUp=_confirmDiscard=false;
             _pendingAtStart=_choiceUntil=0;
             _clockWarning=null;
         }
@@ -62,6 +63,7 @@ namespace Zhulu.Presentation
 
         private void DiscardRemaining()
         {
+            _confirmDiscard=false;
             double remaining=_debt;
             _debt=0;
             _suspendCatchUp=false;
@@ -113,33 +115,93 @@ namespace Zhulu.Presentation
             AutoSave();
         }
 
+        private static string RecoveryDuration(double seconds)
+        {
+            double total=Math.Ceiling(seconds);
+            if(total<60)return $"{total:0} 秒";
+            if(total<3600)return $"{Math.Floor(total/60):0} 分 {total%60:0} 秒";
+            string days=total<86400?"":$"{Math.Floor(total/86400):0} 天 ";
+            return days+$"{Math.Floor(total%86400/3600):00}:{Math.Floor(total%3600/60):00}:{total%60:00}";
+        }
+
+        private void HoldRecovery(bool confirmDiscard)
+        {
+            _choiceUntil=0;
+            _suspendCatchUp=true;
+            _confirmDiscard=confirmDiscard;
+        }
+
         private bool DrawRecovery()
         {
-            if(!Active || _debt<=0 || IsNetworked) return false;
-            if(double.IsPositiveInfinity(_choiceUntil)) _choiceUntil=Time.realtimeSinceStartupAsDouble+5;
+            if(!HasRecovery)return false;
+            var e=Event.current;
+            if(e.type==EventType.KeyDown && e.keyCode==KeyCode.Escape)
+            {
+                // Back holds the simulation, even when cancelling a discard.
+                GUIUtility.hotControl=0;
+                HoldRecovery(false);
+                e.Use();
+                return true;
+            }
+            if(double.IsPositiveInfinity(_choiceUntil) && e.type==EventType.Repaint)
+                _choiceUntil=Time.realtimeSinceStartupAsDouble+5;
+            string duration=RecoveryDuration(_debt);
+            if(_confirmDiscard)
+            {
+                var prompt=new Rect((W-414)/2,(H-156)/2,414,156);
+                ChibiTheme.Panel(prompt);
+                float left=prompt.x+16,top=prompt.y+12;
+                ResourceText(new Rect(left,top,382,36),"放弃剩余 "+duration+"？",21,ChibiTheme.Ink);
+                ResourceText(new Rect(left,top+38,382,32),"已推演的进度会保留，剩余时间不再产生收益。",15,ChibiTheme.Muted);
+                if(JewelButton(left,top+80,187,48,"返回",true))_confirmDiscard=false;
+                if(JewelButton(left+195,top+80,187,48,"确认放弃",warm:true))DiscardRemaining();
+                return true;
+            }
+
+            // Keep the three actions in place during countdown, pause and catch-up.
+            // Only extend the card when a clock or storage warning needs a row.
             bool waiting=WaitingForRecoveryChoice;
-            float x=W/2-300,y=H/2-143;
-            Box(0,0,W,H,ChibiTheme.Lagoon);
-            ChibiTheme.Panel(new Rect(x-24,y-18,648,308));
-            Txt(x,y,600,44,_suspendCatchUp ? "战局推演已暂停" : waiting ?
-                $"{Math.Ceiling(_choiceUntil-Time.realtimeSinceStartupAsDouble):0} 秒后自动推演" : "正在补算后台时间",24);
+            bool failed=_notice.StartsWith("保存失败",StringComparison.Ordinal);
+            string warning=failed?"保存失败，请检查存储空间后重试。":_clockWarning;
+            float height=warning==null?168:202;
+            var panel=new Rect((W-492)/2,(H-height)/2,492,height);
+            ChibiTheme.Panel(panel);
+            float x=panel.x+16,y=panel.y+10;
+            string status=_suspendCatchUp?"离线推演已暂缓":waiting?"离线推演":"正在推演";
+            ChibiTheme.Mark(new Rect(x+2,y+7,26,26),UiMark.Time);
+            ResourceText(new Rect(x+36,y,188,40),status,19,ChibiTheme.Ink,true);
+            Label(new Rect(x+224,y,232,40),"剩余 "+duration,17,ChibiTheme.Pine,TextAnchor.MiddleRight);
             double progress=1-_debt/Math.Max(_debt,_pendingAtStart);
-            ChibiTheme.Info(new Rect(x,y+51,600,8));
-            ChibiTheme.Fill(new Rect(x,y+51,600*(float)progress,8),ChibiTheme.Pine,4);
-            Txt(x,y+65,600,40,$"已完成 {progress:P0}　·　剩余游戏时间 {Math.Ceiling(_debt):0} 秒",17);
-            if(waiting && Btn(x,y+112,139,48,"立即推演",true)) _choiceUntil=0;
-            if(Btn(x+(waiting ? 151 : 0),y+112,waiting ? 139 : 290,48,_suspendCatchUp ? "继续推演" : "暂缓推演",!waiting))
+            var line=new Rect(x,y+45,460,5);
+            ChibiTheme.Fill(line,ChibiTheme.Rule,2.5f);
+            if(progress>0)ChibiTheme.Fill(new Rect(x,line.y,line.width*(float)progress,5),ChibiTheme.Pine,2.5f);
+            float row=y+60;
+            if(warning!=null)
+            {
+                ResourceText(new Rect(x,row-5,460,32),warning,15,ChibiTheme.Danger,true);
+                row+=34;
+            }
+            bool running=!waiting && !_suspendCatchUp;
+            if(JewelButton(x,row,151,48,waiting?"立即推演":running?"推演中":"继续推演",true,running))
             {
                 _choiceUntil=0;
-                _suspendCatchUp=!_suspendCatchUp;
-                if(!_suspendCatchUp) _clockWarning=null;
+                _suspendCatchUp=false;
+                _clockWarning=null;
             }
-            if(Btn(x+302,y+112,298,48,"保存进度并返回首页") && AutoSave()) { Leave(); return true; }
-            if(Btn(x,y+175,214,48,"放弃剩余后台时间",warm:true)) DiscardRemaining();
-            Txt(x+228,y+175,372,48,"保留已推演进度，放弃的时间不产生收益",16);
-            if(_notice.StartsWith("保存失败",StringComparison.Ordinal))
-                Txt(x,y+232,600,40,_notice,16);
-            else if(_clockWarning!=null) Txt(x,y+232,600,40,_clockWarning,16);
+            if(JewelButton(x+159,row,106,48,"暂缓",disabled:_suspendCatchUp))HoldRecovery(false);
+            if(JewelButton(x+273,row,187,48,"保存并回首页",icon:(int)UiMark.Save))
+            {
+                if(AutoSave())Leave();
+                else HoldRecovery(false);
+                return true;
+            }
+
+            string hint=_suspendCatchUp?"继续后按原进度推演":$"已推演 {progress:P0}";
+            if(waiting && !double.IsPositiveInfinity(_choiceUntil))
+                hint=$"{Math.Max(1,Math.Ceiling(_choiceUntil-Time.realtimeSinceStartupAsDouble)):0} 秒后自动推演";
+            ResourceText(new Rect(x+3,row+50,268,42),hint,15,ChibiTheme.Muted,true);
+            if(ActionItem(new Rect(x+307,row+50,153,44),"放弃剩余时间",UiMark.None,caution:true))
+                HoldRecovery(true);
             return true;
         }
     }

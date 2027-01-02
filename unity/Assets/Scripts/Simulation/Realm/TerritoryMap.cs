@@ -76,6 +76,7 @@ namespace Zhulu.Simulation
         public void Count(RealmState r,Census[] totals)
         {
             Array.Clear(totals,0,totals.Length);
+            var books=r.CampaignAccounts(Fog);
             foreach(var c in r.Cells)
             {
                 if(Owner[c.Id]<0)continue;
@@ -95,8 +96,9 @@ namespace Zhulu.Simulation
             {
                 if(Fog&&i!=r.Player)continue;
                 var f=r.Powers[i];ref var t=ref totals[i];
-                t.Population=t.Troops+f.Workers+f.Scouts;
-                t.Score=t.Troops*4+t.Sites*6+t.Towns*10+f.Tier*12+(f.Coins+f.Food)/100;
+                t.Population=r.Stewardship?r.Headcount(i):t.Troops+f.Workers+f.Scouts;
+                t.Score=r.Stewardship?books[i]?.Prosperity??0:
+                    t.Troops*4+t.Sites*6+t.Towns*10+f.Tier*12+(f.Coins+f.Food)/100;
             }
         }
     }

@@ -128,7 +128,7 @@ class EmpireTest(unittest.TestCase):
     def check_plot(self, x, y, z, resources, rows):
         self.assertAlmostEqual(z, self.world_height(x*100, y*100) / SCALE, places=5)
         self.assertTrue(rows[14] & (1 << 14), "home centre is blocked")
-        self.assertGreater(sum(row.bit_count() for row in rows), 160)
+        self.assertGreater(sum(bin(row).count('1') for row in rows), 160)
         for a, b in resources:
             self.assertTrue(0 <= a < 2400 and 0 <= b < 1600)
             self.assertGreater(self.world_height(a*100, b*100), 0)

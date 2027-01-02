@@ -25,8 +25,11 @@ layouts fail explicitly.
 `MobileModelTextures` applies ASTC 6x6 to model color/data maps and ASTC 4x4 to
 normal maps and nearest-filtered artwork. Raw glTF normals stay linear RGB;
 Unity normal-map channel repacking is deliberately disabled. Source dimensions
-are retained. UI art, font coverage, flag glTFs, map streaming and the existing
-ARM64/x86_64 architecture selection are unchanged.
+are retained. UI art, font coverage, flag glTFs and map streaming are unchanged.
+On `qa/zhulu-macos`, the playable APK contains only ARM64 libraries. The
+separate emulator probe uses x86_64. The workflow checks the native libraries
+inside each QA APK before upload. The standard Android CI target still supports
+both architectures.
 
 Before building, textures are imported before GLBs. Validation rejects missing
 prefabs, embedded texture subassets, unexpected formats/color spaces or reduced

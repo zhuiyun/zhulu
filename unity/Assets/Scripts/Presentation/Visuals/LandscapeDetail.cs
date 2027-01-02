@@ -44,16 +44,27 @@ namespace Zhulu.Presentation
             Vertex(root+rib+Vector3.up*height,high);
             Tri(n,n+2,n+1); Tri(n,n+3,n+2); Tri(n+1,n+2,n+3);
         }
-        void Stone(Vector3 foot,int spin,float r,bool wet)
+        // A centre sample leaves a visible opening on the downhill side of a
+        // ledge. Seat the whole lower ring on the same triangles as the ground.
+        static Vector3 Anchor(WorldArt terrain,Vector3 rim,float span)
+        {
+            float floor=terrain.CanopyFloor(rim.x,-rim.z);
+            // The neighbouring tile may still be loading. The detail window
+            // is rebuilt when its ready mask changes.
+            float below=floor<=-99 ? rim.y-3*span : floor-.12f-.32f*span;
+            return new Vector3(rim.x,Math.Min(rim.y,below),rim.z);
+        }
+        void Stone(WorldArt terrain,Vector3 foot,int spin,float r,bool wet)
         {
             int n=Points.Count;
-            var baseTone=wet ? new Color32(67,87,78,255) : new Color32(113,90,61,255);
-            var cap=wet ? new Color32(166,177,150,255) : new Color32(210,186,136,255);
+            var baseTone=wet ? new Color32(67,87,78,255) : new Color32(78,87,82,255);
+            var cap=wet ? new Color32(166,177,150,255) : new Color32(166,173,151,255);
             for(int k=0;k<6;k++)
             {
                 var radial=D(spin+k*32/6);
                 radial.z*=.74f;
-                Vertex(foot+(radial-Vector3.up*.32f)*r,baseTone);
+                var root=foot+(radial-Vector3.up*.32f)*r;
+                Vertex(wet?root:Anchor(terrain,root,r),baseTone);
                 Vertex(foot+(radial*.68f+Vector3.up*(.33f+.18f*radial.x))*r,cap);
             }
             Vertex(foot+(D(spin)*.15f+Vector3.up*.65f)*r,cap);
@@ -65,25 +76,29 @@ namespace Zhulu.Presentation
         }
         // Broad, softened rock ledges oriented along the local height contour.
         // The lower ring is buried on the downhill side to keep each shelf rooted.
-        internal void Shelf(Vector3 foot,Vector3 tangent,float span,float rise,uint seed,bool wet)
+        internal void Shelf(WorldArt terrain,Vector3 foot,Vector3 tangent,float span,float rise,uint seed,bool wet)
         {
             int n=Points.Count;
             var side=new Vector3(-tangent.z,0,tangent.x);
-            bool moss=(seed&3)!=0;
-            var baseTint=wet?new Color32(62,91,93,255):new Color32(76,63,78,255);
-            var face=wet?new Color32(117,139,132,255):new Color32(155,123,107,255);
-            var rim=wet?new Color32(191,189,155,255):new Color32(207,172,130,255);
-            var cap=moss?(wet?new Color32(147,174,83,255):new Color32(158,163,76,255)):rim;
+            // The dry placement test already consumed the low four bits.
+            // Vary the cover independently, thinning it near the snow line.
+            bool moss=wet?(seed&3)!=0:((seed>>16)&7)<(foot.y>14?1u:3u);
+            var baseTint=wet?new Color32(62,91,93,255):new Color32(59,68,73,255);
+            var face=wet?new Color32(117,139,132,255):new Color32(110,128,125,255);
+            var rim=wet?new Color32(191,189,155,255):new Color32(147,161,149,255);
+            var cap=moss?(wet?new Color32(147,174,83,255):new Color32(126,153,82,255)):rim;
+            float width=wet?.61f:.39f+((seed>>23)&7)*.024f;
             for(int k=0;k<10;k++)
             {
                 var d=D(k*32/10);
                 float r=span*(.87f+((seed>>(k*3))&7)*.026f);
-                var radial=(tangent*d.x+side*(d.z*.61f))*r;
+                var radial=(tangent*d.x+side*(d.z*width))*r;
                 var up=Vector3.up*(rise*(1+.12f*d.x-.08f*d.z));
-                Vertex(foot+radial*.86f-Vector3.up*span,baseTint);
+                var root=foot+radial*(wet?.86f:1.07f)-Vector3.up*span;
+                Vertex(wet?root:Anchor(terrain,root,span),baseTint);
                 Vertex(foot+radial,face);
-                Vertex(foot+radial*.91f+up*.72f,rim);
-                Vertex(foot+radial*.68f+up,cap);
+                Vertex(foot+radial*.91f+up*.72f,wet?rim:face);
+                Vertex(foot+radial*.68f+up,wet || ((seed>>(k+18))&1)!=0 ? cap : rim);
             }
             Vertex(foot+Vector3.up*(rise*1.06f),cap);
             for(int k=0;k<10;k++)
@@ -96,7 +111,7 @@ namespace Zhulu.Presentation
                 Tri(a+3,n+40,b+3);
             }
         }
-        internal void Cluster(Vector3 foot,uint seed,bool shore,bool slope,bool compact)
+        internal void Cluster(WorldArt terrain,Vector3 foot,uint seed,bool shore,bool slope,bool compact)
         {
             int spin=(int)(seed&31);
             float scale=.21f+((seed>>21)&127)*.0021f;
@@ -104,31 +119,40 @@ namespace Zhulu.Presentation
             if(gravel)
             {
                 float r=scale*(slope?.98f:.50f);
-                Stone(foot,spin,r,shore);
+                Stone(terrain,foot,spin,r,shore);
                 
                 return;
             }
-            float height=shore?scale*2.25f:scale;
+            float height=shore?scale*2.25f:scale*.84f;
             // A low spreading rosette softens the gap between individual clumps.
             if(!compact && (seed&7)<4)
             {
-                var stem=new Color32(81,115,39,255);
-                var edge=new Color32(133,169,54,255);
+                var stem=new Color32(113,145,68,255);
+                var edge=new Color32(151,181,83,255);
                 for(int j=0;j<5;j++)
                 {
                     int angle=spin+j*7;
                     Leaf(foot+D(angle)*.06f,angle,.27f*scale,.26f*scale,scale*(1.12f+.16f*(j%3)),stem,edge);
                 }
             }
-            var low=shore?new Color32(52,99,67,255):new Color32(71,103,37,255);
+            var low=shore?new Color32(52,99,67,255):new Color32(118,148,67,255);
             var high=shore?new Color32(187,207,94,255):
-                (seed&32)==0?new Color32(190,208,82,255):new Color32(153,197,77,255);
-            int blades=compact?3:6;
+                (seed&32)==0?new Color32(179,205,100,255):new Color32(144,191,91,255);
+            int blades=compact?4:6;
             for(int k=0;k<blades;k++)
             {
                 int angle=spin+k*13;
                 Leaf(foot+D(angle)*scale*.15f,angle,height*(.64f+.13f*(k%4)),
-                    scale*.145f,scale*(.45f+.18f*(k%3)),low,high);
+                    scale*(shore?.145f:.225f),scale*(.45f+.18f*(k%3)),low,high);
+            }
+            if(compact && !shore && (seed&15)==1)
+            {
+                var tip=foot+Vector3.up*(height*1.16f);
+                int first=Points.Count;
+                var ivoryBud=new Color32(255,247,183,255);
+                for(int i=0;i<5;i++)Vertex(tip+D(i*6)*.096f,ivoryBud);
+                Vertex(tip+Vector3.up*.051f,new Color32(255,167,29,255));
+                for(int i=0;i<5;i++)Tri(first+5,first+(i+1)%5,first+i);
             }
             if(compact || (!shore && (seed>>28)!=6 && (seed>>28)!=11)) return;
             var bud=foot+Vector3.up*(height*1.28f);
@@ -202,14 +226,36 @@ namespace Zhulu.Presentation
         }
 
         internal const int RoadVertices=17;
+        // At command zoom the authored road already supplies the surface.
+        // Add short, inlaid stones, with no slab height or collision changes.
+        internal void Inlay(float x,float y,float h,float a,float b,float c,float d,uint seed,float dx,float dz)
+        {
+            int start=Points.Count;
+            int value=(int)(seed%19);
+            var lit=new Color32((byte)(235+value),(byte)(194+value),(byte)(131+value),255);
+            var lip=new Color32(223,178,115,255);
+            dx-=.026f; dz-=.026f;
+            Vertex(new Vector3(x-dx+.059f,a+.012f,-y-dz),lip);
+            Vertex(new Vector3(x-dx,a+.012f,-y-dz+.06f),lip);
+            Vertex(new Vector3(x-dx,b+.012f,-y+dz-.05f),lit);
+            Vertex(new Vector3(x-dx+.061f,b+.012f,-y+dz),lit);
+            Vertex(new Vector3(x+dx-.054f,c+.012f,-y+dz),lit);
+            Vertex(new Vector3(x+dx,c+.012f,-y+dz-.053f),lit);
+            Vertex(new Vector3(x+dx,d+.012f,-y-dz+.062f),lip);
+            Vertex(new Vector3(x+dx-.055f,d+.012f,-y-dz),lip);
+            Vertex(new Vector3(x,h+.013f,-y),lit);
+            for(int i=0;i<8;i++) Tri(start+8,start+i,start+((i+1)&7));
+        }
+
         internal void RoadStone(float x,float y,float center,float a,float b,float c,float d,uint seed,
             float halfX,float halfZ)
         {
             int n=Points.Count;
             int start=Faces.Count;
             byte value=(byte)(seed%16);
-            var cap=new Color32((byte)(231+value),(byte)(195+value),(byte)(137+value),255);
-            var edge=new Color32(183,147,105,255);
+            // Use the same weathered sandstone family as bridge approaches.
+            var cap=new Color32((byte)(208+value),(byte)(181+value),(byte)(142+value),255);
+            var edge=new Color32(149,121,92,255);
             // Vary the corner cuts within the existing footprint. Sample the slope
             // at each cut so stones do not lift off the ground on inclines.
             for(int i=0;i<8;i++)
@@ -222,7 +268,9 @@ namespace Zhulu.Presentation
                 float u=.5f+sx*dx/(2*halfX),v=.5f+sz*dz/(2*halfZ);
                 float h=(a+(d-a)*u)*(1-v)+(b+(c-b)*u)*v;
                 Vertex(new Vector3(x+dx*sx,h-.009f,-y+dz*sz),edge);
-                Vertex(new Vector3(x+(dx-.022f)*sx,h+.018f,-y+(dz-.022f)*sz),cap);
+                var face=cap;
+                if(sx>0 || sz>0) { face.r-=11; face.g-=10; face.b-=8; }
+                Vertex(new Vector3(x+(dx-.022f)*sx,h+.018f,-y+(dz-.022f)*sz),face);
             }
             // Follow the sampled crest of a ramp instead of spanning the road
             // diagonally with one flat fan rooted at a corner.

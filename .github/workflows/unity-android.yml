@@ -7,16 +7,24 @@ on:
         description: '仅在 master 试签临时 APK，不构建 Unity 或发布'
         type: boolean
         default: false
+      emulator_qa:
+        description: '仅 qa/zhulu-macos 手动采集双后端地图与战斗画面，跳过安装包交付'
+        type: boolean
+        default: false
   pull_request:
     branches: [ master, main ]
     paths:
       - 'unity/**'
       - '.github/workflows/unity-android.yml'
+      - '.github/workflows/unity-audio.yml'
+      - '.github/actions/stage-campaign/**'
   push:
     branches: [ master, main ]
     paths:
       - 'unity/**'
       - '.github/workflows/unity-android.yml'
+      - '.github/workflows/unity-audio.yml'
+      - '.github/actions/stage-campaign/**'
 
 env:
   POWERSHELL_TELEMETRY_OPTOUT: "1"
@@ -25,51 +33,13 @@ env:
 jobs:
   render-audio:
     if: ${{ !inputs.verify_signing_only && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-    strategy:
-      fail-fast: false
-      matrix:
-        part: [0, 1, 2, 3, 4, 5, score]
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          sparse-checkout: |
-            unity/Tools/voices
-            unity/Tools/sound
-            unity/Assets/Scripts/Presentation/Soundscape
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
-      - uses: actions/cache@v4
-        id: audio
-        with:
-          path: |
-            unity/Assets/Resources/ZhuluVoices
-            unity/Assets/Resources/ZhuluAudio
-          key: zhulu-audio-v2-${{ matrix.part }}-${{ hashFiles('unity/Tools/voices/**', 'unity/Tools/sound/**') }}
-      - name: Render local Mandarin dialogue
-        if: steps.audio.outputs.cache-hit != 'true' && matrix.part != 'score'
-        run: bash unity/Tools/voices/render.sh --parts 6 --shard ${{ matrix.part }}
-      - name: Compose score and effects
-        if: steps.audio.outputs.cache-hit != 'true' && matrix.part == 'score'
-        run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq --no-install-recommends ffmpeg
-          python3 -m pip install numpy==2.2.6 scipy==1.15.3
-          mkdir -p unity/Assets/Resources
-          bash unity/Tools/sound/bake.sh
-      - uses: actions/upload-artifact@v4
-        with:
-          name: sound-bank-${{ matrix.part }}
-          path: unity/Assets/Resources
-          if-no-files-found: error
-          retention-days: 2
+    uses: ./.github/workflows/unity-audio.yml
 
   build-android:
     needs: render-audio
     name: Build Zhulu Unity Android APK
+    outputs:
+      probe_apk: ${{ steps.probe.outputs.apk }}
     if: ${{ !inputs.verify_signing_only && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
     permissions:
       contents: read
@@ -80,52 +50,21 @@ jobs:
         with:
           lfs: true
 
-      - name: Sync 3D GLB & texture assets into Unity project
-        run: bash unity/sync-assets.sh
-
-      - uses: actions/download-artifact@v4
+      - uses: ./.github/actions/stage-campaign
         with:
-          pattern: sound-bank-*
-          merge-multiple: true
-          path: unity/Assets/Resources
-      - name: Validate complete voice bank, music and sound effects
+          project: build/AndroidProject
+
+      - name: Stage emulator probes for pull requests and opt-in QA captures
+        id: probe
+        if: github.event_name == 'pull_request' || inputs.emulator_qa
+        shell: bash
         run: |
-          python3 unity/Tools/voices/book.py --check
-          pwsh -NoProfile -File unity/Tools/voices/check-index.ps1
-          test "$(find unity/Assets/Resources/ZhuluVoices -name '*.ogg' | wc -l)" = 1670
-          test "$(find unity/Assets/Resources/ZhuluAudio -name '*.ogg' | wc -l)" = 444
-
-      - name: Check Zhulu simulation, saves, assets and LAN loopback
-        run: pwsh -NoProfile -File unity/Tests/run.ps1
-
-      - name: Verify campaign meshes and stage shared Android textures
-        run: |
-          python3 -m unittest discover -s unity/Tests -p 'test_*.py' -v
-          python3 unity/Tools/prepare_android_textures.py --source unity --output build/AndroidProject
-
-      - name: Verify only Wanli Shanhe is packaged
-        run: |
-          python3 - <<'PY'
-          from pathlib import Path
-          root = Path('build/AndroidProject/Assets/Resources/ZhuluWorld')
-          expected = {'Map4.bytes', 'Card4.bytes', 'Stream/Overview4.bytes', 'Stream/Roads4.bytes',
-                      'CampaignPlots.bytes', 'OpenPlots.bytes', 'Stream/CampaignOverview.bytes'}
-          for layer in ('Tile', 'Relief', 'CampaignGround', 'CampaignProps'):
-              expected.update(f'Stream/{layer}4_{tile}.bytes' for tile in range(16))
-          for model in ('base', 'Avenue', 'Village', 'Distant', 'Canopy', 'Ridges', 'Bridges', 'Herbs'):
-              expected.add(f'Stream/CampaignModel_{model}.bytes')
-          actual = {path.relative_to(root).as_posix() for path in root.rglob('*.bytes')
-                    if path.name.startswith(('Map', 'Card', 'Overview', 'Roads', 'Tile', 'Relief', 'Campaign', 'OpenPlots'))}
-          if actual != expected:
-              raise SystemExit(f'Missing campaign resources {sorted(expected-actual)}, unexpected maps {sorted(actual-expected)}')
-          for name in expected:
-              if not (root / name).stat().st_size or not (root / (name+'.meta')).is_file():
-                  raise SystemExit(f'Empty campaign resource or missing Unity metadata: {name}')
-          PY
-
-      - name: Stage emulator probe only for pull requests
-        if: github.event_name == 'pull_request'
-        run: cp unity/Tests/World{Android,Audio}Probe.cs build/AndroidProject/Assets/Scripts/Presentation/Bootstrap/
+          set -euo pipefail
+          if [[ "$GITHUB_EVENT_NAME" != pull_request ]]; then
+            [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && "$GITHUB_REF" == refs/heads/qa/zhulu-macos ]] || exit 1
+            echo 'apk=zhulu-android-world-probe' >> "$GITHUB_OUTPUT"
+          fi
+          cp unity/Tests/{WorldAndroidProbe,WorldAudioProbe,InspectionCamera}.cs build/AndroidProject/Assets/Scripts/Presentation/Bootstrap/
 
       - name: Cache Unity Library
         uses: actions/cache@v4
@@ -150,12 +89,28 @@ jobs:
           targetPlatform: Android
           androidExportType: androidPackage
           buildName: zhulu-unity
-          buildMethod: Zhulu.Editor.ZhuluArtSetupMenu.BuildAndroidCI
+          # Only the opt-in probe needs the remote emulator's native libraries.
+          buildMethod: >-
+            ${{ steps.probe.outputs.apk == 'zhulu-android-world-probe' && 'Zhulu.Editor.ZhuluArtSetupMenu.BuildAndroidEmulatorQA' ||
+                github.ref == 'refs/heads/qa/zhulu-macos' && 'Zhulu.Editor.ZhuluArtSetupMenu.BuildAndroidDeviceQA' ||
+                'Zhulu.Editor.ZhuluArtSetupMenu.BuildAndroidCI' }}
+
+      - name: Verify device or emulator ABI before uploading the QA APK
+        if: github.ref == 'refs/heads/qa/zhulu-macos'
+        shell: bash
+        env:
+          EXPECTED_ABI: ${{ inputs.emulator_qa && 'x86_64' || 'arm64-v8a' }}
+        run: |
+          set -euo pipefail
+          apk=build/Android/zhulu-unity.apk
+          abis=$(unzip -Z1 "$apk" | awk -F/ '$1=="lib" && $3 ~ /\.so$/ {print $2}' | sort -u)
+          echo "APK native libraries: $abis"
+          test "$abis" = "$EXPECTED_ABI"
 
       - name: Upload signing input on master or test APK on other refs
         uses: actions/upload-artifact@v4
         with:
-          name: ${{ github.ref == 'refs/heads/master' && 'zhulu-signing-input' || 'zhulu-unity-android-apk' }}
+          name: ${{ github.ref == 'refs/heads/master' && 'zhulu-signing-input' || steps.probe.outputs.apk || 'zhulu-unity-android-apk' }}
           path: build/Android/zhulu-unity.apk
           retention-days: ${{ github.ref == 'refs/heads/master' && 1 || 14 }}
           compression-level: 0
@@ -245,7 +200,7 @@ jobs:
   deliver-android:
     needs: [build-android, sign-android]
     if: >-
-      !cancelled() && needs.build-android.result == 'success' &&
+      !inputs.emulator_qa && !cancelled() && needs.build-android.result == 'success' &&
       (github.ref != 'refs/heads/master' || needs.sign-android.result == 'success')
     runs-on: ubuntu-latest
     permissions:
@@ -551,7 +506,7 @@ jobs:
           gh release create v0.9.9 "$RUNNER_TEMP/zhulu-release/Zhulu-0.9.9.apk" "$RUNNER_TEMP/zhulu-release/SHA256.txt" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title '逐鹿 0.9.9 · 万里山河' --notes-file "$RUNNER_TEMP/zhulu-release/notes.md" --prerelease
 
   android-world-test:
-    if: github.event_name == 'pull_request'
+    if: github.event_name == 'pull_request' || needs.build-android.outputs.probe_apk == 'zhulu-android-world-probe'
     needs: build-android
     strategy:
       fail-fast: false
@@ -565,7 +520,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
-          name: zhulu-unity-android-apk
+          name: ${{ needs.build-android.outputs.probe_apk || 'zhulu-unity-android-apk' }}
           path: apk
       - name: Enable KVM
         run: |

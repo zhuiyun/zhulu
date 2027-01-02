@@ -134,21 +134,25 @@ namespace Zhulu.Simulation
             return true;
         }
 
-        public int FoodShare=50;
-        public int EmployIdle(int ratio)
+        public const int DefaultFoodShare=50;
+        // Preserve the original serialized field for campaigns predating the
+        // fixed split. New games and their peers have no ratio command.
+        public int FoodShare=DefaultFoodShare;
+        public int FarmShare => Stewardship?DefaultFoodShare:Math.Clamp(FoodShare,0,100);
+        public int EmployIdle()
         {
             if(!Empire||Paused||WatchWorld||AllAI||!DirectControl)return 0;
-            FoodShare=Math.Max(0,Math.Min(100,ratio));
+            ReportOrder("resume-work",0);
             int n=0;
             foreach(var p in Pawns){
                 if(p.Kind!=WorldPawnKind.Farmer||p.Order!=WorldPawnOrder.Idle)continue;
-                AutoGather(p);
+                AutoGather(p,false);
                 if(p.Order==WorldPawnOrder.Gather)n++;
             }
             return n;
         }
 
-        void AutoGather(WorldPawn pawn)
+        void AutoGather(WorldPawn pawn,bool forward=true)
         {
             if(!Empire || !DirectControl || AllAI || WatchWorld || pawn==null ||
                pawn.Kind!=WorldPawnKind.Farmer || pawn.Order!=WorldPawnOrder.Idle ||
@@ -167,7 +171,7 @@ namespace Zhulu.Simulation
                 if(GatherCheck(k)!="") continue;
                 GatherTarget(pawn.Worker,k,out float gx,out float gy);
                 int total=busy[0]+busy[1]+busy[2]+1;
-                bool food=busy[0]*100+50<=total*Math.Max(0,Math.Min(100,FoodShare));
+                bool food=busy[0]*100+50<=total*FarmShare;
                 float rank=((k==0)==food?0:1000)+busy[k]*10;
                 float dx=gx-sx,dy=gy-sy;
                 float weight=rank+Math.Min(9f,(float)Math.Sqrt(dx*dx+dy*dy)*.1f);
@@ -176,7 +180,9 @@ namespace Zhulu.Simulation
                 if(path==null) continue;
                 best=k; score=weight; route=path;
             }
-            if(best>=0) AssignWorker(pawn.Worker,best,route);
+            if(best<0)return;
+            if(forward)AssignWorker(pawn.Worker,best,route);
+            else AssignWorkerFor(Player,pawn.Worker,best,route);
         }
 
         public string AssignWorker(int worker,int resource,float[] route=null) {
@@ -263,6 +269,7 @@ namespace Zhulu.Simulation
                     changed=true;
                     if(task.Sheltered){task.Due=Time+WorkerSeconds;continue;}
                     bool collected=i<f.Workers && GatherFor(side,task.Resource,false)=="";
+                    if(collected && Stewardship)task.LastHarvest=Time;
                     if(!collected || GatherLeftAt(f.Capital,task.Resource)==0)
                     {
                         if(collected && side==Player) Note(GatherText(task.Resource).Substring(0,2)+"资源已采尽");

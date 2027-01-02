@@ -41,6 +41,7 @@ namespace Zhulu.Presentation
         }
         public Sole[] Soles;
         public Mesh Geometry;
+        public bool BlendedSkin;
         // Mobile crowd detail shares the same bind poses and action tracks.
         public Mesh Crowd;
         // Static additions share the animated building's bind-space origin.

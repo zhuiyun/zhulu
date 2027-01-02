@@ -14,6 +14,21 @@ public static class EnvironmentProbe {
         Require(mesh.vertices.All(p=>float.IsFinite(p.sqrMagnitude)),"Non-finite geometry "+mesh.name);
         Require(mesh.triangles.All(i=>i>=0 && i<mesh.vertexCount),"Invalid index "+mesh.name);
     }
+    static void CheckActorSkin(HanModelAsset actor, Mesh mesh){
+        var weights=mesh.boneWeights;
+        Require(weights.Length==mesh.vertexCount && actor.BlendedSkin,"Missing weighted rig "+actor.name);
+        int blended=0;
+        foreach(var w in weights){
+            Require(w.boneIndex0>=0 && w.boneIndex0<actor.Joints.Length &&
+                    w.weight0>=w.weight1 && w.weight1>=0 && Math.Abs(w.weight0+w.weight1-1)<.00001f,
+                    "Invalid skin on "+mesh.name);
+            if(w.weight1==0)continue;
+            Require(w.boneIndex1>=0 && w.boneIndex1<actor.Joints.Length && w.boneIndex1!=w.boneIndex0,
+                    "Invalid sleeve or leg joint "+mesh.name);
+            blended++;
+        }
+        Require(blended>40,"No joint blending on "+mesh.name);
+    }
     static void Fracture(Mesh mesh){
         var a=new List<Vector4>();var b=new List<Vector4>();mesh.GetUVs(1,a);mesh.GetUVs(2,b);
         Require(a.Count==mesh.vertexCount && b.Count==mesh.vertexCount,"Missing fracture stream "+mesh.name);
@@ -102,6 +117,9 @@ public static class EnvironmentProbe {
     }
     public static void Run(string resources){
         int count=0,plants=0,upgrades=0,crowds=0;
+        var actors=new HashSet<string>{ "K_guard","K_pike","K_bow","K_cavalry","K_breaker",
+            "K_medic","C_farmer","K_scout","K_builder","K_palace" };
+        int roles=actors.Count;
         var plantCosts=new Dictionary<string,long>();
         var bounds=new Dictionary<string,Bounds>();
         var paths=Directory.GetFiles(resources,"*.han3d",SearchOption.AllDirectories).OrderBy(p=>p).ToArray();
@@ -110,7 +128,7 @@ public static class EnvironmentProbe {
             new HanModelImporter().OnImportAsset(ctx);
             var model=(HanModelAsset)ctx.Main;
             Geometry(model.Geometry);
-            if(model.name is "C_farmer" or "K_guard" or "K_scout" or "K_pike" or "K_bow" or "K_cavalry" or "K_medic" or "K_ram" or "K_breaker")
+            if(model.name is "C_farmer" or "K_guard" or "K_scout" or "K_pike" or "K_bow" or "K_cavalry" or "K_medic" or "K_breaker")
                 CheckMotion(model);
             Require(model.Joints.Length==model.Geometry.bindposes.Length,"Bind pose mismatch "+model.name);
             if(path.Contains("HanVegetation")){
@@ -142,12 +160,17 @@ public static class EnvironmentProbe {
                 }
                 if(model.Upgrade2!=null)Require(model.Upgrade3.vertexCount>model.Upgrade2.vertexCount,"Upgrade lost progression "+model.name);
             }else{
+                Require(actors.Remove(model.name),"Unexpected actor "+model.name);
                 crowds++;
                 Require(model.Crowd!=null && model.Crowd.triangles.Length<model.Geometry.triangles.Length,"Invalid crowd LOD "+model.name);
                 Geometry(model.Crowd);
+                CheckActorSkin(model,model.Geometry);
+                CheckActorSkin(model,model.Crowd);
             }
         }
-        Require(count==57 && plants==90 && upgrades==48 && crowds==29,"Resource counts changed");
+        Require(actors.Count==0,"Missing actors "+string.Join(", ",actors));
+        Require(count==28+roles && plants==90 && upgrades==48 && crowds==roles,
+            $"Resource counts changed: {count} entries, {plants} plants, {upgrades} upgrades, {crowds} actors");
         Require(bounds["base"].size.y>bounds["house"].size.y*1.7f,"Main hall and housing lost height hierarchy");
         Console.WriteLine($"PASS {count} actors/buildings, {plants} plant LODs, {upgrades} upgrades, {crowds} crowd LODs; production import and fracture geometry");
     }

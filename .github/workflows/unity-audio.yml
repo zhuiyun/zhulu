@@ -1,0 +1,51 @@
+name: Unity - shared audio bank
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  render-audio:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [0, 1, 2, 3, 4, 5, score]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            unity/Tools/voices
+            unity/Tools/sound
+            unity/Assets/Scripts/Presentation/Soundscape
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/cache@v4
+        id: audio
+        with:
+          path: |
+            unity/Assets/Resources/ZhuluVoices
+            unity/Assets/Resources/ZhuluAudio
+          key: zhulu-audio-v2-${{ matrix.part }}-${{ hashFiles('unity/Tools/voices/**', 'unity/Tools/sound/**') }}
+      - name: Render local Mandarin dialogue
+        if: steps.audio.outputs.cache-hit != 'true' && matrix.part != 'score'
+        run: bash unity/Tools/voices/render.sh --parts 6 --shard ${{ matrix.part }}
+      - name: Compose score and effects
+        if: steps.audio.outputs.cache-hit != 'true' && matrix.part == 'score'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends ffmpeg
+          python3 -m pip install numpy==2.2.6 scipy==1.15.3
+          mkdir -p unity/Assets/Resources
+          bash unity/Tools/sound/bake.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sound-bank-${{ matrix.part }}
+          path: unity/Assets/Resources
+          if-no-files-found: error
+          retention-days: 2

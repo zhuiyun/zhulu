@@ -7,6 +7,83 @@ namespace Zhulu.Presentation
 {
     internal enum MapLayer { Auto, Natural, Political, Army, Resources }
 
+    // A north-up terrain card. Rendering and navigation use the same visible
+    // markers, so hidden positions cannot be found by tapping empty terrain.
+    internal sealed class AtlasRadar
+    {
+        internal enum Kind { Foreign, Friendly, Home, Battle }
+        internal readonly struct Pin
+        {
+            internal readonly Kind Type;
+            internal readonly int Site;
+            internal readonly Vector2 Position;
+            internal Pin(Kind type,int site,Vector2 position)
+            { Type=type; Site=site; Position=position; }
+        }
+        internal readonly List<Pin> Pins=new(96);
+        internal readonly Vector2[] Corners=new Vector2[4];
+        float horizontal,vertical;
+
+        internal Vector2 Project(Vector2 p)=>new Vector2(p.x*horizontal,p.y*vertical);
+
+        internal void Refresh(RealmState realm,TerritoryMap map,bool fog,float width,float height)
+        {
+            horizontal=width/realm.Width;
+            vertical=height/realm.WorldHeight;
+            Pins.Clear();
+            if(fog && (map==null || !map.Fog))return;
+            bool Visible(int id)=>!fog || ((uint)id<map.Visible.Length && map.Visible[id]);
+            void Add(Kind type,Province site) =>
+                Pins.Add(new Pin(type,site.Id,Project(new Vector2(site.X,site.Y))));
+            // Only seat capitals, our holdings and live, visible battles are
+            // useful at this scale. Do not query old reports for live owners.
+            foreach(var c in realm.Cells)
+            {
+                if(!Visible(c.Id) || (uint)c.Owner>=realm.Powers.Count)continue;
+                var side=realm.Powers[c.Owner];
+                if(c.Owner==realm.Player)Add(c.Id==side.Capital?Kind.Home:Kind.Friendly,c);
+                else if(side.Active && c.Id==side.Capital)Add(Kind.Foreign,c);
+            }
+            foreach(var job in realm.Jobs)
+            {
+                if((uint)job.To>=realm.Cells.Count || !Visible(job.To) || job.ContactTime<=0)continue;
+                Add(Kind.Battle,realm.Cells[job.To]);
+            }
+        }
+
+        internal Vector2 Destination(RealmState realm,Vector2 point)
+        {
+            float best=8*8;
+            int id=-1;
+            foreach(var pin in Pins)
+            {
+                float d=(pin.Position-point).sqrMagnitude;
+                if(d>best)continue;
+                id=pin.Site;best=d;
+            }
+            if(id>=0)
+            {
+                var site=realm.Cells[id];
+                return new Vector2(site.X,site.Y);
+            }
+            return new Vector2(Mathf.Clamp(point.x/horizontal,0,realm.Width-.1f),
+                Mathf.Clamp(point.y/vertical,0,realm.WorldHeight-.1f));
+        }
+
+        // Use the camera's footprint on the ground. At close range the true
+        // viewport is smaller than a pin, so give it a readable minimum size.
+        internal void Frame(Vector2 focus,AtlasBearing bearing,Rect area,float zoom)
+        {
+            var c=Project(focus);
+            float halfX=Math.Max(11,area.width*.5f*horizontal/zoom);
+            float halfY=Math.Max(9,area.height*.5f*vertical/AtlasBearing.VerticalScale(zoom));
+            var right=new Vector2(bearing.Cos,-bearing.Sin)*halfX;
+            var down=new Vector2(bearing.Sin,bearing.Cos)*halfY;
+            Corners[0]=c-right-down;Corners[1]=c+right-down;
+            Corners[2]=c+right+down;Corners[3]=c-right+down;
+        }
+    }
+
     internal sealed partial class WorldArt
     {
         internal void BindTerritories(Texture2D map,Texture2D palette,float strength,bool fog)
@@ -25,6 +102,14 @@ namespace Zhulu.Presentation
 
     internal sealed partial class WorldAtlasView
     {
+        internal void DrawRadarFrame(AtlasRadar radar,Vector2 focus,Rect frame,float zoom)
+        {
+            radar.Frame(GroundPoint(focus),Bearing,frame,zoom);
+            var corners=radar.Corners;
+            for(int i=0;i<4;i++)Line(corners[i],corners[(i+1)%4],3.8f,new Color32(55,49,38,214));
+            for(int i=0;i<4;i++)Line(corners[i],corners[(i+1)%4],1.8f,new Color32(255,254,228,255));
+        }
+
         internal MapLayer Layer;
         internal bool FogRequested;
         internal bool Fog=>FogRequested&&!_realm.WatchWorld&&!_realm.LinkedWorld;

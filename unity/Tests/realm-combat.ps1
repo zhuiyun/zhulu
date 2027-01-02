@@ -14,8 +14,8 @@ function Hits([int]$attacker,[int]$defender,[int]$formation=0,[MapKind]$terrain=
 if((Hits 0 0) -ne 10){throw 'guard baseline'}
 if((Hits 1 3) -le (Hits 0 3)){throw 'pike counter'}
 if((Hits 2 1 3) -le (Hits 2 1)){throw 'formation'}
-if((Hits 20 0 0 River) -le (Hits 20 0)){throw 'water terrain'}
-foreach($i in 0..28) {
-    if($i -eq 7){continue}
+if((Hits 7 0 0 Forest) -le (Hits 7 0)){throw 'rough terrain'}
+foreach($i in 0..9) {
+    if($i -eq 6){continue}
     if((Hits $i 0) -lt 1){throw "missing troop $i"}
 }

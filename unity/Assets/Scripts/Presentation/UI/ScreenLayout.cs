@@ -90,7 +90,17 @@ namespace Zhulu.Presentation
             return area;
         }
 
-        public static float MenuScale(Rect safe) => Mathf.Min(safe.width / 920f, safe.height / 490f);
+        public static float MenuScale(Rect safe)
+        {
+            float fit=Mathf.Min(safe.width/920f,safe.height/490f);
+#if UNITY_STANDALONE_OSX
+            // Keep small windows usable, then show more map before scaling
+            // the controls up for Retina. The physical viewport stays full-size.
+            return Mathf.Min(fit,Mathf.Max(1,Mathf.Min(safe.width/1280,safe.height/720)));
+#else
+            return fit;
+#endif
+        }
         public static float SidePanelWidth(float width) => Mathf.Clamp(width * .38f, 348, 454);
         public static Rect AtlasViewport(float width, float height) =>
             new Rect(10, 61, width - SidePanelWidth(width) - 41, height - 154);

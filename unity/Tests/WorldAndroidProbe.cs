@@ -1,4 +1,4 @@
-// Copied into the staged Android project for PRs only. Requires an explicit launch extra.
+// Only included in Android probe builds. Requires an explicit launch extra.
 using System.Collections;
 using System.IO;
 using UnityEngine;
@@ -49,14 +49,16 @@ namespace Zhulu.Presentation
         internal bool ProbeReady => _ready && _art!=null && _art.ProbeBounded && _art.VisibleScenery>=3 && _art.DetailFaces>0 &&
             _actorsSeen.Count>=5 && _actorsSeen.Contains(0) && _pawnHits.Exists(h=>h.Id==0) &&
             _siteHits.Exists(h=>h.Id==_realm.Local.Capital) && _resourceHits.Count==3 && _campLabels.Count==0 && _realm.Local.Founded;
+        // Authored bounds shared by the four keep LODs.
+        private const float KeepWidth=18.61733f;
         private bool ProbeKeep(Mesh mesh)
         {
             if(mesh==null) return false;
-            float width=_scale*BuildingScale("base")*18.62f;
             uint indices=mesh.GetIndexCount(0);
-            if(width<58) return mesh.name=="baseLow" && indices>0 && indices<9000;
-            if(width<112) return mesh.name=="baseFar" && indices>8700 && indices<12000;
-            return mesh.name=="base" && indices>54000 && indices<96000;
+            float width=_scale*BuildingScale("base")*KeepWidth;
+            if(width<58) return mesh.name=="baseLow" && indices==904*3;
+            if(width<68) return mesh.name=="baseFar" && indices==1016*3;
+            return mesh.name=="base" && indices==(width>=116?20512:5960)*3;
         }
         internal bool ProbePreview => _placing && _valid && _cityPreview!=null && _cityPreview.activeSelf &&
             _cityPreview.GetComponent<MeshFilter>().sharedMesh is Mesh preview && ProbeKeep(preview);
@@ -64,7 +66,7 @@ namespace Zhulu.Presentation
             _cityPreview.GetComponent<MeshFilter>().sharedMesh?.name=="Barracks";
         internal bool ProbeBarracks => ProbeRendered && !_placing && _instances.Exists(slot=>
             slot.gameObject.activeSelf && slot.sharedMesh?.name=="Barracks" &&
-            slot.sharedMesh.GetIndexCount(0)>18000 && slot.sharedMesh.GetIndexCount(0)<30000 && Mathf.Abs(slot.transform.localScale.x-RealmState.SiteScale("camp"))<.001f);
+            slot.sharedMesh.GetIndexCount(0)==(_scale*BuildingScale("camp")*9f>=72?4556:3868)*3 && Mathf.Abs(slot.transform.localScale.x-BuildingScale("camp"))<.001f);
         internal bool ProbeBuiltSite(WorldBuilding site)
         {
             if(!ProbeRendered || _placing || !site.Ready || !BuildingVisible(site.Id)) return false;
@@ -73,7 +75,7 @@ namespace Zhulu.Presentation
                 if(!slot.gameObject.activeSelf || slot.sharedMesh?.name!=BuildingModel(site.Kind)) continue;
                 var point=slot.transform.localPosition;
                 if(Mathf.Abs(point.x-site.X)>.01f || Mathf.Abs(point.z+site.Y)>.01f) continue;
-                if(Mathf.Abs(slot.transform.localScale.x-RealmState.SiteScale(site.Kind))<.001f) return true;
+                if(Mathf.Abs(slot.transform.localScale.x-BuildingScale(site.Kind))<.001f) return true;
             }
             return false;
         }
@@ -84,6 +86,10 @@ namespace Zhulu.Presentation
         internal bool ProbeBridge => ProbeRendered && _art.ProbeBounded && _art.ProbeCrossing;
         internal bool ProbeNeutral(Province site,string model)
         {
+            foreach(var hit in _siteHits)
+                if(hit.Id==site.Id)
+                    foreach(var tag in _siteLabels)
+                        if(tag.Id==site.Id && tag.Bounds.Overlaps(hit.Body)) return false;
             return ProbeRendered && _art.ProbeBounded && site.Owner<0 &&
                 _art.ProbeSurfaceReady(new Vector2(site.X,site.Y)) &&
                 _neutralSites.TryGetValue(site.Id,out var slot) && slot.gameObject.activeSelf &&
@@ -108,6 +114,16 @@ namespace Zhulu.Presentation
             _art.DetailFaces>0 && _siteHits.Exists(h=>h.Id==_realm.Local.Capital) && _campLabels.Count==0 &&
             _art.CapitalBuilt && _art.AvenueVisible && _instances.Exists(slot=>slot.gameObject.activeSelf &&
                 ProbeKeep(slot.sharedMesh));
+
+        internal Vector2 ProbeThreshold
+        {
+            get
+            {
+                var body=_siteHits.Find(h=>h.Id==_realm.Local.Capital).Body;
+                return new Vector2(body.center.x,body.yMax);
+            }
+        }
+        internal bool ThresholdVisible => ProbeCity && OnScreen(ScreenPoint(ProbeThreshold),-15);
 
         internal bool ProbeOrbit(float degrees)
         {
@@ -174,7 +190,7 @@ namespace Zhulu.Presentation
                     if(c.r>230 && c.g<25 && c.b>230) magenta++;
                 }
                 Debug.Log($"MAP_PIXELS {name} lit={lit}/2400 range={low}-{high} shaderErrors={magenta}");
-                if(name=="overview" || name=="overview-orbit" || name=="northwest")
+                if(name=="overview" || name=="overview-orbit" || name=="northwest" || name=="northwest-fixed")
                 {
                     int clear=0;
                     for(int i=0;i<128;i++)
@@ -187,6 +203,26 @@ namespace Zhulu.Presentation
                     }
                     Debug.Log($"MAP_HORIZON {name} clear={clear}/512");
                     if(clear>8) return false;
+                }
+                if(name=="northwest")
+                {
+                    // Compare a clear stretch of the west rim in map coordinates.
+                    // The exterior can fill the whole display yet still leave
+                    // a hard vertical edge where high-detail grass starts.
+                    int x=Mathf.RoundToInt(-_drawn.xMin*w/_drawn.width);
+                    int lowRow=Mathf.RoundToInt((_drawn.yMax-34)*h/_drawn.height);
+                    int highRow=Mathf.RoundToInt((_drawn.yMax-7)*h/_drawn.height);
+                    if(x<3 || x+2>=w || lowRow<0 || highRow>h || highRow-lowRow<32)return false;
+                    int change=0;
+                    for(int row=lowRow;row<highRow;row++)
+                    {
+                        var a=pixels[row*w+x-3];
+                        var b=pixels[row*w+x+2];
+                        change+=Mathf.Abs(a.r-b.r)+Mathf.Abs(a.g-b.g)+Mathf.Abs(a.b-b.b);
+                    }
+                    float jump=change/(3f*(highRow-lowRow));
+                    Debug.Log($"MAP_RIM {name} x={x} rows={highRow-lowRow} delta={jump:F3}");
+                    if(jump>=6)return false;
                 }
                 if(name=="city-close")
                 {
@@ -205,26 +241,51 @@ namespace Zhulu.Presentation
             center=default;
             return false;
         }
+        // Independent reference for the food sheaf and both stalls at north-up.
+        // The model pack stores X/Y/Z bounds. Y contributes to the projected
+        // height, and a rotated roof adds part of its depth to the width.
+        static Vector2 OpeningDepositSize(int slot,float zoom)
+        {
+            double angle=(slot==0?13:slot==1?16:10)*System.Math.PI/180;
+            float c=(float)System.Math.Cos(angle),s=(float)System.Math.Sin(angle);
+            float width=slot==0?3.485f:5.376f;
+            float depth=slot==0?3.073f:3.91f;
+            float height=slot==0?2.105f:4.16f;
+            return AtlasBearing.Pixels(new Vector2(width*c+depth*s,depth*c+width*s+ProjectionSlope*height),zoom)
+                +new Vector2(8,8);
+        }
+
         internal bool ProbeOpeningHits()
         {
             var home=_siteHits.Find(h=>h.Id==_realm.Local.Capital);
             Vector2 At(Hit hit,float x,float y)=>new Vector2(
                 hit.Body.xMin+x*hit.Body.width,hit.Body.yMin+y*hit.Body.height);
             var size=AtlasBearing.Pixels(home.Body.size,_scale);
-            Debug.Log($"MAP_PICK keep={size} zoom={_scale:F2} foot={home.Foot}");
-            if(size.x<9*_scale || size.y<8*_scale ||
-               PickSite(At(home,.46f,.24f))!=home.Id || PickSite(At(home,.5f,.85f))!=home.Id) return false;
+            // The keep uses a smaller display footprint than its reserved
+            // construction plot. Test its displayed projection, outer touch
+            // padding and both real targets independently at the opening yaw.
+            float expected=KeepWidth*WorldArt.KeepDisplayScale*_scale+8;
+            var target=AtlasBearing.Pixels(home.Bounds.size,_scale);
+            int roof=PickSite(At(home,.46f,.24f)),gate=PickSite(At(home,.5f,.85f));
+            Debug.Log($"MAP_PICK keep={size} zoom={_scale:F2} foot={home.Foot} expected={expected:F2} target={target} pins={roof}/{gate}/{home.Id}");
+            if(Mathf.Abs(size.x-expected)>.5f || size.y<8*_scale ||
+               Mathf.Abs(target.x-Mathf.Max(76,size.x+36))>.5f ||
+               Mathf.Abs(target.y-Mathf.Max(76,size.y+36))>.5f ||
+               roof!=home.Id || gate!=home.Id) return false;
             for(int i=0;i<3;i++)
             {
                 var hit=_resourceHits.Find(h=>h.Id==i);
                 var tag=_resourceLabels.Find(h=>h.Id==i);
                 var body=AtlasBearing.Pixels(hit.Body.size,_scale);
                 var pad=AtlasBearing.Pixels(hit.Bounds.size,_scale);
-                Debug.Log($"MAP_PICK deposit={i} body={body} target={pad} label={tag.Bounds.center}");
-                if(body.x<3*_scale || body.x>5.8f*_scale+8 || body.y<_scale ||
-                   pad.x<51.95f || pad.y<51.95f || tag.Bounds.center.y>=hit.Body.yMin ||
-                   PickResource(At(hit,.22f,.5f))!=i || PickResource(At(hit,.78f,.5f))!=i ||
-                   PickResource(tag.Bounds.center)!=i) return false;
+                var model=OpeningDepositSize(i,_scale);
+                int left=PickResource(At(hit,.22f,.5f)),right=PickResource(At(hit,.78f,.5f));
+                int label=PickResource(tag.Bounds.center);
+                Debug.Log($"MAP_PICK deposit={i} body={body} expected={model} target={pad} label={tag.Bounds.center} pins={left}/{right}/{label}");
+                if(Mathf.Abs(body.x-model.x)>.5f || Mathf.Abs(body.y-model.y)>.5f ||
+                   Mathf.Abs(pad.x-Mathf.Max(52,body.x))>.5f || Mathf.Abs(pad.y-Mathf.Max(52,body.y))>.5f ||
+                   tag.Bounds.width<=0 || tag.Bounds.center.y>=hit.Body.yMin ||
+                   left!=i || right!=i || label!=i) return false;
             }
             Debug.Log("MAP_PICK roof=1 gate=1 deposits=3 edges=6 labels=3");
             return true;
@@ -276,7 +337,7 @@ namespace Zhulu.Presentation
         }
         internal bool ProbeTransitions()
         {
-            foreach(string key in new[]{"C_farmer","K_guard","K_pike","K_bow","K_medic","K_cavalry","K_scout","K_ram","K_breaker"})
+            foreach(string key in new[]{"C_farmer","K_guard","K_pike","K_bow","K_medic","K_cavalry","K_scout","K_breaker"})
             {
                 var rig=HanModelInstance.Create(key,_root.transform,_actorMaterial);
                 if(rig==null) return false;
@@ -399,10 +460,10 @@ namespace Zhulu.Presentation
                 image.ReadPixels(new Rect(0,0,Screen.width,Screen.height),0,0,false);
                 image.Apply(false,false);
                 File.WriteAllBytes(Path.Combine(Application.persistentDataPath,name+".png"),image.EncodeToPNG());
-                if(name.StartsWith("neutral-") || name=="spring-ridge" || name=="river-junk" ||
+                if(name.StartsWith("neutral-") || name=="spring-ridge" || name=="river-junk" || name=="city-threshold" ||
                     name.StartsWith("site-") || name.StartsWith("field-") || name=="actor-close" || name=="camp-close" || name=="camp-orbit" || name=="march-plan" || name=="command-wheel" || name=="army-filter" || name=="barracks" || name=="training" || name=="build-grid" || name=="home" || name=="capital-menu" || name=="stone-arch" || name=="wheat" || name=="city-close" || name=="city-orbit" || name=="city-framed" || name=="home-return" || name=="overview" || name=="overview-orbit" || name=="crossing")
                     File.WriteAllBytes(Path.Combine(Application.persistentDataPath,name+".jpg"),image.EncodeToJPG(92));
-                if(name=="camp-close" || name=="camp-orbit" || name=="city-close" || name=="stone-arch")
+                if(name=="camp-close" || name=="camp-orbit" || name=="city-close" || name=="city-threshold" || name=="stone-arch")
                     return GroundFillsDisplay(image,name);
                 return !checkBattle || CheckWatchPixels(image,name);
             }
@@ -548,10 +609,10 @@ namespace Zhulu.Presentation
             SoundPrefs.Set("music",0f);
             yield return new WaitForSecondsRealtime(.6f);
             int voiceIndex=0;
-            for(int roleIndex=0;roleIndex<8;roleIndex++)
+            for(int roleIndex=0;roleIndex<7;roleIndex++)
             {
                 var role=RealmState.Units[roleIndex];
-                int voices=role switch {"farmer"=>4,"ram" or "breaker"=>2,_=>3};
+                int voices=role switch {"farmer"=>4,"breaker"=>2,_=>3};
                 for(int id=0;id<voices;id++)
                 {
                     _mixProbe.StartTake($"sample{voiceIndex++:D2}");
@@ -601,7 +662,7 @@ namespace Zhulu.Presentation
             float started=Time.realtimeSinceStartup;
             BeginCampaign();
             if(_page!=Page.World || IsNetworked || !InRealm || !_realm.Sandbox || !_realm.DirectControl ||
-                _realm.WorldIndex!=map || _realm.Powers.Count!=72 || _realm.PowerLimit!=108 ||
+                _realm.WorldIndex!=map || _realm.Powers.Count!=72 || _realm.PowerLimit!=84 || _realm.FoundingLimit!=84 ||
                 _realm.Width!=2400 || _realm.WorldHeight!=1600 || _realm.FoundRadius!=14 ||
                 _realm.SiteRadius!=5 || _realm.LayoutIndex!=6 || _realm.Player!=0 ||
                 !_realm.HasCampaignPlots || _realm.Cells.Exists(c=>!c.Known || !c.Visible))
@@ -628,6 +689,9 @@ namespace Zhulu.Presentation
             { Debug.LogError($"MAP_FAIL {map} {_worldView?.ProbeState}"); yield break; }
             yield return new WaitForSecondsRealtime(1);
             yield return new WaitForEndOfFrame();
+            if(_cellSize!=16 || MapBearing.Degrees!=0)
+            { Debug.LogError("MAP_FAIL campaign camera"); yield break; }
+            Debug.Log($"MAP_FIXED zoom={_cellSize} bearing={MapBearing.Degrees} limit={_realm.FoundingLimit}");
             CaptureMapFrame($"world-{map}");
             var usable=ScreenLayout.Current;
             var holes=Screen.cutouts;
@@ -778,10 +842,10 @@ namespace Zhulu.Presentation
             WorldHome();
             yield return WaitForMapFrame(()=>_worldView.ProbeCity);
             if(!CheckMapShot($"city-{map}",_worldView.ProbeCity)) yield break;
-            TurnAtlas(57,_worldFrame.center-_worldViewport.center);
+            InspectBearing(57,_worldFrame.center-_worldViewport.center);
             yield return WaitForMapFrame(()=>_worldView.ProbeOrbit(57));
             if(!CheckMapShot("city-orbit",_worldView.ProbeOrbit(57))) yield break;
-            TurnAtlas(-MapBearing.Degrees,_worldFrame.center-_worldViewport.center);
+            InspectBearing(-MapBearing.Degrees,_worldFrame.center-_worldViewport.center);
             yield return WaitForMapFrame(()=>_worldView.ProbeOrbit(0));
             if(!_worldView.ProbeOrbit(0)) { Debug.LogError("MAP_FAIL return north"); yield break; }
             var townFocus=WorldFocus;
@@ -800,22 +864,22 @@ namespace Zhulu.Presentation
             if(_worldPawn!=0 || !_worldSelectedPawns.Contains(0) || farmer.Order!=WorldPawnOrder.Idle)
             { Debug.LogError("MAP_FAIL overview lost farmer "+_worldPawn);yield break; }
             long order=farmer.Started;
-            ZoomAtlas(WorldFit/_cellSize,Vector2.zero);
+            InspectZoom(WorldFit/_cellSize,Vector2.zero);
             ClampAtlas();
             yield return WaitForMapFrame(()=>_worldView.ProbeOverview);
             if(!AtWorldOverview || !_worldView.ProbeCoverage(safe))
             { Debug.LogError("MAP_FAIL gesture overview "+_worldView.ProbeState); yield break; }
-            TurnAtlas(31,Vector2.zero);
+            InspectBearing(31,Vector2.zero);
             yield return WaitForMapFrame(()=>_worldView.ProbeOverview);
             if(!CheckMapShot("overview-orbit",_worldView.ProbeCoverage(safe) &&
                 Mathf.Abs(MapBearing.Degrees-31)<.01f)) yield break;
-            TurnAtlas(-MapBearing.Degrees,Vector2.zero);
+            InspectBearing(-MapBearing.Degrees,Vector2.zero);
             yield return WaitForMapFrame(()=>_worldView.ProbeOverview);
             if(!_worldView.ProbeCoverage(safe) || Mathf.Abs(MapBearing.Degrees)>.01f)
             {Debug.LogError("MAP_FAIL rotated overview return");yield break;}
             var northWest=new Vector2(33,32);
             Tap(northWest);
-            if(StrategicView || Vector2.Distance(WorldFocus,northWest)>.05f)
+            if(StrategicView || _cellSize!=16 || MapBearing.Degrees!=0 || Vector2.Distance(WorldFocus,northWest)>.05f)
             { Debug.LogError($"MAP_FAIL focus {WorldFocus} farmer={_worldPawn} layer={_layerBar} highlighted={_worldView.Highlight}"); yield break; }
             Debug.Log($"MAP_NAV northwest={WorldFocus} farmer={_worldPawn}");
             var corner=new Vector2(12,12);
@@ -824,21 +888,34 @@ namespace Zhulu.Presentation
             ClampAtlas();
             CancelAtlasInput();
             yield return WaitForMapFrame(()=>_worldView.ProbeEdge);
-            if(!CheckMapShot("northwest",_worldView.ProbeEdge && Vector2.Distance(WorldFocus,corner)<.05f &&
+            if(!CheckMapShot("northwest-fixed",_worldView.ProbeEdge && _cellSize==16 && MapBearing.Degrees==0 &&
+                Vector2.Distance(WorldFocus,corner)<.05f &&
                 !_placingCapital && _realm.Buildings.Count==0 && _realm.Local.Founded &&
                 _realm.Local.HomeX==(int)target.x && _realm.Local.HomeY==(int)target.y &&
                 _worldPawn==0 && farmer.Started==order &&
                 farmer.Order==WorldPawnOrder.Idle)) yield break;
 
-            // Navigate across the map and pan over a real tile seam at a
-            // closer zoom, without clearing the selected worker.
+            // The fixed play view cannot contain the full y=7..34 sample strip.
+            // Reproduce the historical reference framing for the rim measurement
+            // only after exercising overview navigation and dragging at 16.
+            float rimScale=Mathf.Clamp(Mathf.Min(_worldFrame.width,_worldFrame.height)/68f,3f,18f);
+            InspectZoom(rimScale/_cellSize,_worldFrame.center-_worldViewport.center);
+            ClampAtlas();
+            yield return WaitForMapFrame(()=>_worldView.ProbeEdge);
+            if(!CheckMapShot("northwest",_worldView.ProbeEdge && Vector2.Distance(WorldFocus,corner)<.05f &&
+                Mathf.Approximately(_cellSize,rimScale))) yield break;
+
+            // Navigate across the map and pan over a real tile seam without
+            // clearing the selected worker.
             ToggleWorldOverview();
             yield return WaitForMapFrame(()=>_worldView.ProbeOverview);
             var westBank=new Vector2(1787,671);
             var crossing=new Vector2(1801,667);
             Tap(westBank);
+            if(_cellSize!=16 || MapBearing.Degrees!=0)
+            { Debug.LogError("MAP_FAIL west bank command camera"); yield break; }
             float zoom=Mathf.Min(_worldFrame.width/51,_worldFrame.height/34);
-            ZoomAtlas(zoom/_cellSize,_worldFrame.center-_worldViewport.center);
+            InspectZoom(zoom/_cellSize,_worldFrame.center-_worldViewport.center);
             BeginAtlasDrag(_worldViewport,_worldFrame.center);
             ContinueAtlasDrag(_worldViewport,_worldFrame.center+AtlasBearing.Pixels(westBank-crossing,_cellSize));
             ClampAtlas();
@@ -849,19 +926,25 @@ namespace Zhulu.Presentation
             WorldHome();
             yield return WaitForMapFrame(()=>_worldView.ProbeCity);
             if(!CheckMapShot("home-return",_worldView.ProbeCity && Mathf.Abs(_cellSize-16)<.001f)) yield break;
-            // Same settlement and view transform as pinch zoom, with a whole
+            // Additional inspection views of the same settlement, with a whole
             // building shot before the gate fills the frame at maximum zoom.
             // Deselect through the ordinary HUD path after verifying order retention.
             ClearWorldSelection();
             var seatPoint=WorldPoint(_realm.Cells[_realm.Local.Capital]);
             var anchor=_worldFrame.center-_worldViewport.center;
-            ZoomAtlas(Mathf.Min(_worldFrame.width/26f,_worldFrame.height/25f)/_cellSize,anchor);
+            InspectZoom(Mathf.Min(_worldFrame.width/26f,_worldFrame.height/25f)/_cellSize,anchor);
             WorldFocus=seatPoint-Vector2.up*2f;
             ClampAtlas();
             yield return WaitForMapFrame(()=>_worldView.ProbeCity);
             if(!CheckMapShot("city-framed",_worldView.ProbeCity)) yield break;
-            ZoomAtlas(MaxWorldScale*1.01f/_cellSize,anchor);
-            // At maximum zoom leave room for the threshold and the first road slabs.
+            InspectZoom(MaxWorldScale*1.01f/_cellSize,anchor);
+            // Frame the south threshold and its approach independently of
+            // the roof close-up and the actual Android tap on the keep.
+            WorldFocus=_worldView.ProbeThreshold-Vector2.up*2.4f;
+            ClampAtlas();
+            yield return WaitForMapFrame(()=>_worldView.ProbeCity);
+            if(!CheckMapShot("city-threshold",_worldView.ThresholdVisible &&
+                Mathf.Approximately(_cellSize,MaxWorldScale))) yield break;
             WorldFocus=seatPoint-Vector2.up*2.88f;
             ClampAtlas();
             yield return WaitForMapFrame(()=>_worldView.ProbeCity);
@@ -884,13 +967,13 @@ namespace Zhulu.Presentation
                 (shot:"stone-arch",mesh:"ArchBridge",at:new Vector2(1341.172f,600.993f),height:2f,width:23f) })
             {
                 bool arch=spot.shot=="stone-arch";
-                if(arch) TurnAtlas(-63,anchor);
-                ZoomAtlas(Mathf.Min(_worldFrame.width,_worldFrame.height)/spot.width/_cellSize,anchor);
+                if(arch) InspectBearing(-63,anchor);
+                InspectZoom(Mathf.Min(_worldFrame.width,_worldFrame.height)/spot.width/_cellSize,anchor);
                 WorldFocus=MapBearing.Forward(spot.at)-Vector2.up*(spot.height*WorldAtlasView.ProjectionSlope);
                 ClampAtlas();
                 yield return WaitForMapFrame(()=>_worldView.ProbeScenery(spot.mesh,spot.at));
                 if(!CheckMapShot(spot.shot,_worldView.ProbeScenery(spot.mesh,spot.at))) yield break;
-                if(arch) TurnAtlas(63,anchor);
+                if(arch) InspectBearing(63,anchor);
             }
             // Inspect real, unowned sites with their live garrisons. The four
             // names must resolve to neutral meshes, including the two aliases
@@ -935,13 +1018,17 @@ namespace Zhulu.Presentation
             OpenWorldBuild();
             yield return new WaitForEndOfFrame();
             CaptureMapFrame("build-grid");
-            if(!_worldBuildOpen || !_empirePanel || !_empireAtlas || AtlasAccepts(_worldViewport,_worldViewport.center))
+            if(!_worldBuildOpen || !_empireAtlas || _overlayBlock!=BuildDrawer ||
+                BuildDrawer.width*BuildDrawer.height>W*H*.20f || AtlasAccepts(_worldViewport,_worldViewport.center))
             { Debug.LogError("MAP_FAIL construction UI"); yield break; }
             OpenWorldBuild();
             InspectLand(_realm.Local.Capital);
             _worldSiteSelected=true;
             yield return new WaitForEndOfFrame();
             CaptureMapFrame("capital-menu");
+            if(_overlayBlock!=DetailCard || AtlasAccepts(_worldViewport,DetailCard.center) ||
+                !AtlasAccepts(_worldViewport,new Vector2(W*.5f,H*.40f)))
+            { Debug.LogError("MAP_FAIL capital card hit area"); yield break; }
             EmpireClose();
             ShowMenu();
             yield return new WaitForEndOfFrame();
@@ -981,7 +1068,7 @@ namespace Zhulu.Presentation
             _mixProbe.FinishTake();
             if(!CheckMapShot("barracks",barracks.Ready && _worldView.ProbeBarracks)) yield break;
             if(!CheckMapShot("camp-close",_worldView.BuildingVisible(barracks.Id))) yield break;
-            TurnAtlas(57,anchor);
+            InspectBearing(57,anchor);
             yield return WaitForMapFrame(()=>_worldView.ProbeBarracks);
             if(!CheckMapShot("camp-orbit",_worldView.ProbeBarracks && _worldView.BuildingVisible(barracks.Id) &&
                 Mathf.Abs(MapBearing.Degrees-57)<.01f)) yield break;
@@ -995,7 +1082,7 @@ namespace Zhulu.Presentation
             Debug.Log("MAP_TAP_PASS barracks bearing=57");
             CaptureMapFrame("training");
             EmpireClose();
-            TurnAtlas(-MapBearing.Degrees,anchor);
+            InspectBearing(-MapBearing.Degrees,anchor);
             yield return WaitForMapFrame(()=>_worldView.ProbeBarracks);
             // Stage the same live campaign, never create a separate demo map.
             yield return new WaitForEndOfFrame();
@@ -1162,32 +1249,77 @@ namespace Zhulu.Presentation
             _link=new LanLink(true,"127.0.0.1",_pin);
             _room=new AtlasRoom{Seed=Seed};
             _ready=true;
+            // Wait for the new atlas before starting the socket clock. The
+            // listening host cannot advance until a guest connects and starts.
+            yield return WaitForMapFrame(()=>_worldView!=null && _worldView.ProbeCity,"linked");
+            if(_worldView==null || !_worldView.ProbeCity || _realm.Time!=0)
+            {Debug.LogError("MAP_FAIL linked opening "+_worldView?.ProbeState);yield break;}
             using(var guest=new LanLink(false,"127.0.0.1",_pin))
             {
                 float deadline=Time.realtimeSinceStartup+30;
                 while(!(_link.Online && guest.Online) && Time.realtimeSinceStartup<deadline)yield return null;
-                if(!guest.Online){Debug.LogError("MAP_FAIL linked socket");yield break;}
+                if(!_link.Online || !guest.Online){Debug.LogError("MAP_FAIL linked socket");yield break;}
                 _started=true;
                 SendSnapshot();
+                deadline=Time.realtimeSinceStartup+30;
                 string packet=null;
                 while((packet=guest.Latest())==null && Time.realtimeSinceStartup<deadline)yield return null;
                 if(packet==null || !packet.StartsWith("Z01")){Debug.LogError("MAP_FAIL linked frame");yield break;}
-                var remote=JsonUtility.FromJson<AtlasFrame>(packet.Substring(3)).State;
+                var initial=JsonUtility.FromJson<AtlasFrame>(packet.Substring(3));
+                if(initial?.Session!=_atlasId || initial.State==null || !initial.State.LinkedWorld)
+                {Debug.LogError("MAP_FAIL linked session");yield break;}
+                var remote=initial.State;
+                long initialTime=remote.Time;
                 remote.CopyTerrain(_realm);remote.SwapSeat();
-                if(!remote.ValidWorld()||remote.Player==_realm.Player || !guest.Send("O"+JsonUtility.ToJson(
-                    new RealmState.AtlasOrder{Op="train",A=7,B=1,Id=-1})))
+                int visitor=remote.Player;
+                if(!remote.ValidWorld() || visitor!=_realm.Peer || visitor==_realm.Player)
                 {Debug.LogError("MAP_FAIL linked role");yield break;}
+                // Submit the order emitted by the same guest training code as
+                // the player. A literal unit index once requested a scout.
                 int workers=remote.Local.Workers;
-                while(_realm.Powers[1].Workers==workers && Time.realtimeSinceStartup<deadline)yield return null;
-                if(_realm.Powers[1].Workers!=workers+1||_page!=Page.World)
-                {Debug.LogError("MAP_FAIL linked production");yield break;}
-                // The spectator and linked-world probes run after a full map
-                // switch. A fixed delay can still be showing the old camera.
-                yield return WaitForMapFrame(()=>_worldView!=null && _worldView.ProbeCity);
+                RealmState.AtlasOrder workerOrder=null;
+                remote.Forward=value=>workerOrder=value;
+                string error=remote.Enlist(visitor,-1,RealmState.FarmerUnit,1);
+                remote.Forward=null;
+                if(error!="" || workerOrder==null || workerOrder.Op!="train" || workerOrder.A!=RealmState.FarmerUnit ||
+                   !guest.Send("O"+JsonUtility.ToJson(workerOrder)))
+                {Debug.LogError($"MAP_FAIL linked training request side={visitor} error={error}");yield break;}
+                // PumpNetwork publishes BEFORE Advance. A training completion
+                // therefore needs another normal host tick and a TCP delivery.
+                // Give each phase its own window, checking the result first in
+                // case a single software-rendered frame took longer than that.
+                deadline=Time.realtimeSinceStartup+30;
+                while(_realm.Powers[visitor].Workers==workers && guest.Online && _link.Online &&
+                      _page==Page.World && Time.realtimeSinceStartup<deadline)yield return null;
+                int hostCount=_realm.Powers[visitor].Workers;
+                if(hostCount!=workers+1 || !guest.Online || !_link.Online || _page!=Page.World)
+                {Debug.LogError($"MAP_FAIL linked production side={visitor} before={workers} host={hostCount} time={_realm.Time}");yield break;}
+                int received=workers;
+                long deliveredTime=initialTime;
+                deadline=Time.realtimeSinceStartup+30;
+                while(guest.Online && _link.Online && _page==Page.World)
+                {
+                    packet=guest.Latest();
+                    if(packet!=null && packet.StartsWith("Z01"))
+                    {
+                        var delivery=JsonUtility.FromJson<AtlasFrame>(packet.Substring(3));
+                        if(delivery?.Session==_atlasId && delivery.State?.Peer==visitor &&
+                           delivery.State.LinkedWorld && delivery.State.Time>initialTime)
+                        {
+                            deliveredTime=delivery.State.Time;
+                            received=delivery.State.Powers[visitor].Workers;
+                            if(received!=workers)break;
+                        }
+                    }
+                    if(Time.realtimeSinceStartup>=deadline)break;
+                    yield return null;
+                }
+                if(received!=hostCount || _page!=Page.World)
+                {Debug.LogError($"MAP_FAIL linked delivery side={visitor} before={workers} host={hostCount} guest={received} ticks={initialTime}/{_realm.Time}/{deliveredTime}");yield break;}
                 if(!guest.Online || !_link.Online || _worldView==null || !_worldView.ProbeCity ||
                     !CheckMapShot("linked-world",_realm.LinkedWorld))
                 {Debug.LogError("MAP_FAIL linked camera "+_worldView?.ProbeState);yield break;}
-                Debug.Log("MAP_LINK authority=host players=2 training=guest");
+                Debug.Log($"MAP_LINK authority=host players=2 training=guest workers={workers}->{hostCount} synced={received} ticks={initialTime}/{_realm.Time}/{deliveredTime}");
             }
             Debug.Log($"MAP_PASS {map} {_worldView.ProbeState}");
             yield return TestSpectator();

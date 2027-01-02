@@ -50,19 +50,6 @@ namespace Zhulu.Presentation
             _choosingTarget = false;
         }
 
-        private void ZoomAtlas(float factor, Vector2 offset)
-        {
-            float next = _realm.Sandbox ? Mathf.Clamp(_cellSize * factor, WorldFit, MaxWorldScale)
-                : Mathf.Clamp(_cellSize * factor, 24, 160);
-            if (_realm.Sandbox && !StrategicView && next < WorldAtlasView.OverviewScale)
-                RememberWorldView();
-            _atlasCenter += _realm.Sandbox
-                ? AtlasBearing.Units(offset,_cellSize)-AtlasBearing.Units(offset,next)
-                : offset*(1f/_cellSize-1f/next);
-            _cellSize = next;
-            if (_realm.Sandbox && AtWorldOverview) FitWorld();
-        }
-
         // The preview is the only movable target. Buildings never enter this state.
         private bool _dragPreview, _dragRotate;
         private Vector2 _previewAnchor;
@@ -74,8 +61,10 @@ namespace Zhulu.Presentation
             _moving=false;
             _dragPreview=false;
             _dragRotate=false;
+            if(_economyDetail || _worldBuildOpen)return;
             if (_realm.Sandbox && !StrategicView && _worldView!=null &&
-                (_placingCapital || _detailStep==DetailStep.Facing) && _worldView.HitRotationHandle(p))
+                (_placingCapital || _detailStep==DetailStep.Facing) &&
+                _worldView.HitRotationHandle(p-viewport.position))
             {
                 _dragRotate=true;
                 return;
@@ -95,13 +84,14 @@ namespace Zhulu.Presentation
             if (!_moving) return;
             if (_dragRotate && _worldView!=null)
             {
-                int deg=_worldView.DragRotationDegrees(p);
+                int deg=_worldView.DragRotationDegrees(p-viewport.position);
                 if(_detailStep==DetailStep.Facing) _facingPreview=deg;
                 else { _buildFacing=deg; _buildRotating=true; }
                 return;
             }
             if (!_dragPreview)
             {
+                if(_realm.WatchWorld)_watchFollow=_watchDirector=false;
                 _atlasCenter=_initialCenter-(_realm.Sandbox ? AtlasBearing.Units(p-_pointerStart,_cellSize) : (p-_pointerStart)/_cellSize);
                 return;
             }
@@ -118,66 +108,35 @@ namespace Zhulu.Presentation
             _notice="";
         }
 
-        private bool _atlasPinch;
+        private bool _multiTouch;
         private bool _atlasUiGesture;
         private int _atlasFinger = -1;
-        private float _atlasDistance;
-        private Vector2 _atlasMid, _twistAxis;
-        private bool _twisting, _rightDrag;
-        private int _twistFinger;
-
-        // A point under the fingers retains its ground position during a
-        // simultaneous pan, twist and zoom. The simulation stays north-up.
-        private void TurnAtlas(float degrees,Vector2 offset)
-        {
-            if(!_realm.Sandbox || _worldView==null || degrees==0) return;
-            bool fit=AtWorldOverview;
-            var old=MapBearing;
-            var next=new AtlasBearing(old.Degrees+degrees,new Vector2(_realm.Width*.5f,_realm.WorldHeight*.5f));
-            Vector2 Reproject(Vector2 point)
-            {
-                var ground=_worldView.GroundPoint(point);
-                return point+(next.Forward(ground)-old.Forward(ground));
-            }
-            var finger=AtlasBearing.Units(offset,_cellSize);
-            var projected=_atlasCenter+finger;
-            var flat=old.Inverse(projected);
-            bool outside=flat.x<0 || flat.x>_realm.Width || flat.y<0 || flat.y>_realm.WorldHeight;
-            if(!fit) _atlasCenter=(outside ? next.Forward(flat) : Reproject(projected))-finger;
-            if(_returnScale>0) _returnFocus=Reproject(_returnFocus);
-            if(_peekScale>0) _peekFocus=Reproject(_peekFocus);
-            _worldView.Bearing=next;
-            if(fit) FitWorld();
-        }
-
-        private void TwistAtlas(int id,Vector2 axis,Vector2 offset)
-        {
-            if(_atlasDistance<=0 || _twistFinger!=id)
-            {
-                _twistAxis=axis;
-                _twistFinger=id;
-                _twisting=false;
-                return;
-            }
-            float cross=_twistAxis.x*axis.y-_twistAxis.y*axis.x;
-            float dot=_twistAxis.x*axis.x+_twistAxis.y*axis.y;
-            float delta=(float)(Math.Atan2(cross,dot)*180/Math.PI);
-            if(!_twisting && Math.Abs(delta)<2.5f) return;
-            _twisting=true;
-            _twistAxis=axis;
-            TurnAtlas(delta,offset);
-        }
+        private bool _panPair;
+        private Vector2 _atlasMid;
+        private bool _rightDrag;
 
         private void CancelAtlasInput()
         {
             DropGesture();
-            _rightDrag = _twisting = _dragPreview = _grabbed = _moving = _atlasPinch = _atlasUiGesture = false;
+            _rightDrag = _dragPreview = _dragRotate = _grabbed = _moving = _multiTouch = _atlasUiGesture = false;
             _atlasFinger = -1;
-            _atlasDistance = 0;
+            _panPair = false;
         }
 
         private void SelectAtlasPosition(Rect viewport, Vector2 p)
         {
+            if(_realm.Sandbox && _economyDetail)
+            {
+                _economyDetail=false;
+                CancelAtlasInput();
+                return;
+            }
+            if(_realm.Sandbox && _worldBuildOpen)
+            {
+                OpenWorldBuild();
+                MenuCue("close");
+                return;
+            }
             Vector2 cell = _atlasCenter + (_realm.Sandbox ? AtlasBearing.Units(p-viewport.center,_cellSize) : (p-viewport.center)/_cellSize);
             if (_realm.Sandbox)
             {
@@ -209,7 +168,6 @@ namespace Zhulu.Presentation
             if (_realm.Sandbox)
             {
                 if (_cellSize < WorldFit) FitWorld();
-                _cellSize = Mathf.Min(_cellSize, MaxWorldScale);
                 // Clamp the point under the usable midpoint, not the viewport
                 // edges. This keeps all four corners reachable on any display.
                 var point=MapBearing.Inverse(WorldFocus);
@@ -258,43 +216,54 @@ namespace Zhulu.Presentation
             if (count == 0)
             {
                 _atlasFinger = -1;
-                _atlasPinch = false;
+                _multiTouch = false;
                 _atlasUiGesture = false;
-                _atlasDistance = 0;
+                _panPair = false;
                 return false;
             }
             if (Event.current.type != EventType.Repaint) return true;
             _rightDrag = _grabbed = false;
             Vector2 p = At(0);
             ObserveAtlasTouch(phase.ToString(),id,count,p);
-            if (phase == WorldPhase.Began && !AtlasAccepts(viewport,p)) _atlasUiGesture = true;
-            if (count >= 2 && (!AtlasAccepts(viewport,p) || !AtlasAccepts(viewport,At(1)))) _atlasUiGesture = true;
-            if(count>=2||phase==WorldPhase.Canceled||_atlasUiGesture)DropGesture();
-            if (_atlasUiGesture) return true;
-            if (count >= 2 || _atlasPinch)
+            if (phase == WorldPhase.Began && !AtlasAccepts(viewport,p,true)) _atlasUiGesture = true;
+            if (count >= 2 && (!AtlasAccepts(viewport,p,true) || !AtlasAccepts(viewport,At(1),true))) _atlasUiGesture = true;
+            if(count>=2 || phase==WorldPhase.Canceled)DropGesture();
+            if(_atlasUiGesture)
             {
-                _dragPreview=false;
-                _atlasPinch = true;
-                if (count != 2) { _atlasDistance = 0; return true; }
-                Vector2 b = At(1);
-                float distance = Vector2.Distance(p, b);
-                var mid = (p + b) * .5f;
-                if (!AtlasAccepts(viewport,p) || !AtlasAccepts(viewport,b) || distance < 14)
+                // A button may already have armed Box, Path or Patrol before
+                // this repaint sees its release. Only cancel a live stroke.
+                if(_wheel || _stroke.Count!=0)DropGesture();
+                _atlasFinger=-1;
+                if(count==1 && (phase==WorldPhase.Ended || phase==WorldPhase.Canceled))
                 {
-                    _atlasDistance = 0;
+                    _atlasUiGesture=_multiTouch=false;
+                    _panPair=false;
+                }
+                return true;
+            }
+            if (count >= 2 || _multiTouch)
+            {
+                _dragPreview=_dragRotate=false;
+                _multiTouch = true;
+                if (count != 2) { _panPair = false; return true; }
+                Vector2 b = At(1);
+                var mid = (p + b) * .5f;
+                if (!AtlasAccepts(viewport,p,true) || !AtlasAccepts(viewport,b,true))
+                {
+                    _panPair = false;
                     return true;
                 }
-                if(_realm.Sandbox) TwistAtlas(id,b-p,_atlasMid-viewport.center);
-                if (_atlasDistance > 0)
+                if (_panPair && (mid-_atlasMid).sqrMagnitude>0)
                 {
-                    ZoomAtlas(distance / _atlasDistance, _atlasMid - viewport.center);
+                    if(_realm.WatchWorld)_watchFollow=_watchDirector=false;
+                    // A pinch or twist may translate its midpoint. The lens stays fixed.
                     if (!_realm.Sandbox || !AtWorldOverview)
                         _atlasCenter -= _realm.Sandbox ? AtlasBearing.Units(mid-_atlasMid,_cellSize) : (mid-_atlasMid)/_cellSize;
                 }
                 _atlasMid = mid;
-                _atlasDistance = distance;
+                _panPair = true;
             }
-            else if (phase == WorldPhase.Began && AtlasAccepts(viewport,p))
+            else if (phase == WorldPhase.Began && AtlasAccepts(viewport,p,true))
             {
                 BeginAtlasDrag(viewport,p);
                 _atlasFinger = id;
@@ -306,7 +275,7 @@ namespace Zhulu.Presentation
                 if (phase==WorldPhase.Ended)
                 {
                     FinishTrace(viewport);
-                    if (!_moving && !_dragPreview && !_dragRotate && AtlasAccepts(viewport,p))
+                    if (!_moving && !_dragPreview && !_dragRotate && AtlasAccepts(viewport,p,true))
                         SelectAtlasPosition(viewport,_realm.Sandbox && !_placingCapital ? _pointerStart : p);
                     _dragPreview=false;
                     _dragRotate=false;
@@ -325,23 +294,32 @@ namespace Zhulu.Presentation
             if (ev.isMouse && GUIUtility.hotControl != 0) return;
             if (AtlasTouch(viewport))
             {
-                if (ev.isMouse && AtlasAccepts(viewport,ev.mousePosition)) ev.Use();
+                if (ev.isMouse && AtlasAccepts(viewport,ev.mousePosition,true)) ev.Use();
                 return;
             }
             Vector2 p = ev.mousePosition;
-            if (_realm.Sandbox && ev.button==1 && ev.isMouse)
+            bool panOnly=ev.button==1;
+#if UNITY_STANDALONE_OSX
+            // Secondary drag always pans, even in drag-to-select mode.
+            // Retain ownership if Option is released before the mouse button.
+            panOnly|=_rightDrag || (ev.button==0 && ev.alt && ev.type==EventType.MouseDown);
+            if(!panOnly)DesktopDrag(ev,p);
+#endif
+            if (_realm.Sandbox && panOnly && ev.isMouse)
             {
-                if(ev.type==EventType.MouseDown && AtlasAccepts(viewport,p))
+                if(ev.type==EventType.MouseDown && AtlasAccepts(viewport,p,true))
                 {
+                    if(_grabbed)DropGesture();
                     _rightDrag=true;
                     _pointerStart=p;
-                    _grabbed=_dragPreview=false;
+                    _grabbed=_dragPreview=_dragRotate=false;
                 }
                 if(_rightDrag)
                 {
                     if(ev.type==EventType.MouseDrag)
                     {
-                        TurnAtlas((p.x-_pointerStart.x)*.35f,_worldFrame.center-viewport.center);
+                        _watchFollow=_watchDirector=false;
+                        if(!AtWorldOverview)_atlasCenter-=AtlasBearing.Units(p-_pointerStart,_cellSize);
                         _pointerStart=p;
                         ClampAtlas();
                     }
@@ -350,10 +328,11 @@ namespace Zhulu.Presentation
                     return;
                 }
             }
-            if (ev.type == EventType.ScrollWheel && AtlasAccepts(viewport,p))
+            if (ev.type == EventType.ScrollWheel && AtlasAccepts(viewport,p,true))
             {
-                if (ev.delta.y != 0)
-                    ZoomAtlas(ev.delta.y > 0 ? .8f : 1.25f, p - viewport.center);
+#if UNITY_STANDALONE_OSX
+                DesktopScroll(ev);
+#endif
                 // If a wheel event arrives while dragging, subsequent deltas
                 // must start at the new camera transform.
                 if (_grabbed && !_dragPreview)
@@ -365,7 +344,7 @@ namespace Zhulu.Presentation
                 }
                 ev.Use();
             }
-            if (ev.type == EventType.MouseDown && ev.button == 0 && AtlasAccepts(viewport,p))
+            if (ev.type == EventType.MouseDown && ev.button == 0 && AtlasAccepts(viewport,p,true))
             {
                 BeginAtlasDrag(viewport,p);
                 _grabbed = true;
@@ -380,12 +359,16 @@ namespace Zhulu.Presentation
             else if (ev.type == EventType.MouseUp && _grabbed)
             {
                 _grabbed = false;
+#if UNITY_STANDALONE_OSX
+                ContinueAtlasDrag(viewport,p,true);
+#else
                 ContinueAtlasDrag(viewport,p);
+#endif
                 FinishTrace(viewport);
                 bool grabbedPreview=_dragPreview || _dragRotate;
                 _dragPreview=false;
                 _dragRotate=false;
-                if (!_moving && !grabbedPreview && AtlasAccepts(viewport,p))
+                if (!_moving && !grabbedPreview && AtlasAccepts(viewport,p,true))
                 {
                     SelectAtlasPosition(viewport, p);
                 }
@@ -415,7 +398,7 @@ namespace Zhulu.Presentation
                 _worldView.BuildFacing=_buildFacing;
                 _worldView.ShowRotationGuide=_placingCapital&&(_buildRotating||_buildFacing!=0);
                 _worldView.PreviewFacing=_detailStep==DetailStep.Facing&&_panelId==_worldBuilding?_facingPreview:-1;
-                _worldView.SetSelections(_worldSelectedPawns,_worldSelectedBuildings);
+                _worldView.SetSelections(_worldSelectedPawns,_worldSelectedBuildings,_selectedAssault,_planning);
                 _worldView.Draw(viewport, _atlasCenter, _cellSize, _land, _originLand, _placingCapital && !StrategicView, _candidate, _worldPawn, _realm.Time+_accumulator, _worldBlueprint);
                 if(!_realm.WatchWorld)PaintTrace(viewport);
                 return;

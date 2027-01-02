@@ -40,7 +40,7 @@ $army=@($r.Pawns|Where-Object Troop -eq guard)
 Check ($army.Count -eq 2 -and ($army|Where-Object CommandGroup -ne 2).Count -eq 0) 'assignment'
 Check ($army[0].Order -eq 'Move' -and $army[0].Route.Length -ge 4) 'rally route'
 Check ($r.ValidWorld()) 'invalid rally state'
-Check ($r.EmployIdle(75) -eq 0 -and $r.FoodShare -eq 75) 'preserve assignments'
+Check ($r.EmployIdle() -eq 0 -and $r.FarmShare -eq 50) 'preserve assignments'
 'PASS joint training, priority, deployment and idle allocation'
 $one=[int[]]@($army[0].Id)
 $x=[float]$army[0].ToX
@@ -63,7 +63,7 @@ function DispatchCopy($state) {
 $copy=DispatchCopy $r
 $patrol=$copy.Pawn($one[0])
 Check ($copy.ValidWorld() -and $patrol.Patrol -and $patrol.Arrives -eq $army[0].Arrives) 'patrol reload'
-Check ($copy.FoodShare -eq 75 -and $copy.Reserved(0) -eq $r.Reserved(0)) 'work or queue lost'
+Check ($copy.FarmShare -eq 50 -and $copy.Reserved(0) -eq $r.Reserved(0)) 'work or queue lost'
 Check (@($copy.Buildings | Where-Object { $_.RallyEnabled -and $_.RallyGroup -eq 2 }).Count -eq 2) 'lost rally'
 $at=$patrol.Arrives
 $copy.Advance([int]($at-$copy.Time))

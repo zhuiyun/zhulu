@@ -271,6 +271,7 @@ namespace Zhulu.Simulation
                     if(n>=0 && ++job.Legs<=Cells.Count)
                     {
                         job.Next=n;
+                        job.HaltedAt=0;
                         job.LegStart=Time;
                         job.Due=Time+Leg(Cells[n],a);
                         if(FieldRoute(job)){Jobs.Add(job);return;}
@@ -335,6 +336,13 @@ namespace Zhulu.Simulation
                     if(index>=job.FieldGroups.Length)break;
                     int group=job.FieldGroups[index];
                     pawn.Formation=job.Formation;
+                    if(job.LastExchange>0 && index<job.Number)
+                    {
+                        // The view only models the front ranks. Selection
+                        // follows the complete roster, including the rear.
+                        job.Occupants??=new WorldPawn[Math.Min(job.FieldGroups.Length,job.Number)];
+                        job.Occupants[index]=pawn;
+                    }
                     pawn.Troop=MarchKind(job,index++);
                     pawn.CommandGroup=Math.Abs(group);
                     pawn.Detached=group<0;

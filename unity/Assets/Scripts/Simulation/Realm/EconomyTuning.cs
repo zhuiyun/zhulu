@@ -62,18 +62,17 @@ namespace Zhulu.Simulation
 
         // 按兵种区分日常维护（每 5 分钟一拍，整数确定性运算）：
         // 步兵/弓手/斥候/辅助：粮 4（1.0x），额外钱 0
-        // 骑兵/轻骑/游骑：粮 6（1.5x，人马双耗草料），额外钱 20/100（每 5 骑 +1 铜钱）
+        // 骑兵：粮 6（1.5x，人马双耗草料），额外钱 20/100（每 5 骑 +1 铜钱）
         // 军医：粮 4（1.0x），额外钱 25/100（每 4 医 +1 铜钱，药材补给）
-        // 冲车：粮 3（0.75x），额外钱 50/100（每 2 车 +1 铜钱，木铁修缮）
-        // 投石车/艨艟：粮 3（0.75x），额外钱 100/100（每 1 台 +1 铜钱，重械维护）
+        // 投石车：粮 3（0.75x），额外钱 100/100（每 1 台 +1 铜钱，重械维护）
         internal static int UnitFoodBase(string troop)
         {
             if (string.IsNullOrEmpty(troop)) return UpkeepBase;
             string kind = RealmRules.Catalog.TryGetValue(troop, out var spec) ? spec.BaseKind : troop;
             return kind switch
             {
-                "cavalry" or "lightHorse" or "courier" => 6,
-                "ram" or "breaker" or "gunboat" => 3,
+                "cavalry" => 6,
+                "breaker" => 3,
                 _ => UpkeepBase
             };
         }
@@ -87,10 +86,9 @@ namespace Zhulu.Simulation
             string kind = RealmRules.Catalog.TryGetValue(troop, out var spec) ? spec.BaseKind : troop;
             return kind switch
             {
-                "cavalry" or "lightHorse" or "courier" => 20,
+                "cavalry" => 20,
                 "medic" => 25,
-                "ram" => 50,
-                "breaker" or "gunboat" => 100,
+                "breaker" => 100,
                 _ => 0
             };
         }
@@ -142,5 +140,100 @@ namespace Zhulu.Simulation
             if (penalty < GradePenalties[2]) return 2;
             return 3;
         }
+
+        // New living-world campaigns. Account balance and troop cost fields use 1/100 units.
+        internal const int CoreFood=16, CoreCoin=10, FoodJob=18, CoinJob=12, JobsPerSite=2;
+        internal const int SettlementWork=8, ExtraLoad=2, SettleFood=4, SettleCoin=3;
+        internal const int DepotFoodPerLevel=12;
+        internal const int HubFood=6, HubCoin=4, HubCost=1, MaxFreight=4;
+        internal const int BaseAdmin=3, BaseJobs=3, StableLoyalty=60, MinimumLoyalty=45;
+        internal const int BaseFoodStore=2400, BaseCoinStore=1200, FoodStoreTier=300, CoinStoreTier=250;
+        internal const int FoodStoreHub=200, CoinStoreHub=150;
+        internal const int GrainCentsPerBase=25, PayCents=20, MarchPercent=25;
+        internal const int DebtMinutes=2, PeaceTimeFloor=80;
+
+        // Emergency planning only. Price one relief detachment and the gap
+        // during its training if all provincial receipts are interrupted.
+        internal const int ReliefUnit=1, MaxRelief=8, ReliefStep=12;
+        internal static int ReliefCount(int units) => Math.Min(MaxRelief,4+units/ReliefStep);
+        internal static int Reserve(int count,int cost,int localIncome,int outCents)
+        {
+            long deficit=Math.Max(0L,outCents-100L*localIncome);
+            int delay=count*RealmState.Seconds[ReliefUnit];
+            return Math.Max(PeaceTimeFloor,count*cost)+(int)((deficit*delay+5999)/6000);
+        }
+
+        // Each band applies only to the heads in it. The same weighted average is used
+        // for all types, regardless of where a unit is in the roster or on the map.
+        internal static long MarginalTotal(int n)
+        {
+            long total=0;int used=0;
+            for(int i=0;i<UpkeepTiers.Length && used<n;i++)
+            {
+                int end=i<TierBounds.Length?Math.Min(n,TierBounds[i]):n;
+                total+=(long)(end-used)*UpkeepTiers[i];
+                used=end;
+            }
+            return total;
+        }
+        internal static int FoodBill(int n,int raw,int field)
+        {
+            if(n==0)return 0;
+            long scale=1000L*n;
+            long all=(long)raw*GrainCentsPerBase*MarginalTotal(n);
+            return (int)((all+scale-1)/scale)+(field*GrainCentsPerBase*MarchPercent+99)/100;
+        }
+        internal static int WageBill(int n,int special)
+            => n*PayCents + Math.Max(0,n-CoinPayThreshold)*CoinPayPerTen*2 + special/5;
+        // Early boroughs carry their full weight. Once their combined levels
+        // exceed twice the tier, supervision needs a growing central staff.
+        internal static int Delegated(int tier,int levels)
+        {
+            int lo=0,hi=levels;
+            long square=2L*tier*levels;
+            while(lo<hi)
+            {
+                int mid=lo+(hi-lo+1)/2;
+                if((long)mid*mid<=square)lo=mid;else hi=mid-1;
+            }
+            return lo;
+        }
+        internal static int Surcharge(int load,int budget)
+        {
+            int e=Math.Max(0,load-budget);
+            return e+(int)(((long)e*e+budget-1)/budget);
+        }
+        internal static (int Food,int Coins) Revenue(Province c)
+        {
+            return c.Site switch {
+                WorldSite.City => (7,6), WorldSite.Village => (6,3), WorldSite.Farm => (10,2),
+                WorldSite.Market => (2,8), WorldSite.Mine => c.Harvest<RealmState.MineLimit?(2,8):(2,2),
+                WorldSite.Lumber => (3,6), WorldSite.Stable => (5,3), WorldSite.Pass => (2,2),
+                WorldSite.Ferry => (3,5), WorldSite.Ruins or WorldSite.Clearing => (0,0),
+                _ => (3,2) };
+        }
+
+        // Four 25-point dimensions. Neither stockpiling nor recruiting more
+        // troops adds uncapped points. A grade has no effect on combat or victory.
+        internal static int Assess(RealmPower f,TreasuryMinute z)
+        {
+            int production=Math.Min(10,f.Tier)+Math.Min(15,z.FarmHands+z.TradeHands);
+            int stable=Math.Min(25,3*z.Stable+2*Math.Min(5,z.Hubs));
+            int links=z.Districts==0?0:10*(z.Districts-z.Isolated)/z.Districts
+                +10*z.Settled/z.Districts+(z.Excess==0?5:0);
+            int treasury=(z.BalanceFood>=0?5:0)+(z.BalanceCoin>=0?5:0)
+                +(f.Food>=z.ReserveFood?5:0)+(f.Coins>=z.ReserveCoin?5:0)
+                +(f.RationCarry<100 && f.BackPay<100?5:0);
+            z.ProductionScore=production;
+            z.StabilityScore=stable;
+            z.RoutesScore=links;
+            z.BudgetScore=treasury;
+            return production+stable+links+treasury;
+        }
+
+        internal const int LotFood=50, TransitLoss=5, ContractLoss=2, MaxLots=3;
+        // Low grain reserves raise bids. No bid is accepted below the cash buffer.
+        internal static int GrainBid(int grain,int target)
+            => 10L*grain<=target?40:5L*grain<=target?30:25;
     }
 }

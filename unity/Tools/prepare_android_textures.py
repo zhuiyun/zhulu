@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Stage the Wanli Shanhe campaign and shared GLB textures for Android.
+"""Stage the Wanli Shanhe campaign and shared GLB textures for Android and macOS.
 
 Image bytes, geometry buffers, animation accessors and material parameters are
 preserved. Unity's TextureImporter performs the platform compression afterwards.

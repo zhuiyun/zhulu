@@ -2,6 +2,7 @@
 from collections import Counter
 import gzip
 import math
+import re
 from pathlib import Path
 import struct
 import unittest
@@ -12,7 +13,7 @@ VERTEX = struct.Struct('<6f4B')       # Unity position, normal, sRGB + alpha
 TRANSFORM = struct.Struct('<7f')      # east, height, north, degrees, XYZ scale
 PROFILE = struct.Struct('<4f')        # east, south, deck height, usable half-width
 GROUPS = ('Canopy', 'Ridges', 'Herbs', 'Bridges')
-UNIQUE = ('base', 'Avenue', 'Village')
+UNIQUE = ('base', 'Avenue', 'Village', 'Distant')
 DECK_MARGIN = 14  # Extra cells loaded around a tile for neighbouring bridge decks.
 
 
@@ -83,6 +84,18 @@ def deck_hit(grid, east, north):
 
 
 class CampaignPackets(unittest.TestCase):
+    def test_mac_packet_manifest(self):
+        tests=Path(__file__).resolve().parent
+        probe=(tests/'MacPlayerProbe.cs').read_text(encoding='utf-8')
+        manifest=probe.split('foreach(var (group,expected)',1)[1].split('var packet=',1)[0]
+        counts={key:int(n) for key,n in re.findall(r'\("([A-Za-z]+)",(\d+)\)',manifest)}
+        self.assertCountEqual(counts,GROUPS+UNIQUE)
+        for group,n in counts.items():
+            with gzip.open(STREAM/f'CampaignModel_{group}.bytes') as f:
+                self.assertEqual(struct.unpack('<4sH',f.read(6)),(b'ZCM1',n),group)
+        smoke=(tests/'mac-smoke.py').read_text(encoding='utf-8')
+        self.assertIn(f'MAC_PACKETS meshes={sum(counts.values())} ground=16 props=16',smoke)
+
     def test_mesh_upload_layout(self):
         # CampaignArt addresses uploaded meshes by name across all bundles.
         names = set()
@@ -131,30 +144,33 @@ class CampaignPackets(unittest.TestCase):
                     meshes[key] = (indices//3, lo, hi)
                 self.assertEqual(pack.at, len(pack.data))
                 if group in UNIQUE:
-                    if group=='Village':
-                        # Current Q export packs the build menu and neutral sites together.
-                        expected = ('Barracks Village Farm Market Infirmary Arsenal Rampart Pass '
+                    if group in ('base','Village','Distant'):
+                        expected = ('base Barracks Village Farm Market Infirmary Arsenal Rampart Pass '
                                     'Beacon Chevaux Pitfall City Hamlet Granary Bazaar Checkpoint '
                                     'Stable Mine Lumber Ferry Harbor Ruins Mountain Bandits Stronghold '
-                                    'Pirates Nomads Refugees Uprising Revolt Remnants baseFar')
-                        self.assertCountEqual(meshes.keys(),expected.split())
+                                    'Pirates Nomads Refugees Uprising Revolt Remnants').split()
+                        suffix={'base':'','Village':'Far','Distant':'Low'}[group]
+                        if group=='base':
+                            expected.extend(k+'Close' for k in 'base Village Farm Market Infirmary Barracks Beacon'.split())
+                        self.assertCountEqual(meshes.keys(),[k+suffix for k in expected])
                     else:
                         self.assertEqual(set(meshes),{group})
                 if group == 'base':
                     triangles, lo, hi = meshes[group]
-                    self.assertTrue(18_000 < triangles < 32_000)
+                    self.assertEqual(triangles, 5960)  # continuous palace eaves
                     near_bounds = lo + hi
                     self.assertTrue(-9.5 < lo[0] < -9 and 9 < hi[0] < 9.5)
-                    self.assertTrue(17 < hi[1] < 17.2 and -11 < lo[2] < -10)
+                    self.assertAlmostEqual(hi[1], 17.45402, places=3)
+                    self.assertTrue(-11 < lo[2] < -10)
                 elif group == 'Avenue':
                     triangles, lo, hi = meshes[group]
                     self.assertTrue(18_000 < triangles < 32_000)
                     self.assertTrue(-3 < lo[0] < -2.8 and 2.8 < hi[0] < 3)
                     self.assertTrue(-31 < lo[2] < -30 and -10 < hi[2] < -9)
                 elif group == 'Village':
-                    self.assertTrue(6.9 < meshes[group][2][1] < 7.1)
+                    self.assertAlmostEqual(meshes['VillageFar'][2][1], 6.42674, places=3)
                     faces, lo, hi = meshes['baseFar']
-                    self.assertTrue(2_900 < faces < 4_000)
+                    self.assertEqual(faces, 1016)
                     self.assertEqual(lo + hi, near_bounds)
                 elif group in ('Canopy', 'Ridges'):
                     for key, (tris, lo, hi) in meshes.items():

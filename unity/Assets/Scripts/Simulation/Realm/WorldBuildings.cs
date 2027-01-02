@@ -7,6 +7,7 @@ namespace Zhulu.Simulation
     public sealed class WorldBuilding
     {
         public int Id, Worker=-1, X, Y, Harvests;
+        public int DistrictPlusOne; // Zero is a capital facility or a legacy placement.
         public string Kind;
         public long Due, ClearDue;
         public List<int> Objects;
@@ -87,6 +88,22 @@ namespace Zhulu.Simulation
             return "";
         }
 
+        int ProductionDistrict(int x,int y)
+        {
+            int anchor=Local.Capital;
+            if(Empire && HasCampaignPlots)
+            {
+                int bestDist=(x-Local.HomeX)*(x-Local.HomeX)+(y-Local.HomeY)*(y-Local.HomeY);
+                foreach(var cell in Cells)
+                {
+                    if(cell.Owner!=Player || cell.Id==Local.Capital) continue;
+                    if(cell.Borough<=0 && cell.Site!=WorldSite.City && cell.Site!=WorldSite.Village) continue;
+                    int d=(x-cell.X)*(x-cell.X)+(y-cell.Y)*(y-cell.Y);
+                    if(d<bestDist && d<=BuildRadius*BuildRadius) { bestDist=d; anchor=cell.Id; }
+                }
+            }
+            return anchor;
+        }
         public string CanBuildWorld(string kind, int x, int y)
         {
             if(WatchWorld) return "观战中无法下令";
@@ -109,18 +126,7 @@ namespace Zhulu.Simulation
             if (Paused) return "请先继续游戏";
             if (!Local.Founded) return "请先建造主城";
             if (Cells[Local.Capital].Owner != Player) return "主城已经失守";
-            int anchor=Local.Capital;
-            if(Empire && HasCampaignPlots)
-            {
-                int bestDist=(x-Local.HomeX)*(x-Local.HomeX)+(y-Local.HomeY)*(y-Local.HomeY);
-                foreach(var cell in Cells)
-                {
-                    if(cell.Owner!=Player || cell.Id==Local.Capital) continue;
-                    if(cell.Borough<=0 && cell.Site!=WorldSite.City && cell.Site!=WorldSite.Village) continue;
-                    int d=(x-cell.X)*(x-cell.X)+(y-cell.Y)*(y-cell.Y);
-                    if(d<bestDist && d<=BuildRadius*BuildRadius) { bestDist=d; anchor=cell.Id; }
-                }
-            }
+            int anchor=ProductionDistrict(x,y);
             string problem=PlotProblem(anchor,x,y,kind);
             if(problem!="") return problem;
             if(Empire)return Array.IndexOf(Sites,kind)>=5 && Local.Tier<2?"主城二级解锁":Local.Coins<Price(kind)?"铜钱不足":"";
@@ -147,7 +153,9 @@ namespace Zhulu.Simulation
                 var cost=RealmRules.Cost[kind];
                 Local.Food-=cost.FoodCost; Local.Wood-=WorldBuildWood(kind); Local.Metal-=cost.MetalCost;
             }
+            int district=Stewardship && (kind=="market"||kind=="farm")?ProductionDistrict(x,y):Local.Capital;
             Buildings.Add(new WorldBuilding { Id=NextBuildingId++, Worker=-1, Automatic=true,Kind=kind, Facing=facing, X=x, Y=y,
+                DistrictPlusOne=district==Local.Capital?0:district+1,
                 ClearDue=plan.Count==0?0:Time+plan.Seconds, Objects=plan.Count==0?null:keys, Salvage=plan.Wood,
                 Due=Time+plan.Seconds+(IsClearing(kind)?0:kind=="base"?30:Empire?20:RealmRules.Cost[kind].TrainSeconds) });
             Forward?.Invoke(new AtlasOrder{Op="build",Id=facing,A=x,B=y,Kind=kind});

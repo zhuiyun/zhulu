@@ -228,6 +228,16 @@ namespace Zhulu.Simulation
 
         static bool IsCamp(WorldSite site) => site==WorldSite.Bandits || site==WorldSite.Mountain || site==WorldSite.Stronghold;
 
+        WorldStock CaptureStock(WorldSite site)
+        {
+            if(site==WorldSite.Clearing || (uint)site>=Spoils.Length)return default;
+            var reward=Spoils[(int)site];
+            if(Empire)reward=new WorldStock(reward.Food,0,0,0,
+                reward.Coins+reward.Wood/2+reward.Iron+reward.Horses*4+reward.Plans*10);
+            return Stewardship && !IsCamp(site) && site!=WorldSite.Ruins?
+                new WorldStock(reward.Food/4,0,0,0,reward.Coins/4):reward;
+        }
+
         // Persist the most recent displacement so a save between the battle
         // and the next migration pulse yields the same refugees or survivors.
         public int RetreatFrom=-1, RetreatSide=-1;
@@ -245,7 +255,16 @@ namespace Zhulu.Simulation
                     c.Borough=Math.Max(c.Borough,1);
                     if(c.Site!=WorldSite.Clearing)c.Site=WorldSite.City;
                 }
-                foreach(var district in Cells)if(district.Owner==previous)district.Owner=side;
+                foreach(var district in Cells)if(district.Owner==previous)
+                {
+                    district.Owner=side;
+                    if(Stewardship)
+                    {
+                        ResetRegistry(district,65);
+                        // The surrendered garrison stays with the district, including its real types.
+                        if(district.RosterOwner==previous)district.RosterOwner=side;
+                    }
+                }
                 Orders.RemoveAll(o=>o.Side==previous);
                 if(c.Site==WorldSite.Clearing)c.Site=WorldSite.City;
                 if(previous==Player||side==Player)Note(conquered.Name+"主城失守");
@@ -256,13 +275,13 @@ namespace Zhulu.Simulation
                 RetreatSide=previous;
             }
             c.Loyalty=previous<0 ? 80 : 65;
+            if(Stewardship)ResetRegistry(c,c.Loyalty);
             if(c.Looted) return;
             c.Looted=true;
             var site=c.Site;
             if(site!=WorldSite.Clearing && (uint)site<Spoils.Length)
             {
-                var reward=Spoils[(int)site];
-                if(Empire)reward=new WorldStock(reward.Food,0,0,0,reward.Coins+reward.Wood/2+reward.Iron+reward.Horses*4+reward.Plans*10);
+                var reward=CaptureStock(site);
                 reward.Give(Powers[side]);
                 if(side==Player) Note("首夺"+c.Name+" · "+reward.Text());
             }
@@ -290,9 +309,9 @@ namespace Zhulu.Simulation
                 var lead=WorldNeutrals.Defender(t,0);
                 // Prefer clearing raiders close to home. Avoid costly mountain
                 // attacks with a marginal force, without changing troop costs.
-                if(lead==NeutralRole.OutlawQueen) value+=from.Capital ? 12 : 4;
-                if(lead==NeutralRole.TigerChief) value+=from.Garrison<dest.Garrison+4 ? -10 : 5;
-                if(lead==NeutralRole.Commander && from.Garrison<dest.Garrison+3) value-=6;
+                if(t is WorldSite.Bandits or WorldSite.Pirates or WorldSite.Uprising or WorldSite.Revolt) value+=from.Capital ? 12 : 4;
+                else if(lead==NeutralRole.TigerChief) value+=from.Garrison<dest.Garrison+4 ? -10 : 5;
+                if(t is WorldSite.City or WorldSite.Pass or WorldSite.Remnants && from.Garrison<dest.Garrison+3) value-=6;
                 if(t==WorldSite.Market && f.Coins<40) value+=8;
                 if(t==WorldSite.Ferry && f.Food<65) value+=6;
             }
@@ -476,10 +495,10 @@ namespace Zhulu.Simulation
 
         int RaisePower(WorldSite kind,Province origin,bool[] reserved)
         {
-            if(Powers.Count>=PowerLimit) return -1;
+            if(Powers.Count>=FoundingLimit) return -1;
             // Spread founding over several councils. Insurgents can still
             // seize a district without founding a new, protected capital.
-            int initial=Starts[WorldIndex], room=PowerLimit-initial;
+            int initial=Starts[WorldIndex], room=FoundingLimit-initial;
             long windows=2+Time/Session;
             if(Powers.Count-initial>=windows*Math.Max(1,(room+15)/16)) return -1;
             int same=0;
@@ -522,7 +541,7 @@ namespace Zhulu.Simulation
                 if(c.Visible) Note(c.Name+"聚众筑垒，首夺奖励提高");
             }
             if(c.Site!=WorldSite.Stronghold || c.Harvest<age+24 || Time%1800!=0 ||
-                Powers.Count>=PowerLimit || Roll(c.Id,(int)(Time/1800)+927,16)!=0 || !AwayFromHomes(c,true)) return;
+                Powers.Count>=FoundingLimit || Roll(c.Id,(int)(Time/1800)+927,16)!=0 || !AwayFromHomes(c,true)) return;
             int side=RaisePower(WorldSite.Stronghold,c,reserved);
             if(side<0) return;
             // Leave the original site contestable. The organised raiders
@@ -580,7 +599,7 @@ namespace Zhulu.Simulation
             foreach(var c in Cells)
             {
                 int a=c.Owner;
-                if(a<0 || a>=held.Length || a==Player || !Powers[a].Founded || Powers[a].Metal<10) continue;
+                if(a<0 || a>=held.Length || (Stewardship ? !ComputerSeat(a):a==Player) || !Powers[a].Founded || (Stewardship?Powers[a].Coins:Powers[a].Metal)<10) continue;
                 var f=Powers[a];
                 bool diplomatic=f.Personality==3 || f.Personality==4;
                 bool coalition=false;
@@ -594,10 +613,11 @@ namespace Zhulu.Simulation
                 foreach(int id in c.Links)
                 {
                     var target=Cells[id]; int b=target.Owner;
-                    if(b<0 || a==b || b==Player || b>=held.Length || !Powers[b].Founded ||
-                        Powers[b].Metal<10 || (coalition && held[b]*2>=largest) || Relation(a,b)!=null) continue;
+                    if(b<0 || a==b || (Stewardship ? !ComputerSeat(b):b==Player) || b>=held.Length || !Powers[b].Founded ||
+                        (Stewardship?Powers[b].Coins:Powers[b].Metal)<10 || (coalition && held[b]*2>=largest) || Relation(a,b)!=null) continue;
                     long until=Time+Session;
-                    f.Metal-=10; Powers[b].Metal-=10;
+                    if(Stewardship){f.Coins-=10;Powers[b].Coins-=10;}
+                    else {f.Metal-=10; Powers[b].Metal-=10;}
                     Pacts.Add(new Treaty { A=a, B=b, Trade=until, Peace=until, Transit=until,
                         Defense=coalition || f.Personality==3 ? until : 0 });
                     if(c.Visible || target.Visible)
@@ -628,7 +648,7 @@ namespace Zhulu.Simulation
             {
                 if(c.Capital)
                 {
-                    if(c.Level>1)
+                    if(!Stewardship && c.Level>1)
                     {
                         Powers[c.Owner].Food+=2;
                         Powers[c.Owner].Metal+=2;
@@ -642,11 +662,14 @@ namespace Zhulu.Simulation
                     continue;
                 }
                 if(!Powers[c.Owner].Founded) continue;
-                DistrictYield(c);
-                if(quarter && c.Owner<held.Length) BorderPressure(c,distance[c.Id],held[c.Owner],head,reserved);
+                if(!Stewardship)
+                {
+                    DistrictYield(c);
+                    if(quarter && c.Owner<held.Length) BorderPressure(c,distance[c.Id],held[c.Owner],head,reserved);
+                }
             }
             if(Time%3600==0) WorldDiplomacy(held);
-            if(Time%1800!=0 || Powers.Count>=PowerLimit) return;
+            if(Time%1800!=0 || Powers.Count>=FoundingLimit) return;
             int round=(int)(Time/1800);
             if(RetreatFrom>=0 && RetreatFrom<Cells.Count && RetreatSide>=0 && RetreatSide<held.Length && round%3!=1)
             {

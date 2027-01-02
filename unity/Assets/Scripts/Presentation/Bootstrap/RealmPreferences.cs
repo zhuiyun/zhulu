@@ -6,7 +6,6 @@ namespace Zhulu.Presentation
     public sealed partial class RealmBootstrap
     {
         public bool LeftHanded { get; private set; }
-        public bool DragToMarch { get; private set; }
         public bool ColorAssist { get; private set; }
         public bool Haptics { get; private set; }
         public bool TutorialEnabled { get; private set; }
@@ -16,10 +15,15 @@ namespace Zhulu.Presentation
 
         private void LoadPreferences()
         {
+#if UNITY_STANDALONE_OSX
+            _dragBox=PlayerPrefs.GetInt("zl.desktop.dragBox",0)!=0;
+#endif
             _buildingNames=PlayerPrefs.GetInt("zl.buildingNames",0)!=0;
             _alertsEnabled=PlayerPrefs.GetInt("zl.alerts",1)!=0;
             LeftHanded=PlayerPrefs.GetInt("zl.left",0)!=0;
-            DragToMarch=PlayerPrefs.GetInt("zl.dragMarch",0)!=0;
+            // Dragging has always panned this map. Never reinterpret a saved
+            // preference from the older battle controls as an order or a box.
+            _touchDragBox=PlayerPrefs.GetInt("zl.world.dragBox",0)!=0;
             ColorAssist=PlayerPrefs.GetInt("zl.colors",0)!=0;
             TutorialEnabled=PlayerPrefs.GetInt("zl.learn",1)!=0;
             Haptics=PlayerPrefs.GetInt("zl.touch",0)!=0;
@@ -74,6 +78,14 @@ namespace Zhulu.Presentation
             QualitySettings.lodBias=_detail==1 ? .55f : _detail==2 ? 1 : 1.45f;
         }
 
+        void ToggleTouchSelection()
+        {
+            _touchDragBox=!_touchDragBox;
+            PlayerPrefs.SetInt("zl.world.dragBox",_touchDragBox?1:0);
+            PlayerPrefs.Save();
+            CancelAtlasInput();
+        }
+
         private void DrawPreferences(float x,float y)
         {
             bool Toggle(float dx,string label,string key,bool value)
@@ -97,13 +109,9 @@ namespace Zhulu.Presentation
                     ApplyDetail();
                 }
             if(Btn(x,y+106,201,46,"试听军令")) VoiceSample();
-            if(Btn(x+207,y+106,244,46,DragToMarch ? "单指拖动　拖兵行军" : "单指拖动　直接框选",selected:DragToMarch))
-            {
-                DragToMarch=!DragToMarch;
-                PlayerPrefs.SetInt("zl.dragMarch",DragToMarch ? 1 : 0);
-                PlayerPrefs.Save();
-            }
-            Txt(x+458,y+106,364,46,DragToMarch ? "短拖友军行军，按住再拖框选" : "双指移动镜头，选兵后点地行军",16);
+            if(Btn(x+207,y+106,244,46,_touchDragBox?"单指拖动　框选":"单指拖动　平移",selected:_touchDragBox))
+                ToggleTouchSelection();
+            Txt(x+458,y+106,364,46,_touchDragBox?"双指平移，选兵后点地行军":"点框选再拖动，选兵后点地行军",16);
         }
     }
 }

@@ -41,7 +41,7 @@ def pose(rig, tracks, i):
 
 class FieldActions(unittest.TestCase):
     def test_repeat_bake_preserves_rigs_and_motion(self):
-        self.assertEqual(set(action.SOURCE), {'guard', 'pike', 'bow', 'cavalry', 'ram', 'breaker', 'medic'})
+        self.assertEqual(set(action.SOURCE), {'guard', 'pike', 'bow', 'cavalry', 'breaker', 'medic'})
         for role, source in action.SOURCE.items():
             with self.subTest(role=role):
                 raw, doc, _, tracks = load_model(role)
@@ -65,8 +65,15 @@ class FieldActions(unittest.TestCase):
             nock, rotation = rig.pose('Nock')
             for j, name in enumerate(('StringHigh', 'StringLow')):
                 end, angle = rig.pose(name)
-                length = action.ARM * rig.keys[name, 'scale'][1]
-                tip = action.add(end, action.turn(angle, (0, length*(2*j-1), 0)))
+                # The string's bind direction follows the two tips on the
+                # asymmetrical bow, including its lateral offset from the grip.
+                segment = action.sub(rig.ends[1-j], rig.ends[j])
+                vector = action.scale(segment, .5 * rig.keys[name, 'scale'][1])
+                tip = action.add(end, action.turn(angle, vector))
+                grip, orientation = rig.pose('Shield')
+                offset = action.sub(rig.ends[j], rig.grips['Shield'])
+                expected = action.add(grip, action.turn(orientation, offset))
+                self.assertLess(math.dist(end, expected), .0001)
                 self.assertLess(math.dist(tip, nock), .0001)
             if 14 <= i <= 30:
                 self.assertLess(math.dist(rig.pose('Hand_R')[0], nock), .001)
@@ -106,9 +113,6 @@ class FieldActions(unittest.TestCase):
         self.assertLess(math.dist(hips[0], hips[-1]), .001)
 
     def test_engine_release_sockets(self):
-        _, _, _, ram = load_model('ram')
-        beam = ram['Striker', 'translation']
-        self.assertGreater(beam[33][2]-beam[23][2], .72)
         _, _, rig, tracks = load_model('breaker')
         pose(rig, tracks, 33)
         self.assertLess(math.dist(rig.pose('Shot')[0], (0, 4.95, .48)), .01)

@@ -1,0 +1,217 @@
+name: Unity - macOS Apple Silicon QA
+
+on:
+  push:
+    branches: [ qa/zhulu-macos, master ]
+    paths:
+      - 'unity/**'
+      - '.github/workflows/unity-macos.yml'
+      - '.github/workflows/unity-audio.yml'
+      - '.github/actions/stage-campaign/**'
+  pull_request:
+    branches: [ master ]
+    paths:
+      - 'unity/**'
+      - '.github/workflows/unity-macos.yml'
+      - '.github/workflows/unity-audio.yml'
+      - '.github/actions/stage-campaign/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  POWERSHELL_TELEMETRY_OPTOUT: "1"
+  DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+
+jobs:
+  render-audio:
+    if: >-
+      github.ref == 'refs/heads/qa/zhulu-macos' ||
+      (github.event_name == 'push' && github.ref == 'refs/heads/master' && contains(github.event.head_commit.message, '[mac-qa]')) ||
+      (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) ||
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/master')
+    uses: ./.github/workflows/unity-audio.yml
+
+  build-macos:
+    needs: render-audio
+    runs-on: ubuntu-latest
+    timeout-minutes: 100
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          lfs: true
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Rebuild the shared campaign geometry in temporary storage
+        run: |
+          python3 -m pip install numpy==2.2.6
+          python3 unity/Tests/verify_building_bake.py
+      - uses: ./.github/actions/stage-campaign
+        with:
+          project: build/MacProject
+      - name: Stage opt-in Mac QA probe
+        run: cp unity/Tests/{MacPlayerProbe,InspectionCamera}.cs build/MacProject/Assets/Scripts/Presentation/Bootstrap/
+      - name: Cache standalone Unity Library
+        uses: actions/cache@v4
+        with:
+          path: build/MacProject/Library
+          key: Library-Mac-ARM64-v1-${{ hashFiles('unity/Packages/manifest.json', 'unity/Assets/Scripts/**', 'unity/Assets/Shaders/**', 'unity/Tools/prepare_android_textures.py') }}
+          restore-keys: Library-Mac-ARM64-v1-
+      - name: Build Apple silicon Mac player with Unity 6
+        uses: game-ci/unity-builder@v4
+        env:
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+        with:
+          projectPath: build/MacProject
+          unityVersion: 6000.0.32f1
+          targetPlatform: StandaloneOSX
+          buildName: Zhulu
+          buildMethod: Zhulu.Editor.ZhuluArtSetupMenu.BuildMacOSCI
+      - name: Preserve executable flags and bundle symlinks
+        run: tar -C build/StandaloneOSX -cf build/mac-player.tar Zhulu.app
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mac-player-input
+          path: build/mac-player.tar
+          if-no-files-found: error
+          retention-days: 2
+
+  package:
+    needs: build-macos
+    runs-on: macos-26
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: unity/Tools/package-macos.py
+          sparse-checkout-cone-mode: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: mac-player-input
+      - name: Check ARM64 binaries and apply only an ad hoc signature
+        run: |
+          tar -xf mac-player.tar
+          python3 unity/Tools/package-macos.py Zhulu.app
+      - uses: actions/upload-artifact@v4
+        with:
+          name: zhulu-macos-arm64
+          path: |
+            Zhulu-macOS-arm64.zip
+            Zhulu-macOS-arm64.zip.sha256
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
+  native:
+    needs: package
+    runs-on: macos-26
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            unity/Tools/package-macos.py
+            unity/Tests/mac-smoke.py
+          sparse-checkout-cone-mode: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: zhulu-macos-arm64
+      - name: Confirm the actual downloaded archive and signature
+        run: |
+          shasum -a 256 -c Zhulu-macOS-arm64.zip.sha256
+          ditto -x -k Zhulu-macOS-arm64.zip .
+          python3 unity/Tools/package-macos.py --verify-only Zhulu.app
+      - name: Launch the native player and capture Metal frames when available
+        run: python3 unity/Tests/mac-smoke.py Zhulu.app evidence
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mac-evidence-arm64
+          path: |
+            evidence/*/*.log
+            evidence/*/*.png
+            evidence/metal/motion-*.jpg
+            evidence/gpu.txt
+          if-no-files-found: warn
+          retention-days: 7
+
+  deliver-macos:
+    # Keep the tested ZIP intact. Small files are a fallback for clients that
+    # cannot download a single archive of this size from GitHub Actions.
+    needs: native
+    if: github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: zhulu-macos-arm64
+      - name: Verify and split the archive after the Apple silicon launch
+        run: |
+          set -euo pipefail
+          zip=Zhulu-macOS-arm64.zip
+          sha256sum --check "$zip.sha256"
+          split --bytes=96M --numeric-suffixes=1 --suffix-length=2 --additional-suffix=.part "$zip" "$zip."
+          test ! -e "$zip.09.part" || { echo "More than eight parts, extend the upload list"; exit 1; }
+          cat "$zip".??.part | cmp - "$zip"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: zhulu-mac-part-01
+          path: |
+            Zhulu-macOS-arm64.zip.sha256
+            Zhulu-macOS-arm64.zip.01.part
+          if-no-files-found: error
+          retention-days: 2
+          compression-level: 0
+      - uses: actions/upload-artifact@v4
+        with:
+          name: zhulu-mac-part-02
+          path: Zhulu-macOS-arm64.zip.02.part
+          if-no-files-found: ignore
+          retention-days: 2
+          compression-level: 0
+      - uses: actions/upload-artifact@v4
+        with:
+          name: zhulu-mac-part-03
+          path: Zhulu-macOS-arm64.zip.03.part
+          if-no-files-found: ignore
+          retention-days: 2
+          compression-level: 0
+      - uses: actions/upload-artifact@v4
+        with:
+          name: zhulu-mac-part-04
+          path: Zhulu-macOS-arm64.zip.04.part
+          if-no-files-found: ignore
+          retention-days: 2
+          compression-level: 0
+      - uses: actions/upload-artifact@v4
+        with:
+          name: zhulu-mac-part-05
+          path: Zhulu-macOS-arm64.zip.05.part
+          if-no-files-found: ignore
+          retention-days: 2
+          compression-level: 0
+      - uses: actions/upload-artifact@v4
+        with:
+          name: zhulu-mac-part-06
+          path: Zhulu-macOS-arm64.zip.06.part
+          if-no-files-found: ignore
+          retention-days: 2
+          compression-level: 0
+      - uses: actions/upload-artifact@v4
+        with:
+          name: zhulu-mac-part-07
+          path: Zhulu-macOS-arm64.zip.07.part
+          if-no-files-found: ignore
+          retention-days: 2
+          compression-level: 0
+      - uses: actions/upload-artifact@v4
+        with:
+          name: zhulu-mac-part-08
+          path: Zhulu-macOS-arm64.zip.08.part
+          if-no-files-found: ignore
+          retention-days: 2
+          compression-level: 0

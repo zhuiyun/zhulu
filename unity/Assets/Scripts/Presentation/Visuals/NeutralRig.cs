@@ -155,7 +155,7 @@ namespace Zhulu.Presentation
         struct Pose { public Vector3 Position; public Quaternion Rotation; }
         Pose[] previous;
         int lastClip=-1;
-        float transition=1;
+        float transition=1,walkPhase,lastDistance;
         Vector3 previousLeft,previousRight;
 
         public void Sample(int clip,float seconds,float distance,float elapsed=-1)
@@ -169,12 +169,28 @@ namespace Zhulu.Presentation
                 previousLeft=left;previousRight=right;
                 transition=0;
             }
+            // The six campaign rigs use skin-space head joint 5.
+            // Ease back to its authored shape before the headdress touches
+            // down. Keep the original sampled contacts, sole and root tracks.
+            const int head=5;
+            if(joints.Length>head && (lastClip<0 || lastClip==Fall || clip==Fall))
+            {
+                float round=clip==Fall?1-Mathf.SmoothStep(0,1,Mathf.Clamp01(seconds/(.32f*Duration(Fall)))):1;
+                joints[head].localScale=new Vector3(1+.115f*round,1,1+.065f*round);
+            }
             lastClip=clip;
             float duration=clip==Hit || clip==Fall ? .055f : clip==Action ? .085f : .13f;
             transition=Mathf.Min(1,transition+Mathf.Max(0,elapsed)/duration);
             float mix=Mathf.SmoothStep(0,1,transition);
             var t=asset.Clips[clip];
-            float phase=t.Stride>0 ? Mathf.Repeat(distance/(Scale*t.Stride),1) :
+            if(t.Stride>0)
+            {
+                if(elapsed<0)walkPhase=0;
+                else walkPhase=Mathf.Repeat(walkPhase+
+                    ActorMotion.Cycles(distance-lastDistance,Scale*t.Stride,elapsed,t.Duration),1);
+            }
+            lastDistance=distance;
+            float phase=t.Stride>0 ? walkPhase :
                 clip==Idle ? Mathf.Repeat(seconds/t.Duration,1) : Mathf.Clamp01(seconds/t.Duration);
             SamplePhase=phase;
             float frame=phase*t.Frames;

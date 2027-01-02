@@ -11,9 +11,9 @@ using Zhulu.Presentation;
 namespace Zhulu.Editor
 {
     // A .han3d source is one gzip-wrapped GLB produced by pack_han.py.
-    // Read only the exporter’s rigid, single-skin subset. All conversion happens
+    // Read only single-skin models with at most two weights per vertex. All conversion happens
     // at import time, including baking surface parameters into a single draw.
-    [ScriptedImporter(5, "han3d")]
+    [ScriptedImporter(6, "han3d")]
     public sealed class HanModelImporter : ScriptedImporter
     {
 #pragma warning disable 0649
@@ -100,7 +100,7 @@ namespace Zhulu.Editor
             model.name = Path.GetFileNameWithoutExtension(ctx.assetPath);
             model.Joints = ReadJoints(buffer.Doc);
             model.Clips = ReadClips(buffer, model.Joints.Length);
-            model.Geometry = ReadMesh(buffer, model.Joints, model.name);
+            model.Geometry = ReadMesh(buffer, model.Joints, model.name, out model.BlendedSkin);
             model.Geometry.name = model.name + " mesh";
             ctx.AddObjectToAsset("mesh", model.Geometry);
             if (model.name.Length > 2 && model.name[1] == '_' && model.name[0] is 'C' or 'F' or 'I' or 'K')
@@ -149,8 +149,9 @@ namespace Zhulu.Editor
             return joints;
         }
 
-        private static Mesh ReadMesh(Buffer data, HanModelAsset.Joint[] joints, string id)
+        private static Mesh ReadMesh(Buffer data, HanModelAsset.Joint[] joints, string id, out bool blended)
         {
+            blended = false;
             var g = data.Doc;
             var primitives = g.meshes[0].primitives;
             int count = 0, indexCount = 0;
@@ -189,9 +190,15 @@ namespace Zhulu.Editor
                     normals[dest] = data.Point(normal+12*i);
                     colors[dest] = new Color32(data.Srgb(c),data.Srgb(c+2),data.Srgb(c+4),dye);
                     parameters[dest] = factors;
-                    int bone = data.Bytes[joint+4*i];
-                    Check(bone < joints.Length && data.Bytes[weight+4*i] == 255, "rigid skin");
-                    weights[dest] = new BoneWeight { boneIndex0 = bone, weight0 = 1 };
+                    int j = joint+4*i, w = weight+4*i;
+                    int bone = data.Bytes[j], other = data.Bytes[j+1], a0 = data.Bytes[w], a1 = data.Bytes[w+1];
+                    Check(bone < joints.Length && a0 >= a1 && a0+a1 == 255 && data.Bytes[w+2] == 0 &&
+                        data.Bytes[w+3] == 0 && (a1 == 0 || other < joints.Length && other != bone), "two-weight skin");
+                    blended |= a1 > 0;
+                    weights[dest] = new BoneWeight {
+                        boneIndex0 = bone, weight0 = a0/255f,
+                        boneIndex1 = a1 == 0 ? 0 : other, weight1 = a1/255f
+                    };
                 }
                 int size = g.accessors[p.indices].count;
                 int start = data.At(p.indices,size,5123,"SCALAR",2);
@@ -289,7 +296,8 @@ namespace Zhulu.Editor
                     if(used[i/3]) continue;
                     int a=faces[i], b=faces[Next(i)];
                     if(a==b || edges[(a,b)]!=i || !edges.TryGetValue((b,a),out int j) ||
-                        j<=i || used[j/3] || i/3==j/3 || w[a].boneIndex0!=w[b].boneIndex0) continue;
+                        j<=i || used[j/3] || i/3==j/3 || w[a].boneIndex0!=w[b].boneIndex0 ||
+                        w[a].weight1>0 || w[b].weight1>0) continue;
                     Vector3 edge=p[b]-p[a];
                     float dot=Vector3.Dot(n[a],n[b]);
                     if(edge.sqrMagnitude<.0004f || dot<.68f || dot>.998f) continue;

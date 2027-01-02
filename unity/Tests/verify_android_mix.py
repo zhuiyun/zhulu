@@ -100,15 +100,15 @@ def verify(folder):
             totals[bus] = totals.get(bus, 0)+1
             if take in ('battle', 'spectator') and bus == 'report':
                 failures.append('player report in spectator mode')
-    for index in range(35):
+    for index in range(27):
         name = f'sample{index:02d}'
         if name not in stats or not channels.get(name, {}).get('voice'):
             failures.append('Missing individual voice ' + name)
     for bank in ('farmer','medic','announcer'):
         if bank not in featured or 'comic-'+bank not in stats:
             failures.append(f'Missing playable comic recording for {bank}')
-    if len(voices) != 35:
-        failures.append(f'Expected 35 voice banks, got {len(voices)}')
+    if len(voices) != 27:
+        failures.append(f'Expected 27 voice banks, got {len(voices)}')
     if not any('music' in buses for buses in channels.values()):
         failures.append('No music playback')
     for key, takes in [('voice', ['farmer', 'harvest']), ('work', ['harvest']),

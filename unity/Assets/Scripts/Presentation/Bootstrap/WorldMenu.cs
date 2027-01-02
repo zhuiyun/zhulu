@@ -12,13 +12,12 @@ namespace Zhulu.Presentation
         private WorldAtlasView _worldView;
         private Rect _worldViewport, _worldFrame;
         private Vector2 _returnFocus;
-        private float _returnScale;
-        // Beyond this point a palace roof fills the display and hides the gate,
-        // courtyard and towers. The inspection limit keeps one complete authored
-        // landmark readable while retaining individual tiles and crop stalks.
-        private const float MaxWorldScale = 96f;
+        private bool _hasReturnFocus;
+        // The campaign uses one north-up command view. The fitted atlas is
+        // a separate navigation screen, with only a location to restore.
+        private static float CommandScale => 16f;
         private Texture2D _campaignPreview;
-        private bool _previewRequested;
+        private int _previewWorld=-1;
         private string _worldName;
 
         private static void LoadOpenPlots(RealmState world,bool fresh=false)
@@ -54,18 +53,19 @@ namespace Zhulu.Presentation
 
         partial void ClearWorldCards(bool force)
         {
-            if(!force && _page==Page.WorldSetup) return;
+            if(!force && (_page==Page.WorldSetup || _page==Page.World && _radarOpen))return;
             if(_campaignPreview!=null) Destroy(_campaignPreview);
             _campaignPreview=null;
-            _previewRequested=false;
+            _previewWorld=-1;
         }
 
-        private void DrawCampaignMap(Rect view)
+        // The lobby and radar use the same unannotated, north-up terrain.
+        private Texture2D WorldCard(int map)
         {
-            const int map=RealmState.CampaignWorld;
-            if(!_previewRequested && Event.current.type==EventType.Repaint)
+            if(_previewWorld!=map && Event.current.type==EventType.Repaint)
             {
-                _previewRequested=true;
+                ClearWorldCards(true);
+                _previewWorld=map;
                 var source=Resources.Load<TextAsset>("ZhuluWorld/Card"+map);
                 if(source!=null)
                 {
@@ -81,8 +81,13 @@ namespace Zhulu.Presentation
                     }
                 }
             }
-            if(_campaignPreview!=null)
-                GUI.DrawTexture(view,_campaignPreview,ScaleMode.ScaleAndCrop);
+            return _previewWorld==map?_campaignPreview:null;
+        }
+
+        private void DrawCampaignMap(Rect view)
+        {
+            var image=WorldCard(RealmState.CampaignWorld);
+            if(image!=null)GUI.DrawTexture(view,image,ScaleMode.ScaleAndCrop);
             Box(view.x,view.y,view.width,view.height,new Color32(12,28,35,46));
         }
 
@@ -128,6 +133,7 @@ namespace Zhulu.Presentation
 
                 }
                 world.StartLivingWorld();
+                world.StartStewardship();
                 _realm = world;
                 _worldWorker = -1;
 
@@ -182,12 +188,11 @@ namespace Zhulu.Presentation
             _worldFrame = frame;
             if (!sameWorld || previous.width <= 0 || previous.height <= 0) return;
 
-            float ratio = Mathf.Min(frame.width, frame.height) / Mathf.Min(previous.width, previous.height);
-            _returnScale = Mathf.Min(_returnScale * ratio, MaxWorldScale);
-            if (overview || _cellSize * ratio <= WorldFit) FitWorld();
+            // Resizing changes map coverage, never the command lens.
+            if (overview) FitWorld();
             else
             {
-                _cellSize = Mathf.Min(_cellSize * ratio, MaxWorldScale);
+                _cellSize = CommandScale;
                 WorldFocus = focus;
             }
         }
@@ -203,7 +208,7 @@ namespace Zhulu.Presentation
         private void RememberWorldView()
         {
             _returnFocus = WorldFocus;
-            _returnScale = _cellSize;
+            _hasReturnFocus = true;
         }
 
         private void ToggleWorldOverview()
@@ -215,9 +220,9 @@ namespace Zhulu.Presentation
                 RememberWorldView();
                 FitWorld();
             }
-            else if (_returnScale > WorldFit)
+            else if (_hasReturnFocus)
             {
-                _cellSize = _returnScale;
+                _cellSize = CommandScale;
                 WorldFocus = _returnFocus;
             }
             else FrameHome(_realm.Cells[_realm.Local.Capital]);
@@ -228,7 +233,7 @@ namespace Zhulu.Presentation
         // pending construction must not receive an order at overview scale.
         private void FocusWorldPoint(Vector2 point)
         {
-            _cellSize = Mathf.Clamp(Mathf.Min(_worldFrame.width, _worldFrame.height) / 68f, 3f, 18f);
+            _cellSize = CommandScale;
             WorldFocus = point;
             ClampAtlas();
         }
@@ -255,8 +260,7 @@ namespace Zhulu.Presentation
         // contact, with room for the gate and the nearby order targets.
         private void FocusCapital(Vector2 foot)
         {
-            const float commandZoom=16f;
-            _cellSize=commandZoom;
+            _cellSize=CommandScale;
             WorldFocus=foot-new Vector2(0,4.7f);
             ClampAtlas();
         }
@@ -284,33 +288,48 @@ namespace Zhulu.Presentation
 
         private void FrameHome(Province c)
         {
-            // The legal footprint stays centered on the clearing even when
-            // a player builds at its edge. Keep model padding independent of it.
-            var anchor=MapBearing.Forward(new Vector2(c.X,c.Y))-new Vector2(0,WorldAtlasView.ProjectionSlope*c.Elevation);
-            float r=_realm.SiteRadius;
-            float reach=(_placingCapital && _worldBlueprint!="base" ? _realm.BuildRadius : _realm.FoundRadius)+.75f;
+            _cellSize=CommandScale;
             var city=WorldPoint(c);
-            var lo=Vector2.Min(anchor-Vector2.one*reach,city-Vector2.one*(1.25f*r));
-            var hi=Vector2.Max(anchor+Vector2.one*reach,city+Vector2.one*(1.5f*r));
-            if (_realm.Width==RealmState.CampaignWidth)
+            // Position the opening clearing within the usable area. On a
+            // short screen the deposits may be farther apart than one frame.
+            // Show as many as fit while keeping the build site within reach.
+            float rise=AtlasBearing.VerticalScale(_cellSize);
+            float roof=74, bottom=H-(_placingCapital ? 82 : 6);
+            float edge=Mathf.Min((_realm.FoundRadius+.5f)*rise,(bottom-roof)*.5f);
+            float low=roof+edge, high=bottom-edge;
+            float target=(roof+bottom)*.5f+(_placingCapital?0:rise*3);
+            var slot=new Vector2[3];
+            float left=44,right=W-44;
+            for(int j=0;j<slot.Length;j++)
             {
-                lo=Vector2.Min(lo,city-new Vector2(10,17));
-                hi=Vector2.Max(hi,city+new Vector2(10,10));
+                slot[j]=AtlasBearing.Pixels(GatherPoint(c,j)-city,_cellSize);
+                left=Mathf.Max(left,44-slot[j].x);
+                right=Mathf.Min(right,W-44-slot[j].x);
             }
-            for(int j=0;j<3;j++)
+            float x=left<=right ? Mathf.Clamp(W*.5f,left,right) : W*.5f;
+            float y=Mathf.Clamp(target,low,high), best=float.NegativeInfinity;
+            void TryCenter(float at)
             {
-                var point=GatherPoint(c,j);
-                lo=Vector2.Min(lo,point-new Vector2(.55f*r,r));
-                hi=Vector2.Max(hi,point+Vector2.one*(.55f*r));
+                at=Mathf.Clamp(at,low,high);
+                float score=-Mathf.Abs(target-at);
+                foreach(var d in slot)
+                {
+                    // Prefer enough room above each stall for its resource label.
+                    if(d.x+x<40 || d.x+x>W-40 || d.y+at<100 || d.y+at>bottom-6)continue;
+                    score+=4*H;
+                    if(d.y+at>=roof+rise*6 && d.y+at<=bottom-18)score+=H;
+                }
+                if(score>best){best=score;y=at;}
             }
-            // The terrain fills the window, but W/H are safe-area coordinates.
-            // Leave room for resource labels, notifications and the build bar.
-            float top=_placingCapital ? 138 : 104;
-            float bottom=H-(_placingCapital || _realm.Local.Founded ? 88 : 28);
-            var span=hi-lo;
-            _cellSize=Mathf.Clamp(Mathf.Min((W-96)/span.x,(bottom-top)/span.y),WorldFit,MaxWorldScale);
-            var focus=new Vector2(W*.5f,(top+bottom)*.5f);
-            _atlasCenter=(lo+hi)*.5f+AtlasBearing.Units(_worldViewport.center-focus,_cellSize);
+            TryCenter(target);
+            foreach(var d in slot)
+            {
+                TryCenter(101-d.y);
+                TryCenter(roof+rise*6+1-d.y);
+                TryCenter(bottom-19-d.y);
+                TryCenter(bottom-7-d.y);
+            }
+            _atlasCenter=city+AtlasBearing.Units(_worldViewport.center-new Vector2(x,y),_cellSize);
             ClampAtlas();
         }
 
@@ -322,6 +341,7 @@ namespace Zhulu.Presentation
         private void SelectWorldPosition(Vector2 point)
         {
             if (_realm.WatchWorld) { InspectWatchPoint(point); return; }
+            _selectedAssault=null;
             _pendingSite=-1;_gatherPick=false;
             var home=_realm.Cells[_realm.Local.Capital];
             var raw=_worldView?.GroundPoint(point) ?? point+new Vector2(0,WorldAtlasView.ProjectionSlope*home.Elevation);
@@ -389,10 +409,14 @@ namespace Zhulu.Presentation
                 else SendWorldParty(raw);
                 return;
             }
+            // A short tap on empty terrain dismisses management. Never
+            // convert that same tap into a tree-clearing or gathering order.
+            if((_worldBuilding>=0 || _worldSiteSelected) && pawn==null && building<0 && site<0)
+            { EmpireClose();return; }
             if (resource>=0)
             {
                 if(pawn?.Kind==WorldPawnKind.Farmer) { GatherResource(resource); return; }
-                _notice="内政居民自动采收与耕作中，点击顶部资源条可调农商比例";
+                _notice="居民自动分工。先选农民，再点资源可指定采集目标";
                 return;
             }
             if(building<0)
@@ -465,7 +489,7 @@ namespace Zhulu.Presentation
 
         private static Vector2 FormationOffset(int kind,int index,int count)
         {
-            int cols=kind==2?1:kind==3?count:(int)Math.Ceiling(Math.Sqrt(count));
+            int cols=kind==0?Math.Min(4,count):kind==2?1:kind==3?count:(int)Math.Ceiling(Math.Sqrt(count));
             int rows=(count+cols-1)/cols;
             var delta=new Vector2(index%cols-(cols-1)*.5f,index/cols-(rows-1)*.5f);
             if(kind==4||kind==5){
@@ -484,19 +508,113 @@ namespace Zhulu.Presentation
             return delta;
         }
 
-        private Vector2 WorldMoveTarget(Vector2 point,int index,int count)
+        // Distances are in the same model units as WorldAtlasView.LocalScale.
+        // Allow room for a horse or cart to turn without giving every other
+        // rank in a mixed force the width of its largest member.
+        private float MarchPitch(int index)
         {
-            float spacing=1.8f*_realm.WorldUnit;
-            if(_formationKind>0&&count>1)
-            {
-                var delta=FormationOffset(_formationKind,index,count)*spacing;
-                var pos=point+(MapBearing.Inverse(delta)-MapBearing.Inverse(Vector2.zero));
-                return new Vector2(Mathf.Clamp(pos.x,0,_realm.Width-.1f),Mathf.Clamp(pos.y,0,_realm.WorldHeight-.1f));
-            }
-            float offset=count>1 ? (index%4-1.5f)*spacing : 0;
-            return new Vector2(Mathf.Clamp(point.x+offset,0,_realm.Width-.1f),
-                Mathf.Clamp(point.y+index/4*spacing,0,_realm.WorldHeight-.1f));
+            var pawn=index<_worldSelectedPawns.Count ? _realm.Pawn(_worldSelectedPawns[index]) : null;
+            float span=pawn?.Troop switch { "cavalry"=>3.2f, "breaker"=>5.2f, _=>1.65f };
+            return _realm.SiteRadius/8f*span;
         }
+
+        private static void SpaceRanks(Vector2[] slots,float[] pitch,bool across)
+        {
+            float first=float.MaxValue;
+            foreach(var slot in slots)first=Math.Min(first,across?slot.x:slot.y);
+            // Non-circular patterns use consecutive rows and columns. Each
+            // axis is packed by the widest footprint in that rank.
+            var bands=new float[slots.Length];
+            for(int i=0;i<slots.Length;i++)
+            {
+                int k=Mathf.RoundToInt((across?slots[i].x:slots[i].y)-first);
+                bands[k]=Math.Max(bands[k],pitch[i]);
+            }
+            float cursor=0;
+            for(int i=0;i<bands.Length;i++)
+            {
+                float span=bands[i];
+                bands[i]=cursor+span*.5f;
+                cursor+=span;
+            }
+            for(int i=0;i<slots.Length;i++)
+            {
+                int k=Mathf.RoundToInt((across?slots[i].x:slots[i].y)-first);
+                if(across)slots[i].x=bands[k];
+                else slots[i].y=bands[k];
+            }
+        }
+
+        private Vector2[] WorldMoveTargets(Vector2 point,int count,bool pursuing=false,bool rally=false)
+        {
+            var slots=new Vector2[count];
+            if(count==0)return slots;
+            if(count>1)
+            {
+                int kind=_formationKind;
+                var pitch=new float[count];
+                float largest=0;
+                for(int i=0;i<count;i++)
+                {
+                    slots[i]=FormationOffset(kind==7?1:kind,i,count);
+                    // A direct pursuit must still converge on the marked
+                    // column. Only free movement uses standing clearances.
+                    pitch[i]=pursuing?1.8f*_realm.WorldUnit:MarchPitch(i);
+                    if(kind==7)pitch[i]*=1.8f;
+                    largest=Math.Max(largest,pitch[i]);
+                }
+                if(kind==6)
+                {
+                    for(int i=0;i<count;i++)slots[i]*=largest;
+                }
+                else
+                {
+                    SpaceRanks(slots,pitch,true);
+                    SpaceRanks(slots,pitch,false);
+                    if(kind==0||kind==1||kind==7||kind==8)
+                    {
+                        int cols=kind==0?Math.Min(4,count):kind==8?(count+1)/2:(int)Math.Ceiling(Math.Sqrt(count));
+                        int tail=count%cols;
+                        if(tail!=0)
+                        {
+                            float adjust=(slots[cols-1].x-slots[tail-1].x)*.5f;
+                            for(int i=count-tail;i<count;i++)slots[i].x+=adjust;
+                        }
+                    }
+                }
+                if(kind>0)
+                {
+                    // Turn the assembled ranks once, after spacing mixed
+                    // units. Their world destinations are the order data.
+                    var bearing=new AtlasBearing(MapBearing.Degrees-_formationFacing,Vector2.zero);
+                    for(int i=0;i<count;i++)
+                    {
+                        var s=slots[i];
+                        slots[i]=new Vector2(bearing.Cos*s.x+bearing.Sin*s.y,bearing.Cos*s.y-bearing.Sin*s.x);
+                    }
+                }
+            }
+
+            // Translate a formation as a whole at the border. Clamping each
+            // rank independently used to put several soldiers on one spot.
+            float left=slots[0].x,right=left,top=slots[0].y,bottom=top;
+            foreach(var slot in slots)
+            {
+                left=Math.Min(left,slot.x);right=Math.Max(right,slot.x);
+                top=Math.Min(top,slot.y);bottom=Math.Max(bottom,slot.y);
+            }
+            float w=_realm.Width-.1f,h=_realm.WorldHeight-.1f;
+            float fit=Math.Min(1,Math.Min(w/Math.Max(.1f,right-left),h/Math.Max(.1f,bottom-top)));
+            float dx=(right-left)*fit,dy=(bottom-top)*fit;
+            float x=Mathf.Clamp(point.x-dx*.5f,0,Math.Max(0,w-dx));
+            float y=Mathf.Clamp(rally?point.y:point.y-dy*.5f,0,Math.Max(0,h-dy));
+            for(int i=0;i<count;i++)
+                slots[i]=new Vector2(x+(slots[i].x-left)*fit,y+(slots[i].y-top)*fit);
+            return slots;
+        }
+
+        private string DispatchCount => _acceptedOrders.Count==_worldSelectedPawns.Count
+            ? _acceptedOrders.Count.ToString() : $"{_acceptedOrders.Count}/{_worldSelectedPawns.Count}";
 
         private void PlayChargeAudio()
         {
@@ -508,13 +626,12 @@ namespace Zhulu.Presentation
 
         private void AttackMoveWorldParty(Vector2 point)
         {
-            SendWorldParty(point);
-            foreach(int id in _acceptedOrders) _realm.SetPawnAttackMove(id,true);
+            SendWorldParty(point,attackMove:true);
             if(_acceptedOrders.Count>0)
             {
                 PlayChargeAudio();
                 _worldView?.PushRipple(point,new Color32(255,148,58,255));
-                _notice="攻移 · 已派 "+_acceptedOrders.Count+" 人推进，遇敌自动接战";
+                _notice="攻移 · 已派 "+DispatchCount+" 人推进，遇敌自动接战";
             }
         }
 
@@ -524,13 +641,12 @@ namespace Zhulu.Presentation
             var j=_realm.Jobs[jobIndex];
             _realm.FieldPosition(j,_realm.Time,out float ex,out float ey);
             var target=new Vector2(ex,ey);
-            SendWorldParty(target);
-            foreach(int id in _acceptedOrders) _realm.SetPawnChase(id,j.Side,j.From,j.To);
+            SendWorldParty(target,objective:FieldTarget.Column(j.Side,j.From,j.To));
             if(_acceptedOrders.Count>0)
             {
                 PlayChargeAudio();
                 _worldView?.PushRipple(target,new Color32(238,94,76,255));
-                _notice=$"追击拦截 · 已派 {_acceptedOrders.Count} 人追击 {_realm.Powers[j.Side].Name} 部队（{j.Number} 人）";
+                _notice=$"追击拦截 · 已派 {DispatchCount} 人追击 {_realm.Powers[j.Side].Name} 部队（{j.Number} 人）";
             }
         }
 
@@ -552,15 +668,14 @@ namespace Zhulu.Presentation
                 float stand=Mathf.Max(1.8f,RealmState.UnitSiegeRange(p.Troop)+RealmState.BuildingRadius(b.Kind)-0.7f);
                 float ang=dist>0.1f?Mathf.Atan2(dy,dx):(i*0.9f);
                 var goal=new Vector2(b.X+Mathf.Cos(ang)*stand,b.Y+Mathf.Sin(ang)*stand);
-                if(!MoveWorldPawn(id,goal,-1)) continue;
-                _realm.SetPawnTargetBuilding(id,powerIdx,buildingId);
+                if(!MoveWorldPawn(id,goal,objective:FieldTarget.Structure(powerIdx,buildingId)))continue;
                 _acceptedOrders.Add(id);
             }
             if(_acceptedOrders.Count>0)
             {
                 PlayChargeAudio();
                 _worldView?.PushRipple(new Vector2(b.X,b.Y),new Color32(238,94,76,255));
-                _notice=$"攻拆建筑 · 已派 {_acceptedOrders.Count} 人攻击 {foe.Name} 的{RealmState.WorldBuildName(b.Kind)}";
+                _notice=$"攻拆建筑 · 已派 {DispatchCount} 人攻击 {foe.Name} 的{RealmState.WorldBuildName(b.Kind)}";
             }
         }
 
@@ -574,14 +689,15 @@ namespace Zhulu.Presentation
                     (_acceptedOrders.Count<_worldSelectedPawns.Count?" · 部分士兵未出发":"");
         }
 
-        private void SendWorldParty(Vector2 point,int site=-1)
+        private void SendWorldParty(Vector2 point,int site=-1,bool attackMove=false,FieldTarget objective=default)
         {
             _acceptedOrders.Clear();
             int count=_worldSelectedPawns.Count;
+            var goals=site<0 ? WorldMoveTargets(point,count,objective.Kind!=FieldTarget.Type.None) : null;
             for(int i=0;i<count;i++)
             {
                 int id=_worldSelectedPawns[i];
-                if(!MoveWorldPawn(id,site<0?WorldMoveTarget(point,i,count):point,site))continue;
+                if(!MoveWorldPawn(id,goals==null?point:goals[i],site,attackMove,objective))continue;
                 _acceptedOrders.Add(id);
                 var soldier=_realm.Pawn(id);
                 if(soldier?.Kind==WorldPawnKind.Army && soldier.Formation!=_formationKind && count>1){
@@ -589,18 +705,27 @@ namespace Zhulu.Presentation
                     _realm.ReportOrder("formation",id,_formationKind);
                 }
             }
-            if(_acceptedOrders.Count>0) _worldView?.PushRipple(point,site<0?new Color32(78,224,168,255):new Color32(238,94,76,255));
+            // A charge has its own ripple and voice. Do not acknowledge it
+            // once as an ordinary walk and again as a combat order.
+            if(attackMove || objective.Kind!=FieldTarget.Type.None)return;
+            if(_acceptedOrders.Count>0)
+            {
+                _worldView?.PushRipple(point,site<0?new Color32(78,224,168,255):new Color32(238,94,76,255));
+                if(site<0 && count>1)
+                    _notice=_acceptedOrders.Count==count ? $"已下令 {count} 人移动" :
+                        $"已下令 {DispatchCount} 人移动 · {count-_acceptedOrders.Count} 人未出发";
+            }
             WorldAck(site<0?"move":"attack",_acceptedOrders);
         }
 
-        private bool MoveWorldPawn(int id,Vector2 target,int site=-1)
+        private bool MoveWorldPawn(int id,Vector2 target,int site=-1,bool attackMove=false,FieldTarget objective=default)
         {
             var p=_realm.Pawn(id);
             if (p==null) return false;
             _realm.CapitalApproach(ref target.x,ref target.y);
             var route=_worldView?.Route(p,target);
             if (route==null) { _notice="此处没有可通行路线，请避开水面、陡坡和建筑"; return false; }
-            string error=_realm.MovePawn(id,target.x,target.y,site,route);
+            string error=_realm.MarchPawn(id,target.x,target.y,site,route,attackMove,objective);
             if(error=="") MarkWorldAssignment(p);
             _notice=error==""?"已下达移动命令":error;
             return error=="";
@@ -697,7 +822,7 @@ namespace Zhulu.Presentation
             if (!_placingCapital)
             {
                 bool enough = f.Food >= RealmState.FoundFood && f.Wood >= RealmState.FoundWood && f.Metal >= RealmState.FoundIron;
-                if (Btn(x, y + 137, width, 36, "自动分工 · 分配粮食和铜钱")) AssignOpeningWorkers();
+                if (Btn(x, y + 137, width, 36, _realm.Empire ? "空闲复工" : "自动采集")) AssignOpeningWorkers();
                 Txt(x, y + 176, width, 26, _realm.FoundShortage(), 14);
                 if (Btn(x, y + 207, width, 46, enough ? "建造主城 · 选择位置" : "预览主城位置", true)) BeginSettlement();
                 Txt(x, y + 258, width, 28, "也可点选农民，单独安排采集。", 14);
@@ -744,6 +869,12 @@ namespace Zhulu.Presentation
 
         private void AssignOpeningWorkers()
         {
+            if (_realm.Empire)
+            {
+                int sent = _realm.EmployIdle();
+                _notice = sent > 0 ? $"已派出 {sent} 人采集" : "没有空闲农民或可达资源";
+                return;
+            }
             bool assigned = false;
             for (int i = 0; i < Math.Min(4, _realm.Local.Workers); i++)
             {
@@ -753,7 +884,7 @@ namespace Zhulu.Presentation
                 if (error != "") { _notice = error; return; }
                 assigned = true;
             }
-            _notice = assigned ? "已按粮食、铜钱分工 · 点选农民可调整" : "出生地资源已采尽，请争夺周边资源据点";
+            _notice = assigned ? "已开始采集 · 点选农民可指定目标" : "出生地资源已采尽，请争夺周边资源据点";
         }
 
         private void DrawWorldHeader(float x, float y, float width)
@@ -763,7 +894,7 @@ namespace Zhulu.Presentation
             int alive = 0;
             foreach (var p in _realm.Powers) if (p.Active) alive++;
             Label(new Rect(x, y, width, 23),
-                $"{RealmState.WorldNames[_realm.WorldIndex]}   {f.Name}   第 {t / 86400 + 1} 日 {t / 3600 % 24:00}:{t / 60 % 60:00}   势力 {alive} / {_realm.PowerLimit}",
+                $"{RealmState.WorldNames[_realm.WorldIndex]}   {f.Name}   第 {t / 86400 + 1} 日 {t / 3600 % 24:00}:{t / 60 % 60:00}   势力 {alive} / {Math.Max(_realm.FoundingLimit,_realm.Powers.Count)}",
                 16, Gold, TextAnchor.MiddleLeft);
             Txt(x, y + 23, width, 23,
                 $"粮食 {f.Food}    铜钱 {f.Coins}", 15);
@@ -787,9 +918,9 @@ namespace Zhulu.Presentation
                 Txt(x, y, width, 28, "空地无首夺奖励。", 14);
                 return;
             }
-            string reward = c.Looted ? "本处首夺奖励已领取" : "首夺    " + CompactStock(RealmState.RewardText(c.Site));
+            string reward = c.Looted ? "本处首夺奖励已领取" : "首夺    " + CompactStock(_realm.CampaignReward(c.Site));
             Label(new Rect(x, y, width, 25), reward, 14, Gold, TextAnchor.MiddleLeft);
-            Txt(x, y + 26, width, 25, WorldIncome(c), 14);
+            Txt(x, y + 26, width, 25, _realm.Stewardship?_realm.SiteProspect(c):WorldIncome(c), 14);
         }
 
         private static string CompactStock(string stock) => stock.Replace(" · ", " ").Replace("粮 ", "粮")

@@ -10,6 +10,10 @@ namespace Zhulu.Simulation
         public int Id, Owner = -1, Garrison, Level = 1, Good;
         // Zero on legacy saves. The settlement stays with the province after conquest.
         public int Borough;
+        // Transfer clears enrollment and any grain waiting in a local depot.
+        public int Recovery, RecoverySeconds;
+        public int HeldGrain60; // Sixtieths of one food. Not spendable by the treasury.
+        public bool Registered;
         public bool Road, Capital, Known, Visible;
         public int LastOwner = -1, LastGarrison, LastLevel;
         public bool LastRoad;
@@ -39,6 +43,12 @@ namespace Zhulu.Simulation
         public int Policy, Budget, IsolatedDays;
         public long DelegateUntil;
         public int Tier=1, FieldCount;
+        public int BackPay, LastRations, LastWages;
+        // Exact conversion of minute rates into one-second receipts and charges.
+        public int FoodSeconds, CoinSeconds, RationSeconds, WageSeconds;
+        public long ShortageNoteAt;
+        public bool BorderMarket, ProtectReserve;
+        public int LotsBought, LotsSold;
         public int[] Infrastructure, Drilled;
         public List<WorldBuilding> Town = new List<WorldBuilding>();
         public int Workers=4, Scouts=1, Wood, Horses, Coins, Plans, Personality;
@@ -55,6 +65,7 @@ namespace Zhulu.Simulation
         public float FromX,FromY,ToX,ToY;
         public long Depart,Arrive;
         public bool Sheltered;
+        public long LastHarvest;
         public float[] Path;
         public long Due;
     }
@@ -66,11 +77,22 @@ namespace Zhulu.Simulation
         public int Side, From, To, Number, At, Next, Legs;
         public long Due;
         public long LegStart;
+        // A stopped column can still be intercepted by reinforcements before
+        // its next scheduled step. Persist this interval across saves.
+        public long HaltedAt;
         public int Facility,Unit;
         public int Engaged,InitialForce,InitialDefense;
         public int Formation,AttackWounds,DefenseWounds;
         public int[] Units;
         public int[] FieldGroups;
+        // The renderer can carry the same models and approach side into the
+        // first exchange. These retired pawns never take part in simulation.
+        [NonSerialized] internal List<WorldPawn> Arrivals;
+        public WorldPawn Arrival(int index) => Arrivals!=null && (uint)index<Arrivals.Count ? Arrivals[index] : null;
+        // The last exchange retires this job. A renderer that still holds it
+        // can match surviving ranks to the exact pawns assigned by the roster.
+        [NonSerialized] internal WorldPawn[] Occupants;
+        public WorldPawn Occupant(int rank) => Occupants!=null && (uint)rank<Occupants.Length ? Occupants[rank] : null;
         public long ContactTime;
         // Last resolved exchange, used for visual reactions only. Never replay
         // an impact on restore or change the saved army and network formats.
@@ -78,6 +100,9 @@ namespace Zhulu.Simulation
         [field:NonSerialized] public int AttackLost { get; internal set; }
         [field:NonSerialized] public int DefenseLost { get; internal set; }
         [field:NonSerialized] public int DefenseRemaining { get; internal set; }
+        [NonSerialized] internal ExchangeOrder AttackOrder,DefenseOrder;
+        public int SurvivingRank(int original,bool defending) =>
+            (defending ? DefenseOrder : AttackOrder).SurvivingRank(original,defending ? DefenseRemaining : Number);
         public float[] Track;
         public float Distance;
         public string Kind;
@@ -139,7 +164,7 @@ namespace Zhulu.Simulation
             (AlertCount,PeerCount)=(PeerCount,AlertCount);
         }
         public int[] PeerMuster=new int[Units.Length*MaxCommandGroups];
-        public int PeerShare=50,PeerReserve=100,PeerCount;
+        public int PeerShare=DefaultFoodShare,PeerReserve=100,PeerCount;
         public long PeerAlert;
         public void CopyTerrain(RealmState other)
         {
@@ -152,6 +177,8 @@ namespace Zhulu.Simulation
         public sealed class AtlasOrder
         {
             public string Op,Kind;
+            public bool AttackMove;
+            public FieldTarget Objective;
             public int Id,A,B;
             public long Serial;
             public float X,Y;
@@ -208,7 +235,7 @@ namespace Zhulu.Simulation
                             FieldPoint(a,out var tx,out var ty);
                             if(Math.Abs(tx-order.X)>18||Math.Abs(ty-order.Y)>18)return "请在目标附近交战";
                         }
-                        return MovePawn(id,order.X,order.Y,a,order.Route);
+                        return MarchPawn(id,order.X,order.Y,a,order.Route,order.AttackMove,order.Objective);
                     case "stop":return StopPawn(id);
                     case "gather":return AssignWorker(id,a,order.Route);
                     case "clear":return SendFarmerToClear(id,a,order.Route);
@@ -217,10 +244,17 @@ namespace Zhulu.Simulation
                         return PlaceWorldBuilding(order.Kind,a,b,id);
                     case "cancel":return CancelWorldBuilding(id);
                     case "upgrade":return UpgradeTown(Player);
+                    case "borough":return CommissionBorough(id);
+                    case "levy":return RecruitGarrison(id,a);
+                    case "road":case "relief":return ImproveDistrict(id,order.Op);
+                    case "keep-reserve" when (uint)a<=1:return SetReserveProtection(a==1);
+                    case "release":return ReleaseGarrison(id,a);
+                    case "withdraw":return LeaveDistrict(id);
+                    case "exchange" when (uint)a<=1:return SetBorderMarket(a==1);
                     case "train":return Enlist(Player,id,a,b);
                     case "reserve" when (uint)a<=500:TrainingReserve=a;return "";
-                    case "employ" when (uint)a<=100:EmployIdle(a);return "";
-                    case "muster" when id>=1&&id<=3:
+                    case "resume-work" when id==0 && a==0 && b==0:EmployIdle();return "";
+                    case "muster" when id>=1&&id<=MaxCommandGroups && (uint)a<=1:
                         if(Replenishing(id)!=(a==1))ToggleMuster(id);
                         return "";
                     case "patrol":
@@ -233,7 +267,7 @@ namespace Zhulu.Simulation
                         rank.Formation=a;return "";
                     case "group":
                         var member=Pawn(id);
-                        if(member==null || member.Kind!=WorldPawnKind.Army || (uint)a>3)return "编队无效";
+                        if(member==null || member.Kind!=WorldPawnKind.Army || (uint)a>MaxCommandGroups)return "编队无效";
                         member.CommandGroup=a;member.Detached=a>0&&b!=0;return "";
                     case "untrain":
                         var item=Orders.Find(o=>o.Side==Player&&o.Facility==id&&o.Unit==a&&o.End==order.Serial);
@@ -354,11 +388,14 @@ namespace Zhulu.Simulation
             public long Tick;
         }
         [NonSerialized] public readonly List<WorldClash> Clashes = new List<WorldClash>();
+        long MarchStart(RealmJob job) =>
+            job.Kind=="aid" && job.Track==null ? job.Due-AidDuration(Cells[job.From],Cells[job.To]) :
+                LivingWorld || job.LegStart>0 ? job.LegStart : job.Due-Leg(Cells[job.Next],job.Side);
+
         public float MarchProgress(RealmJob job,double clock)
         {
             if(job.ContactTime>0)return 1;
-            long start=job.Kind=="aid" && job.Track==null ? job.Due-AidDuration(Cells[job.From],Cells[job.To]) :
-                LivingWorld||job.LegStart>0 ? job.LegStart : job.Due-Leg(Cells[job.Next],job.Side);
+            long start=MarchStart(job);
             float time=(float)Math.Clamp((clock-start)/Math.Max(1,job.Due-start),0,1);
             return ActiveTerrain?.Progress(job.Track,time)??time;
         }
@@ -426,7 +463,8 @@ namespace Zhulu.Simulation
             }
             if(p.War>Time) return "交战期间不能签约或调援";
             if(kind=="request" || kind=="aid") return TransferAid(other,p,kind=="request");
-            if (Local.Metal < 10) return "签约需要 10 金属";
+            if (Stewardship ? Local.Coins<10 : Local.Metal<10)
+                return Stewardship?"签约需要 10 铜钱":"签约需要 10 金属";
             long until=Time+Session;
             switch(kind)
             {
@@ -439,7 +477,7 @@ namespace Zhulu.Simulation
                     break;
                 default: return "未知协定";
             }
-            Local.Metal-=10;
+            if(Stewardship)Local.Coins-=10;else Local.Metal-=10;
             if(!Pacts.Contains(p)) Pacts.Add(p);
             Note(kind=="defense" ? "与"+Powers[other].Name+"约定在联合期间共防" :
                 $"与{Powers[other].Name}签约六小时" + (Allied(Player,other) ? "，双方已联合" : ""));

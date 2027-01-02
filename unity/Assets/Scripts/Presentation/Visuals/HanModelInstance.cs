@@ -38,7 +38,8 @@ namespace Zhulu.Presentation
         private readonly Transform[] _bones;
         private readonly SkinnedMeshRenderer _renderer;
         private readonly Transform Grain, Tool;
-        readonly int _spine=-1;
+        private readonly Vector3 _toolGrip;
+        readonly int _spine=-1, _head=-1;
         private bool _crowd;
         private MeshFilter _upgrade;
         private MeshRenderer _upgradeRenderer;
@@ -71,6 +72,7 @@ namespace Zhulu.Presentation
             {
                 var joint = asset.Joints[i];
                 if(joint.Name=="Spine" || joint.Name=="Crew_Spine")_spine=i;
+                if(joint.Name=="Head" || joint.Name=="Crew_Head") _head=i;
                 var part = new GameObject(joint.Name).transform;
                 part.SetParent(joint.Parent < 0 ? Root.transform : _bones[joint.Parent], false);
                 part.localPosition = joint.Offset;
@@ -80,13 +82,14 @@ namespace Zhulu.Presentation
             {
                 Grain=Bone("Shield");
                 Tool=Bone("Blade");
+                if(Tool!=null) _toolGrip=Tool.localPosition;
             }
             _renderer = Root.AddComponent<SkinnedMeshRenderer>();
             _renderer.sharedMesh = asset.Geometry;
             _renderer.sharedMaterial = material;
             _renderer.bones = _bones;
             _renderer.rootBone = Root.transform;
-            _renderer.quality = SkinQuality.Bone1;
+            _renderer.quality = asset.BlendedSkin ? SkinQuality.Bone2 : SkinQuality.Bone1;
             _renderer.updateWhenOffscreen = false;
             // Provide space around the rest pose for wheels, oars and raised arms.
             var bounds = RestBounds;
@@ -199,7 +202,7 @@ namespace Zhulu.Presentation
             float sweep=resource==1 ? Mathf.Lerp(42,-16,swing) : -9;
             Tool.rotation=root.rotation*Quaternion.AngleAxis(sweep,Vector3.up)*
                 Quaternion.AngleAxis(pitch,Vector3.right)*Quaternion.AngleAxis(-90,Vector3.up);
-            Tool.position=Tool.parent.position+Tool.up*(swing*.37f*root.localScale.y);
+            Tool.position=Tool.parent.TransformPoint(_toolGrip)+Tool.up*(swing*.37f*root.localScale.y);
         }
 
         // The clip resamples the spine before each additive recoil. The
@@ -245,11 +248,13 @@ namespace Zhulu.Presentation
             _previousJob=job;
             // An omitted channel must blend to bind pose, never to last frame's
             // intermediate transform. Reset once more on the final blend step.
-            if(_blendAge<.15f) _active=null;
+            float duration=clip=="Attack" || clip=="RideAttack" || clip=="FieldStrike" ||
+                clip=="DrawAndLoose" || clip=="LungeThrust" || clip=="Action" ? .085f :
+                clip=="Rest" || clip=="Idle" ? .19f : .14f;
+            if(_blendAge<duration) _active=null;
             Sample(clip,phase);
             if(job>=0) WorkProps(job);
             _blendAge+=Mathf.Max(0,elapsed);
-            float duration=clip=="Attack" || clip=="RideAttack" || clip=="FieldStrike" ? .085f : .15f;
             if(_blendAge>=duration || _source==null) return;
             float mix=Mathf.SmoothStep(0,1,_blendAge/duration);
             for(int i=0;i<_bones.Length;i++)
@@ -273,13 +278,19 @@ namespace Zhulu.Presentation
                 {
                     _bones[j].localPosition = _asset.Joints[j].Offset;
                     _bones[j].localRotation = Quaternion.identity;
-                    _bones[j].localScale = Vector3.one;
+                    // Unit head tracks rotate but never key scale. Set the
+                    // rounder bind silhouette once on clip entry. HorseHead,
+                    // equipment visibility and building tracks are untouched.
+                    // The fall clips land on the original head contour.
+                    // Animate blends into that contact pose on entry.
+                    _bones[j].localScale = j==_head && clip!="Death" && clip!="Fall"
+                        ? new Vector3(1.125f,1.04f,1.09f) : Vector3.one;
                 }
                 _active = next;
             }
             if(Tool!=null)
             {
-                Tool.localPosition=Vector3.zero;
+                Tool.localPosition=_toolGrip;
                 WorkProps(-1);
             }
             float t = Mathf.Clamp01(normalizedTime);
