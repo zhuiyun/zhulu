@@ -711,17 +711,6 @@ namespace Zhulu.Presentation
                     camp=BuildMacSite("camp",10);
                 }
                 bool district=shot.StartsWith("district",StringComparison.Ordinal);
-                if(shot=="city" || shot=="district")
-                {
-                    var locked=WorldFocus;
-                    foreach(var lensKey in new[]{KeyCode.Q,KeyCode.E,KeyCode.N,KeyCode.Plus,KeyCode.Minus})
-                    {
-                        var handled=DesktopInput(new Event{type=EventType.KeyDown,keyCode=lensKey},false);
-                        DesktopInput(new Event{type=EventType.KeyUp,keyCode=lensKey},false);
-                        MacAssert(!handled && MapBearing.Degrees==0 && _cellSize==16 && WorldFocus==locked,"locked lens "+lensKey);
-                    }
-                    Debug.Log($"MAC_FIXED {shot} zoom={_cellSize} bearing={MapBearing.Degrees} limit={_realm.FoundingLimit}");
-                }
                 if(shot=="orbit" || shot=="district-orbit")InspectBearing(15,Vector2.zero);
                 if(shot=="overview")
                 {
@@ -743,6 +732,26 @@ namespace Zhulu.Presentation
                     ready=_worldView!=null && _worldView.MacReady(overview) &&
                         (shot!="keep-close" || _worldView.MacCloseReady) &&
                         (!district || _worldView.MacDistrictReady(house,camp))?ready+1:0;
+                }
+                // LoadSlot changes the simulation immediately. WorldHud attaches
+                // its camera during the next GUI pass. Test the rendered frame
+                // with keyboard input live, including the resized district.
+                if(shot=="city" || shot=="district")
+                {
+                    MacAssert(_viewingRealm==_realm && DesktopCameraReady && !AtWorldOverview &&
+                        _cellSize==16 && MapBearing.Degrees==0,
+                        $"initial lens {shot} zoom={_cellSize} bearing={MapBearing.Degrees} ready={DesktopCameraReady}");
+                    var locked=WorldFocus;
+                    MacPress(KeyCode.W); // Positive control. Released before a pan tick.
+                    foreach(var lensKey in new[]{KeyCode.Q,KeyCode.E,KeyCode.N,KeyCode.Plus,KeyCode.Minus,
+                        KeyCode.Equals,KeyCode.KeypadPlus,KeyCode.KeypadMinus})
+                    {
+                        var handled=DesktopInput(new Event{type=EventType.KeyDown,keyCode=lensKey},false);
+                        DesktopInput(new Event{type=EventType.KeyUp,keyCode=lensKey},false);
+                        MacAssert(!handled && MapBearing.Degrees==0 && _cellSize==16 && WorldFocus==locked,
+                            $"locked lens {shot} {lensKey} handled={handled} zoom={_cellSize} bearing={MapBearing.Degrees} focus={WorldFocus}");
+                    }
+                    Debug.Log($"MAC_FIXED {shot} zoom={_cellSize} bearing={MapBearing.Degrees} limit={_realm.FoundingLimit}");
                 }
                 if(shot=="orbit" || shot=="overview")MacAssert(Mathf.Abs(MapBearing.Degrees-15)<.01f,"orbit");
                 if(shot=="north")MacAssert(Mathf.Abs(MapBearing.Degrees)<.01f,"north");
