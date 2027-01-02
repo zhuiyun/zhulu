@@ -42,6 +42,7 @@ def validate(folder, mode, log):
     check("MAC_TRAYS worker=left scout=right orders=ok continue=ok" in log, "incomplete command and resume checks")
     check("MAC_RADAR open=" in log and "terrain=420x280" in log, "radar or fog test missing")
     check("MAC_PLOT x=" in log and "visible=True px=" in log, "barracks preview was hidden")
+    check("MAC_FACING bearing=57 facing=213 plot=retained" in log, "rotated handle moved the plot or lost orientation")
     check("MAC_LINE visible=" in log and "order=ok" in log, "missing formation arrivals")
     for shot in ("city", "district-orbit", "army"):
         check(f"MAC_DEPOSITS {shot} labels=3 glyphs=6 " in log, f"missing resource names in {shot}")
@@ -57,8 +58,8 @@ def validate(folder, mode, log):
         check(frame.stat().st_size > 15000, f"empty encounter frame {index}")
     frames = {}
     for name in ("home", "home-settings", "home-help", "home-slots", "lan", "lan-view", "lan-host", "watch-setup", "watch-join",
-                 "resume", "autosaves", "radar", "radar-fog", "layers", "worker", "scout", "orders", "district", "district-orbit", "approach", "formed", "combat", "strike", "exchange", "victory", "regroup", "occupation", "city", "keep-close", "stone-arch", "timber", "ridge", "peak", "snow", "snow-orbit", "cliff-face", "meadow", "orbit", "overview", "north", "return",
-                 "setup", "build", "build-military", "camp-plot", "upgrade", "capital", "farmers", "recruit", "quantity", "rally-group", "recruit-two", "recruit-active", "queue", "house-left",
+                 "resume", "autosaves", "radar", "radar-fog", "layers", "worker", "scout", "orders", "district", "district-orbit", "approach", "formed", "combat", "strike", "exchange", "victory", "regroup", "occupation", "city", "keep-close", "stone-arch", "timber", "ridge", "peak", "snow", "snow-orbit", "cliff-face", "meadow", "corner", "corner-orbit", "orbit", "overview", "north", "return",
+                 "setup", "build", "build-military", "camp-plot", "camp-rotate", "upgrade", "capital", "farmers", "recruit", "quantity", "rally-group", "recruit-two", "recruit-active", "queue", "house-left",
                  "build-defense", "ledger", "groups-new", "army-groups", "army", "members", "formation", "shield-line", "patrol", "recall", "groups", "quick-dispatch", "march-plan", "march-other", "march-blocked", "recovery", "recovery-hold", "recovery-discard", "pause", "settings", "help", "slots", "retire", "report"):
         check(f"MAC_FRAME {name} " in log, f"no frame marker for {name}")
         border = re.search(rf"MAC_BORDER {name} clear=(\d+)/(\d+)", log)

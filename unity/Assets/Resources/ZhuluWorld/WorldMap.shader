@@ -164,6 +164,31 @@ Shader "Zhulu/URP/WorldMap"
                 return lerp(lerp(h.x,h.y,f.x),lerp(h.z,h.w,f.x),f.y);
             }
 
+            // Close terrain is vertex painted. Match the atlas mip sampled by
+            // WorldHorizon where its plane meets the raised land or water.
+            half3 CampaignEdge(half3 colour,float2 ground,float height)
+            {
+                float2 extent=float2(1200,800)*_MapScale;
+                float2 edge=min(ground,extent-ground);
+                float3 eye=UNITY_MATRIX_V[2].xyz;
+                float2 planePoint=ground-float2(eye.x,-eye.z)*((height+.22)/max(.01,eye.y));
+                // The mesh ends at the physical rim. Metal also clips at the
+                // projected rim of the backdrop. Both move as the view turns.
+                edge=min(edge,min(planePoint,extent-planePoint));
+                UNITY_BRANCH if(min(edge.x,edge.y)<11.0)
+                {
+                    float2 weight=smoothstep(float2(0,0),float2(11,11),edge);
+                    float inside=weight.x*weight.y;
+                    float2 uv=saturate(planePoint/extent);
+                    uv.y=1.0-uv.y;
+                    // Widen the filter into the detail tiles so the baked
+                    // roads do not double up with the actual road meshes.
+                    half3 rim=SAMPLE_TEXTURE2D_LOD(_BaseMap,sampler_BaseMap,uv,1.9+2.6*inside).rgb;
+                    colour=lerp(rim,colour,inside);
+                }
+                return colour;
+            }
+
             half4 AtlasFragment(Pixel p) : SV_Target
             {
                 float2 ground=p.uv.zw;
@@ -411,6 +436,8 @@ Shader "Zhulu/URP/WorldMap"
                     rgb*=lerp(half3(1,1,1),half3(.98h,1.02h,1.02h),sea);
                 }
                 half3 result=rgb*p.shade;
+                if ((_QSurface>1.5h && _QSurface<2.5h) || campaignWater)
+                    result=CampaignEdge(result,ground,campaignWater ? 0 : p.surface.x);
                 if (_QSurface>3.5h && _Meadow>.5h)
                 {
                     // Interpolate curved normals before evaluating the highlight. Fade

@@ -911,7 +911,9 @@ namespace Zhulu.Presentation
             string hint=null;
             // Unit guidance is inside the command tray, clear of the troops.
             if(_hintStage<=1 && _placingCapital)
-                hint="点「旋转」或拖动金色箭头调朝向。军营建好后可插旗集结";
+                hint=RealmState.IsClearing(_worldBlueprint)?"点选草木或散石，再确认开垦":
+                    _buildRotating?"拖动金色箭头或滑杆调朝向，收起后保留角度":
+                    "点地面或拖动建筑选址，点「旋转」调整朝向";
             else if(_hintStage==2 && (_realm.Stewardship?CurrentBooks().BalanceFood:_realm.EstimateDailyGrainNet(_realm.Player))<0)
                 hint="粮食入不敷出。可增建农田、恢复粮道或调回远征军";
             if(hint==null) return;

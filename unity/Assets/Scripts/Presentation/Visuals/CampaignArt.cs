@@ -282,9 +282,10 @@ namespace Zhulu.Presentation
             // it readable while the detailed chunks are still on the worker.
             var data=Resources.Load<TextAsset>(Folder+"CampaignOverview");
             if (data==null) throw new FileNotFoundException("CampaignOverview");
+            Texture2D tex;
             try
             {
-                var tex=new Texture2D(2,2,TextureFormat.RGB24,true,false)
+                tex=new Texture2D(2,2,TextureFormat.RGB24,true,false)
                     {name="万里山河全图",anisoLevel=4,mipMapBias=-.35f,filterMode=FilterMode.Trilinear,wrapMode=TextureWrapMode.Clamp};
                 _permanent.Add(tex);
                 if(!ImageConversion.LoadImage(tex,data.bytes,true)) throw new InvalidDataException(tex.name);
@@ -314,6 +315,7 @@ namespace Zhulu.Presentation
             _roadPaint.SetFloat("_QSurface",3);
             _groundPaint=CampaignPaint("山河地表",3,.65f);
             _groundPaint.SetFloat("_QSurface",2);
+            _groundPaint.SetTexture("_BaseMap",tex);
             Texture2D Soil(bool road)
             {
                 var field=new Texture2D(512,512,TextureFormat.RGBA32,true,true)
@@ -350,6 +352,7 @@ namespace Zhulu.Presentation
             _waterPaint=CampaignPaint("江河",0,0);
             _waterPaint.SetFloat("_Water",1);
             _waterPaint.SetFloat("_Meadow",0);
+            _waterPaint.SetTexture("_BaseMap",tex);
             _detailMaterial.SetFloat("_GroundDetail",4);
             _detailMaterial.SetTexture("_Soil",_grain);
             _detailMaterial.SetFloat("_DetailScale",1);

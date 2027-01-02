@@ -76,7 +76,8 @@ namespace Zhulu.Presentation
             _dragRotate=false;
             if(_economyDetail || _worldBuildOpen)return;
             if (_realm.Sandbox && !StrategicView && _worldView!=null &&
-                (_placingCapital || _detailStep==DetailStep.Facing) && _worldView.HitRotationHandle(p))
+                (_placingCapital || _detailStep==DetailStep.Facing) &&
+                _worldView.HitRotationHandle(p-viewport.position))
             {
                 _dragRotate=true;
                 return;
@@ -96,7 +97,7 @@ namespace Zhulu.Presentation
             if (!_moving) return;
             if (_dragRotate && _worldView!=null)
             {
-                int deg=_worldView.DragRotationDegrees(p);
+                int deg=_worldView.DragRotationDegrees(p-viewport.position);
                 if(_detailStep==DetailStep.Facing) _facingPreview=deg;
                 else { _buildFacing=deg; _buildRotating=true; }
                 return;
@@ -172,7 +173,7 @@ namespace Zhulu.Presentation
         private void CancelAtlasInput()
         {
             DropGesture();
-            _rightDrag = _twisting = _dragPreview = _grabbed = _moving = _atlasPinch = _atlasUiGesture = false;
+            _rightDrag = _twisting = _dragPreview = _dragRotate = _grabbed = _moving = _atlasPinch = _atlasUiGesture = false;
             _atlasFinger = -1;
             _atlasDistance = 0;
         }
@@ -282,8 +283,20 @@ namespace Zhulu.Presentation
             ObserveAtlasTouch(phase.ToString(),id,count,p);
             if (phase == WorldPhase.Began && !AtlasAccepts(viewport,p,true)) _atlasUiGesture = true;
             if (count >= 2 && (!AtlasAccepts(viewport,p,true) || !AtlasAccepts(viewport,At(1),true))) _atlasUiGesture = true;
-            if(count>=2||phase==WorldPhase.Canceled||_atlasUiGesture)DropGesture();
-            if (_atlasUiGesture) return true;
+            if(count>=2 || phase==WorldPhase.Canceled)DropGesture();
+            if(_atlasUiGesture)
+            {
+                // A button may already have armed Box, Path or Patrol before
+                // this repaint sees its release. Only cancel a live stroke.
+                if(_wheel || _stroke.Count!=0)DropGesture();
+                _atlasFinger=-1;
+                if(count==1 && (phase==WorldPhase.Ended || phase==WorldPhase.Canceled))
+                {
+                    _atlasUiGesture=_atlasPinch=false;
+                    _atlasDistance=0;
+                }
+                return true;
+            }
             if (count >= 2 || _atlasPinch)
             {
                 _dragPreview=false;

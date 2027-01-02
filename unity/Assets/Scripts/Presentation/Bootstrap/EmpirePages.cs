@@ -436,9 +436,9 @@ namespace Zhulu.Presentation
                 else if(_detailStep==DetailStep.Facing)
                 {
                     DrawRotationBar(ref _facingPreview);
-                    int n=Dock("拒马 · 朝向 "+_facingPreview+"°","左转 15°","右转 15°","确认朝向");
-                    if(n==0||n==1)_facingPreview=(_facingPreview+(n==0?345:15))%360;
-                    if(n==2){ b.Facing=_facingPreview;_realm.ReportOrder("facing",b.Id,b.Facing);AutoSave();EmpireClose(); }
+                    int n=Dock("拒马 · 调整朝向","取消","确认朝向");
+                    if(n==0)_detailStep=DetailStep.Summary;
+                    if(n==1){ b.Facing=_facingPreview;_realm.ReportOrder("facing",b.Id,b.Facing);AutoSave();EmpireClose(); }
                 }
                 else { int choice=Dock("医馆 · 前线伤兵恢复加快","返回","招募军医");if(choice>=0){_detailStep=DetailStep.Summary;_training=choice==1;} }
                 return;
@@ -573,26 +573,56 @@ namespace Zhulu.Presentation
         Vector2 _wallStart;
         RealmJob _following;
 
+        Rect RotationBar=>new Rect(DockArea.x,DockArea.y-56,DockArea.width,50);
+
+        // Pan once when the player opens the dial. Make the smaller of the
+        // two possible moves (above or beside the tray) without moving the plot.
+        void RevealRotation()
+        {
+            if(_worldView==null || StrategicView)return;
+            var foot=_worldView.PreviewFoot(_candidate);
+            var at=_worldViewport.center+AtlasBearing.Pixels(foot-_atlasCenter,_cellSize);
+            var reach=_worldView.RotationReach(_worldBlueprint,_cellSize);
+            var model=_worldView.PreviewOffsets(_worldBlueprint);
+            float vertical=AtlasBearing.VerticalScale(_cellSize);
+            // Leave space for the degree tag, the touch radius and the bottom hint.
+            float top=_worldFrame.y, bottom=H-72;
+            float halfWidth=Mathf.Max(reach.x+68,Mathf.Min(246,model.width*_cellSize*.5f+8));
+            float below=Mathf.Max(reach.y+36,Mathf.Min((bottom-top)*.5f,model.yMax*vertical+8));
+            float above=Mathf.Min(bottom-top-below,Mathf.Max(reach.y+36,26-model.y*vertical));
+            float x=Mathf.Clamp(at.x,_worldFrame.x+halfWidth,_worldFrame.xMax-halfWidth);
+            float y=Mathf.Clamp(at.y,top+above,bottom-below);
+            var bar=RotationBar;
+            float up=bar.y-9-below;
+            float side=LeftHanded?bar.xMax+9+halfWidth:bar.x-9-halfWidth;
+            if(y>up && (LeftHanded?x<side:x>side))
+            {
+                if(up>=top+above && y-up<=Mathf.Abs(x-side))y=up;
+                else x=side;
+            }
+            _atlasCenter+=AtlasBearing.Units(at-new Vector2(x,y),_cellSize);
+            ClampAtlas();
+        }
+
         void DrawRotationBar(ref int degrees)
         {
-            Rect dock=DockArea;
-            Rect bar=new Rect(dock.x,dock.y-54,dock.width,48);
+            var bar=RotationBar;
             if(Event.current.type==EventType.Repaint)
-                _overlayBlock=Rect.MinMaxRect(Mathf.Min(dock.xMin,bar.xMin),Mathf.Min(dock.yMin,bar.yMin),Mathf.Max(dock.xMax,bar.xMax),Mathf.Max(dock.yMax,bar.yMax));
+                _overlayBlock=new Rect(bar.x,bar.y,bar.width,DockArea.yMax-bar.y);
             ChibiTheme.Toolbar(bar);
-            if(JewelButton(bar.x+8,bar.y+7,52,32,"-15°")) degrees=(degrees+345)%360;
-            float next=GUI.HorizontalSlider(new Rect(bar.x+68,bar.y+15,bar.width-196,20),degrees,0f,359f);
+            if(ActionItem(new Rect(bar.x+4,bar.y+2,60,46),"-15°",UiMark.None)) degrees=(degrees+345)%360;
+            float next=359f*ChibiTheme.Slider(new Rect(bar.x+65,bar.y+2,bar.width-184,46),degrees/359f);
             int rounded=Mathf.Clamp(Mathf.RoundToInt(next),0,359);
             if(rounded!=degrees)
             {
                 if(rounded/15!=degrees/15) Soundscape.Fx("tap",.35f,0,"ui");
                 degrees=rounded;
             }
-            Label(new Rect(bar.xMax-124,bar.y+7,58,32),degrees+"°",15,PineText,TextAnchor.MiddleCenter,true,true);
-            if(JewelButton(bar.xMax-62,bar.y+7,54,32,"+15°")) degrees=(degrees+15)%360;
+            ResourceText(new Rect(bar.xMax-118,bar.y+2,54,46),degrees+"°",16,PineText);
+            if(ActionItem(new Rect(bar.xMax-64,bar.y+2,60,46),"+15°",UiMark.None)) degrees=(degrees+15)%360;
         }
 
-        int Dock(string title,string first,string second,string third=null,bool disabled=false,string extra=null)
+        int Dock(string title,string first,string second,string third=null)
         {
             Rect r=DockArea;
             if(Event.current.type==EventType.Repaint)
@@ -600,10 +630,10 @@ namespace Zhulu.Presentation
             ChibiTheme.Toolbar(r);
             ChibiTheme.Fill(new Rect(r.x+14,r.y+45,r.width-28,1),ChibiTheme.Rule,0);
             Label(new Rect(r.x+10,r.y+5,r.width-20,40),title,title.Length>20?14:17,PineText,TextAnchor.MiddleCenter,true,true);
-            int n=extra!=null?4:third==null?2:3;
+            int n=third==null?2:3;
             float w=(r.width-18)/n;
             for(int i=0;i<n;i++)
-                if(JewelButton(r.x+12+i*w,r.y+50,w-6,52,i==0?first:i==1?second:i==2?third:extra,i==2||third==null&&i==1,disabled&&(third==null?i==1:i==2)))return i;
+                if(JewelButton(r.x+12+i*w,r.y+50,w-6,52,i==0?first:i==1?second:third,i==n-1))return i;
             return -1;
         }
 
@@ -717,18 +747,44 @@ namespace Zhulu.Presentation
                 if(key==2)EmpireResult(_realm.WallLineFree((int)_wallStart.x,(int)_wallStart.y,x,y),"城墙施工中");
                 return;
             }
-            string title=error!=""?error:clear?"开垦 · 确认后自动清障":RealmState.WorldBuildName(kind)+" · "+RealmState.Price(kind)+" 铜钱";
-            if(!clear && _buildRotating) DrawRotationBar(ref _buildFacing);
-            int n=Dock(title,"取消",kind=="wall"?"连续建墙":kind=="base"?"换位置":_repeatBuild?"结束连建":"连续建造",clear?"确认开垦":kind=="trap"?"确认布设":"确认建造",error!="",clear?null:"旋转 "+_buildFacing+"°");
-            if(n==3) _buildRotating=!_buildRotating;
-            if(n==0){Soundscape.Fx("cancelbuild",.6f,0,"ui");EmpireClose();}
-            if(n==1)
+            var r=DockArea;
+            if(Event.current.type==EventType.Repaint)_overlayBlock=r;
+            if(!clear && _buildRotating)DrawRotationBar(ref _buildFacing);
+            ChibiTheme.Toolbar(r);
+            string title=error!=""?error:clear?"开垦 · 自动清障":RealmState.WorldBuildName(kind)+" · "+RealmState.Price(kind)+" 铜钱";
+            if(!clear && error=="" && (_buildRotating || _buildFacing!=0) && _realm.Survey(kind,x,y).Count>0)
+                title+=" · 先清障";
+            ResourceText(new Rect(r.x+16,r.y+1,r.width-(kind=="base"?32:150),44),title,17,
+                error!=""?ChibiTheme.Danger:PineText,true);
+            if(kind=="wall")
             {
-                if(kind=="wall"){_wallChain=true;_wallStart=_candidate;_notice="拖动预览或点击终点，最多 12 段";}
-                else if(kind!="base")_repeatBuild=!_repeatBuild;
-                else _notice="拖动预览，或点地图选择新位置";
+                if(ActionItem(new Rect(r.xMax-130,r.y+1,122,44),"连续建墙",UiMark.Route))
+                {
+                    _wallChain=true;
+                    _wallStart=_candidate;
+                    _buildRotating=false;
+                    _notice="拖动预览或点击终点，最多 12 段";
+                    return;
+                }
             }
-            if(n==2) ConfirmSettlement();
+            else if(kind!="base" && ToggleItem(new Rect(r.xMax-130,r.y+1,122,44),clear?"连续开垦":"连续建造",_repeatBuild))
+                _repeatBuild=!_repeatBuild;
+            ChibiTheme.Fill(new Rect(r.x+14,r.y+46,r.width-28,1),ChibiTheme.Rule,0);
+            if(ActionItem(new Rect(r.x+7,r.y+52,clear?126:84,52),"取消",UiMark.Close))
+            {
+                Soundscape.Fx("cancelbuild",.6f,0,"ui");
+                EmpireClose();
+                return;
+            }
+            if(!clear && ActionItem(new Rect(r.x+92,r.y+52,132,52),
+                _buildRotating?"收起":"旋转 "+_buildFacing+"°",_buildRotating?UiMark.Fold:UiMark.Compass,_buildRotating))
+            {
+                _buildRotating=!_buildRotating;
+                if(_buildRotating)RevealRotation();
+            }
+            float confirm=clear?208:124;
+            if(JewelButton(r.xMax-confirm-11,r.y+52,confirm,52,clear?"确认开垦":kind=="trap"?"确认布设":"确认建造",
+                active:true,disabled:error!=""))ConfirmSettlement();
         }
 
         void EndSelectedHarvests()

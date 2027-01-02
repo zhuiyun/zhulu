@@ -120,13 +120,14 @@ namespace Zhulu.Presentation
             _ripples.Add(new Ripple{Map=mapPos,Tint=tint,Start=Time.unscaledTime});
         }
         internal bool HitRotationHandle(Vector2 screenPos)
-            => Time.frameCount-_rotateGuideFrame<=2 && (screenPos-_rotateHandleScreen).sqrMagnitude<=34f*34f;
+            => _rotateGuideFrame>=0 && Time.frameCount-_rotateGuideFrame<=2 && (screenPos-_rotateHandleScreen).sqrMagnitude<=34f*34f;
         internal int DragRotationDegrees(Vector2 screenPos)
         {
             Vector2 delta=screenPos-_rotateCenterScreen;
-            if(delta.sqrMagnitude<4f) return BuildFacing;
+            if(delta.sqrMagnitude<36f) return PreviewFacing>=0?PreviewFacing:BuildFacing;
+            // Undo the vertical foreshortening before undoing the camera turn.
             Vector2 mapDir=AtlasBearing.Units(delta,Mathf.Max(_scale,1f));
-            float deg=Mathf.Atan2(-mapDir.x,mapDir.y)*Mathf.Rad2Deg;
+            float deg=Mathf.Atan2(-mapDir.x,mapDir.y)*Mathf.Rad2Deg-Bearing.Degrees;
             return ((Mathf.RoundToInt(deg)%360)+360)%360;
         }
         private double _watchMotion;
@@ -909,13 +910,33 @@ namespace Zhulu.Presentation
                 Matrix4x4.Rotate(Quaternion.Euler(0,0,degrees))*Matrix4x4.Translate(-pivot);
         }
 
+        private float PlacementFootprint(string kind) => kind=="base"
+            ? (_realm.HasCampaignPlots ? 10f : CapitalSize[_realm.WorldIndex]*5)
+            : _realm.SiteRadius*.22f;
+
+        // Tick marks, arrow, drag target and placement framing share one radius.
+        // Keep the handle reachable even at the minimum and maximum zoom.
+        private static float RotationRing(float footprintPx,float zoom)
+        {
+            float ratio=AtlasBearing.VerticalScale(zoom)/zoom;
+            return Mathf.Clamp(Mathf.Max(footprintPx*1.35f,zoom*2.6f),36f/ratio,Mathf.Min(132,92f/ratio));
+        }
+
+        internal Vector2 RotationReach(string kind,float zoom)
+        {
+            float r=RotationRing(PlacementFootprint(kind)*zoom,zoom);
+            return AtlasBearing.Pixels(Vector2.one*(r*ArrowLength/zoom),zoom);
+        }
+
+        private const float ArrowLength=1.32f;
+
         private void DrawRotationGuides(Vector2 mapCenter,float degrees,float footprintPx,Color accent)
         {
             float elev=Height(mapCenter.x,mapCenter.y,0);
             Vector2 center=ScreenPoint(Project(mapCenter,elev));
             if(!OnScreen(center,120)) return;
-            float r=Mathf.Max(22,footprintPx*1.35f);
-            float worldR=Mathf.Max(2.6f,r/Mathf.Max(_scale,1f));
+            float r=RotationRing(footprintPx,_scale);
+            float worldR=r/_scale;
             Color guideSoft=new Color(1f,.94f,.68f,.45f);
             Color guideMain=new Color(1f,.96f,.52f,.95f);
             GroundRing(center,r,guideSoft,1.5f);
@@ -940,7 +961,7 @@ namespace Zhulu.Presentation
             Vector2 rightPt=ScreenPoint(Project(mapCenter+right*(worldR*.92f),elev));
             Line(leftPt,rightPt,1.5f,new Color(accent.r,accent.g,accent.b,.55f));
             Vector2 backPt=ScreenPoint(Project(mapCenter-fwd*(worldR*.65f),elev));
-            Vector2 tip=ScreenPoint(Project(mapCenter+fwd*(worldR*1.32f),elev));
+            Vector2 tip=ScreenPoint(Project(mapCenter+fwd*(worldR*ArrowLength),elev));
             Line(backPt,tip,2.6f,guideMain);
             Vector2 screenDir=(tip-center).normalized;
             if(screenDir.sqrMagnitude>.01f)
@@ -954,7 +975,10 @@ namespace Zhulu.Presentation
                 _rotateCenterScreen=center;
                 _rotateHandleScreen=tip;
                 _rotateGuideFrame=Time.frameCount;
-                Label(tip+screenDir*20,$"{Mathf.RoundToInt(degrees)%360}°",guideMain,true);
+                // A radial offset would put the wide caption over an east-
+                // or west-facing drag handle. Leave a full line above/below it.
+                var caption=tip+new Vector2(screenDir.x*14,screenDir.y<-.1f?-23:23);
+                Label(caption,$"{Mathf.RoundToInt(degrees)%360}°",guideMain,true);
             }
         }
 
@@ -1312,11 +1336,9 @@ namespace Zhulu.Presentation
                         GroundRing(a,radius+1,Ink,4);
                         GroundRing(a,radius,Gold,2);
                     }
-                    float footprint=(clear?RealmState.ClearRadius(_blueprint):_blueprint=="base"
-                        ? (_realm.HasCampaignPlots ? 10f : CapitalSize[_realm.WorldIndex]*5)
-                        : _realm.SiteRadius*.22f)*_scale;
+                    float footprint=(clear?RealmState.ClearRadius(_blueprint):PlacementFootprint(_blueprint))*_scale;
                     GroundRing(b,Mathf.Max(8,footprint),tint,2.5f);
-                    if(!clear && ShowRotationGuide) DrawRotationGuides(_candidate,BuildFacing,Mathf.Max(14,footprint),tint);
+                    if(!clear && ShowRotationGuide) DrawRotationGuides(_candidate,BuildFacing,footprint,tint);
                     Line(b-Vector2.right*7,b+Vector2.right*7,2,tint);
                     Line(b-Vector2.up*7,b+Vector2.up*7,2,tint);
                     var tag=b-Vector2.up*Mathf.Clamp(footprint+26,34,115);
@@ -1333,7 +1355,8 @@ namespace Zhulu.Presentation
                             else tag.y=76;
                         }
                     }
-                    Label(tag,_valid?(clear?"开垦范围":occupied?"先清障再建造":"拖动选址"):"拖动调整",tint,true);
+                    if(!ShowRotationGuide || clear)
+                        Label(tag,_valid?(clear?"开垦范围":occupied?"先清障再建造":"拖动选址"):"拖动调整",tint,true);
                     return;
                 }
             }
@@ -1380,6 +1403,7 @@ namespace Zhulu.Presentation
                     catch(Exception e) { Fallback(e); }
                 }
                 if(_realm.LivingWorld && _art!=null && Event.current.type==EventType.Repaint) DrawSky(viewport.size);
+                _rotateGuideFrame=-1;
                 Overlay();
                 if (_art==null) Label(new Vector2(_middle.x,13),"三维地图加载失败，已切换简图",Gold,true);
             }

@@ -205,6 +205,26 @@ namespace Zhulu.Presentation
                     Debug.Log($"MAP_HORIZON {name} clear={clear}/512");
                     if(clear>8) return false;
                 }
+                if(name=="northwest")
+                {
+                    // Compare a clear stretch of the west rim in map coordinates.
+                    // The exterior can fill the whole display yet still leave
+                    // a hard vertical edge where high-detail grass starts.
+                    int x=Mathf.RoundToInt(-_drawn.xMin*w/_drawn.width);
+                    int lowRow=Mathf.RoundToInt((_drawn.yMax-34)*h/_drawn.height);
+                    int highRow=Mathf.RoundToInt((_drawn.yMax-7)*h/_drawn.height);
+                    if(x<3 || x+2>=w || lowRow<0 || highRow>h || highRow-lowRow<32)return false;
+                    int change=0;
+                    for(int row=lowRow;row<highRow;row++)
+                    {
+                        var a=pixels[row*w+x-3];
+                        var b=pixels[row*w+x+2];
+                        change+=Mathf.Abs(a.r-b.r)+Mathf.Abs(a.g-b.g)+Mathf.Abs(a.b-b.b);
+                    }
+                    float jump=change/(3f*(highRow-lowRow));
+                    Debug.Log($"MAP_RIM {name} x={x} rows={highRow-lowRow} delta={jump:F3}");
+                    if(jump>=6)return false;
+                }
                 if(name=="city-close")
                 {
                     Debug.Log($"MAP_GATE vermilion={red} tile={tile} depth={_camera.nearClipPlane}/{_camera.farClipPlane}");

@@ -39,6 +39,8 @@ namespace Zhulu.Presentation
             return ids.Count>0;
         }
 
+        internal Vector2 MacFacingHandle => _rotateHandleScreen;
+
         internal bool MacPreviewReady => _cityPreview!=null && _cityPreview.activeSelf &&
             _cityPreview.GetComponent<MeshFilter>().sharedMesh?.name=="Barracks";
         internal bool MacPreviewVisible() => MacPreviewReady &&
@@ -582,8 +584,44 @@ namespace Zhulu.Presentation
                     MacAssert(_placingCapital && _candidate==suggested && clear && _worldFrame.Contains(plotPixel) &&
                         !DockArea.Contains(plotPixel) && _realm.CanBuildWorld("camp",(int)suggested.x,(int)suggested.y)=="",
                         "obstructed or invalid barracks preview");
+                    // Reproduce a manual plot under the thumb tray, including
+                    // an oblique camera. Grab the arrow actually drawn by the HUD.
+                    var previousCenter=_atlasCenter;
+                    TurnAtlas(57,Vector2.zero);
+                    var foot=_worldView.PreviewFoot(suggested);
+                    _atlasCenter=foot-AtlasBearing.Units(DockArea.center-_worldViewport.center,_cellSize);
+                    _buildRotating=true;
+                    RevealRotation();
+                    var framed=_atlasCenter;
+                    for(int frame=0;frame<12;frame++)
+                    {
+                        _skipResumeDelta=true;
+                        yield return new WaitForEndOfFrame();
+                    }
+                    var handle=_worldViewport.position+_worldView.MacFacingHandle;
+                    MacAssert(_worldFrame.Contains(handle) && AtlasAccepts(_worldViewport,handle,true) &&
+                        !AtlasAccepts(_worldViewport,RotationBar.center,true),"covered rotation handle");
+                    BeginAtlasDrag(_worldViewport,handle);
+                    MacAssert(_dragRotate && !_dragPreview,"missed drawn handle");
+                    var arrowCenter=_worldViewport.center+AtlasBearing.Pixels(_worldView.PreviewFoot(suggested)-framed,_cellSize);
+                    // A horizontal drag to screen-right is 270° minus the map bearing.
+                    ContinueAtlasDrag(_worldViewport,arrowCenter+new Vector2(115,0),true);
+                    CancelAtlasInput();
+                    for(int frame=0;frame<12;frame++)
+                    {
+                        _skipResumeDelta=true;
+                        yield return new WaitForEndOfFrame();
+                    }
+                    MacAssert(_candidate==suggested && _atlasCenter==framed && _buildFacing==213 &&
+                        _worldView.MacPreviewReady,"wrong orientation or moved plot");
+                    Debug.Log($"MAC_FACING bearing={MapBearing.Degrees} facing={_buildFacing} plot=retained");
+                    MacCapture(dir,"camp-rotate");
+                    MacPress(KeyCode.Escape);
+                    MacAssert(_placingCapital && !_buildRotating && _buildFacing==213,"fold rotation bar");
                     MacPress(KeyCode.Escape);
                     MacAssert(!_placingCapital && !_worldBuildOpen,"cancel placement");
+                    TurnAtlas(-57,Vector2.zero);
+                    _atlasCenter=previousCenter;
                     OpenCapitalUpgrade();
                     yield return new WaitForEndOfFrame();
                     MacAssert(_detailStep==DetailStep.Upgrade && _overlayBlock==DetailCard,"upgrade action");
@@ -645,6 +683,25 @@ namespace Zhulu.Presentation
                         }
                         Debug.Log($"MAC_LAND {label} mesh={model} x={x} y={y} scale={_cellSize}");
                         MacCapture(dir,label);
+                        if(angle!=0)TurnAtlas(-angle,Vector2.zero);
+                    }
+                    var corner=new Vector2(12,12);
+                    foreach(int angle in new[]{0,31})
+                    {
+                        if(angle!=0)TurnAtlas(angle,Vector2.zero);
+                        ZoomAtlas(6/_cellSize,Vector2.zero);
+                        WorldFocus=MapBearing.Forward(corner);
+                        ClampAtlas();
+                        float until=Time.realtimeSinceStartup+45;
+                        int stable=0;
+                        while(stable<12)
+                        {
+                            _skipResumeDelta=true;
+                            yield return new WaitForEndOfFrame();
+                            MacAssert(Time.realtimeSinceStartup<until,"map rim timeout");
+                            stable=_worldView.MacTerrainReady(corner)?stable+1:0;
+                        }
+                        MacCapture(dir,angle==0?"corner":"corner-orbit");
                         if(angle!=0)TurnAtlas(-angle,Vector2.zero);
                     }
                     MacPress(KeyCode.H);

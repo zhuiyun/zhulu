@@ -131,6 +131,7 @@ while (( SECONDS < deadline )); do
     grep -q 'MAP_DEFENDERS id=[0-9]* owner=-1 garrison=2' evidence/logcat.txt
     grep -q 'MAP_FIELD capture=world host=none' evidence/logcat.txt
     grep -q 'MAP_NAV northwest=.* farmer=0' evidence/logcat.txt
+    grep -q 'MAP_RIM northwest ' evidence/logcat.txt
     for shot in overview overview-orbit northwest; do
       grep -q "MAP_HORIZON $shot clear=" evidence/logcat.txt
     done
