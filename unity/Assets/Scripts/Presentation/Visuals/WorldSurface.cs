@@ -143,7 +143,7 @@ namespace Zhulu.Presentation
         // beyond the tile is retained so adjacent tiles share normals as well.
         const int LandX=FineX*2, LandY=FineY*2, LandRow=LandX+3;
         const int PatchX=LandX/4, PatchY=LandY/4, PatchRow=PatchX+1;
-        const float LandPitch=1.25f;
+        internal const float LandPitch=1.25f;
         static readonly int[] PatchFaces=MakePatchFaces();
 
         static int[] MakePatchFaces()
@@ -729,8 +729,8 @@ namespace Zhulu.Presentation
                     if(Math.Abs(x-plot.x)<4f && Math.Abs(y-plot.y)<4f) { occupied=true; break; }
                 if(occupied) continue;
                 float span=(wet?.32f:.68f)+((seed>>7)&31)*(wet?.013f:.023f);
-                float rise=span*(wet?.44f:.58f);
-                _garden.Shelf(new Vector3(x,h-.035f,-y),new Vector3(dy/len,0,dx/len),span,rise,seed,wet);
+                float rise=span*(wet?.44f:.26f+((seed>>13)&7)*.023f);
+                _garden.Shelf(this,new Vector3(x,h-.035f,-y),new Vector3(dy/len,0,dx/len),span,rise,seed,wet);
             }
         }
 
@@ -786,7 +786,7 @@ namespace Zhulu.Presentation
                         if(gy>p.y+1.59f || !ReadyAt(gx,gy) || gx<0 || gy<0 || gx>=4*Width || gy>=4*Depth) continue;
                         float bed=Height(gx,gy,0);
                         if(bed>.18f && WalkingHeight(gx,gy,bed)<=bed+.01f)
-                            _garden.Cluster(new Vector3(gx,bed-.012f,-gy),LandscapeDetail.Hash(k,781),false,false,false);
+                            _garden.Cluster(this,new Vector3(gx,bed-.012f,-gy),LandscapeDetail.Hash(k,781),false,false,false);
                     }
                 }
                 if(p.depth<=0)continue;
@@ -836,7 +836,7 @@ namespace Zhulu.Presentation
                 bool shore=h<.38f,slope=grade>.115f || h>6;
                 // Cluster wildflowers into patches, leaving open paths through the meadow.
                 if(!shore && !slope && (LandscapeDetail.Hash(i>>2,j>>2)&7)<3 && (seed&3)!=0) continue;
-                _garden.Cluster(new Vector3(x,h-.018f,-y),seed,shore,slope,compact);
+                _garden.Cluster(this,new Vector3(x,h-.018f,-y),seed,shore,slope,compact);
             }
             _grassMesh.Clear();
             if(_garden.Points.Count==0) return;

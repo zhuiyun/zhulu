@@ -201,6 +201,19 @@ namespace Zhulu.Presentation {
             if(_used!=0)throw new Exception("cleared scenery survived");
             LandState=new(); Frame(false); Frame(true);
             _scale++; Frame(false); Frame(true);
+            // Reuse the same renderer for all scenery classes. Neither a tree
+            // nor a bridge can inherit the projected rock footprint.
+            var first=grove.Items[grove.Items.Length/2];
+            first.Position=trunk;
+            foreach(var (key,pass) in new[]{("CliffA",1),("Gold",2),("SnowA",1),("Bridge",0)})
+            {
+                var g=new PropGroup{Key=key,Mid=key+"Mid",Far=key+"Far",Priority=pass,Items=new[]{first}};
+                _campaignMeshes[key]=new Mesh();
+                _used=0;
+                DrawGroup(g);
+                if(_used!=1 || IsRock(0)!=(pass==1) || IsCanopy(0)!=(pass==2))
+                    throw new Exception("stale contact shade on "+key);
+            }
             relief.Root.activeSelf=false; Frame(false);
             if(_used!=0)throw new Exception("evicted scenery survived");
             relief.Root.activeSelf=true; _campaignMeshes.Clear(); Frame(false); Frame(false);

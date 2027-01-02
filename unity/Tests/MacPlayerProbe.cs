@@ -594,6 +594,8 @@ namespace Zhulu.Presentation
                         ("ridge","CliffA",1308.548f,595.321f,7f,15f,0f),
                         ("peak","PeakA",393.987f,464.075f,16.8f,23f,0f),
                         ("snow","SnowA",505.693f,766.589f,18.2f,25f,0f),
+                        ("snow-orbit","SnowA",505.693f,766.589f,18.2f,25f,-118f),
+                        ("cliff-face","CliffA",687.911f,484.901f,14.5f,24f,52f),
                         ("meadow","FieldFarm",1497.82f,528.674f,3.5f,18f,0f)})
                     {
                         var (label,model,x,y,h,span,angle)=view;

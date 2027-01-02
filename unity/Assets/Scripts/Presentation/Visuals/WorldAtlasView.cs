@@ -397,6 +397,41 @@ namespace Zhulu.Presentation
             }
         }
 
+        // A rotated ellipse describes the extent of the outcrop. Its vertices
+        // and diagonal still follow the terrain grid, so it cannot span a gully
+        // as a floating dark card. Reuse the same draw call as the tree shade.
+        const int RockShadeVertices=10240;
+        void AddRockShade(float x,float y,float rx,float ry,float c,float s)
+        {
+            const float pitch=WorldArt.LandPitch;
+            float w=Math.Abs(c)*rx+Math.Abs(s)*ry,h=Math.Abs(s)*rx+Math.Abs(c)*ry;
+            int left=Mathf.FloorToInt((x-w)/pitch),right=Mathf.CeilToInt((x+w)/pitch);
+            int top=Mathf.FloorToInt((y-h)/pitch),bottom=Mathf.CeilToInt((y+h)/pitch);
+            int row=right-left+1;
+            if(_shadePoints.Count+row*(bottom-top+1)>RockShadeVertices)return;
+            for(int j=top;j<=bottom;j++)
+            for(int i=left;i<=right;i++)
+            {
+                float a=i*pitch,b=j*pitch;
+                float u=((a-x)*c+(b-y)*s)/rx,v=((b-y)*c-(a-x)*s)/ry;
+                float floor=_art.CanopyFloor(a,b);
+                int n=_shadePoints.Count;
+                _shadePoints.Add(new Vector3(a,floor+.027f,-b));
+                _shadeUV.Add(new Vector2(.5f+.5f*u,.5f+.5f*v));
+                if(i==left || j==top)continue;
+                int prev=n-row;
+                if(_shadePoints[prev].y<.087f || _shadePoints[n-1].y<.087f)continue;
+                if(_shadePoints[prev-1].y>=.087f)
+                {
+                    _shadeFaces.Add(prev-1);_shadeFaces.Add(prev);_shadeFaces.Add(n-1);
+                }
+                if(floor>=.06f)
+                {
+                    _shadeFaces.Add(n-1);_shadeFaces.Add(prev);_shadeFaces.Add(n);
+                }
+            }
+        }
+
         void UpdateCanopyShade()
         {
             _shadePoints.Clear(); _shadeUV.Clear(); _shadeFaces.Clear();
@@ -405,11 +440,20 @@ namespace Zhulu.Presentation
                 int left=48;
                 for(int i=0;i<_art.VisibleScenery && left>0;i++)
                 {
-                    if(!_art.IsCanopy(i)) continue;
+                    bool rock=_art.IsRock(i);
+                    if(!rock && !_art.IsCanopy(i)) continue;
                     var prop=_art.VisibleProp(i);
                     var t=prop.transform;
                     var size=Vector3.Scale(_art.ModelBounds(prop.sharedMesh).size,t.localScale);
                     var pos=t.localPosition;
+                    if(rock)
+                    {
+                        float rx=size.x*.72f,ry=size.z*.78f;
+                        if(!OnScreen(ScreenPoint(Project(new Vector2(pos.x,-pos.z),pos.y)),(rx+ry)*_scale)) continue;
+                        var axis=t.localRotation*Vector3.right;
+                        AddRockShade(pos.x+rx*.16f,-pos.z-ry*.16f,rx,ry,axis.x,-axis.z);
+                        continue;
+                    }
                     float r=Mathf.Clamp((size.x+size.z)*.33f,.42f,3f);
                     if(!OnScreen(ScreenPoint(Project(new Vector2(pos.x,-pos.z),pos.y)),r*_scale)) continue;
                     float floor=_art.CanopyFloor(pos.x,-pos.z);
@@ -428,7 +472,7 @@ namespace Zhulu.Presentation
             {
                 PrepareContact();
                 if(_contactMaterial==null) return;
-                _shadeMesh=new Mesh{name="林下接地影"};
+                _shadeMesh=new Mesh{name="山石与林下接地影"};
                 _shadeMesh.MarkDynamic();
                 _shadeObject=new GameObject(_shadeMesh.name){layer=AtlasLayer};
                 _shadeObject.transform.SetParent(_root.transform,false);

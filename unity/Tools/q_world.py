@@ -298,6 +298,12 @@ def tree(m,k,lod):
         broadleaf(m,k,lod,bark)
 
 
+# Local metres. Ridges are scaled much more along the contour than vertically.
+# Leave the survey height and footprint intact and continue the lowest course
+# below the steepest downhill face. Checked on all three LODs in test_q_landscape.
+RIDGE_ROOT=-38.
+
+
 def ridge(m,k,lod,rng):
     if k.startswith(('Boulder','Shoal')):
         # Rounded, asymmetric river rocks. Give each outcrop a different
@@ -340,18 +346,18 @@ def ridge(m,k,lod,rng):
     rock=('39494b','56625e','76817c','979d8d','b6b4a0')
     if snow: rock=('344554','506171','758691','9caab0','c7d1d0')
     moss=('dbe7ee','fffef8') if snow else ('667e3e','98a94e')
-    rings=[(0,.94),(.21,1.25),(.35,1.09),(.375,1.01),(.49,.93),(.535,.81),
+    rings=[(0,1.25),(.21,1.19),(.35,1.09),(.375,1.01),(.49,.93),(.535,.81),
            (.66,.74),(.69,.62),(.78,.56),(.815,.47),(.89,.38),(.95,.26),(.985,.14),(1,.047)]
     if cliff:
         rings=[(y,max(radius, .48+.035*(12-i)) if i<13 else .28) for i,(y,radius) in enumerate(rings)]
     for j,(x,z,r,h) in enumerate(flanks):
-        n=(7,12,22)[lod]
+        n=(7,12,22 if snow else 21)[lod]
         lean=rng.uniform(-.40,.40)
         phase=rng.uniform(0,math.tau)
         rows=((0,1,5,9,13),(0,1,3,4,5,7,9,11,13),range(len(rings)))[lod]
         start=len(m.p)
-        m.lathe((mirror*x,0,z),(r,height*h,r*.89),rock[0],[rings[i] for i in rows],n)
-        for t,point in enumerate(m.p[start:]):
+        m.lathe((mirror*x,0,z),(r,height*h,r*.89),rock[0],[(-1,1)]+[rings[i] for i in rows],n)
+        for t,point in enumerate(m.p[start+n:]):
             row=rows[t//n]
             a=math.tau*(t%n)/n
             y=rings[row][0]
@@ -375,7 +381,13 @@ def ridge(m,k,lod,rng):
                 (cliff and row>=11) or (row in (3,5,7,9) and wave>.12 and fold<.55))
             base=bytes.fromhex(moss[int(light>.55)] if cap else rock[tone])
             shade=1-.20*ravine-.048*(row in (2,4,6,8))+.055*scree
-            m.c[start+t]=bytes(min(255,round(value*shade)) for value in base)
+            if row==0:
+                # Follow each rib down, with the first horizontal cap safely
+                # underground. The transition still catches light from the valley.
+                m.p[start+t]=[point[0],-1,point[2]]
+                base=bytes(round(.64*a+.36*b) for a,b in zip(base,(103,124,116)))
+                m.c[start+t]=bytes(round(.79*value*shade) for value in base)
+            m.c[start+n+t]=bytes(min(255,round(value*shade)) for value in base)
     if lod and not snow:
         # A wind-pruned pine on a shoulder, kept below the highest crest.
         x,z,y=mirror*.87,-.32,height*(.74 if cliff and k.endswith('C') else .68)
@@ -642,7 +654,18 @@ def build(group):
         elif group=='Ridges' or k.startswith('Shoal'): ridge(m,k,lod,rng)
         elif group=='Avenue': avenue(m)
         else: garden(m,k,lod,rng)
-        mesh=m.bake(v['p'].min(0),v['p'].max(0))
+        lo,hi=v['p'].min(0),v['p'].max(0)
+        if k.startswith(('Cliff','Peak','Snow')):
+            # Old packs start at the first course. Rebaked packs also contain
+            # the underground loop, which must not stretch the visible mesh.
+            heights=v['p'][:,1]
+            lo[1]=heights[heights>RIDGE_ROOT].min()
+            points=np.asarray(m.p)
+            buried=points[:,1]<0
+            points[buried,1]=(RIDGE_ROOT-float(lo[1]))*points[:,1].max()/(float(hi[1])-float(lo[1]))
+            m.p=points
+            lo[1]=RIDGE_ROOT
+        mesh=m.bake(lo,hi)
         items[key]=rock_planes(*mesh) if lod and k.startswith(('Cliff','Peak','Snow')) else mesh
     write(group,items)
 

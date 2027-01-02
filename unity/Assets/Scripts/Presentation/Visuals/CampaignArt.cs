@@ -749,8 +749,9 @@ namespace Zhulu.Presentation
         }
 
         const int InstanceLimit=640;
-        readonly bool[] _canopySlots=new bool[InstanceLimit];
-        internal bool IsCanopy(int index)=>_canopySlots[index];
+        readonly byte[] _propPass=new byte[InstanceLimit];
+        internal bool IsCanopy(int index)=>_propPass[index]==2;
+        internal bool IsRock(int index)=>_propPass[index]==1;
 
         bool _sceneryValid;
         Rect _sceneryView;
@@ -945,7 +946,7 @@ namespace Zhulu.Presentation
                     d.Scale*=EntranceScale(planar,projected,mesh,d.Scale);
                 if(_used==_props.Count)
                     _props.Add(Place(_root,mesh,paint).GetComponent<MeshFilter>());
-                _canopySlots[_used]=pass==2;
+                _propPass[_used]=(byte)pass;
                 var slot=_props[_used++];
                 if(slot.sharedMesh!=mesh)
                 {

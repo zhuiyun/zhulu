@@ -31,6 +31,7 @@
 - 主城、民居、农田、市集、医馆、军营和警戒箭塔另有特写网格。用 unity/Tools/q_buildings.py 在三档生成后将 7 个 Close 模型写入 CampaignModel_base.bytes。主城投影宽度达到 116、其他六类投影最大跨度达到 72 时启用。保持原模型边界、门洞、实例名称与每帧上传预算，校验 world-stream.ps1、test_q_buildings.py、test_campaign_packets.py 和双端资源探针。
 
 - 地表纹理按坡度、海拔和像素覆盖率连续过渡，不给指定镜头坐标单独加权。桥梁保留测量桥面，桥下支撑不侵入通行净空。山岩、木桥与石桥使用独立共享材质，景物池复用时同步切换。运行 test_campaign_packets.py、test_q_landscape.py、test_q_broad_bridges.py、world-surface.ps1 和 world-scenery.ps1，核对 Metal 的 stone-arch、timber、ridge、peak、snow、meadow 帧。
+- 山峰与崖壁的三档模型都要沿下坡侧延伸到地表以下，重烘焙时保留山顶高度与平面范围。坡石按底圈各点落地，山脚阴影跟随真实地形三角面。用 world-surface.ps1 全图核查，另看 snow-orbit 与 cliff-face 两个转角的山脚。
 
 ## 界面
 
